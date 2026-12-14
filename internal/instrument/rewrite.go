@@ -11,28 +11,56 @@ import (
 
 var swap = map[string]string{"==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">", "&&": "||", "||": "&&", "+": "-", "-": "+", "+=": "-=", "-=": "+=", "++": "--", "--": "++", "true": "false", "false": "true"}
 
+// untyped reports whether e takes its type from its context, as a constant or
+// a shift of one does. A typed constant counts too.
+func (f *file) untyped(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		if x.Op == token.SHL || x.Op == token.SHR {
+			return f.untyped(x.X)
+		}
+		return f.untyped(x.X) && f.untyped(x.Y)
+	case *ast.UnaryExpr:
+		return f.untyped(x.X)
+	}
+	return f.Info.Types[e].Value != nil
+}
+
 func (f *file) binary(x *ast.BinaryExpr) {
 	op := x.Op.String()
 	to, ok := swap[op]
 	if !ok || f.Info.Types[x].Value != nil {
 		return
 	}
-	// Every rewrite names the result type. Inference would give an untyped
+	t := f.Info.TypeOf(x)
+	// Only a shift count stays untyped, and the compiler makes it a uint.
+	if b, ok := t.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 && b.Info()&types.IsInteger != 0 {
+		t = types.Typ[types.Uint]
+	}
+	// A rewrite names the result type. Inference would give an untyped
 	// operand such as 1<<n its default type instead of the one the context set.
-	typ := f.typeName(f.Info.TypeOf(x), x.Pos())
+	typ := f.typeName(t, x.Pos())
+	if op == "+" || op == "-" {
+		b, ok := t.Underlying().(*types.Basic)
+		if !ok || b.Info()&types.IsNumeric == 0 {
+			return
+		}
+		// A type with no name here is left to inference, which needs an
+		// operand that carries it.
+		if typ == "" && f.untyped(x.X) && f.untyped(x.Y) {
+			return
+		}
+		if typ != "" {
+			typ = "[" + typ + "]"
+		}
+		id := f.add(x, x.OpPos, "arithmetic-swap", op, to)
+		f.replace(x, fmt.Sprintf("%s.Arithmetic%s(%s,%t,%s,%s)", f.alias, typ, id, op == "+", f.code(x.X), f.code(x.Y)))
+		return
+	}
 	if typ == "" {
 		return
 	}
 	left, right := f.code(x.X), f.code(x.Y)
-	if op == "+" || op == "-" {
-		b, ok := f.Info.TypeOf(x).Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsNumeric == 0 {
-			return
-		}
-		id := f.add(x, x.OpPos, "arithmetic-swap", op, to)
-		f.replace(x, fmt.Sprintf("%s.Arithmetic[%s](%s,%t,%s,%s)", f.alias, typ, id, op == "+", left, right))
-		return
-	}
 	id := f.add(x, x.OpPos, "binary-swap", op, to)
 	m := &f.sites[len(f.sites)-1]
 	var expr string
