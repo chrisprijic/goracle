@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,5 +194,64 @@ func TestDeterministicWork(t *testing.T) {
 		if !shortcut || !spin || !branch {
 			t.Fatalf("bound=%q shortcut=%v spin=%v branch=%v\n%s", bound, shortcut, spin, branch, output.String())
 		}
+	}
+}
+
+func TestOffDriverFailures(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
+	gaps := func(name string, flags ...string) (int, string, report) {
+		t.Helper()
+		dir := filepath.Join(temp, name)
+		var output strings.Builder
+		var r report
+		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output)
+		if b, err := os.ReadFile(filepath.Join(dir, "results.json")); err == nil {
+			if err := json.Unmarshal(b, &r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return code, output.String(), r
+	}
+	row := func(r report, function, from string) result {
+		t.Helper()
+		var found []result
+		for _, v := range r.Results {
+			if v.Function == function && v.From == from {
+				found = append(found, v)
+			}
+		}
+		if len(found) != 1 {
+			t.Fatalf("want one %q mutant in %s, got %d", from, function, len(found))
+		}
+		return found[0]
+	}
+	show := func(v result) string {
+		return fmt.Sprintf("%s %s %q by %q: %s", v.Outcome, v.Class, v.Law, v.Test, v.Detail)
+	}
+	_, _, cold := gaps("cold")
+	if v := row(cold, "Drain", "--"); v.Outcome != "killed" || v.Law != "bounded work" || !strings.HasPrefix(v.Test, "TestDrain/") {
+		t.Errorf("work limit passed off the driver goroutine: %s", show(v))
+	}
+	if v := row(cold, "Total", "<"); v.Outcome != "crashed" || !strings.HasPrefix(v.Test, "TestTotal/") || !strings.Contains(v.Detail, "index out of range") {
+		t.Errorf("panic off the driver goroutine: %s", show(v))
+	}
+	if v := row(cold, "Last", "++"); v.Outcome != "killed" || v.Law != "bounded work" || v.Test != "TestLast" {
+		t.Errorf("work limit passed in a custom campaign: %s", show(v))
+	}
+	if v := row(cold, "Last", "<"); v.Outcome != "crashed" || v.Test != "TestLast" || !strings.Contains(v.Detail, "index out of range") {
+		t.Errorf("panic in a custom campaign: %s", show(v))
+	}
+	if _, _, warm := gaps("warm"); warm.Evidence.Reused == 0 {
+		t.Errorf("a crashed copy stopped reuse for every mutant: %+v", warm.Evidence)
+	}
+	t.Setenv("WORKER_FIXTURE", "spawn")
+	_, _, clocked := gaps("spawn", "--no-store")
+	if v := row(clocked, "Drain", "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
+		t.Errorf("work limit passed in clocked code: %s", show(v))
+	}
+	t.Setenv("WORKER_FIXTURE", "broken")
+	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "incomplete baseline (crashed)") {
+		t.Errorf("a crashed baseline must refuse the check, got %d: %s", code, output)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -28,7 +28,6 @@ type runner struct {
 	mu           sync.Mutex
 	backstop     time.Duration
 	omitted      []string
-	untracked    atomic.Bool
 }
 
 func (r *runner) say(kind, format string, args ...any) {
@@ -104,6 +103,7 @@ func rootsOf(tests []string) string {
 }
 
 var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
+var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
 func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible ...string) (execution, error) {
 	dir, err := os.MkdirTemp(r.work, "run-")
@@ -148,9 +148,6 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	}()
 	out, runErr := cmd.CombinedOutput()
 	close(done)
-	if !r.noStore && !r.tracked(actions, dir) {
-		r.untracked.Store(true)
-	}
 	r.mu.Lock()
 	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
 	r.mu.Unlock()
@@ -161,7 +158,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	if err != nil {
 		return execution{}, err
 	}
-	x := execution{Records: records}
+	x := execution{Records: records, Untracked: !r.noStore && !r.tracked(actions, dir)}
 	if runErr == nil {
 		return x, nil
 	}
@@ -172,21 +169,26 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
+	// A process that dies inside a unit leaves the unit's active record. It
+	// stands in for the record that the unit did not write.
+	var active evidence.Record
+	b, err := os.ReadFile(filepath.Join(dir, "active"))
+	inUnit := err == nil && json.Unmarshal(b, &active) == nil && active.Test != ""
 	switch {
 	case ctx.Err() != nil || bytes.Contains(out, []byte("panic: test timed out after")):
 		x.Status = "timeout"
+		return x, nil
+	case !inUnit:
+		x.Status = "crashed"
+		return x, nil
+	case active.Kind == "violation":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
-		var r evidence.Record
-		b, err := os.ReadFile(filepath.Join(dir, "active"))
-		if err == nil && json.Unmarshal(b, &r) == nil && r.Test != "" {
-			r.Kind, r.Law, r.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
-			x.Records[r.Test] = r
-		} else {
-			x.Status = "crashed"
-		}
+		active.Kind, active.Law, active.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
 	default:
 		x.Status = "crashed"
+		active.Detail = cmp.Or(string(fatal.Find(out)), x.Log)
 	}
+	x.Records[active.Test] = active
 	return x, nil
 }
 
@@ -240,6 +242,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 	if err != nil {
 		return b, nil, err
 	}
+	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
 	for name := range b.rows {
 		if _, ok := all.Records[name]; !ok {
 			b.excluded[name] = "missing from plain baseline"
