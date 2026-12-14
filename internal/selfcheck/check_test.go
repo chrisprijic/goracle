@@ -88,10 +88,11 @@ func TestCompareByKey(t *testing.T) {
 }
 
 func TestRequireBehaviorAndCalibration(t *testing.T) {
-	want := []string{"TestSpend/spending"}
+	const key = "TestSpend/spending"
+	want := campaign{key: {1, 1}}
 	records := map[string]evidence.Record{}
 	add := func(name string, route evidence.Route, histories int) {
-		test := want[0] + "/" + name
+		test := key + "/" + name
 		records[test] = evidence.Record{Test: test, Property: "spending", Unit: name, Route: route, Histories: histories, Owns: []string{"quota.go"}}
 	}
 	add("calibration: determinism", evidence.Calibration, 0)
@@ -103,8 +104,26 @@ func TestRequireBehaviorAndCalibration(t *testing.T) {
 	if err := checkUnits(want, records); err != nil {
 		t.Fatal(err)
 	}
-	delete(records, want[0]+"/case: zero")
+	delete(records, key+"/case: zero")
 	if checkUnits(want, records) == nil {
 		t.Fatal("calibrations counted as behavior")
+	}
+}
+
+func TestSelfTestInventory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "properties.txt")
+	for _, input := range []string{"", "TestA/a", "TestA/a 1 0", "TestA/a 1 1\nTestA/a 1 1", "TestA/a 1 1 junk"} {
+		if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readCampaign(path); err == nil {
+			t.Errorf("accepted inventory %q", input)
+		}
+	}
+	base := campaign{"TestA/a": {2, 2}}
+	for _, head := range []campaign{{}, {"TestA/a": {1, 2}}, {"TestA/a": {2, 1}}} {
+		if head.retains(base) == nil {
+			t.Errorf("accepted reduced campaign %v", head)
+		}
 	}
 }

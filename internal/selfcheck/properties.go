@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,28 +15,52 @@ import (
 
 const inventory = "internal/selfcheck/testdata/properties.txt"
 
+type counts struct{ histories, calibrations int }
+type campaign map[string]counts
+
+func readCampaign(path string) (campaign, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c := campaign{}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		var key string
+		var min counts
+		if _, err := fmt.Sscan(line, &key, &min.histories, &min.calibrations); err != nil || len(strings.Fields(line)) != 3 || min.histories < 1 || min.calibrations < 1 || !strings.Contains(key, "/") || c[key].histories != 0 {
+			return nil, fmt.Errorf("invalid or duplicate property in %s: %q", path, line)
+		}
+		c[key] = min
+	}
+	return c, nil
+}
+
+func (c campaign) retains(base campaign) error {
+	for name, old := range base {
+		next := c[name]
+		if next.histories < old.histories || next.calibrations < old.calibrations {
+			return fmt.Errorf("missing or reduced self-test %s: got %d histories and %d calibrations, require %d and %d", name, next.histories, next.calibrations, old.histories, old.calibrations)
+		}
+	}
+	return nil
+}
+
 func checkProperties(out string, bootstrap bool) error {
-	raw, err := os.ReadFile(inventory)
+	want, err := readCampaign(inventory)
 	if err != nil {
 		return err
 	}
-	want := strings.Fields(string(raw))
-	if len(want) == 0 {
-		return fmt.Errorf("empty self-test inventory")
-	}
 	if !bootstrap {
-		prior, err := os.ReadFile(filepath.Join(out, "previous", inventory))
+		prior, err := readCampaign(filepath.Join(out, "previous", inventory))
 		if err != nil {
 			return err
 		}
-		for _, name := range strings.Fields(string(prior)) {
-			if !slices.Contains(want, name) {
-				return fmt.Errorf("removed self-test %s", name)
-			}
+		if err := want.retains(prior); err != nil {
+			return err
 		}
 	}
 	var roots []string
-	for _, name := range want {
+	for name := range want {
 		root, _, _ := strings.Cut(name, "/")
 		roots = append(roots, regexp.QuoteMeta(root))
 	}
@@ -55,13 +80,12 @@ func checkProperties(out string, bootstrap bool) error {
 	return checkUnits(want, records)
 }
 
-func checkUnits(want []string, records map[string]evidence.Record) error {
-	type counts struct{ histories, calibrations int }
-	observed := map[string]counts{}
+func checkUnits(want campaign, records map[string]evidence.Record) error {
+	observed := campaign{}
 	for _, r := range records {
 		prefix, _, found := strings.Cut(r.Test, "/"+r.Property+"/")
 		key := prefix + "/" + r.Property
-		if !found || r.Kind != "" || len(r.Owns) == 0 || !slices.Contains(want, key) {
+		if !found || r.Kind != "" || len(r.Owns) == 0 || want[key].histories == 0 {
 			return fmt.Errorf("unexpected evidence %q (%s)", r.Test, r.Kind)
 		}
 		c := observed[key]
@@ -78,12 +102,9 @@ func checkUnits(want []string, records map[string]evidence.Record) error {
 		observed[key] = c
 	}
 	fmt.Println("\n| Property | Histories | Calibrations |\n|---|---:|---:|")
-	for _, key := range want {
+	for _, key := range slices.Sorted(maps.Keys(want)) {
 		c := observed[key]
-		if c.histories == 0 || c.calibrations == 0 {
-			return fmt.Errorf("missing histories or calibrations for %s", key)
-		}
 		fmt.Printf("| %s | %d | %d |\n", key, c.histories, c.calibrations)
 	}
-	return nil
+	return observed.retains(want)
 }

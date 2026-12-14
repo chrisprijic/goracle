@@ -1,33 +1,33 @@
-TestCacheBoundary/cache-boundary
-TestCacheInputs/cache-inputs
-TestCutOrder/cut-order
-TestFileReplay/file-replay
-TestFirstWord/first-word
-TestFixedSeed/lint.fixed-seed
-TestFixedSeedCensus/lint.fixed-seed.census
-TestLawBlockBudget/lint.law-block.budget
-TestLawBlockContract/lint.law-block.contract
-TestLawBlockLaw/lint.law-block.law-block
-TestLawBlockPublic/lint.law-block.public-contract
-TestLintTermination/lint.termination
-TestNoOracleDisable/lint.no-oracle-disable
-TestOraclePropertyOnly/lint.oracle-property-only
-TestOwns/lint.owns
-TestOwnsBudget/lint.owns.budget
-TestProbeForm/lint.probe-form
-TestProbeFormCensus/lint.probe-form.census
-TestProcessConfig/process-config
-TestQueueModel/queue-model
-TestRegistrationOnly/lint.registration-only
-TestReplayCleanup/replay-cleanup
-TestReplayObservation/lint.replay-observation
-TestReplayVariables/lint.replay-variables
-TestReportLifecycle/report-lifecycle
-TestRouteHistory/route-history
-TestSavedCounterexample/saved-example
-TestSessionOwnership/session-ownership
-TestStepResult/step-result
-TestStorePublication/store-publication
-TestTestFunctionAgreement/lint.test-function-agreement
-TestTestSourceRecognition/lint.test-source-recognition
-TestTurnDeadline/turn-deadline
+TestCacheBoundary/cache-boundary 83 1
+TestCacheInputs/cache-inputs 5 2
+TestCutOrder/cut-order 205 1
+TestFileReplay/file-replay 14 3
+TestFirstWord/first-word 4 1
+TestFixedSeed/lint.fixed-seed 230 2
+TestFixedSeedCensus/lint.fixed-seed.census 5 2
+TestLawBlockBudget/lint.law-block.budget 50 1
+TestLawBlockContract/lint.law-block.contract 260 2
+TestLawBlockLaw/lint.law-block.law-block 260 2
+TestLawBlockPublic/lint.law-block.public-contract 260 2
+TestLintTermination/lint.termination 26 1
+TestNoOracleDisable/lint.no-oracle-disable 240 3
+TestOraclePropertyOnly/lint.oracle-property-only 250 3
+TestOwns/lint.owns 260 3
+TestOwnsBudget/lint.owns.budget 50 1
+TestProbeForm/lint.probe-form 250 2
+TestProbeFormCensus/lint.probe-form.census 6 2
+TestProcessConfig/process-config 6 2
+TestQueueModel/queue-model 209 2
+TestRegistrationOnly/lint.registration-only 260 3
+TestReplayCleanup/replay-cleanup 1 1
+TestReplayObservation/lint.replay-observation 230 2
+TestReplayVariables/lint.replay-variables 230 2
+TestReportLifecycle/report-lifecycle 4 1
+TestRouteHistory/route-history 103 1
+TestSavedCounterexample/saved-example 1 1
+TestSessionOwnership/session-ownership 3 3
+TestStepResult/step-result 2 1
+TestStorePublication/store-publication 27 1
+TestTestFunctionAgreement/lint.test-function-agreement 230 2
+TestTestSourceRecognition/lint.test-source-recognition 230 2
+TestTurnDeadline/turn-deadline 20 2
