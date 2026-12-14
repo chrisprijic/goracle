@@ -34,6 +34,7 @@ type file struct {
 	offsets            *token.File
 	aliases            map[string]string
 	added              []string // packages the overlay imports so it can name their types
+	imported           int      // import names tried so far in this file
 	hoisted            []string // types the overlay aliases at file level, where no local shadows them
 	hoists             map[string]string
 	taken              *int // aliases declared so far in this package
@@ -53,7 +54,7 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 			return nil, nil, fmt.Errorf("%s is not an active production file", name)
 		}
 		f := file{Source: source, name: name, text: string(sources[name]), alias: "__og", aliases: map[string]string{}, hoists: map[string]string{}, taken: &taken, ids: map[string]int{}, keys: map[string]int{}}
-		for strings.Contains(f.text, f.alias) {
+		for strings.Contains(f.text, f.alias) || f.Package.Scope().Lookup(f.alias) != nil {
 			f.alias += "_"
 		}
 		f.offsets = source.Positions.File(source.File.Pos())
@@ -228,7 +229,7 @@ func (f *file) typeName(t types.Type, pos token.Pos) string {
 		}
 		name, ok := f.aliases[p.Path()]
 		if (!ok || name == "_") && importable(f.Package.Path(), p.Path()) {
-			name = f.alias + strconv.Itoa(len(f.added)+1)
+			name = f.fresh("", &f.imported)
 			f.aliases[p.Path()] = name
 			f.added = append(f.added, p.Path())
 			// Declare the name in the file scope, as the overlay will, so
@@ -249,15 +250,21 @@ func (f *file) typeName(t types.Type, pos token.Pos) string {
 	if alias, ok := f.hoists[s]; ok {
 		return alias
 	}
-	// Package-level names are shared by every file in the package.
-	alias := ""
-	for alias == "" || f.Package.Scope().Lookup(alias) != nil {
-		*f.taken++
-		alias = f.alias + "T" + strconv.Itoa(*f.taken)
-	}
+	alias := f.fresh("T", f.taken)
 	f.hoists[s] = alias
 	f.hoisted = append(f.hoisted, s)
 	return alias
+}
+
+// fresh returns the next name of a kind that no file of the package declares.
+// An import must avoid those names as much as a package-level alias must.
+func (f *file) fresh(kind string, n *int) string {
+	for {
+		*n++
+		if name := f.alias + kind + strconv.Itoa(*n); f.Package.Scope().Lookup(name) == nil {
+			return name
+		}
+	}
 }
 
 // names reports whether the source s means the type t at pos. The package
