@@ -15,13 +15,17 @@ type execution struct {
 	Records     records
 	Status, Log string
 	Failed      []string
+	// Untracked means the run read an input outside the fingerprint, or left
+	// no action log to show what it read.
+	Untracked bool
 }
 
 type baseline struct {
-	findings []evidence.Record
-	rows     records
-	excluded map[string]string
-	work     map[string]uint64
+	findings  []evidence.Record
+	rows      records
+	excluded  map[string]string
+	work      map[string]uint64
+	untracked bool
 }
 
 func compareRuns(first, second execution) (baseline, error) {

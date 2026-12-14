@@ -41,15 +41,30 @@ func beginCapture(t *testing.T, dir string, r *evidence.Record) func() {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := json.Marshal(r)
-		if err != nil {
-			t.Fatal(err)
-		}
+		// The runner reads the active record when the process dies before the
+		// unit writes its own.
 		path := filepath.Join(dir, "active")
-		if err := os.WriteFile(path, b, 0600); err != nil {
+		save := func(active evidence.Record) error {
+			b, err := json.Marshal(active)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(path, b, 0600)
+		}
+		begun := *r
+		if err := save(begun); err != nil {
 			t.Fatal(err)
 		}
 		site.Begin(limit)
+		site.BeforeCut(func(stats site.Stats) {
+			f := budgetFailure(site.BudgetExceeded{Limit: limit})
+			cut := begun
+			cut.Kind, cut.Law, cut.Checkpoint, cut.Detail = string(f.Kind), f.Law, f.Checkpoint, f.Difference
+			cut.Work, cut.Clocked = stats.Work, stats.Clocked
+			if err := save(cut); err != nil {
+				panic(err)
+			}
+		})
 		return func() {
 			stats := site.End()
 			r.Work, r.Clocked = stats.Work, stats.Clocked

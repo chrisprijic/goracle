@@ -105,7 +105,7 @@ func (r *runner) check() (report, error) {
 		}
 	}
 	out.Provisional = len(b.excluded)+len(r.omitted) > 0
-	if r.untracked.Load() {
+	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
 		store = nil
 	}
@@ -183,7 +183,7 @@ func (r *runner) check() (report, error) {
 					r.say("audit", "mismatch for %s", v.ID)
 				}
 			}
-			if store != nil && !r.untracked.Load() && (cacheable(v) || j.audit) {
+			if store != nil && !v.untracked && (cacheable(v) || j.audit) {
 				buf, err := json.Marshal(v)
 				if err != nil {
 					return out, err
@@ -238,6 +238,7 @@ func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary
 		if err != nil {
 			return row, err
 		}
+		row.untracked = row.untracked || x.Untracked
 		return b.classify(row, eligible, x), nil
 	}
 	first, err := run()
@@ -253,6 +254,7 @@ func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary
 			first = row
 			first.Outcome, first.Class, first.Detail = "survived", "indeterminate", "law failure did not repeat"
 		}
+		first.untracked = row.untracked
 	}
 	if first.Outcome == "survived" && len(ordinary) > 0 {
 		return r.ordinaryResults(binary, id, first, ordinary)
@@ -266,11 +268,13 @@ func (r *runner) ordinaryResults(binary, id string, first result, ordinary []str
 	if err != nil {
 		return first, err
 	}
+	first.untracked = first.untracked || x.Untracked
 	if len(x.Failed) > 0 {
 		y, err := r.execute(binary, id, rootsOf(ordinary), 0)
 		if err != nil {
 			return first, err
 		}
+		first.untracked = first.untracked || y.Untracked
 		for _, name := range x.Failed {
 			if slices.Contains(y.Failed, name) {
 				first.Ordinary = append(first.Ordinary, name)

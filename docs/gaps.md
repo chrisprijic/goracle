@@ -80,15 +80,15 @@ The checker compares original tests with two runs of the instrumented package. I
 | `unregistered-kill`, `framework-error` | Register a route, or separate the behavioral judgment from the self-check. |
 | `blocked`, `indeterminate` | Repair the baseline or investigate an unstable verdict. |
 | `does-not-apply`, `setup-error` | Check the authored replacement, build or missing record. |
-| `crashed`, `timeout` | Check driver errors and stalled work. A wall timeout cannot prove a violation. |
+| `crashed`, `timeout` | Check driver errors, panics on any goroutine, and stalled work. A wall timeout cannot prove a violation. |
 | `survived` | An authored fault passed. Review the law and the edit. |
 
-`results.json` records `outcome` and a finer `class` for survivors. `status` is the earlier Go summary. A positive `WorkRatio` of at least one limits measured work to that multiple of a stable baseline. The check compares integer hundredths. The bounded work and no progress laws cover count cuts and a Go runtime deadlock. Work judgments require a repeatable route. Code that depends on wall time can make counts unreliable.
+`results.json` records `outcome` and a finer `class` for survivors. `status` is the earlier Go summary. A positive `WorkRatio` of at least one limits measured work to that multiple of a stable baseline. The check compares integer hundredths. The bounded work and no progress laws cover count cuts and a Go runtime deadlock. A count cut or a panic on a goroutine other than the test's own ends the test process. The check then names the test that was running. The cut fails bounded work, and the panic is `crashed`. When the unchanged code ends the process, the check refuses the baseline. Work judgments require a repeatable route. Code that depends on wall time can make counts unreliable.
 
 On Linux, pbt imports `net`, which can link cgo even in tests that only use Tape. A blocked test may then time out before Go reports a deadlock. Only a runtime deadlock report counts toward the no progress law. For a pure Go package, run `CGO_ENABLED=0 goracle gaps` to check for deadlocks.
 
 ## Repeating a check
 
-`--no-store` runs fresh. `--audit-reuse 1` reruns every hit and reports discrepancies. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated.
+`--no-store` runs fresh. `--audit-reuse 1` reruns every hit and reports discrepancies. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated. A test process that ends early leaves no log of the files it read. The check stores nothing for that mutant and judges it fresh each time. It still stores the other mutants.
 
 The compiled command exits 0 on completion, 1 with `--fail-on-gaps` for a gap or provisional result, 2 on refusal and 3 for an internal error. Interrupt and termination use 130 and 143. The Go launcher can map a nonzero status to 1.
