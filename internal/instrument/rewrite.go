@@ -11,25 +11,52 @@ import (
 
 var swap = map[string]string{"==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">", "&&": "||", "||": "&&", "+": "-", "-": "+", "+=": "-=", "-=": "+=", "++": "--", "--": "++", "true": "false", "false": "true"}
 
+// untyped reports whether e takes its type from its context, as a constant or
+// a shift of one does. A typed constant counts too.
+func (f *file) untyped(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		if x.Op == token.SHL || x.Op == token.SHR {
+			return f.untyped(x.X)
+		}
+		return f.untyped(x.X) && f.untyped(x.Y)
+	case *ast.UnaryExpr:
+		return f.untyped(x.X)
+	}
+	return f.Info.Types[e].Value != nil
+}
+
 func (f *file) binary(x *ast.BinaryExpr) {
 	op := x.Op.String()
 	to, ok := swap[op]
-	if !ok {
+	if !ok || f.Info.Types[x].Value != nil {
+		return
+	}
+	t := f.Info.TypeOf(x)
+	// A rewrite names the result type. Inference would give an untyped
+	// operand such as 1<<n its default type instead of the one the context set.
+	typ := f.typeName(t, x.Pos())
+	if op == "+" || op == "-" {
+		b, ok := t.Underlying().(*types.Basic)
+		if !ok || b.Info()&types.IsNumeric == 0 {
+			return
+		}
+		// A type with no name here is left to inference, which needs an
+		// operand that carries it.
+		if typ == "" && f.untyped(x.X) && f.untyped(x.Y) {
+			return
+		}
+		if typ != "" {
+			typ = "[" + typ + "]"
+		}
+		id := f.add(x, x.OpPos, "arithmetic-swap", op, to)
+		f.replace(x, fmt.Sprintf("%s.Arithmetic%s(%s,%t,%s,%s)", f.alias, typ, id, op == "+", f.code(x.X), f.code(x.Y)))
+		return
+	}
+	if typ == "" {
 		return
 	}
 	left, right := f.code(x.X), f.code(x.Y)
-	if op == "+" || op == "-" {
-		b, ok := f.Info.TypeOf(x).Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsNumeric == 0 || f.Info.Types[x].Value != nil {
-			return
-		}
-		id := f.add(x, x.OpPos, "arithmetic-swap", op, to)
-		f.replace(x, fmt.Sprintf("%s.Arithmetic(%s,%t,%s,%s)", f.alias, id, op == "+", left, right))
-		return
-	}
-	if f.Info.Types[x].Value != nil {
-		return
-	}
 	id := f.add(x, x.OpPos, "binary-swap", op, to)
 	m := &f.sites[len(f.sites)-1]
 	var expr string
@@ -37,7 +64,6 @@ func (f *file) binary(x *ast.BinaryExpr) {
 	case "==", "!=":
 		expr = fmt.Sprintf("%s.Flip(%s,%s)", f.alias, id, f.code(x))
 	case "&&", "||":
-		typ := f.typeName(f.Info.TypeOf(x))
 		if a, ok := x.X.(*ast.Ident); ok {
 			if b, ok := x.Y.(*ast.Ident); ok && a.Name == b.Name {
 				m.Evidence = "dead code"
@@ -59,10 +85,8 @@ func (f *file) binary(x *ast.BinaryExpr) {
 			}
 		}
 	}
-	if op != "&&" && op != "||" {
-		if t := f.typeName(f.Info.TypeOf(x)); t != "" && t != "bool" {
-			expr = t + "(" + expr + ")"
-		}
+	if op != "&&" && op != "||" && typ != "bool" {
+		expr = typ + "(" + expr + ")"
 	}
 	f.replace(x, expr)
 }
@@ -91,7 +115,7 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		if kv, ok := parent.(*ast.KeyValueExpr); ok && kv.Key == x {
 			return
 		}
-		typ := f.typeName(f.Info.TypeOf(x))
+		typ := f.typeName(f.Info.TypeOf(x), x.Pos())
 		if typ == "" {
 			return
 		}
@@ -144,7 +168,7 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		f.lazy(x.Value, x.Key.Pos(), "field-drop", f.Info.TypeOf(x.Key))
 	case *ast.ReturnStmt:
 		for _, e := range x.Results {
-			typ := f.typeName(f.Info.TypeOf(e))
+			typ := f.typeName(f.Info.TypeOf(e), e.Pos())
 			if typ == "" || f.zero(e) {
 				continue
 			}
@@ -163,7 +187,7 @@ func inList(n ast.Node) bool {
 }
 
 func (f *file) lazy(e ast.Expr, pos token.Pos, op string, t types.Type) {
-	typ := f.typeName(t)
+	typ := f.typeName(t, e.Pos())
 	if typ == "" {
 		return
 	}
