@@ -32,6 +32,7 @@ var window struct {
 	sync.Mutex
 	stats    *Stats
 	limit    uint64
+	cut      func(Stats)
 	routines int
 	started  bool
 }
@@ -43,6 +44,7 @@ func Begin(limit uint64) {
 		panic("overlapping goracle gaps units")
 	}
 	window.limit = limit
+	window.cut = nil
 	window.routines = runtime.NumGoroutine()
 	window.started = true
 	window.stats = &Stats{Hits: maps.Clone(startup.Hits), Infected: maps.Clone(startup.Infected), Branches: maps.Clone(startup.Branches), Operands: maps.Clone(startup.Operands)}
@@ -62,6 +64,15 @@ func End() Stats {
 	return *s
 }
 
+// BeforeCut registers f to run once, before the panic that cuts the open unit
+// at its work limit. On a goroutine with no recover that panic ends the
+// process, so f is the last chance to save the verdict.
+func BeforeCut(f func(Stats)) {
+	window.Lock()
+	defer window.Unlock()
+	window.cut = f
+}
+
 // Tick counts a function entry or loop pass. An opaque operation disqualifies
 // this unit from deterministic work comparisons.
 func Tick(opaque bool) {
@@ -74,6 +85,10 @@ func Tick(opaque bool) {
 	s.Clocked = s.Clocked || opaque
 	s.Work++
 	if window.limit != 0 && s.Work > window.limit {
+		if cut := window.cut; cut != nil {
+			window.cut = nil
+			cut(*s)
+		}
 		panic(BudgetExceeded{window.limit})
 	}
 }
