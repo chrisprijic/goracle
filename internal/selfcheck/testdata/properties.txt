@@ -1,3 +1,5 @@
+TestCacheBoundary/cache-boundary
+TestCacheInputs/cache-inputs
 TestCutOrder/cut-order
 TestFileReplay/file-replay
 TestFirstWord/first-word
