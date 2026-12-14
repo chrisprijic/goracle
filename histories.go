@@ -20,18 +20,18 @@ type Histories[H any] struct {
 
 func (p *Property[H, V]) prepareHistories() error {
 	h := p.Histories
-	if reflect.ValueOf(h).IsZero() {
-		return nil
-	}
-	if p.Generate != nil || len(p.Cases) > 0 || p.Shrink != nil || p.Accepts != nil {
-		return fmt.Errorf("%s: Histories replaces Cases, Generate, Shrink and Accepts", p.ID)
-	}
 	if reflect.ValueOf(h.Arbitrary).IsZero() {
 		if h.Runs != 0 || len(h.FixedSeeds) > 0 {
 			return fmt.Errorf("%s: Histories.Runs and FixedSeeds require Arbitrary", p.ID)
 		}
+		if len(h.Fixed) == 0 {
+			return nil
+		}
 	} else if h.Runs < 1 {
 		return fmt.Errorf("%s: Histories.Runs must be positive", p.ID)
+	}
+	if p.Generate != nil || len(p.Cases) > 0 || p.Shrink != nil || p.Accepts != nil {
+		return fmt.Errorf("%s: Histories replaces Cases, Generate, Shrink and Accepts", p.ID)
 	}
 	p.Cases = h.Fixed
 	return nil
