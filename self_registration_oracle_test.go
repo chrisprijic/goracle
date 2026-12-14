@@ -72,7 +72,7 @@ type regObs struct {
 }
 
 var loadWords = [][2]string{
-	{"registry", "unknown oracle property"}, {"duplicate", "duplicate oracle property"},
+	{"pair", "probe-bound states require Predict"}, {"registry", "unknown oracle property"}, {"duplicate", "duplicate oracle property"},
 	{"owns", "non-empty Owns"}, {"work", "WorkRatio"}, {"bases", "negative"},
 	{"runs", "Runs must be positive"}, {"campaign", "campaign options require Generate"},
 	{"required", "no construction declares required state"}, {"undeclared", "names undeclared state"},
@@ -203,12 +203,14 @@ var registration = goracle.Property[regHistory, regObs]{
 	Law: goracle.Law{Name: "registration",
 		Statement: "Run registers exactly the grammar's units in order, or fails to load with one of the declaration's errors and registers nothing; a second registration of an ID in one file fails as a duplicate.",
 		Authority: "docs/reference.md What gets judged and Histories and reach; upstream oracle-property-self-oracle.test.ts law registration",
-		Limits:    "No load-error order: goracle documents none. Probe without Predict cannot be expressed by the synthetic spec."},
+		Limits:    "No load-error order: goracle documents none. Both missing halves of a probe and prediction pair are exercised separately."},
 	Owns: []string{"run.go#Property.Run", "units.go#Property.units", "validate.go#Property.validate", "run.go#registerProperty"},
 	Cases: []goracle.Case[regHistory]{
 		{Name: "generated full grammar", History: fullGrammar},
 		{Name: "enumerated named and displayed", History: regHistory{Specs: []synthSpec{{ID: "e", Measured: []string{"saw-0"},
 			Cases: []synthCase{{Name: "a", Items: []int{0}}, {Items: []int{1, 2}}}}}, Faults: [][]string{nil}}},
+		{Name: "missing prediction", History: regHistory{Specs: []synthSpec{{ID: "p", Generated: true, Runs: 2, Probe: "no prediction", Measured: []string{"saw-0"}}}, Faults: [][]string{{"pair"}}}},
+		{Name: "missing binding", History: regHistory{Specs: []synthSpec{{ID: "p", Generated: true, Runs: 2, Probe: "no binding", Measured: []string{"saw-0"}}}, Faults: [][]string{{"pair"}}}},
 		{Name: "missing owns", History: regHistory{Specs: []synthSpec{inject(fullGrammar.Specs[0], "owns")}, Faults: [][]string{{"owns"}}}},
 		{Name: "unregistered id", History: regHistory{Specs: fullGrammar.Specs, Faults: [][]string{nil}, Registry: []string{"other"}}},
 		{Name: "duplicate after units", History: regHistory{Specs: []synthSpec{inject(fullGrammar.Specs[0], "duplicate")}, Faults: [][]string{{"duplicate"}}}},

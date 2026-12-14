@@ -255,6 +255,12 @@ func synthetic(s synthSpec) goracle.Property[[]int, any] {
 		p.Probes = map[string]string{"saw-0": "self#saw-0"}
 		p.Predict = func(h []int) map[string]bool { return map[string]bool{"saw-0": holds(h, 0)} }
 	}
+	if s.Probe == "no prediction" {
+		p.Predict = nil
+	}
+	if s.Probe == "no binding" {
+		p.Probes = nil
+	}
 	if s.Shrink {
 		p.Shrink = shrinkCandidates
 	}

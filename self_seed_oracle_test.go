@@ -21,15 +21,14 @@
 // process logs one seed in all its random units; no other unit logs a seed;
 // rerunning with a logged seed reruns the random units' histories.
 //
-// The driver runs four child processes per history and renames a seedless
+// The driver runs five child processes per history and renames a seedless
 // process's seed by first appearance, so the trace repeats. The check
 // compares the log lines with the model and the drawn and replayed lanes'
 // histories with each other.
 //
 // Limits: goracle logs the seed in each random unit, where upstream logs it
 // once per property, in the first unit that uses it. Host randomness cannot
-// be injected in Go, so upstream's host RNG scope has no witness beyond the
-// seedless lane.
+// be replaced globally in Go. Replay verifies its observable result.
 package goracle_test
 
 import (
@@ -44,14 +43,15 @@ import (
 
 // seedObs is one unit's ORACLE_SEED log lines, record seed and histories.
 type seedObs struct {
-	Unit   string
-	Logged []string
-	Ran    [][]int
+	Unit           string
+	Logged         []string
+	Ran            [][]int
+	ReplayMismatch bool
 }
 
 // seedLanes are the child runs of one history: a seed the checker drew, a
 // rerun with the seed that run logged, a seed the caller chose, and a
-// process that draws its own seed, whose histories cannot repeat.
+// process whose logged seed must reproduce its observed histories.
 var seedLanes = []struct{ Name, Env string }{
 	{"drawn", "ORACLE_SEED=77 ORACLE_DRAWN_SEED=true"}, {"replayed", "ORACLE_SEED="}, {"chosen", "ORACLE_SEED=42"}, {"seedless", ""},
 }
@@ -69,6 +69,7 @@ func driveSeedLog(h unitsHistory, r *goracle.Recorder[[]seedObs]) error {
 			return err
 		}
 		var obs []seedObs
+		var seedless string
 		// A seedless process draws its own seed, so the driver renames each
 		// distinct seed by first appearance to keep the trace repeatable.
 		renamed := map[string]string{}
@@ -96,12 +97,36 @@ func driveSeedLog(h unitsHistory, r *goracle.Recorder[[]seedObs]) error {
 					if t.Record != nil && seed != strconv.FormatUint(t.Record.Seed, 10) {
 						o.Logged = append(o.Logged, "record seed "+rename(strconv.FormatUint(t.Record.Seed, 10)))
 					}
+					if lane.Name == "seedless" && seedless == "" {
+						seedless = seed
+					}
 					if lane.Name == "drawn" {
 						logged = cmpOr(logged, seed)
 					}
 				}
 			}
 			obs = append(obs, o)
+		}
+		if lane.Name == "seedless" {
+			if seedless == "" {
+				return fmt.Errorf("seedless run printed no seed")
+			}
+			repeat, err := runChild(childSuite{Specs: []synthSpec{h.Spec}, Env: map[string]string{"ORACLE_SEED": seedless}})
+			if err != nil {
+				return err
+			}
+			replayed := map[string][][]int{}
+			for _, test := range repeat.units(h.Spec.ID) {
+				if test.Record != nil && test.Status == "PASS" && test.Record.Kind == "" {
+					replayed[test.Record.Unit] = test.Ran
+				}
+			}
+			for i, test := range run.units(h.Spec.ID) {
+				unit := obs[i].Unit
+				if strings.HasPrefix(unit, "random seed: ") {
+					obs[i].ReplayMismatch = test.Status != "PASS" || test.Record == nil || len(test.Ran) == 0 || !slices.EqualFunc(test.Ran, replayed[unit], slices.Equal)
+				}
+			}
 		}
 		r.Observe(lane.Name, obs)
 	}
@@ -134,7 +159,7 @@ func checkSeedLog(_ unitsHistory, got, want goracle.Trace[[]seedObs]) *goracle.V
 		var units []seedObs
 		for _, u := range o.Value {
 			ran[o.Checkpoint][u.Unit] = u.Ran
-			units = append(units, seedObs{Unit: u.Unit, Logged: u.Logged})
+			units = append(units, seedObs{Unit: u.Unit, Logged: u.Logged, ReplayMismatch: u.ReplayMismatch})
 		}
 		norm = append(norm, goracle.Observation[[]seedObs]{Checkpoint: o.Checkpoint, Value: units})
 	}
@@ -155,7 +180,7 @@ var seedLog = goracle.Property[unitsHistory, []seedObs]{
 	Law: goracle.Law{Name: "seed-log",
 		Statement: "Every random unit logs ORACLE_SEED once with the seed its record names, a chosen or checker-drawn seed is the logged one, a seedless process logs one seed, no other unit logs a seed, and rerunning with a logged seed reruns the random units' histories.",
 		Authority: "docs/reference.md (ORACLE_SEED: integer seed for the fresh campaign); docs/lint.md (Property.Run adds a fresh seed of its own and logs it); upstream law seed-log",
-		Limits:    "goracle logs the seed in each random unit, where upstream logs once per property. Host randomness is not injectable, so upstream host RNG scope has no witness."},
+		Limits:    "goracle logs the seed in each random unit, where upstream logs once per property. The global JavaScript RNG wrapper has no Go equivalent. Check all random histories against a replay of the logged host seed."},
 	Owns: []string{"run.go#Property.Run", "units.go#Property.units"},
 	Cases: []goracle.Case[unitsHistory]{
 		{Name: "random constructions", History: unitsHistory{synthSpec{ID: "s", Generated: true, Alphabet: []int{0, 1, 2}, Runs: 2, Seeds: []uint64{1}, Bases: 1, Drawn: 1,
@@ -163,11 +188,21 @@ var seedLog = goracle.Property[unitsHistory, []seedObs]{
 	},
 	Generate: genUnits, Runs: 6, Seeds: []uint64{1},
 	Model: expectSeedLog, Driver: driveSeedLog, Check: checkSeedLog,
-	Calibrations: []goracle.Calibration[unitsHistory, []seedObs]{{Name: "fixed unit logs", Case: "random constructions", Law: "seed-log",
-		Corrupt: func(tr goracle.Trace[[]seedObs]) goracle.Trace[[]seedObs] {
-			tr[3].Value[0].Logged = []string{"1"}
+	Calibrations: []goracle.Calibration[unitsHistory, []seedObs]{
+		{Name: "seedless replay diverges", Case: "random constructions", Law: "seed-log", Corrupt: func(tr goracle.Trace[[]seedObs]) goracle.Trace[[]seedObs] {
+			for i, u := range tr[3].Value {
+				if strings.HasPrefix(u.Unit, "random seed: ") {
+					tr[3].Value[i].ReplayMismatch = true
+					break
+				}
+			}
 			return tr
-		}}},
+		}},
+		{Name: "fixed unit logs", Case: "random constructions", Law: "seed-log",
+			Corrupt: func(tr goracle.Trace[[]seedObs]) goracle.Trace[[]seedObs] {
+				tr[3].Value[0].Logged = []string{"1"}
+				return tr
+			}}},
 }
 
 func TestSelfSeedLog(t *testing.T) { t.Parallel(); seedLog.Run(t) }
