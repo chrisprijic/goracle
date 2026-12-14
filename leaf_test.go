@@ -87,6 +87,18 @@ var leafRoutes = []struct {
 			"calibration: determinism: fixed history: zero", "calibration: determinism: constructed history: one",
 			"calibration: determinism: generated 0", "calibration: determinism: generated 1", "calibration: determinism: generated 2")
 	}},
+	{name: "resolved", run: func(t *testing.T, l leaves) []string {
+		p := l.property("resolved")
+		p.Cases, p.Model, p.Driver = zeroCase, nil, nil
+		p.Resolve = func(n int) Plan[int] {
+			return Plan[int]{
+				Driver: func(r *Recorder[int]) error { return l.drive(n, r) },
+				Model:  func(Trace[int]) Trace[int] { return Trace[int]{{"value", n}} },
+			}
+		}
+		p.Run(t)
+		return under(p.ID, "case: zero", "calibration: determinism")
+	}},
 	{name: "discovery", run: func(t *testing.T, l leaves) []string {
 		p := l.property("discovery")
 		p.Histories = Histories[int]{Fixed: zeroCase, Arbitrary: pbt.Just(1), Runs: 2, FixedSeeds: []uint64{42}}
