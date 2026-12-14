@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -99,12 +102,15 @@ func (q request) run() error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	dir, err := os.MkdirTemp("", "oracle-replay-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	cmd := exec.Command("go", "test", "-v", "-count=1", "-run", q.pattern, ".")
+	cmd := exec.CommandContext(ctx, "go", "test", "-v", "-count=1", "-run", q.pattern, ".")
+	supervise(cmd)
 	cmd.Dir = q.pkg
 	cmd.Env = append(os.Environ(), evidence.Dir+"="+dir, evidence.Replay+"="+q.token, "ORACLE_MANIFEST=", "ORACLE_TARGET_FILE="+w.File, "ORACLE_RUNNING_PREFIX="+q.prefix)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

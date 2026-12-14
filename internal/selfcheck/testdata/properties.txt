@@ -17,6 +17,7 @@ TestProbeFormCensus/lint.probe-form.census
 TestProcessConfig/process-config
 TestQueueModel/queue-model
 TestRegistrationOnly/lint.registration-only
+TestReplayCleanup/replay-cleanup
 TestReplayObservation/lint.replay-observation
 TestReplayVariables/lint.replay-variables
 TestReportLifecycle/report-lifecycle
