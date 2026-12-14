@@ -11,9 +11,14 @@ import (
 )
 
 // TestMain doubles as a fake `claude` for the judge, so no test calls a model.
+// TestMain doubles as a fake claude, and as the runner itself for tests
+// that need a process of their own.
 func TestMain(m *testing.M) {
 	if os.Getenv("BUGSEARCH_FAKE_CLAUDE") != "" {
 		os.Exit(fakeClaude(os.Args[1:]))
+	}
+	if os.Getenv("BUGSEARCH_MAIN") != "" {
+		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 	}
 	os.Exit(m.Run())
 }

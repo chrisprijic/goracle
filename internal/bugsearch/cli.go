@@ -3,17 +3,20 @@
 package bugsearch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -174,8 +177,37 @@ func filesIn(root string) ([]string, error) {
 	return out, err
 }
 
+// interrupted is the cause of a run a signal stopped: the exit code a shell
+// gives for that signal.
+type interrupted struct{ code int }
+
+func (i interrupted) Error() string { return fmt.Sprintf("interrupted (exit %d)", i.code) }
+
+// onSignal ends ctx at the first SIGINT or SIGTERM, with an interrupted
+// cause. A second signal is not caught, so it ends the runner at once.
+func onSignal(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case sig := <-ch:
+			signal.Stop(ch)
+			if sig == os.Interrupt {
+				cancel(interrupted{130})
+			} else {
+				cancel(interrupted{143})
+			}
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { signal.Stop(ch); cancel(nil) }
+}
+
 // Main runs one command line and returns its exit code: 0, 1 when a command
-// fails or verify finds a failing bug, 2 for no or an unknown command.
+// fails or verify finds a failing bug, 2 for no or an unknown command, and
+// 130 or 143 when SIGINT or SIGTERM stopped it. A stop kills every command it
+// runs and removes its locks and scratch folders first.
 func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 	say := func(s string) { fmt.Fprintln(stdout, s) }
 	log := func(s string) { fmt.Fprintln(stderr, s) }
@@ -190,7 +222,12 @@ func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 		log(fmt.Sprintf("unknown command %q\n\n%s", argv[0], Help))
 		return 2
 	}
-	code, err := run(argv[0], argv[1:], stdout, say, log, env)
+	ctx, stop := onSignal(context.Background())
+	defer stop()
+	code, err := run(ctx, argv[0], argv[1:], stdout, say, log, env)
+	if sig, ok := errors.AsType[interrupted](context.Cause(ctx)); ok {
+		return sig.code
+	}
 	if err != nil {
 		log("bug-search: " + err.Error())
 		return 1
@@ -198,7 +235,7 @@ func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 	return code
 }
 
-func run(cmd string, args []string, stdout io.Writer, say, log func(string), env Env) (int, error) {
+func run(ctx context.Context, cmd string, args []string, stdout io.Writer, say, log func(string), env Env) (int, error) {
 	p, err := parseArgs(cmd, args)
 	if err != nil {
 		return 1, err
@@ -238,7 +275,7 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 	switch cmd {
 	case "snapshot":
 		for _, r := range repos {
-			status, err := Snapshot(r, SnapshotOptions{Cache: cache, Force: p.set["force"], Env: env, Log: log})
+			status, err := Snapshot(ctx, r, SnapshotOptions{Cache: cache, Force: p.set["force"], Env: env, Log: log})
 			if err != nil {
 				return 1, err
 			}
@@ -246,12 +283,12 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 		}
 		return 0, nil
 	case "verify":
-		return verifyCommand(repos, cache, trees, say, log, env)
+		return verifyCommand(ctx, repos, cache, trees, say, log, env)
 	}
-	return prefixCommand(p, repos, cache, trees, say, log, env)
+	return prefixCommand(ctx, p, repos, cache, trees, say, log, env)
 }
 
-func verifyCommand(repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
+func verifyCommand(ctx context.Context, repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
 	knobs, err := KnobsFromEnv(env)
 	if err != nil {
 		return 1, err
@@ -265,7 +302,7 @@ func verifyCommand(repos []*Repo, cache string, trees *TreeCache, say, log func(
 		if len(repos) > 1 {
 			say("# " + r.Name)
 		}
-		rep, err := Verify(r, VerifyOptions{Trees: trees, RunRepro: runner, Parallel: knobs.ReproProcs, Warn: log})
+		rep, err := Verify(ctx, r, VerifyOptions{Trees: trees, RunRepro: runner, Parallel: knobs.ReproProcs, Warn: log})
 		if err != nil {
 			return 1, err
 		}
@@ -281,7 +318,7 @@ func verifyCommand(repos []*Repo, cache string, trees *TreeCache, say, log func(
 }
 
 // prefixCommand refuses every bad input before any tree, oracle run or judge call.
-func prefixCommand(p parsedArgs, repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
+func prefixCommand(ctx context.Context, p parsedArgs, repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
 	oracle, hasOracle := p.values["oracle"]
 	if len(repos) != 1 || !hasOracle || oracle == "" {
 		return 1, errors.New("prefix takes one repo name and --oracle DIR")
@@ -329,7 +366,7 @@ func prefixCommand(p parsedArgs, repos []*Repo, cache string, trees *TreeCache, 
 		}
 		return 1, errors.New(msg)
 	}
-	res, err := Prefix(PrefixOptions{
+	res, err := Prefix(ctx, PrefixOptions{
 		Repo: repo, OracleRoot: root, OracleFiles: oracleFiles, StagedFiles: staged, Trees: trees,
 		Judge: judge, JudgeOptions: JudgeOptions{BatchSize: JudgeBatch, Parallel: knobs.JudgeParallel, Attempts: JudgeAttempts},
 		Placebo: p.set["placebo"], Seed: seed, TestLimit: time.Duration(limit * float64(time.Second)),

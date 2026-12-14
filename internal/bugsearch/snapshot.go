@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -38,9 +39,28 @@ func randomHex(n int) string {
 // other text is a dead run's, since pids come back.
 var lockMark = fmt.Sprintf("%d %s", os.Getpid(), randomHex(8))
 
+// lockHolder reads a lock: the pid of its holder and whether the lock is
+// still held. A lock still being written is held. One that names no pid is
+// a dead run's.
+func lockHolder(text string) (pid int, held bool) {
+	field, _, _ := strings.Cut(text, " ")
+	if field == "" {
+		return 0, true
+	}
+	pid, err := strconv.Atoi(field)
+	switch {
+	case err != nil:
+		return 0, false
+	case pid == os.Getpid():
+		return pid, text == lockMark
+	}
+	return pid, alive(pid)
+}
+
 // lockRepo takes <cache>/locks/<name>.snapshot.lock, waiting while a live run
-// holds it (saying so once) and taking over a lock whose holder is gone.
-func lockRepo(cache, name string, log func(string)) (func(), error) {
+// holds it (saying so once) and taking over a lock whose holder is gone. The
+// wait ends with ctx, with its cause.
+func lockRepo(ctx context.Context, cache, name string, log func(string)) (func(), error) {
 	lock := filepath.Join(cache, "locks", name+".snapshot.lock")
 	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
 		return nil, err
@@ -58,21 +78,19 @@ func lockRepo(cache, name string, log func(string)) (func(), error) {
 		if !os.IsExist(err) {
 			return nil, fmt.Errorf("%s: cannot take the snapshot lock %s: %w", name, lock, err)
 		}
-		// A lock still being written reads as pid 0, this process's own group: held.
 		data, _ := os.ReadFile(lock)
-		text := string(data)
-		holder, _ := strconv.Atoi(strings.SplitN(text, " ", 2)[0])
-		gone := !alive(holder)
-		if holder == os.Getpid() {
-			gone = text != lockMark
-		}
-		if gone {
+		holder, held := lockHolder(string(data))
+		if !held {
 			_ = os.Remove(lock)
 		} else if !told {
 			log(fmt.Sprintf("%s: waiting for another snapshot run (pid %d) to end", name, holder))
 			told = true
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 
@@ -87,16 +105,16 @@ type SnapshotOptions struct {
 
 // Snapshot clones the manifest URL, archives the cutoff into snap/, runs the
 // setup, seals it and writes snap.done.json. A refused run changes nothing.
-func Snapshot(repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
-	release, err := lockRepo(o.Cache, repo.Name, o.Log)
+func Snapshot(ctx context.Context, repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
+	release, err := lockRepo(ctx, o.Cache, repo.Name, o.Log)
 	if err != nil {
 		return "", err
 	}
 	defer release()
-	return snapshotLocked(repo, o)
+	return snapshotLocked(ctx, repo, o)
 }
 
-func snapshotLocked(repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
+func snapshotLocked(ctx context.Context, repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
 	done, err := readSnapDone(repo)
 	if err != nil {
 		return "", err
@@ -109,7 +127,7 @@ func snapshotLocked(repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
 		}
 		return "", fmt.Errorf("%s: %s exists but %s; rerun with --force to rebuild it", repo.Name, repo.Snap, why)
 	}
-	if err := ensureClone(repo); err != nil {
+	if err := ensureClone(ctx, repo); err != nil {
 		return "", err
 	}
 	if exists(repo.Snap) {
@@ -127,7 +145,7 @@ func snapshotLocked(repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
 	if err := os.Mkdir(tmp, 0o755); err != nil {
 		return "", err
 	}
-	if err := archiveInto(repo.Full, repo.Cutoff, tmp); err != nil {
+	if err := archiveInto(ctx, repo.Full, repo.Cutoff, tmp); err != nil {
 		_ = removeTree(tmp)
 		return "", err
 	}
@@ -139,7 +157,7 @@ func snapshotLocked(repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := runSetup(repo.Setup, repo.Snap, repo.Name+": setup command", "", timeout, nil, o.Log); err != nil {
+	if err := runSetup(ctx, repo.Setup, repo.Snap, repo.Name+": setup command", "", timeout, nil, o.Log); err != nil {
 		return "", err
 	}
 	if !isDir(repo.Snap) {
@@ -167,8 +185,12 @@ func snapshotLocked(repo *Repo, o SnapshotOptions) (SnapshotStatus, error) {
 
 // ensureClone makes the full clone (a new one when the URL changed), fetches
 // a missing cutoff or live base by sha, and builds or clears the live chain.
-func ensureClone(repo *Repo) error {
-	if strings.TrimSpace(git(repo.Full, "config", "--get", "remote.origin.url").Stdout) != repo.URL {
+func ensureClone(ctx context.Context, repo *Repo) error {
+	origin, err := git(ctx, repo.Full, "config", "--get", "remote.origin.url")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(origin.Stdout) != repo.URL {
 		if err := removeTree(repo.Full); err != nil {
 			return err
 		}
@@ -176,33 +198,37 @@ func ensureClone(repo *Repo) error {
 			return err
 		}
 		tmp := tmpName(repo.Full)
-		r := runCapture("git", []string{"clone", "--no-checkout", "--quiet", repo.URL, tmp}, RunOptions{})
-		if r.Code != 0 {
-			return fmt.Errorf("%s: git clone failed: %s", repo.Name, strings.TrimSpace(r.Stderr))
+		if _, err := output(ctx, repo.Name+": git clone", "git", []string{"clone", "--no-checkout", "--quiet", repo.URL, tmp}, RunOptions{}); err != nil {
+			return err
 		}
 		if err := os.Rename(tmp, repo.Full); err != nil {
 			return err
 		}
 	}
+	has := func(sha SHA) (bool, error) {
+		r, err := git(ctx, repo.Full, "cat-file", "-e", string(sha)+"^{commit}")
+		return err == nil && r.Code == 0, err
+	}
 	need := func(sha SHA, what string) error {
-		has := func() bool { return git(repo.Full, "cat-file", "-e", string(sha)+"^{commit}").Code == 0 }
-		if has() {
-			return nil
+		if ok, err := has(sha); ok || err != nil {
+			return err
 		}
-		git(repo.Full, "fetch", "--quiet", "origin", string(sha))
-		if !has() {
-			return fmt.Errorf("%s: %s %s is not in %s", repo.Name, what, sha, repo.URL)
+		if _, err := git(ctx, repo.Full, "fetch", "--quiet", "origin", string(sha)); err != nil {
+			return err
 		}
-		return nil
+		if ok, err := has(sha); ok || err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: %s %s is not in %s", repo.Name, what, sha, repo.URL)
 	}
 	if err := need(repo.Cutoff, "cutoff"); err != nil {
 		return err
 	}
 	if repo.LiveFixes == nil {
-		return clearLive(repo.Full)
+		return clearLive(ctx, repo.Full)
 	}
 	if err := need(repo.LiveFixes.Base, "live base"); err != nil {
 		return err
 	}
-	return buildLive(repo.Full, repo.LiveFixes)
+	return buildLive(ctx, repo.Full, repo.LiveFixes)
 }

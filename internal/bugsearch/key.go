@@ -2,6 +2,7 @@ package bugsearch
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"regexp"
@@ -130,19 +131,22 @@ func fixShas(b Bug, order []SHA) []SHA {
 // keyCommits are the clone's commits for a key: HEAD's history and the live
 // chain; when some line names none of them, origin's branches after one
 // fetch. A failed fetch leaves the local history, with a warning.
-func keyCommits(full string, key Key, warn func(string)) ([]SHA, error) {
-	local, err := revList(full, false)
+func keyCommits(ctx context.Context, full string, key Key, warn func(string)) ([]SHA, error) {
+	local, err := revList(ctx, full, false)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.ContainsFunc(key.Bugs, func(b Bug) bool { return len(fixShas(b, local)) == 0 }) {
 		return local, nil
 	}
-	if err := fetchOrigin(full); err != nil {
+	if _, err := output(ctx, "git fetch in "+full, "git", []string{"-C", full, "fetch", "--quiet", "origin"}, RunOptions{}); err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
 		warn("warning: the key names a fix the clone lacks, and fetching origin failed, so only the local history is read: " + err.Error())
 		return local, nil
 	}
-	return revList(full, true)
+	return revList(ctx, full, true)
 }
 
 // KeyPair is one fix: its sha, the tree of its parent and its own tree.
@@ -170,7 +174,7 @@ type KeyClasses struct {
 	Lines    map[BugID]string
 }
 
-func keyClasses(repo *Repo, order []SHA, trees TreeSource, bugs []Bug, lines map[BugID]string) (KeyClasses, error) {
+func keyClasses(ctx context.Context, repo *Repo, order []SHA, trees TreeSource, bugs []Bug, lines map[BugID]string) (KeyClasses, error) {
 	kc := KeyClasses{Lines: lines}
 	for _, b := range bugs {
 		shas := fixShas(b, order)
@@ -180,14 +184,14 @@ func keyClasses(repo *Repo, order []SHA, trees TreeSource, bugs []Bug, lines map
 		}
 		var pairs []KeyPair
 		for _, sha := range shas {
-			before, ok, err := trees.Tree(repo, string(sha)+"^")
+			before, ok, err := trees.Tree(ctx, repo, string(sha)+"^")
 			if err != nil {
 				return kc, err
 			}
 			if !ok {
 				continue
 			}
-			after, _, err := trees.Tree(repo, string(sha))
+			after, _, err := trees.Tree(ctx, repo, string(sha))
 			if err != nil {
 				return kc, err
 			}

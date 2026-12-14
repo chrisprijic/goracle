@@ -205,7 +205,7 @@ func TestTwice(t *testing.T) {
 	}
 	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
 		Framework: fw, TestLimit: time.Minute, ScratchDir: t.TempDir()}
-	recs, err := o.Run([]OracleJob{{ID: "x", Tree: tree}})
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
 	if err != nil {
 		t.Fatal(err)
 	}

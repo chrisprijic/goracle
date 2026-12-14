@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -82,15 +83,18 @@ func mtime(path string) *time.Time {
 	return &t
 }
 
-func runSetupCommand(command, dir string, timeoutSec float64, env []string) SetupResult {
+func runSetupCommand(ctx context.Context, command, dir string, timeoutSec float64, env []string) (SetupResult, error) {
 	marker := filepath.Join(dir, "node_modules", ".modules.yaml")
 	before, start := mtime(marker), time.Now()
-	r := runCapture("sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: seconds(timeoutSec)})
+	r, err := runCapture(ctx, "sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: seconds(timeoutSec)})
+	if err != nil {
+		return SetupResult{}, err
+	}
 	if r.TimedOut && isPnpmInstall(command) && markerWritten(before, mtime(marker), start) {
-		return SetupResult{PnpmHang: true}
+		return SetupResult{PnpmHang: true}, nil
 	}
 	out := []rune(r.Stdout + r.Stderr)
-	return SetupResult{Code: r.Code, Output: string(out[max(0, len(out)-4000):]), TimedOut: r.TimedOut}
+	return SetupResult{Code: r.Code, Output: string(out[max(0, len(out)-4000):]), TimedOut: r.TimedOut}, nil
 }
 
 func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
@@ -107,9 +111,12 @@ func setupFailure(where, command string, r SetupResult, timeoutSec float64, at s
 }
 
 // runSetup runs commands in order in dir, stopping at the first failure.
-func runSetup(commands []string, dir, where, at string, timeoutSec float64, env []string, log func(string)) error {
+func runSetup(ctx context.Context, commands []string, dir, where, at string, timeoutSec float64, env []string, log func(string)) error {
 	for _, cmd := range commands {
-		r := runSetupCommand(cmd, dir, timeoutSec, env)
+		r, err := runSetupCommand(ctx, cmd, dir, timeoutSec, env)
+		if err != nil {
+			return err
+		}
 		if r.PnpmHang {
 			log(pnpmHangWarning(where+at, cmd, timeoutSec))
 		} else if r.failed() {

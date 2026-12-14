@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,9 +24,9 @@ import (
 // TreeSource resolves revisions to tree folders.
 type TreeSource interface {
 	// Tree is the folder of rev's tree; ok is false when rev names no commit.
-	Tree(repo *Repo, rev string) (dir string, ok bool, err error)
+	Tree(ctx context.Context, repo *Repo, rev string) (dir string, ok bool, err error)
 	// Has reports whether rev names a commit, without building its tree.
-	Has(repo *Repo, rev string) bool
+	Has(ctx context.Context, repo *Repo, rev string) (bool, error)
 }
 
 // treeTries bounds the tries a request makes while its snapshot keeps being rebuilt.
@@ -60,22 +61,25 @@ func treeRepoDir(root string, repo *Repo, seal string) string {
 }
 
 // Has reports whether rev names a commit of the clone.
-func (c *TreeCache) Has(repo *Repo, rev string) bool { return revParse(repo.Full, rev) != "" }
+func (c *TreeCache) Has(ctx context.Context, repo *Repo, rev string) (bool, error) {
+	sha, err := revParse(ctx, repo.Full, rev)
+	return sha != "", err
+}
 
 // Tree serves rev's tree for the snapshot as it is now, building it when needed.
-func (c *TreeCache) Tree(repo *Repo, rev string) (string, bool, error) {
+func (c *TreeCache) Tree(ctx context.Context, repo *Repo, rev string) (string, bool, error) {
 	for range treeTries {
 		seal, err := finishedSeal(repo)
 		if err != nil {
 			return "", false, err
 		}
-		sha := revParse(repo.Full, rev)
-		if sha == "" {
-			return "", false, nil
+		sha, err := revParse(ctx, repo.Full, rev)
+		if sha == "" || err != nil {
+			return "", false, err
 		}
 		dir := filepath.Join(treeRepoDir(c.Root, repo, seal), string(sha))
 		if !isDir(dir) {
-			if err := c.build(repo, sha, dir, seal); err != nil {
+			if err := c.build(ctx, repo, sha, dir, seal); err != nil {
 				// A build that failed while its snapshot was rebuilt starts over.
 				if d, _ := readSnapDone(repo); d != nil && d.Seal == seal {
 					return "", false, err
@@ -90,7 +94,7 @@ func (c *TreeCache) Tree(repo *Repo, rev string) (string, bool, error) {
 	return "", false, fmt.Errorf("%s: the snapshot was rebuilt during each of %d tries to build its tree of %s; ask again when no snapshot run of it is going", repo.Name, treeTries, rev)
 }
 
-func (c *TreeCache) build(repo *Repo, sha SHA, dir, seal string) (err error) {
+func (c *TreeCache) build(ctx context.Context, repo *Repo, sha SHA, dir, seal string) (err error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
@@ -103,7 +107,7 @@ func (c *TreeCache) build(repo *Repo, sha SHA, dir, seal string) (err error) {
 			_ = removeTree(home)
 		}
 	}()
-	if err := archiveInto(repo.Full, sha, home); err != nil {
+	if err := archiveInto(ctx, repo.Full, sha, home); err != nil {
 		return err
 	}
 	deps, err := snapshotDeps(repo.Snap, seal)
@@ -119,7 +123,7 @@ func (c *TreeCache) build(repo *Repo, sha SHA, dir, seal string) (err error) {
 			return err
 		}
 		env := environ(nil, "SNAP="+repo.Snap, "TREE="+home)
-		if err := runSetup(repo.TreeSetup, home, repo.Name+": tree setup", " in "+string(sha), timeout, env, c.Log); err != nil {
+		if err := runSetup(ctx, repo.TreeSetup, home, repo.Name+": tree setup", " in "+string(sha), timeout, env, c.Log); err != nil {
 			return err
 		}
 	}

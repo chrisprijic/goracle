@@ -21,7 +21,10 @@ func TestPnpmTimeoutNeedsFreshMarker(t *testing.T) {
 		if err := os.WriteFile(tool, []byte(body), 0700); err != nil {
 			t.Fatal(err)
 		}
-		result := runSetupCommand("pnpm install", dir, 0.3, append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH")))
+		result, err := runSetupCommand(t.Context(), "pnpm install", dir, 0.3, append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH")))
+		if err != nil {
+			t.Fatal(err)
+		}
 		if result.PnpmHang != fresh || result.failed() == fresh {
 			t.Fatalf("fresh=%v: %+v", fresh, result)
 		}

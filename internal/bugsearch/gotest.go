@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -119,8 +120,9 @@ func oraclePackages(files []string) []string {
 	return pkgs
 }
 
-// Run runs every job, at most one per CPU at once, and returns their records by id.
-func (o OracleRun) Run(jobs []OracleJob) (map[string]RunRecord, error) {
+// Run runs every job, at most one per CPU at once, and returns their records
+// by id. It stops when ctx ends, with ctx's cause.
+func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRecord, error) {
 	if err := os.MkdirAll(o.ScratchDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -137,8 +139,8 @@ func (o OracleRun) Run(jobs []OracleJob) (map[string]RunRecord, error) {
 	for i := range at {
 		at[i] = i
 	}
-	records, err := mapPool(at, runtime.NumCPU(), func(i int) (RunRecord, error) {
-		return o.runJob(jobs[i], filepath.Join(batch, strconv.Itoa(i)))
+	records, err := mapPool(ctx, at, runtime.NumCPU(), func(ctx context.Context, i int) (RunRecord, error) {
+		return o.runJob(ctx, jobs[i], filepath.Join(batch, strconv.Itoa(i)))
 	})
 	if err != nil {
 		return nil, err
@@ -150,7 +152,7 @@ func (o OracleRun) Run(jobs []OracleJob) (map[string]RunRecord, error) {
 	return out, nil
 }
 
-func (o OracleRun) runJob(job OracleJob, dir string) (RunRecord, error) {
+func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir string) (RunRecord, error) {
 	mod := filepath.Join(dir, "mod")
 	dirs, links, copies := layoutPlan(o.StagedFiles, func(d string) []string {
 		entries, _ := os.ReadDir(filepath.Join(job.Tree, d))
@@ -193,7 +195,10 @@ func (o OracleRun) runJob(job OracleJob, dir string) (RunRecord, error) {
 		if err := os.MkdirAll(ev, 0o755); err != nil {
 			return rec, err
 		}
-		p := o.runPackage(job, mod, pkg, work, ev)
+		p, err := o.runPackage(ctx, job, mod, pkg, work, ev)
+		if err != nil {
+			return rec, err
+		}
 		rec.TimedOut = rec.TimedOut || p.TimedOut
 		rec.Reported = rec.Reported && p.Reported
 		rec.LoadErrors = append(rec.LoadErrors, p.LoadErrors...)
@@ -304,7 +309,7 @@ func oracleEnv(set ...string) []string {
 	return environ(func(name string) bool { return strings.HasPrefix(name, "GORACLE_") }, set...)
 }
 
-func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRecord {
+func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work, evDir string) (RunRecord, error) {
 	args := []string{"test", "-json", "-count=1", "-timeout=0"}
 	if job.Test != "" {
 		args = append(args, "-run", job.Test)
@@ -317,7 +322,7 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 	clock := &testClock{active: map[string]time.Time{}}
 	var events []testEvent
 	var mu sync.Mutex
-	r := runCapture("go", append(args, pkg), RunOptions{
+	r, err := runCapture(ctx, "go", append(args, pkg), RunOptions{
 		Dir: mod, Env: env, Idle: o.TestLimit + StallMargin,
 		Progress: func(line string) bool {
 			var e testEvent
@@ -332,6 +337,9 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 		},
 		Watch: func(now time.Time) bool { return clock.over(now, o.TestLimit) },
 	})
+	if err != nil {
+		return RunRecord{}, err
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	ev, err := evidence.Read(evDir)
@@ -339,7 +347,7 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 	if err != nil {
 		rec.Unhandled = append(rec.Unhandled, fmt.Sprintf("%s: unreadable evidence: %v", pkg, err))
 	}
-	return rec
+	return rec, nil
 }
 
 var buildFailed = regexp.MustCompile(`\[(build|setup) failed\]`)

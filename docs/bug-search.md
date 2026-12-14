@@ -122,9 +122,9 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 
 ## Snapshots and sealing
 
-`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. A lock whose pid is dead is taken over.
+`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. A lock whose pid is dead, or that names no pid, is taken over.
 
-The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
+The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
 
 After setup, the run hashes every file except those in `node_modules` folders. It makes the tree read-only, then writes `snap.done.json`. A snapshot without the marker is unfinished. A snapshot made from another url, cutoff or setup is refused unless you pass `--force`. A refused run changes nothing.
 
@@ -213,7 +213,7 @@ The cache stores each batch as `judge-in-<id>.json` and `judge-out-<id>.json`. E
 
 Numeric variables must be positive integers written in digits.
 
-`Ctrl-C` and `SIGTERM` kill every child process group before the command exits.
+`Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, and exit 130 or 143 without a message. A second signal exits at once.
 
 ## Deliberate differences
 

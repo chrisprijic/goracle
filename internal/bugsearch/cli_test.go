@@ -3,7 +3,6 @@ package bugsearch
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -127,30 +126,27 @@ func TestPnpmInstallThatNeverExits(t *testing.T) {
 }
 
 func TestRunCaptureKillsTheWholeGroup(t *testing.T) {
+	ctx := t.Context()
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	start := time.Now()
-	r := runCapture("sh", []string{"-c", "sleep 30 & echo $! > " + pidFile + "; echo started; wait"}, RunOptions{Timeout: 300 * time.Millisecond})
-	if !r.TimedOut || r.Code != -9 || r.Stdout != "started\n" || time.Since(start) > 10*time.Second {
-		t.Fatalf("%+v after %s", r, time.Since(start))
+	r, err := runCapture(ctx, "sh", []string{"-c", "sleep 30 & echo $! > " + pidFile + "; echo started; wait"}, RunOptions{Timeout: 300 * time.Millisecond})
+	if err != nil || !r.TimedOut || r.Code != -9 || r.Stdout != "started\n" || time.Since(start) > 10*time.Second {
+		t.Fatalf("%+v %v after %s", r, err, time.Since(start))
 	}
-	pid, _ := os.ReadFile(pidFile)
-	time.Sleep(100 * time.Millisecond)
-	if err := exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run(); err == nil {
-		t.Fatal("the grandchild outlived its group")
-	}
-	r = runCapture("sh", []string{"-c", "while true; do echo noise; sleep 0.05; done"}, RunOptions{Idle: 300 * time.Millisecond, Progress: func(string) bool { return false }})
+	waitGone(t, pidFile)
+	r, _ = runCapture(ctx, "sh", []string{"-c", "while true; do echo noise; sleep 0.05; done"}, RunOptions{Idle: 300 * time.Millisecond, Progress: func(string) bool { return false }})
 	if !r.TimedOut {
 		t.Fatal("output alone kept a stalled command alive")
 	}
-	r = runCapture("sh", []string{"-c", "for i in 1 2 3 4 5 6; do echo tick; sleep 0.1; done; exit 3"}, RunOptions{Idle: 300 * time.Millisecond, Progress: func(l string) bool { return l == "tick" }})
+	r, _ = runCapture(ctx, "sh", []string{"-c", "for i in 1 2 3 4 5 6; do echo tick; sleep 0.1; done; exit 3"}, RunOptions{Idle: 300 * time.Millisecond, Progress: func(l string) bool { return l == "tick" }})
 	if r.TimedOut || r.Code != 3 {
 		t.Fatalf("progress did not keep the command alive: %+v", r)
 	}
-	if r := runCapture("/nonexistent/binary", nil, RunOptions{}); r.Code != 127 {
-		t.Fatalf("%+v", r)
+	if r, err := runCapture(ctx, "/nonexistent/binary", nil, RunOptions{}); err != nil || r.Code != 127 {
+		t.Fatalf("%+v %v", r, err)
 	}
-	if r := runCapture("sh", []string{"-c", "kill -TERM $$"}, RunOptions{}); r.Code != -15 {
-		t.Fatalf("signal code %+v", r)
+	if r, err := runCapture(ctx, "sh", []string{"-c", "kill -TERM $$"}, RunOptions{}); err != nil || r.Code != -15 {
+		t.Fatalf("signal code %+v %v", r, err)
 	}
 }
 

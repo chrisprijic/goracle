@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -79,8 +80,9 @@ func classifyExit(r RunResult) ExitStatus {
 	return ExitStatus{Code: r.Code}
 }
 
-// ReproRunner runs one repro against one tree.
-type ReproRunner func(repo *Repo, repro, root string) (ExitStatus, error)
+// ReproRunner runs one repro against one tree. Its error is ctx's cause
+// when ctx ends first.
+type ReproRunner func(ctx context.Context, repo *Repo, repro, root string) (ExitStatus, error)
 
 // reproEnv drops what a tool injected (NODE_OPTIONS, VITEST*, GORACLE_*) and
 // sets TMPDIR to a folder under the cache.
@@ -96,35 +98,39 @@ func NewReproRunner(timeout time.Duration, nodeBin, tmpDir string) (ReproRunner,
 		return nil, err
 	}
 	env := reproEnv(tmpDir)
-	return func(repo *Repo, repro, root string) (ExitStatus, error) {
-		run := RunOptions{Dir: filepath.Dir(repro), Env: env, Timeout: timeout}
+	return func(ctx context.Context, repo *Repo, repro, root string) (ExitStatus, error) {
+		name, args := nodeBin, []string{"--expose-gc", filepath.Base(repro), root}
 		if filepath.Ext(repro) == ".mjs" {
-			var args []string
 			if repo.TSX {
-				args = []string{"--import", filepath.Join(repo.Snap, "node_modules", "tsx", "dist", "esm", "index.mjs")}
+				args = append([]string{"--import", filepath.Join(repo.Snap, "node_modules", "tsx", "dist", "esm", "index.mjs")}, args...)
 			}
-			return classifyExit(runCapture(nodeBin, append(args, "--expose-gc", filepath.Base(repro), root), run)), nil
+		} else {
+			work, err := os.MkdirTemp(tmpDir, "go-repro-")
+			if err != nil {
+				return ExitStatus{}, err
+			}
+			defer os.RemoveAll(work)
+			bin, failed, err := buildGoRepro(ctx, repro, root, work, env)
+			if err != nil {
+				return ExitStatus{}, err
+			}
+			if failed != nil {
+				return *failed, nil
+			}
+			name, args = bin, []string{root}
 		}
-		bin, failed, err := buildGoRepro(repro, root, tmpDir, env)
+		r, err := runCapture(ctx, name, args, RunOptions{Dir: filepath.Dir(repro), Env: env, Timeout: timeout})
 		if err != nil {
 			return ExitStatus{}, err
 		}
-		if failed != nil {
-			return *failed, nil
-		}
-		defer os.RemoveAll(filepath.Dir(bin))
-		return classifyExit(runCapture(bin, []string{root}, run)), nil
+		return classifyExit(r), nil
 	}, nil
 }
 
-// buildGoRepro compiles a Go repro as a main package inside root's module.
-// failed is the repro's status when the build fails: a crash (an API the tree
-// lacks) or a timeout.
-func buildGoRepro(repro, root, tmpDir string, env []string) (bin string, failed *ExitStatus, err error) {
-	work, err := os.MkdirTemp(tmpDir, "go-repro-")
-	if err != nil {
-		return "", nil, err
-	}
+// buildGoRepro compiles a Go repro in work as a main package inside root's
+// module. failed is the repro's status when the build fails: a crash (an API
+// the tree lacks) or a timeout.
+func buildGoRepro(ctx context.Context, repro, root, work string, env []string) (bin string, failed *ExitStatus, err error) {
 	src, err := filepath.Abs(repro)
 	if err != nil {
 		return "", nil, err
@@ -147,10 +153,12 @@ func buildGoRepro(repro, root, tmpDir string, env []string) (bin string, failed 
 		return "", nil, err
 	}
 	bin = filepath.Join(work, "repro")
-	r := runCapture("go", []string{"build", "-overlay", filepath.Join(work, "overlay.json"), "-o", bin, "./" + pkg},
+	r, err := runCapture(ctx, "go", []string{"build", "-overlay", filepath.Join(work, "overlay.json"), "-o", bin, "./" + pkg},
 		RunOptions{Dir: root, Env: slices.Concat(env, []string{"GOWORK=off"}), Timeout: ReproBuildTimeout})
+	if err != nil {
+		return "", nil, err
+	}
 	if r.Code != 0 {
-		_ = os.RemoveAll(work)
 		status := classifyExit(r)
 		if !status.TimedOut {
 			status = ExitStatus{Code: 2}
