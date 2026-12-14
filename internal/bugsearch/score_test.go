@@ -130,7 +130,7 @@ func TestPlaceboCountsEachPairKind(t *testing.T) {
 
 func TestPlanReplaysOnlyFailuresWithAWitness(t *testing.T) {
 	a, b := fail("p", "[1]"), fail("p", "[2]")
-	b.Replay.Lacks = []string{"ORACLE_REPLAY"}
+	b.Replay.Lacks = []string{"GORACLE_REPLAY"}
 	classes := []KeyClass{{ID: "B1", Pairs: []KeyPair{{SHA: "s1", Before: "/t/before", After: "/t/after"}}}}
 	jobs := replays(classes, RealSide, map[fixRef]Exploration{{"B1", "s1"}: {Failures: []Failure{a, b}}}, "/snap", func(k KeyPair) string { return k.After })
 	if len(jobs) != 2 || jobs[0].Tree != "/snap" || jobs[1].Tree != "/t/after" || jobs[0].Failure.History != "[1]" {

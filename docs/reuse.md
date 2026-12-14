@@ -45,7 +45,7 @@ A missing file is an input, so creating `go.sum` or a declared file changes the 
 
 ## Store
 
-Each package has a state directory, `<root>/<key>`. The key is the first 24 hex digits of the SHA-256 of the package directory's real path. `<root>` is `$ORACLE_GAPS_CACHE` when set, else `oracle-gaps` under `os.UserCacheDir`.
+Each package has a state directory, `<root>/<key>`. The key is the first 24 hex digits of the SHA-256 of the package directory's real path. `<root>` is `$GORACLE_GAPS_CACHE` when set, else `oracle-gaps` under `os.UserCacheDir`.
 
 | Path in the state directory | Holds |
 | --- | --- |
@@ -68,7 +68,7 @@ One daemon serves one package, through a Unix socket. Packages never share a dae
 
 ### Start
 
-`Dispatch` reads `daemon.addr` and connects to that socket. If no daemon answers, one client takes `startup.lock` and checks `daemon.lock`. If the daemon lock is free, that client starts the executable with `ORACLE_GAPS_DAEMON=<package>` and its own environment. It holds the startup lock until it connects or gives up. Other clients retry the socket while they wait. This prevents a second process from starting late and taking over after a stop.
+`Dispatch` reads `daemon.addr` and connects to that socket. If no daemon answers, one client takes `startup.lock` and checks `daemon.lock`. If the daemon lock is free, that client starts the executable with `GORACLE_GAPS_DAEMON=<package>` and its own environment. It holds the startup lock until it connects or gives up. Other clients retry the socket while they wait. This prevents a second process from starting late and taking over after a stop.
 
 The new process runs in its own session and appends its output to `daemon.log`. `ServeIfRequested` takes an exclusive `flock` on `daemon.lock` (`LockFileEx` on Windows). The kernel releases the lock when the daemon dies. The lock holder removes a dead daemon's socket, listens, and then writes `daemon.addr`.
 

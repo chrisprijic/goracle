@@ -18,7 +18,7 @@ Each argument is a directory, a tree written `dir/...`, or a Go file. A tree wal
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-config` | `strict` | The rule set: `recommended`, `production`, or `strict`. |
-| `-env-prefix` | `ORACLE` | The prefix of the replay variables, as `goracle.Configure` sets it. |
+| `-env-prefix` | `GORACLE` | The prefix of the replay variables, as `goracle.Configure` sets it. |
 | `-json` | off | Print the reports as a JSON array of objects with `file`, `line`, `column`, `rule`, `id`, and `message`. With no reports it prints `[]`. |
 | `-rules` | off | Print the rules of the config and exit. |
 
@@ -97,7 +97,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 - `guarded` reports a property registration inside `if`, `switch`, or `select`, or after a statement that can return or exit early. A registration inside a guarded helper in another file is reported at the call.
 - `alias` reports `p.Run`, `p.Fuzz`, or `t.Skip` passed as a value, because the linter cannot follow it.
 - `singleRun` reports a property with `Generate` whose `Runs` is 0 or 1.
-- `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name ending in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS` that is not a shared variable. The shared variables are `ORACLE_SEED`, `ORACLE_PATH`, `ORACLE_PROPERTY`, `ORACLE_UNIT`, and `ORACLE_REPLAY`, with `-env-prefix` replacing `ORACLE` in all but the last.
+- `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name ending in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS` that is not a shared variable. The shared variables are `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY`, `GORACLE_UNIT`, and `GORACLE_REPLAY`, with `-env-prefix` replacing `GORACLE` in all but the last.
 - `buildConstraint` reports a `//go:build` or `// +build` line on an oracle file.
 - `testMain` reports an oracle file whose package has a `TestMain` that calls `m.Run` only under a condition, or never.
 
@@ -139,7 +139,7 @@ The name is a string literal of the form `package#state`, where the package part
 ### replayable-seed
 
 - `ambientSeed` reports an entry of `Seeds`, or the argument of `goracle.FixedSeed`, computed from a clock or ambient randomness, directly or through a helper. Use a number literal or a constant. `Property.Run` adds a fresh seed of its own and logs it.
-- `sharedWrite` reports `os.Setenv`, `os.Unsetenv`, or `Setenv` on a test value that sets a shared variable or `ORACLE_RUNS_MULTIPLIER`.
+- `sharedWrite` reports `os.Setenv`, `os.Unsetenv`, or `Setenv` on a test value that sets a shared variable or `GORACLE_RUNS_MULTIPLIER`.
 
 ## Differences from the ESLint plugin
 

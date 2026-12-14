@@ -91,10 +91,10 @@ func TestAlias(t *testing.T) {
 
 func TestVariables(t *testing.T) {
 	_ = os.Getenv("MY_SEED")
-	_, _ = os.LookupEnv("ORACLE_RUNS")
-	_ = os.Getenv("ORACLE_SEED")
-	_ = os.Getenv("ORACLE_PATH")
-	_ = os.Getenv("ORACLE_REPLAY")
+	_, _ = os.LookupEnv("GORACLE_RUNS")
+	_ = os.Getenv("GORACLE_SEED")
+	_ = os.Getenv("GORACLE_PATH")
+	_ = os.Getenv("GORACLE_REPLAY")
 	_ = os.Getenv(privateUnit)
 	_ = os.Getenv("HOME")
 	p.Run(t)

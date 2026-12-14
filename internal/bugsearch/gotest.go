@@ -299,6 +299,11 @@ func (c *testClock) over(now time.Time, limit time.Duration) bool {
 	return false
 }
 
+// oracleEnv drops the caller's own goracle settings, then applies the job's.
+func oracleEnv(set ...string) []string {
+	return environ(func(name string) bool { return strings.HasPrefix(name, "GORACLE_") }, set...)
+}
+
 func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRecord {
 	args := []string{"test", "-json", "-count=1", "-timeout=0"}
 	if job.Test != "" {
@@ -308,7 +313,7 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 	for _, k := range sortedKeys(job.Env) {
 		set = append(set, k+"="+job.Env[k])
 	}
-	env := environ(func(name string) bool { return strings.HasPrefix(name, "ORACLE_") }, set...)
+	env := oracleEnv(set...)
 	clock := &testClock{active: map[string]time.Time{}}
 	var events []testEvent
 	var mu sync.Mutex

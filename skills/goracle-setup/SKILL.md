@@ -66,7 +66,7 @@ package. An oracle file holds only properties (`goracle-design` step 1).
 If the repository's gate uses `-short` or build tags, check that the oracle
 files still run under them. Do not hide them behind a tag.
 
-**Framework.** The defaults use the `ORACLE` environment prefix and accept
+**Framework.** The defaults use the `GORACLE` environment prefix and accept
 every property ID. Call `goracle.Configure` only to change that, before any
 property runs (`go doc github.com/chrisprijic/goracle Configure`). A property's `ID`
 names one law in its package. Keep no central list of IDs: a failure prints

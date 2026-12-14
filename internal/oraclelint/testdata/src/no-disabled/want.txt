@@ -15,7 +15,7 @@ quota_oracle_test.go:81:3 guarded
 quota_oracle_test.go:86:9 alias `p.Run`
 quota_oracle_test.go:88:10 alias `t.Skip`
 quota_oracle_test.go:93:6 replayVariable `MY_SEED`
-quota_oracle_test.go:94:9 replayVariable `ORACLE_RUNS`
+quota_oracle_test.go:94:9 replayVariable `GORACLE_RUNS`
 quota_oracle_test.go:98:6 replayVariable `QUOTA_UNIT`
 tagged_oracle_test.go:1:1 buildConstraint `//go:build integration`
 # The TestMain in main_test.go never calls m.Run without a guard.

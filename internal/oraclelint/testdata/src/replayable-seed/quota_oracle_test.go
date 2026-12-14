@@ -40,9 +40,9 @@ var (
 )
 
 func TestSharedEnvironment(t *testing.T) {
-	t.Setenv("ORACLE_SEED", "1")
-	os.Setenv("ORACLE_RUNS_MULTIPLIER", "1")
-	os.Unsetenv("ORACLE_REPLAY")
+	t.Setenv("GORACLE_SEED", "1")
+	os.Setenv("GORACLE_RUNS_MULTIPLIER", "1")
+	os.Unsetenv("GORACLE_REPLAY")
 	t.Setenv("OTHER", "1")
 	helped.Run(t)
 }

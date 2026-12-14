@@ -88,7 +88,7 @@ func TestEnvPrefix(t *testing.T) {
 	dir := filepath.Join(src, "replayable-seed")
 	_, base, _ := invoke(dir)
 	_, renamed, _ := invoke("-env-prefix", "QUOTA", dir)
-	if !strings.Contains(base, "sets ORACLE_SEED") || strings.Contains(renamed, "sets ORACLE_SEED") {
-		t.Errorf("-env-prefix QUOTA should stop the ORACLE_SEED report\nbase:\n%s\nrenamed:\n%s", base, renamed)
+	if !strings.Contains(base, "sets GORACLE_SEED") || strings.Contains(renamed, "sets GORACLE_SEED") {
+		t.Errorf("-env-prefix QUOTA should stop the GORACLE_SEED report\nbase:\n%s\nrenamed:\n%s", base, renamed)
 	}
 }

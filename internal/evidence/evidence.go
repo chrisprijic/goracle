@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	CampaignSeed = "ORACLE_SEED"
-	Multiplier   = "ORACLE_RUNS_MULTIPLIER"
-	Dir          = "ORACLE_EVIDENCE_DIR"
-	Replay       = "ORACLE_REPLAY"
+	CampaignSeed = "GORACLE_SEED"
+	Multiplier   = "GORACLE_RUNS_MULTIPLIER"
+	Dir          = "GORACLE_EVIDENCE_DIR"
+	Replay       = "GORACLE_REPLAY"
 )
 
 type Record struct {

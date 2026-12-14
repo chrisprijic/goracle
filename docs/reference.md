@@ -55,13 +55,13 @@ Run tests with `-count=1` to avoid Go's test result cache. `Configure` sets an e
 
 | Default variable | Meaning |
 | --- | --- |
-| `ORACLE_SEED` | Integer seed for the fresh campaign. A seed alone runs every test. |
-| `ORACLE_RUNS_MULTIPLIER` | Positive multiplier on generated draws. |
-| `ORACLE_PROPERTY`, `ORACLE_PATH` | Property and zero-based draw or case index. Requires a seed. Successive colon-separated numbers replay accepted shrink steps. |
-| `ORACLE_UNIT` | Generated path replays take a random unit such as `random seed: exhaust`, or a declared fixed unit with a matching seed. Omit for enumerated histories. |
-| `ORACLE_CALIBRATION` | Select a named calibration during a path replay. |
-| `ORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
-| `ORACLE_MANIFEST` | Append declarations as JSON lines without starting any drivers. |
+| `GORACLE_SEED` | Integer seed for the fresh campaign. A seed alone runs every test. |
+| `GORACLE_RUNS_MULTIPLIER` | Positive multiplier on generated draws. |
+| `GORACLE_PROPERTY`, `GORACLE_PATH` | Property and zero-based draw or case index. Requires a seed. Successive colon-separated numbers replay accepted shrink steps. |
+| `GORACLE_UNIT` | Generated path replays take a random unit such as `random seed: exhaust`, or a declared fixed unit with a matching seed. Omit for enumerated histories. |
+| `GORACLE_CALIBRATION` | Select a named calibration during a path replay. |
+| `GORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
+| `GORACLE_MANIFEST` | Append declarations as JSON lines without starting any drivers. |
 
 A generated failure triggers up to 512 shrink attempts. The runner deletes or lowers bytes, keeping the same failure fingerprint. Supply `Shrink` to give smaller histories directly and `Accepts` to declare a domain. Shrinking stops accepting changes at half the unit's `Timeout` (default two minutes). The runner checks elapsed time between draws and after callbacks. Use the Go test timeout to interrupt a blocked callback.
 
