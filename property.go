@@ -329,6 +329,9 @@ func (p Property[H, V]) judge(h H, enters []string, corrupt func(Trace[V]) Trace
 			o.States[s] = true
 		}
 	}
+	for state := range p.Probes {
+		delete(o.States, state)
+	}
 	if driverErr != nil {
 		want = want[:min(len(want), len(o.Trace))]
 	}

@@ -340,14 +340,23 @@ func agreementSpec(mode string, items ...[]int) synthSpec {
 	return s
 }
 
+func claimedProbe(mode string) synthSpec {
+	s := agreementSpec(mode, []int{0}, []int{1}, []int{0, 3})
+	s.Reaches = []int{0}
+	return s
+}
+
 var agreement = goracle.Property[synthSpec, agreeObs]{
 	ID: "self.agreement",
 	Law: goracle.Law{Name: "agreement",
 		Statement: "A probe-bound state that disagrees with its prediction fails as law reach agreement at states, after a driver error and a violation, naming a probe never reached; only an agreed entry counts as reach; each forced control passes on the first clean candidate with the forced entry; a probe on an ended history panics in its caller.",
 		Authority: "docs/reference.md Histories and reach (Probes, Predict, forced controls; a call after the driver returns panics); upstream law agreement",
-		Limits:    "One probe-bound state saw-0 on generated sources. Driver-reported reach of a probe-bound state is not drawn: goracle counts it on a disagreement, flagged."},
-	Owns: []string{"probe.go#Property.agreement", "probe.go#Property.probeControl", "probe.go#Probe"},
+		Limits:    "One probe-bound state saw-0 on generated sources. The driver can report the same state, including before a different violation."},
+	Owns: []string{"property.go#Property.judge", "probe.go#Property.agreement", "probe.go#Property.probeControl", "probe.go#Probe"},
 	Cases: []goracle.Case[synthSpec]{
+		{Name: "driver claims missing probe", History: claimedProbe("never")},
+		{Name: "driver claims false probe", History: claimedProbe("false")},
+		{Name: "driver claims earlier failure", History: claimedProbe("agree")},
 		{Name: "agreeing probe", History: agreementSpec("agree", []int{0}, []int{1}, []int{0, 3})},
 		{Name: "probe never called", History: agreementSpec("never", []int{1}, []int{0}, []int{6, 0}, []int{3, 0})},
 		{Name: "probe called false", History: agreementSpec("false", []int{0, 1}, []int{2})},

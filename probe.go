@@ -90,7 +90,6 @@ func (p Property[H, V]) agreement(h H, o *outcome[V]) *Failure {
 			}
 			return &Failure{Kind: LawViolation, Violation: Violation{Law: "reach agreement", Checkpoint: "states", Difference: detail}}
 		}
-		delete(o.States, state)
 		if actual {
 			o.States[state] = true
 		}

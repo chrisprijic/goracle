@@ -10,5 +10,6 @@
   {"file": "clock.go", "find": "if turns < 0 {", "replace": "if turns < 0 { return false;", "test": "TestTurnDeadline", "reason": "violation law \"completion\""},
   {"file": "cmd/goracle/selection.go", "find": "if len(files) != 0 {", "replace": "if len(files) < 0 {", "test": "TestSelectionOracle", "reason": "violation law \"mutation selection\""},
   {"file": "cmd/goracle/classify.go", "find": "row.Class, row.Test = \"not-judged\", row.Changed[0]", "replace": "row.Class, row.Test = \"not-distinguished\", row.Changed[0]", "test": "TestClassifySurvivorsOracle", "reason": "violation law \"survivor classes\""},
-  {"file": "validate.go", "find": "if (len(p.Probes) == 0) != (p.Predict == nil) {", "replace": "if false {", "test": "TestSelfRegistration", "reason": "violation law \"registration\""}
+  {"file": "validate.go", "find": "if (len(p.Probes) == 0) != (p.Predict == nil) {", "replace": "if false {", "test": "TestSelfRegistration", "reason": "violation law \"registration\""},
+  {"file": "property.go", "find": "delete(o.States, state)", "replace": "_ = state", "test": "TestSelfAgreement", "reason": "violation law \"agreement\""}
 ]

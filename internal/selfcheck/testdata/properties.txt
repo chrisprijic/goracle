@@ -36,7 +36,7 @@ TestReportLifecycle/report-lifecycle 4 1
 TestRouteHistory/route-history 103 1
 TestSavedCounterexample/saved-example 1 1
 TestSelectionOracle/gaps-selection 70 4
-TestSelfAgreement/self.agreement 28 2
+TestSelfAgreement/self.agreement 31 2
 TestSelfCalibration/self.calibration 45 1
 TestSelfCampaignBudget/self.campaign-budget 18 1
 TestSelfConstructedIndependence/self.constructed-independence 18 1
