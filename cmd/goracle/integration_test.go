@@ -213,16 +213,16 @@ func TestOffDriverFailures(t *testing.T) {
 		}
 		return code, output.String(), r
 	}
-	row := func(r report, from string) result {
+	row := func(r report, function, from string) result {
 		t.Helper()
 		var found []result
 		for _, v := range r.Results {
-			if v.From == from {
+			if v.Function == function && v.From == from {
 				found = append(found, v)
 			}
 		}
 		if len(found) != 1 {
-			t.Fatalf("want one %q mutant, got %d", from, len(found))
+			t.Fatalf("want one %q mutant in %s, got %d", from, function, len(found))
 		}
 		return found[0]
 	}
@@ -230,18 +230,24 @@ func TestOffDriverFailures(t *testing.T) {
 		return fmt.Sprintf("%s %s %q by %q: %s", v.Outcome, v.Class, v.Law, v.Test, v.Detail)
 	}
 	_, _, cold := gaps("cold")
-	if v := row(cold, "--"); v.Outcome != "killed" || v.Law != "bounded work" || !strings.HasPrefix(v.Test, "TestDrain/") {
+	if v := row(cold, "Drain", "--"); v.Outcome != "killed" || v.Law != "bounded work" || !strings.HasPrefix(v.Test, "TestDrain/") {
 		t.Errorf("work limit passed off the driver goroutine: %s", show(v))
 	}
-	if v := row(cold, "<"); v.Outcome != "crashed" || !strings.HasPrefix(v.Test, "TestTotal/") || !strings.Contains(v.Detail, "index out of range") {
+	if v := row(cold, "Total", "<"); v.Outcome != "crashed" || !strings.HasPrefix(v.Test, "TestTotal/") || !strings.Contains(v.Detail, "index out of range") {
 		t.Errorf("panic off the driver goroutine: %s", show(v))
+	}
+	if v := row(cold, "Last", "++"); v.Outcome != "killed" || v.Law != "bounded work" || v.Test != "TestLast" {
+		t.Errorf("work limit passed in a custom campaign: %s", show(v))
+	}
+	if v := row(cold, "Last", "<"); v.Outcome != "crashed" || v.Test != "TestLast" || !strings.Contains(v.Detail, "index out of range") {
+		t.Errorf("panic in a custom campaign: %s", show(v))
 	}
 	if _, _, warm := gaps("warm"); warm.Evidence.Reused == 0 {
 		t.Errorf("a crashed copy stopped reuse for every mutant: %+v", warm.Evidence)
 	}
 	t.Setenv("WORKER_FIXTURE", "spawn")
 	_, _, clocked := gaps("spawn", "--no-store")
-	if v := row(clocked, "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
+	if v := row(clocked, "Drain", "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
 	}
 	t.Setenv("WORKER_FIXTURE", "broken")
