@@ -96,7 +96,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 - `skip` reports `t.Skip`, `t.Skipf`, and `t.SkipNow` in an oracle file, including a skip inside a helper in another file.
 - `guarded` reports a property registration inside `if`, `switch`, or `select`, or after a statement that can return or exit early. A registration inside a guarded helper in another file is reported at the call.
 - `alias` reports `p.Run`, `p.Fuzz`, or `t.Skip` passed as a value, because the linter cannot follow it.
-- `singleRun` reports a property with `Generate` whose `Runs` is 0 or 1.
+- `singleRun` reports a property with `GeneratedHistories.Arbitrary` whose `Runs` is 0 or 1.
 - `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name ending in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS` that is not a shared variable. The shared variables are `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY`, `GORACLE_UNIT`, and `GORACLE_REPLAY`, with `-env-prefix` replacing `GORACLE` in all but the last.
 - `buildConstraint` reports a `//go:build` or `// +build` line on an oracle file.
 - `testMain` reports an oracle file whose package has a `TestMain` that calls `m.Run` only under a condition, or never.
@@ -122,7 +122,7 @@ The rule reports `//nolint` with no list, `//nolint:all`, a `//nolint:` list wit
 
 ### pure-model
 
-The pure parts are `Model`, `ModelWithTrace`, `Check`, `Reached`, `Predict`, `Generate`, `Accepts`, and `Shrink` of a `Property`, `Model` of a `Plan`, `Build` of a `Construction`, and `Corrupt` of a `Calibration`. The `Driver` may read anything.
+The rule checks `Model`, `ModelWithTrace`, `Check`, `Relation`, `Reached` and `Predict` on `Property`. On `GeneratedHistories` it checks `Arbitrary`, `Accepts` and `Shrink`. It also checks `Plan.Model`, `ConstructedHistory.Build` and `Calibration.Corrupt`. The `Driver` may read anything.
 
 A pure part may not call `time.Now`, `time.Since`, `time.Until`, `time.Sleep`, `time.After`, `time.AfterFunc`, `time.Tick`, `time.NewTicker`, or `time.NewTimer`. It may not call a top-level function of `math/rand` or `math/rand/v2` other than the constructors such as `New`, `NewSource`, and `NewPCG`, or anything in `crypto/rand`. So a generator built from a fixed seed, such as `rand.New(rand.NewPCG(1, 2))`, is allowed. The rule follows calls into functions of the package and of module packages, and the report names the function the read happens in.
 
@@ -138,7 +138,7 @@ The name is a string literal of the form `package#state`, where the package part
 
 ### replayable-seed
 
-- `ambientSeed` reports an entry of `Seeds`, or the argument of `goracle.FixedSeed`, computed from a clock or ambient randomness, directly or through a helper. Use a number literal or a constant. `Property.Run` adds a fresh seed of its own and logs it.
+- `ambientSeed` reports an entry of `GeneratedHistories.FixedSeeds`, or the argument of `goracle.FixedSeed`, computed from a clock or ambient randomness, directly or through a helper. Use a number literal or a constant. `Property.Run` adds a fresh seed of its own and logs it.
 - `sharedWrite` reports `os.Setenv`, `os.Unsetenv`, or `Setenv` on a test value that sets a shared variable or `GORACLE_RUNS_MULTIPLIER`.
 
 ## Differences from the ESLint plugin

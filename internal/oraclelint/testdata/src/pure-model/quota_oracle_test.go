@@ -43,14 +43,16 @@ var helperModel = goracle.Property[int, int]{
 var generated = goracle.Property[int, int]{
 	ID: "generated", Law: law, Owns: []string{"quota.go#Do"}, Driver: drive,
 	Model: func(n int) trace { return trace{{Checkpoint: "n", Value: clock.Fixed()}} },
-	Generate: func(t *goracle.Tape) int {
-		return t.Intn(3) + rand.IntN(3)
-	},
-	Runs:   10,
-	States: []string{"built"},
-	Constructed: []goracle.Construction[int]{
-		{Name: "built", Enters: []string{"built"}, Build: func(n int) int { return n + int(time.Since(start)) }},
-		{Name: "plain", Enters: []string{"built"}, Build: func(n int) int { return n + 1 }},
+	Histories: goracle.GeneratedHistories[int]{
+		Arbitrary: func(t *goracle.Tape) int {
+			return t.Intn(3) + rand.IntN(3)
+		},
+		Runs:   10,
+		States: []string{"built"},
+		Constructed: []goracle.ConstructedHistory[int]{
+			{Name: "built", Enters: []string{"built"}, Build: func(n int) int { return n + int(time.Since(start)) }},
+			{Name: "plain", Enters: []string{"built"}, Build: func(n int) int { return n + 1 }},
+		},
 	},
 	Calibrations: []goracle.Calibration[int, int]{
 		{Name: "shift", History: "plain", Law: "one", Corrupt: func(tr trace) trace { return append(tr, goracle.Observation[int]{Checkpoint: "x", Value: stamp()}) }},

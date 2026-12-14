@@ -21,14 +21,18 @@ var p = goracle.Property[int, int]{
 
 var once = goracle.Property[int, int]{
 	ID: "once", Law: p.Law, Owns: p.Owns, Model: p.Model, Driver: p.Driver,
-	Generate: func(t *goracle.Tape) int { return t.Intn(3) },
-	Runs:     1,
+	Histories: goracle.GeneratedHistories[int]{
+		Arbitrary: func(t *goracle.Tape) int { return t.Intn(3) },
+		Runs:      1,
+	},
 }
 
 var onceConst = goracle.Property[int, int]{
 	ID: "onceConst", Law: p.Law, Owns: p.Owns, Model: p.Model, Driver: p.Driver,
-	Generate: func(t *goracle.Tape) int { return t.Intn(3) },
-	Runs:     one,
+	Histories: goracle.GeneratedHistories[int]{
+		Arbitrary: func(t *goracle.Tape) int { return t.Intn(3) },
+		Runs:      one,
+	},
 }
 
 var enumerated = goracle.Property[int, int]{ID: "enumerated", Law: p.Law, Owns: p.Owns, Model: p.Model, Driver: p.Driver, Histories: p.Histories}

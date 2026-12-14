@@ -31,7 +31,7 @@ skill. Apply both.
 - From the contract alone, without production, predict one promised
   observation for one history.
 - Then trace what the oracle does with that history: the model's rule, the
-  legal histories that reach it (`Enumerated` or `Generate` with `Fixed` and `Constructed`), the
+  legal histories that reach it (`Enumerated` or `Arbitrary` with `Fixed` and `Constructed`), the
   production path the driver calls, what it records with `Observe`, and the
   check at the checkpoint.
 

@@ -10,13 +10,13 @@ func (p propertyRun[H, V]) candidates() []example[H] {
 	for _, c := range p.Fixed {
 		candidates = append(candidates, example[H]{name: c.Name, history: c.History, enters: c.Enters})
 	}
-	if p.Generate != nil {
+	if p.Arbitrary != nil {
 		src := stream(p.firstSeed(), "")
 		for _, b := range p.Constructed {
 			candidates = append(candidates, p.draw(&Tape{source: stream(p.firstSeed(), b.Name)}, b))
 		}
 		for range 100 {
-			candidates = append(candidates, p.draw(&Tape{source: src}, Construction[H]{}))
+			candidates = append(candidates, p.draw(&Tape{source: src}, ConstructedHistory[H]{}))
 		}
 	}
 	return candidates

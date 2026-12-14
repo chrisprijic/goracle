@@ -30,35 +30,35 @@ func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 			return nil, err
 		}
 		index = n
-		if p.Generate != nil && config.Unit == "" {
+		if p.Arbitrary != nil && config.Unit == "" {
 			return nil, fmt.Errorf("generated replay PATH requires UNIT")
 		}
-		if p.Generate == nil && config.Unit != "" {
+		if p.Arbitrary == nil && config.Unit != "" {
 			return nil, fmt.Errorf("enumerated replay takes no UNIT")
 		}
 	}
 	seen := map[int]map[string]int{}
 	for i, fixed := range p.Fixed {
 		route := evidence.Case
-		if p.Generate != nil {
+		if p.Arbitrary != nil {
 			route = evidence.FixedHistory
 		}
-		if selected && (p.Generate != nil || i != index) {
+		if selected && (p.Arbitrary != nil || i != index) {
 			continue
 		}
 		name := string(route) + ": " + fixed.Name
 		units = append(units, unit[H, V]{name, route, seed, func(c *campaign[H, V]) example[H] {
 			e := c.inspect(example[H]{name: fixed.Name, history: fixed.History, enters: fixed.Enters}, false)
-			if p.Generate == nil {
+			if p.Arbitrary == nil {
 				seen[i] = c.reach
 			}
-			if p.Generate != nil && !selected && p.Shrink != nil && e.failure != nil {
-				e = c.reduce(e, nil, Construction[H]{}, nil)
+			if p.Arbitrary != nil && !selected && p.Shrink != nil && e.failure != nil {
+				e = c.reduce(e, nil, ConstructedHistory[H]{}, nil)
 			}
 			return e
 		}})
 	}
-	if p.Generate != nil {
+	if p.Arbitrary != nil {
 		runs, err := config.Runs(p.Runs)
 		if err != nil {
 			return nil, err
@@ -69,7 +69,7 @@ func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 				prefix = fmt.Sprintf("fixed seed %d: ", s)
 			}
 			for i := 0; i <= len(p.Constructed); i++ {
-				build := Construction[H]{}
+				build := ConstructedHistory[H]{}
 				name, n := prefix+"generated", runs
 				if i < len(p.Constructed) {
 					build = p.Constructed[i]
@@ -92,7 +92,7 @@ func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 				}})
 			}
 		}
-		for _, s := range p.Seeds {
+		for _, s := range p.FixedSeeds {
 			if !selected || s == seed {
 				add(s, FixedSeedRoute)
 			}
@@ -127,7 +127,7 @@ func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 		units[0].route = FixedHistoryRoute
 		return units, nil
 	}
-	if p.Generate == nil && len(p.States)+len(p.Measured) > 0 {
+	if p.Arbitrary == nil && len(p.States)+len(p.Measured) > 0 {
 		units = append(units, unit[H, V]{"reach", CalibrationRoute, 0, func(c *campaign[H, V]) example[H] {
 			for i, h := range p.Fixed {
 				if prior, ok := seen[i]; ok {
@@ -167,8 +167,8 @@ func (p propertyRun[H, V]) control(name string, f func() *Failure) unit[H, V] {
 }
 
 func (p propertyRun[H, V]) firstSeed() uint64 {
-	if len(p.Seeds) > 0 {
-		return p.Seeds[0]
+	if len(p.FixedSeeds) > 0 {
+		return p.FixedSeeds[0]
 	}
 	return 0
 }
@@ -183,7 +183,7 @@ func (p propertyRun[H, V]) determinism() []unit[H, V] {
 		}
 		return got.failure
 	}
-	if p.Generate == nil {
+	if p.Arbitrary == nil {
 		return []unit[H, V]{p.control("determinism", func() *Failure {
 			for i := 0; i < len(p.Fixed); i += (len(p.Fixed) + 7) / 8 {
 				if f := check(example[H]{history: p.Fixed[i].History}); f != nil {
@@ -207,7 +207,7 @@ func (p propertyRun[H, V]) determinism() []unit[H, V] {
 			src := stream(p.firstSeed(), "")
 			var h example[H]
 			for range i + 1 {
-				h = p.draw(&Tape{source: src}, Construction[H]{})
+				h = p.draw(&Tape{source: src}, ConstructedHistory[H]{})
 			}
 			return check(h)
 		}))

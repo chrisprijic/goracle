@@ -76,13 +76,13 @@ func stream(seed uint64, name string) *rand.Rand {
 	return rand.New(rand.NewPCG(seed, binary.LittleEndian.Uint64(key[:])))
 }
 
-func (p propertyRun[H, V]) draw(tape *Tape, build Construction[H]) (e example[H]) {
+func (p propertyRun[H, V]) draw(tape *Tape, build ConstructedHistory[H]) (e example[H]) {
 	defer func() {
 		if v := recover(); v != nil {
 			e.failure = failure(GeneratorError, "panic: %v", v)
 		}
 	}()
-	e.history = p.Generate(tape)
+	e.history = p.Arbitrary(tape)
 	if build.Build != nil {
 		e.history = build.Build(e.history)
 		e.enters = build.Enters
@@ -93,7 +93,7 @@ func (p propertyRun[H, V]) draw(tape *Tape, build Construction[H]) (e example[H]
 	return
 }
 
-func (c *campaign[H, V]) generate(seed, drawn uint64, build Construction[H], n int, path string) example[H] {
+func (c *campaign[H, V]) generate(seed, drawn uint64, build ConstructedHistory[H], n int, path string) example[H] {
 	start := 0
 	var reductions []string
 	if path != "" {
@@ -145,7 +145,7 @@ func (c *campaign[H, V]) generate(seed, drawn uint64, build Construction[H], n i
 	return example[H]{}
 }
 
-func (c *campaign[H, V]) reduce(e example[H], data []byte, b Construction[H], replay []string) example[H] {
+func (c *campaign[H, V]) reduce(e example[H], data []byte, b ConstructedHistory[H], replay []string) example[H] {
 	var log FailureReport
 	if replay == nil {
 		log.Record(display(e.history), e.failure)

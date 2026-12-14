@@ -30,7 +30,7 @@ type FixedHistory[H any] struct {
 	Enters  []string
 }
 
-type Construction[H any] struct {
+type ConstructedHistory[H any] struct {
 	Name       string
 	DrawnBases *int
 	Build      func(H) H
@@ -58,49 +58,37 @@ type Plan[V any] struct {
 }
 
 // Property describes a law over histories H and observable values V.
-// Histories selects EnumeratedHistories or DiscoveryHistories. For Tape campaigns,
-// supply Generate and optional Fixed regressions instead.
+// Histories selects EnumeratedHistories, GeneratedHistories or DiscoveryHistories.
 // Label names enumerated inputs and can override discovery regression names.
 // Model predictions are compared in order by default. Alternatively, Relation
 // judges exactly two recorded outcomes from related histories.
 type Property[H, V any] struct {
-	ID                string
-	Label             func(H) string
-	Law               Law
-	Owns              []string
-	Histories         Histories[H]
-	Fixed             []FixedHistory[H]
-	Generate          func(*Tape) H
-	Runs              int
-	Seeds             []uint64
-	Constructed       []Construction[H]
-	States, Measured  []string
-	Model             func(H) Trace[V]
-	Driver            Driver[H, V]
-	Check             func(history H, got, want Trace[V]) *Violation
-	Relation          func(history H, original, transformed Observation[V]) *Violation
-	Calibrations      []Calibration[H, V]
-	Resolve           func(H) Plan[V]
-	ModelWithTrace    func(H, Trace[V]) Trace[V]
-	Reached           func(H, Trace[V], Trace[V]) []string
-	Probes            map[string]string
-	Predict           func(H) map[string]bool
-	ProbeHistories    map[string]ProbeHistories
-	WorkRatio         float64
-	Bases, DrawnBases int
-	MaxTimers         int
-	Timeout           time.Duration
-	Shrink            func(H) []H
-	Accepts           func(H) bool
+	ID             string
+	Law            Law
+	Owns           []string
+	Histories      Histories[H]
+	Label          func(H) string
+	Model          func(H) Trace[V]
+	Driver         Driver[H, V]
+	Check          func(history H, got, want Trace[V]) *Violation
+	Relation       func(history H, original, transformed Observation[V]) *Violation
+	Calibrations   []Calibration[H, V]
+	Resolve        func(H) Plan[V]
+	ModelWithTrace func(H, Trace[V]) Trace[V]
+	Reached        func(H, Trace[V], Trace[V]) []string
+	Predict        func(H) map[string]bool
+	ProbeHistories map[string]ProbeHistories
+	WorkRatio      float64
+	MaxTimers      int
+	Timeout        time.Duration
 }
 
 type propertyRun[H, V any] struct {
 	Property[H, V]
 	historyPlan[H]
-	States, Measured []string
-	recordOnly       bool
-	force            *forcedProbe
-	mutant           Driver[H, V]
+	recordOnly bool
+	force      *forcedProbe
+	mutant     Driver[H, V]
 }
 
 // Recorder belongs to one driver invocation. Record in order on one goroutine.

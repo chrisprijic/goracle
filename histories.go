@@ -21,6 +21,21 @@ type EnumeratedHistories[H any] struct {
 	States, Measured []string
 }
 
+// GeneratedHistories draws from a Tape for each fixed seed and one fresh seed.
+// Each required state must have a construction that enters it.
+type GeneratedHistories[H any] struct {
+	Arbitrary         func(*Tape) H
+	Runs              int
+	FixedSeeds        []uint64
+	Fixed             []FixedHistory[H]
+	Constructed       []ConstructedHistory[H]
+	Bases, DrawnBases int
+	States, Measured  []string
+	Probes            map[string]string
+	Shrink            func(H) []H
+	Accepts           func(H) bool
+}
+
 // DiscoveryHistories combines fixed histories with optional pbt discovery.
 // Only Fixed contributes to replay, calibration, reach and mutation evidence.
 type DiscoveryHistories[H any] struct {
@@ -31,28 +46,36 @@ type DiscoveryHistories[H any] struct {
 	States, Measured []string
 }
 
+// The runner uses Fixed for all named inputs. Discovery keeps its seeds
+// separate because only Tape campaigns earn mutation credit from seeds.
 type historyPlan[H any] struct {
+	GeneratedHistories[H]
 	enumerated *EnumeratedHistories[H]
 	discovery  *DiscoveryHistories[H]
 }
 
 func (h EnumeratedHistories[H]) plan() historyPlan[H] {
-	return historyPlan[H]{enumerated: &h}
+	return historyPlan[H]{
+		enumerated:         &h,
+		GeneratedHistories: GeneratedHistories[H]{States: h.States, Measured: h.Measured},
+	}
+}
+
+func (h GeneratedHistories[H]) plan() historyPlan[H] {
+	return historyPlan[H]{GeneratedHistories: h}
 }
 
 func (h DiscoveryHistories[H]) plan() historyPlan[H] {
-	return historyPlan[H]{discovery: &h}
+	return historyPlan[H]{
+		discovery:          &h,
+		GeneratedHistories: GeneratedHistories[H]{States: h.States, Measured: h.Measured},
+	}
 }
 
 func (p Property[H, V]) newRun() propertyRun[H, V] {
-	r := propertyRun[H, V]{Property: p, States: p.States, Measured: p.Measured}
+	r := propertyRun[H, V]{Property: p}
 	if v := reflect.ValueOf(p.Histories); v.IsValid() && (v.Kind() != reflect.Pointer || !v.IsNil()) {
 		r.historyPlan = p.Histories.plan()
-		if h := r.enumerated; h != nil {
-			r.States, r.Measured = h.States, h.Measured
-		} else if h := r.discovery; h != nil {
-			r.States, r.Measured = h.States, h.Measured
-		}
 	} else {
 		r.Histories = nil
 	}
@@ -60,18 +83,9 @@ func (p Property[H, V]) newRun() propertyRun[H, V] {
 }
 
 func (p *propertyRun[H, V]) prepareHistories() error {
-	if p.Histories == nil {
-		if p.Generate == nil || p.Runs < 1 {
-			return fmt.Errorf("%s: supply Histories or Generate with positive Runs", p.ID)
-		}
-		return nil
-	}
-	if p.Generate != nil || p.Fixed != nil || p.Shrink != nil || p.Accepts != nil ||
-		p.Runs != 0 || p.Bases != 0 || p.DrawnBases != 0 ||
-		len(p.Seeds)+len(p.Constructed)+len(p.Probes)+len(p.Property.States)+len(p.Property.Measured) > 0 {
-		return fmt.Errorf("%s: Histories replaces campaign settings on Property", p.ID)
-	}
 	switch {
+	case p.Histories == nil:
+		return fmt.Errorf("%s: supply EnumeratedHistories, GeneratedHistories or DiscoveryHistories", p.ID)
 	case p.enumerated != nil:
 		inputs := p.enumerated.Enumerated
 		if len(inputs) == 0 {
@@ -94,6 +108,14 @@ func (p *propertyRun[H, V]) prepareHistories() error {
 			return fmt.Errorf("%s: States, Measured and Calibrations require DiscoveryHistories.Fixed", p.ID)
 		}
 		p.Fixed = slices.Clone(h.Fixed)
+	default:
+		if p.Arbitrary == nil {
+			return fmt.Errorf("%s: GeneratedHistories requires Arbitrary", p.ID)
+		}
+		if p.Runs < 1 {
+			return fmt.Errorf("%s: GeneratedHistories.Runs must be positive", p.ID)
+		}
+		return nil
 	}
 	for i, c := range p.Fixed {
 		if p.Label != nil {
