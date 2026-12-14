@@ -4,11 +4,12 @@ package goracle
 import (
 	"context"
 	"fmt"
-	"github.com/chrisprijic/goracle/internal/data"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/data"
 )
 
 type Law struct {

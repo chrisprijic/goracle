@@ -1,9 +1,10 @@
 package variants
 
 import (
-	"github.com/chrisprijic/goracle"
 	"os"
 	"testing"
+
+	"github.com/chrisprijic/goracle"
 )
 
 type Deposit struct{ Amount int }

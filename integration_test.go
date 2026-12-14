@@ -38,7 +38,7 @@ func TestCampaignFailures(t *testing.T) {
 func TestShrunkReplay(t *testing.T) {
 	const want = "counterexample: 7"
 	output := fixture(t, "generated", want, "test", "-count=1", ".")
-	replay := regexp.MustCompile("replay: go ([^\\n]+)").FindStringSubmatch(output)
+	replay := regexp.MustCompile(`replay: go ([^\n]+)`).FindStringSubmatch(output)
 	if replay == nil {
 		t.Fatal(output)
 	}

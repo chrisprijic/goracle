@@ -147,6 +147,7 @@ func (st state) ask(req request) outcome {
 // connect reaches the package's daemon. With spawn it starts one when none
 // holds the lock; without, it waits only for a daemon that holds it.
 func (st state) connect(spawn bool) (net.Conn, error) {
+	var startup *os.File
 	var exited <-chan struct{}
 	deadline := time.Now().Add(startWait)
 	for {
@@ -154,8 +155,24 @@ func (st state) connect(spawn bool) (net.Conn, error) {
 		if err == nil || errors.Is(err, errNotOurs) {
 			return c, err
 		}
-		// A daemon that holds the lock is starting, or closing after its check.
-		if !st.lockHeld() {
+		if startup == nil {
+			if spawn {
+				if err := st.prepare(); err != nil {
+					return nil, err
+				}
+			}
+			startup, err = tryLock(st.path("startup.lock"))
+			if !spawn && os.IsNotExist(err) {
+				return nil, errAbsent
+			}
+			if err != nil {
+				return nil, err
+			}
+			if startup != nil {
+				defer startup.Close()
+			}
+		}
+		if startup != nil && !st.lockHeld() {
 			switch {
 			case !spawn:
 				return nil, errAbsent
@@ -242,9 +259,6 @@ func (st state) clearStale() {
 func (st state) spawn() (<-chan struct{}, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
-	}
-	if err := st.prepare(); err != nil {
 		return nil, err
 	}
 	name := st.path("daemon.log")

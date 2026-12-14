@@ -189,7 +189,7 @@ func TestZeroFieldsOutsideTheJSONFormAreData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.X != 1 {
+	if got.X != 1 || got.note != "" || got.Skip != nil {
 		t.Fatalf("got %+v", got)
 	}
 }

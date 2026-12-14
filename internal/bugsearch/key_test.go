@@ -65,7 +65,7 @@ func TestFixShasKeepsOnlyCommitsOfTheClone(t *testing.T) {
 }
 
 func TestPythonTextHelpers(t *testing.T) {
-	if got := pyStrip("\u0085\x1c x 　​"); got != "x 　​" {
+	if got := pyStrip("\u0085\x1c x \u3000\u200b"); got != "x \u3000\u200b" {
 		t.Fatalf("strip %q", got)
 	}
 	if got := codePointSlice("ab😀cd", 3); got != "ab😀" {

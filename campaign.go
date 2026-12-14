@@ -4,13 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
-	"github.com/chrisprijic/goracle/internal/data"
 	"hash"
 	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/data"
 )
 
 type campaign[H, V any] struct {

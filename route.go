@@ -2,9 +2,10 @@ package goracle
 
 import (
 	"fmt"
-	"github.com/chrisprijic/goracle/internal/evidence"
 	"math/rand/v2"
 	"slices"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 // Route identifies which source actually ran the test.

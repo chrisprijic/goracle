@@ -138,7 +138,7 @@ func specialValue() special {
 		Single:  float32(math.Inf(-1)),
 		Text:    "ok\xffbad",
 		Keys:    map[string]int{"\xfe": 1, "fine": 2},
-		ByFloat: map[float64]string{math.NaN(): "a", math.NaN() + 1: "b", math.Inf(1): "c", 1: "d"},
+		ByFloat: map[float64]string{math.NaN(): "a", math.Copysign(math.NaN(), -1): "b", math.Inf(1): "c", 1: "d"},
 		ByPair:  map[[2]int]string{{1, 2}: "x", {0, 9}: "y"},
 		ByAny:   map[any]int{1: 1, "1": 2, 1.0: 3, nil: 4},
 		Values: []any{
