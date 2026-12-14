@@ -148,7 +148,9 @@ func (p Problem) Error() string {
 	return p.Position + ": " + p.Test + ": " + p.Reason
 }
 
-// Source is the read-only syntax and type information used for ownership.
+// Source is the syntax and type information used for ownership. Treat it as
+// read-only, except that the instrumenter adds the import names it reserves
+// to the file scope.
 type Source struct {
 	File      *ast.File
 	Positions *token.FileSet
