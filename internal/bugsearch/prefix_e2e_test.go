@@ -10,12 +10,10 @@ import (
 	"testing"
 )
 
-// TestMain doubles as a fake `claude` for the judge, so no test calls a model.
-func TestMain(m *testing.M) {
-	if os.Getenv("BUGSEARCH_FAKE_CLAUDE") != "" {
+func init() {
+	if os.Getenv("BUGSEARCH_FAKE_CLAUDE") == "1" && len(os.Args) > 1 && os.Args[1] == "-p" {
 		os.Exit(fakeClaude(os.Args[1:]))
 	}
-	os.Exit(m.Run())
 }
 
 // fakeClaude answers each entry with its one candidate, or "none" for the
