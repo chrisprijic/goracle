@@ -29,7 +29,7 @@ var noUnitTestRule = &rule{
 	name:  "no-unit-test",
 	scope: oracleFile,
 	messages: map[string]string{
-		"unitTest":             "An oracle file registers its tests only through goracle.Property. Put a fixed history in Cases, a calibration in Calibrations, and a reach check in States. Move any other test to an ordinary test file.",
+		"unitTest":             "An oracle file registers its tests only through goracle.Property. Put a finite list of inputs in Enumerated, a regression for a generated property in Fixed, a calibration in Calibrations, and a reach check in States. Move any other test to an ordinary test file.",
 		"emptyTest":            "This test registers nothing, so it checks nothing. Remove it.",
 		"importedRegistration": "This oracle file calls `%s`, which registers tests of its own. An oracle file registers only oracle properties, so register those tests from an ordinary test file.",
 		"incompleteProperty":   "Declare the property as a visible composite literal with Resolve or pair Driver with Model, ModelWithTrace or Relation.",

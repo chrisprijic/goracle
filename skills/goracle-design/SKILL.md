@@ -199,7 +199,7 @@ the law, and mix styles when one law has parts of different shapes.
 | --- | --- |
 | B1: expected values captured from production | golden files written by the code under test, an `-update` flag |
 | B2: a raw campaign in an oracle file | `testing/quick`, a property library, a loop over random inputs, a fuzz target with its own assertions |
-| B3: rejecting generated histories after the fact | a driver or model that returns early or calls `t.Skip` on an input; legality belongs in `Generate` |
+| B3: rejecting generated histories after the fact | a driver or model that returns early or calls `t.Skip` on an input. Define legal inputs in `Generate`. |
 | B4: a judgment that calls production | any production function or method in `Model`, `Check` or `Relation` |
 | B6: a check that only proves "no error" or "not nil" | unless the adopted law is "returns without error on valid input", with its own calibration |
 | B7: the same expression on both sides of a comparison | |
@@ -227,7 +227,7 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
 
 ## 5. Build histories that reach the law
 
-- **Grammar.** `Generate` draws from the `*goracle.Tape` and returns only
+- **Grammar.** `Generate` draws from a `*goracle.Tape` and returns only
   legal histories. Choose the action kind first, then an argument it applies
   to. Bound every loop with a draw (`t.Intn(13)`), never with "until a draw
   says stop": a fuzz input reads zeros past its end.
@@ -236,7 +236,7 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
 - **Reach.** Declare each state a law needs in `States`, record it with
   `r.Reach` from a predicate over the history, and give each one a
   `Construction` whose `Build` enters it on every base (ORC-015). Count
-  incidental states in `Measured`. A `Case` is a regression, not reach. Keep
+  incidental states in `Measured`. A `FixedHistory` covers a regression. Keep
   each `Build` result inside the generator's domain, deriving values from the
   generated history ("capacity plus one") rather than constants that may
   collide.
@@ -265,11 +265,11 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
 **Choose the run budget.** Random runs explore around critical states; they
 do not reach them.
 
-- Cover every critical state by construction. Never raise `Runs` to reach a
-  state. With `Cases` and no `Generate`, every case runs, and the cases'
-  `Enters` provide reach.
+- For generated histories, cover every required state by construction.
+  Never raise `Runs` to reach a state. With `Enumerated`, the runner checks
+  that the inputs collectively reach every required state.
 - Give at least one fixed seed in `Seeds`. A kill that only the fresh seed
-  finds is a gap until its history is kept as a case or construction.
+  finds is a gap until its history is kept in `Fixed` or `Constructed`.
 - Start `Runs` at 100 for a fast synchronous driver, 25 to 50 for one that
   drives a clock or goroutines. Each oracle test should finish in a few
   seconds: the gap check runs it once per mutant.
@@ -375,7 +375,7 @@ report directory's logs, and leave the oracle as it is.
 - **A fast path** (`extra-work`): the mutant gives the same results with more
   work. Keep the shortcut and declare the `WorkRatio` the directive suggests.
 - **Only the fresh seed killed it** (`random-only-kill`): keep the witness as a
-  `Case`.
+  `FixedHistory` in `Fixed`.
 - **Only probe agreement killed it** (`agreement-only-kill`): find the
   observable behavior the probe stands for, and observe it.
 - **A plain test killed it** (`unregistered-kill`): move that judgment into a

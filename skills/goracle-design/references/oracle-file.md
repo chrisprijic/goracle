@@ -147,7 +147,7 @@ var recent = goracle.Property[history, window]{
 		Limits:    "Negative capacity is undecided. Values 0-9 only; the law does not depend on the values.",
 	},
 	Owns: []string{"ring.go#Buffer.Push", "ring.go#Buffer.Items"},
-	Cases: []goracle.Case[history]{
+	Fixed: []goracle.FixedHistory[history]{
 		{Name: "slide", History: history{Capacity: 2, Pushes: []int{1, 2, 3}}},
 	},
 	// Capacity and values are drawn independently, so equal values and every
@@ -180,7 +180,7 @@ var recent = goracle.Property[history, window]{
 	Driver: drive,
 	Calibrations: []goracle.Calibration[history, window]{
 		// Keeping the oldest value instead of the newest is the classic slip.
-		{Name: "keep oldest", Case: "slide", Law: "recent window", Corrupt: func(tr goracle.Trace[window]) goracle.Trace[window] {
+		{Name: "keep oldest", History: "slide", Law: "recent window", Corrupt: func(tr goracle.Trace[window]) goracle.Trace[window] {
 			tr[2].Value.Items = []int{1, 2}
 			return tr
 		}},

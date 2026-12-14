@@ -92,8 +92,8 @@ func TestProbeControls(t *testing.T) {
 	p.Owns = []string{"example.go"}
 	p.States = []string{"positive"}
 	p.Probes = map[string]string{"positive": "counter#positive"}
-	p.ProbeHistories = map[string]goracle.ProbeCases{"positive": {NotEntered: "zero"}}
-	p.Cases = []goracle.Case[int]{{Name: "zero", History: 0}}
+	p.ProbeHistories = map[string]goracle.ProbeHistories{"positive": {NotEntered: "zero"}}
+	p.Fixed = []goracle.FixedHistory[int]{{Name: "zero", History: 0}}
 	p.Predict = func(n int) map[string]bool { return map[string]bool{"positive": n > 0} }
 	p.Generate = func(tape *goracle.Tape) int { return tape.Intn(2) }
 	p.Runs = 3

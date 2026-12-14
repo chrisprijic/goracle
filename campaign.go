@@ -204,16 +204,16 @@ func (c *campaign[H, V]) reduce(e example[H], data []byte, b Construction[H], re
 	return e
 }
 
-func (p propertyRun[H, V]) calibrationCase(cal Calibration[H, V]) example[H] {
-	for _, c := range p.Cases {
-		if c.Name == cal.Case {
+func (p propertyRun[H, V]) calibrationHistory(cal Calibration[H, V]) example[H] {
+	for _, c := range p.Fixed {
+		if c.Name == cal.History {
 			return example[H]{history: c.History, enters: c.Enters}
 		}
 	}
 	for _, b := range p.Constructed {
-		if b.Name == cal.Case {
+		if b.Name == cal.History {
 			return p.draw(&Tape{source: stream(0, p.ID+"\x00"+cal.Name)}, b)
 		}
 	}
-	return example[H]{failure: failure(CalibrationError, "no case %q", cal.Case)}
+	return example[H]{failure: failure(CalibrationError, "no history %q", cal.History)}
 }

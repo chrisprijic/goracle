@@ -29,9 +29,9 @@ var lookup = goracle.Property[query, int]{
 	Seeds:     []uint64{8}, Runs: 50,
 	States:         []string{"found"},
 	Probes:         map[string]string{"found": "search#found"},
-	ProbeHistories: map[string]goracle.ProbeCases{"found": {NotEntered: "empty"}},
+	ProbeHistories: map[string]goracle.ProbeHistories{"found": {NotEntered: "empty"}},
 	Predict:        func(h query) map[string]bool { return map[string]bool{"found": slices.Contains(h.Values, h.Key)} },
-	Cases: []goracle.Case[query]{
+	Fixed: []goracle.FixedHistory[query]{
 		{Name: "empty"},
 		{Name: "ties", History: query{[]int{1, 2, 2}, 2}, Enters: []string{"found"}},
 		{Name: "absent between keys", History: query{[]int{1, 3}, 2}},
@@ -64,10 +64,10 @@ var lookup = goracle.Property[query, int]{
 	Model: func(h query) goracle.Trace[int] {
 		return goracle.Trace[int]{{Checkpoint: "index", Value: slices.Index(h.Values, h.Key)}}
 	},
-	Calibrations: []goracle.Calibration[query, int]{{Name: "last equal key", Law: "first match", Case: "ties", Corrupt: func(trace goracle.Trace[int]) goracle.Trace[int] {
+	Calibrations: []goracle.Calibration[query, int]{{Name: "last equal key", Law: "first match", History: "ties", Corrupt: func(trace goracle.Trace[int]) goracle.Trace[int] {
 		trace[0].Value = 2
 		return trace
-	}}, {Name: "out of range", Law: "first match", Case: "empty", Corrupt: func(goracle.Trace[int]) goracle.Trace[int] {
+	}}, {Name: "out of range", Law: "first match", History: "empty", Corrupt: func(goracle.Trace[int]) goracle.Trace[int] {
 		return goracle.Trace[int]{{Checkpoint: "runtime panic"}}
 	}}},
 }

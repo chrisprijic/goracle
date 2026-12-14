@@ -58,7 +58,7 @@ var spending = goracle.Property[history, result]{
 		Limits:    "One caller with ten units and requests from -2 to 12.",
 	},
 	Owns: []string{"quota.go#Quota.Spend"},
-	Cases: []goracle.Case[history]{
+	Fixed: []goracle.FixedHistory[history]{
 		{Name: "boundaries", History: history{0, -1, 11, 4, 6, 1}, Enters: []string{"empty"}},
 	},
 	Generate: func(tape *goracle.Tape) history {
@@ -76,7 +76,7 @@ var spending = goracle.Property[history, result]{
 	Model:  predict,
 	Driver: drive,
 	Calibrations: []goracle.Calibration[history, result]{
-		{Name: "accept zero", Case: "boundaries", Law: "budget", Corrupt: func(trace goracle.Trace[result]) goracle.Trace[result] {
+		{Name: "accept zero", History: "boundaries", Law: "budget", Corrupt: func(trace goracle.Trace[result]) goracle.Trace[result] {
 			trace[0].Value.Accepted = true
 			return trace
 		}},

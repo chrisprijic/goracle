@@ -93,7 +93,7 @@ A reviewer's bug shows one history. The oracle must cover its family.
   fails, and run it.
 - **Add it to the grammar:** a generator dimension or a construction that
   varies the incidental details (counts, order, values, timing) and keeps
-  the condition. Keep the original history as a `Case`. A pinned case alone
+  the condition. Keep the original history as a `FixedHistory`. A pinned case alone
   is not the fix.
 - **Search the neighbors:** run the extended oracle with several
   `GORACLE_SEED` values and look for related failures the reviewer did not

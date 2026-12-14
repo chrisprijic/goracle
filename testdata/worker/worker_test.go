@@ -18,8 +18,9 @@ func elsewhere(f func() int) int {
 func TestTotal(t *testing.T) {
 	goracle.Property[[]int, int]{
 		ID: "total", Law: goracle.Law{Name: "sum"}, Owns: []string{"worker.go#Total"},
-		Cases: []goracle.Case[[]int]{{Name: "pair", History: []int{2, 3}}},
-		Model: func([]int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "total", Value: 5}} },
+		Histories: goracle.EnumeratedHistories[[]int]{Enumerated: [][]int{{2, 3}}},
+		Label:     func([]int) string { return "pair" },
+		Model:     func([]int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "total", Value: 5}} },
 		Driver: func(xs []int, r *goracle.Recorder[int]) error {
 			r.Observe("total", elsewhere(func() int {
 				if os.Getenv("WORKER_FIXTURE") == "broken" {
@@ -35,8 +36,9 @@ func TestTotal(t *testing.T) {
 func TestDrain(t *testing.T) {
 	goracle.Property[int, int]{
 		ID: "drain", Law: goracle.Law{Name: "countdown"}, Owns: []string{"worker.go#Drain"},
-		Cases: []goracle.Case[int]{{Name: "one", History: 1}},
-		Model: func(int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "remainder"}} },
+		Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{1}},
+		Label:     func(int) string { return "one" },
+		Model:     func(int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "remainder"}} },
 		Driver: func(n int, r *goracle.Recorder[int]) error {
 			if os.Getenv("WORKER_FIXTURE") == "spawn" {
 				r.Observe("remainder", Spawn(n))

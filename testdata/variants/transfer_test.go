@@ -18,7 +18,8 @@ func TestTransfer(t *testing.T) {
 	}
 	p := goracle.Property[[]operation, int]{
 		ID: "transfer", Owns: []string{"ledger.go#Post"}, Law: goracle.Law{Name: "amount"},
-		Cases: []goracle.Case[[]operation]{{Name: "deposit", History: []operation{Deposit{10}}}},
+		Histories: goracle.EnumeratedHistories[[]operation]{Enumerated: [][]operation{{Deposit{10}}}},
+		Label:     func([]operation) string { return "deposit" },
 		Model: func(ops []operation) goracle.Trace[int] {
 			return goracle.Trace[int]{{Checkpoint: "amount", Value: ops[0].value()}}
 		},

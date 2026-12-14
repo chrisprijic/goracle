@@ -118,7 +118,7 @@ The rule reports `//nolint` with no list, `//nolint:all`, a `//nolint:` list wit
 
 - `rawCampaign` reports `quick.Check` and `quick.CheckEqual` from `testing/quick`, `rapid.Check`, `rapid.MakeCheck`, and `rapid.MakeFuzz` from `pgregory.net/rapid`, the `prop.ForAll` family from `github.com/leanovate/gopter/prop`, and `goracle.RunCampaign`.
 - `rawFuzz` reports `f.Fuzz` on a `*testing.F`. Use `Property.Fuzz(f)`.
-- `rawEvaluate` reports `p.RunOne` on a property. Put the history in `Cases`.
+- `rawEvaluate` reports `p.RunOne` on a property. Add the input to `Enumerated` or, for a generated property, add a named regression to `Fixed`.
 
 ### pure-model
 

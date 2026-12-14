@@ -36,21 +36,38 @@ Two matching results alone cannot establish that either is correct.
 
 ## Histories and reach
 
-- `Cases` run in order. With no generator they enumerate the domain. Give each case a unique `Name` or supply `Label`. Unnamed enumerated cases use the displayed history.
-- `Generate` draws from a `Tape`. Set positive `Runs` per campaign. Each entry in `Seeds` adds a fixed campaign alongside a fresh seed. Fixed cases run in addition to the generated draws.
-- A `Construction` transforms `Bases` generated histories per seed, five by default. Streams depend on the seed and construction name. `DrawnBases` adds draws from the fresh seed, with an optional per-construction override. The constructed cases must enter every state in `Enters`.
+Use `Property.Histories` for enumeration or discovery. For Tape campaigns, set `Generate` on the property instead. The [query IDs example](../examples/queryids/queryids_oracle_test.go) uses separate properties for enumeration and generation.
+
+| Source | Inputs | What runs |
+| --- | --- | --- |
+| `EnumeratedHistories[H]` | `Enumerated: []H{...}` | Every input in order. The list covers the stated domain. |
+| Tape campaign | `Generate: func(*goracle.Tape) H` and positive `Runs` | Named `Fixed` regressions once, then a campaign per seed in `Seeds` and one fresh campaign. |
+| [`DiscoveryHistories[H]`](#pbt-discovery) | `Fixed` regressions, a `pbt.Gen[H]` with positive `Runs`, or both | Only the fixed regressions count toward mutation evidence. |
+
+Put `States` and `Measured` on the source, or on the property for Tape campaigns. Keep `Label`, `Reached`, `Predict` and `ProbeHistories` on the property. `RunOne(h)` checks a single input without requiring a campaign.
+
+### Migrating existing properties
+
+- Without a generator, move the history values from `Cases` into `EnumeratedHistories.Enumerated`. Use `Property.Label` to preserve names used by calibrations or replay. The default is the displayed input. Enumerated inputs have no per-input `Enters` field. Use `States` for reach requirements across the list.
+- For Tape campaigns, move named cases to `Fixed` as `FixedHistory[H]` values. Each keeps its `Name`, `History` and optional `Enters`.
+- For pbt discovery, replace the old `Histories[H]` struct with `DiscoveryHistories[H]`.
+- Rename `Evaluate` to `RunOne`, `ProbeCases` to `ProbeHistories` and `Calibration.Case` to `Calibration.History`.
+
+### Reach and controls
+
+- A `Construction` transforms `Bases` generated histories per seed, five by default. Streams depend on the seed and construction name. `DrawnBases` adds draws from the fresh seed, with an optional per-construction override. The constructed histories must enter every state in `Enters`.
 - `Recorder.Reach` counts a state once per history. The default also reads observations named `reach` with string values. Use `Reached` to derive entries from the history, trace and expected trace. `States` are required. An enumerated suite must enter each, and a generated suite needs a construction for each. `Measured` states can have zero entries. Undeclared states fail.
 - `Probes` maps state names to production calls such as `goracle.Probe(ctx, "search#found", present)`. Pass `r.Context()` to production, and join every goroutine before returning. A call after the driver returns panics. A call outside an oracle context does nothing. `Predict` states independently whether each probe should enter. A disagreement fails the law `reach agreement`. Only an agreed entry earns reach.
-- A calibration tries a named case or construction, or searches fixed cases, constructions and up to 100 generated candidates. The clean history must pass. Change its trace with `Corrupt` or substitute a faulty `Driver`. The violation must match `Law` and any `Difference` substring or `Pattern`. For each probe the framework forces entry and non-entry on clean histories. `ProbeHistories` binds those controls to specific cases.
+- `Calibration.History` selects an enumerated input by label or a fixed or constructed history by name. If empty, the runner searches the supplied histories, constructions and up to 100 generated candidates. The clean history must pass. Change its trace with `Corrupt` or substitute a faulty `Driver`. The violation must match `Law` and any `Difference` substring or `Pattern`. For each probe the framework forces entry and non-entry on clean histories. `ProbeHistories` binds those controls to specific histories.
 - The determinism checks repeat a sample of up to eight enumerated histories or each fixed and constructed history plus three generated histories. They compare the recorded trace, probe outcomes and reached states. Calibrations and determinism checks have their own route and add nothing to the campaign count.
 
 ## pbt discovery
 
-[`Histories[H]`](../histories_example_test.go) accepts a native `pbt.Gen[H]` in `Arbitrary`. Set a positive `Histories.Runs` per seed. After the `Fixed` cases, `Run(t)` checks each `FixedSeeds` entry and then a fresh seed. To repeat the fresh campaign, set `GORACLE_SEED` to the logged seed. `GORACLE_RUNS_MULTIPLIER` scales the check count for every seed. Goracle overrides `-pbt.seed` and `-pbt.checks`.
+[`DiscoveryHistories[H]`](../histories_example_test.go) accepts a native `pbt.Gen[H]` in `DiscoveryHistories.Arbitrary`. Set a positive `DiscoveryHistories.Runs` per seed. After the `Fixed` cases, `Run(t)` checks each `DiscoveryHistories.FixedSeeds` entry and then a fresh seed. To repeat the fresh campaign, set `GORACLE_SEED` to the logged seed. `GORACLE_RUNS_MULTIPLIER` scales the check count for every seed. Goracle overrides `-pbt.seed` and `-pbt.checks`.
 
-pbt generates and shrinks histories. Goracle identifies a violation by its law and checkpoint. To keep a regression, copy the history from the `Fixed case` line into `Fixed` as a named `Case`. That line preserves the value before generator cleanup, even if cleanup changes the slice in pbt's report. You can also supply `Fixed` alone. `RunOne(h)` checks one history from any source.
+pbt generates and shrinks histories. Goracle identifies a violation by its law and checkpoint. To keep a regression, copy the history from the `Fixed case` line into `DiscoveryHistories.Fixed` as a named `FixedHistory`. That line preserves the value before generator cleanup, even if cleanup changes the slice in pbt's report. You can also supply `DiscoveryHistories.Fixed` alone. `RunOne(h)` checks one history from any source.
 
-For properties with `Histories`, Goracle requires fixed cases for replay, mutation evidence, reach counts and calibrations. Even a fixed pbt seed earns no mutation credit. pbt manages its own saved failures. Use `Generate` with a `Tape` for shrink path replay, custom reduction and Go fuzzing.
+For `DiscoveryHistories`, Goracle requires fixed histories for replay, mutation evidence, reach counts and calibrations. Even a fixed pbt seed earns no mutation credit. pbt manages its own saved failures. Use `Generate` with a `Tape` for shrink path replay, custom reduction and Go fuzzing.
 
 ## Logical time
 

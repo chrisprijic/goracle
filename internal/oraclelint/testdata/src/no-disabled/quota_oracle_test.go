@@ -14,9 +14,9 @@ const one = 1
 
 var p = goracle.Property[int, int]{
 	ID: "p", Law: goracle.Law{Name: "one"}, Owns: []string{"quota.go#Do"},
-	Cases:  []goracle.Case[int]{{Name: "zero"}},
-	Model:  func(int) goracle.Trace[int] { return nil },
-	Driver: func(int, *goracle.Recorder[int]) error { return nil },
+	Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0}},
+	Model:     func(int) goracle.Trace[int] { return nil },
+	Driver:    func(int, *goracle.Recorder[int]) error { return nil },
 }
 
 var once = goracle.Property[int, int]{
@@ -31,7 +31,7 @@ var onceConst = goracle.Property[int, int]{
 	Runs:     one,
 }
 
-var enumerated = goracle.Property[int, int]{ID: "enumerated", Law: p.Law, Owns: p.Owns, Model: p.Model, Driver: p.Driver, Cases: p.Cases, Runs: 1}
+var enumerated = goracle.Property[int, int]{ID: "enumerated", Law: p.Law, Owns: p.Owns, Model: p.Model, Driver: p.Driver, Histories: p.Histories}
 
 func TestOK(t *testing.T) { p.Run(t) }
 

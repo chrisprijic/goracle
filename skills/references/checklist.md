@@ -233,7 +233,7 @@ Score the stated obligation, not the presence of a heading or comment.
 
 - **Trigger:** A file defines an oracle, its histories, or a campaign.
 - **Obligation:** The file MUST NOT contain ordinary example-based tests.
-  Fixed regressions MUST be `Cases` of the same property, judged by the same
+  Fixed regressions MUST belong to the same property, judged by the same
   model, driver, and check, and MUST NOT state their own expected answers.
 - **Framework:** The gap check credits only an owning property's law
   violation; a plain test failure is a crash, not a kill.
