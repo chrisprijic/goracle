@@ -91,7 +91,7 @@ caught B1
 | `weak`, `contaminated` | class id array | Flags for bugs, as in the key. |
 | `live` | `{"base": sha, "fixes": [id...]}` | Fixes written for bugs that are still present upstream. |
 
-A folder whose manifest fails to load is an error only when a command names it.
+A folder whose manifest fails to load is an error only when a command names it. In a `live` object, a missing or non-string base produces a type error naming `base`. A string that fails the SHA check produces an error naming `live`.
 
 ### Answer keys
 
@@ -103,7 +103,7 @@ The keys stay outside the repository, at `<keys>/<name>/`:
 | `key/repro/<ID>.go` or `<ID>.mjs` | The repro for one bug. `.go` is tried first. |
 | `live/<ID>.patch` | One live fix, applied in `live.fixes` order on top of `live.base`. |
 
-A key line names its fixes as hex words of 7 to 40 characters. A word counts when it is the prefix of a commit in the clone. A column `weak` or `contaminated`, with an optional `(note)`, flags the bug. The key is read as UTF-8 with the BOM removed. Invalid bytes become U+FFFD, and `\r\n` and `\r` become `\n`.
+A key line names its fixes as hex words of 7 to 40 characters. A word counts when it is the prefix of a commit in the clone. A column `weak` or `contaminated`, with an optional `(note)`, flags the bug. The key is read as UTF-8 with the BOM removed. Keys, judge inputs and captured output use one U+FFFD for each incomplete UTF-8 sequence, including a trailing `EF BB`. Separate invalid leading bytes each produce their own U+FFFD. In a key, `\r\n` and `\r` become `\n`.
 
 A bug is unusable when no word names a commit, or when every fix is a root commit. `verify` fails it, and `prefix` reports it and does not score it.
 
@@ -123,6 +123,8 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 ## Snapshots and sealing
 
 `snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. A lock whose pid is dead is taken over.
+
+The process runner rejects a negative wall or idle limit before it starts a command. Zero leaves that limit off. Individual command options can impose stricter bounds.
 
 The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
 

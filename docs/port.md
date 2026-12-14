@@ -2,6 +2,8 @@
 
 Read when moving an oracle suite from [TanStack Oracles at ef99779](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac) or checking coverage of the three upstream packages.
 
+The [self-oracle inventory](self-oracles.md) maps individual upstream laws to Go properties and lists runtime differences. [Self-testing](self-testing.md) explains the CI checks and open mutation gaps.
+
 | Upstream capability | Go entry | Verification |
 | --- | --- | --- |
 | Law, history grammar, model, driver, check | [Property](reference.md) and [examples](../examples) | `go test -count=1 . ./examples/...` |
@@ -30,7 +32,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 With Node installed and a checkout of the reference revision, run the following command from this module.
 
 ```sh
-ORACLES_REFERENCE=/path/to/oracles go test -count=1 -v ./cmd/goracle -run TestUpstreamVerdicts
+ORACLES_REFERENCE=/path/to/oracles go test -count=1 -v ./cmd/goracle ./internal/selfcheck -run TestUpstream
 ```
 
-This compares outcomes and credited laws on 32,768 ordered triples, including multiple laws and excluded tests. The reference must be clean at the pinned revision. Without Node or a reference checkout the regular gate verifies the same matrix against a digest of the upstream results. Separate compiled Go tests exercise site reach, work limits, replay and caching. The optional comparison does not prove equivalence for arbitrary programs.
+This checks the file and ID pairs, the 22 named framework laws and the nine replay laws against the pinned sources. It also compares outcomes and credited laws on 32,768 ordered triples, including multiple laws and excluded tests. The reference must be clean at the pinned revision. Without Node or a reference checkout the regular gate verifies the same matrix against a digest of the upstream results. Separate compiled Go tests exercise site reach, work limits, replay and caching. The optional comparison does not prove equivalence for arbitrary programs.

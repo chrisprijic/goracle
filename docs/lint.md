@@ -107,7 +107,7 @@ A `Test` or `Fuzz` function in an oracle file may register properties with `p.Ru
 
 - `unitTest` reports a test or subtest that does anything else, a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
 - `emptyTest` reports a test or subtest that registers nothing.
-- `importedRegistration` reports a call to a helper in another file or a module package that registers a property declared there.
+- `importedRegistration` reports a call to a helper in another file or a module package that registers its own subtests. A helper that only calls `Run` on a complete property passes this check.
 - `incompleteProperty` reports a registration of a property whose literal the linter cannot find, or whose literal lacks a complete plan. Supply `Resolve` or pair `Driver` with `Model`, `ModelWithTrace` or `Relation`. The purity check follows `Relation` the same way it follows `Check`.
 
 ### no-oracle-disable

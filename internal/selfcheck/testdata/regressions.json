@@ -11,5 +11,9 @@
   {"file": "cmd/goracle/selection.go", "find": "if len(files) != 0 {", "replace": "if len(files) < 0 {", "test": "TestSelectionOracle", "reason": "violation law \"mutation selection\""},
   {"file": "cmd/goracle/classify.go", "find": "row.Class, row.Test = \"not-judged\", row.Changed[0]", "replace": "row.Class, row.Test = \"not-distinguished\", row.Changed[0]", "test": "TestClassifySurvivorsOracle", "reason": "violation law \"survivor classes\""},
   {"file": "validate.go", "find": "if (len(p.Probes) == 0) != (p.Predict == nil) {", "replace": "if false {", "test": "TestSelfRegistration", "reason": "violation law \"registration\""},
-  {"file": "property.go", "find": "delete(o.States, state)", "replace": "_ = state", "test": "TestSelfAgreement", "reason": "violation law \"agreement\""}
+  {"file": "property.go", "find": "delete(o.States, state)", "replace": "_ = state", "test": "TestSelfAgreement", "reason": "violation law \"agreement\""},
+  {"file": "internal/bugsearch/verify.go", "find": "p.Before.is(1) && p.After.is(0)", "replace": "p.After.is(0)", "test": "TestVerifyVerdict", "reason": "violation law \"verdict\""},
+  {"file": "internal/bugsearch/text.go", "find": "n < len(b) && !utf8.FullRune(b[:n+1])", "replace": "false", "test": "TestProcCapture", "reason": "violation law \"command\""},
+  {"file": "internal/bugsearch/proc.go", "find": "if o.Timeout < 0 {", "replace": "if false {", "test": "TestProcBadLimit", "reason": "violation law \"bad limit\""},
+  {"file": "internal/bugsearch/proc.go", "find": "if o.Idle < 0 {", "replace": "if false {", "test": "TestProcBadLimit", "reason": "violation law \"bad limit\""}
 ]
