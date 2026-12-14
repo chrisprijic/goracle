@@ -1,4 +1,5 @@
 TestCutOrder/cut-order
+TestFileReplay/file-replay
 TestFirstWord/first-word
 TestProcessConfig/process-config
 TestQueueModel/queue-model
