@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/version"
 	"os"
 	"path"
 	"path/filepath"
@@ -135,12 +136,16 @@ func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRec
 	if batch, err = filepath.EvalSymlinks(batch); err != nil {
 		return nil, err
 	}
+	toolchain, err := toolchainGo(ctx, batch)
+	if err != nil {
+		return nil, err
+	}
 	at := make([]int, len(jobs))
 	for i := range at {
 		at[i] = i
 	}
 	records, err := mapPool(ctx, at, runtime.NumCPU(), func(ctx context.Context, i int) (RunRecord, error) {
-		return o.runJob(ctx, jobs[i], filepath.Join(batch, strconv.Itoa(i)))
+		return o.runJob(ctx, jobs[i], filepath.Join(batch, strconv.Itoa(i)), toolchain)
 	})
 	if err != nil {
 		return nil, err
@@ -152,7 +157,7 @@ func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRec
 	return out, nil
 }
 
-func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir string) (RunRecord, error) {
+func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir, toolchain string) (RunRecord, error) {
 	mod := filepath.Join(dir, "mod")
 	dirs, links, copies := layoutPlan(o.StagedFiles, func(d string) []string {
 		entries, _ := os.ReadDir(filepath.Join(job.Tree, d))
@@ -181,7 +186,7 @@ func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir string) (RunRe
 			return RunRecord{}, err
 		}
 	}
-	work, err := o.workspace(dir, mod)
+	work, err := o.workspace(dir, mod, toolchain)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -208,15 +213,30 @@ func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir string) (RunRe
 	return rec, nil
 }
 
-var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9][0-9.]*)\s*$`)
+var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9]\S*)\s*$`)
 var moduleDirective = regexp.MustCompile(`(?m)^module\s+(\S+)\s*$`)
 
-// workspace writes the job's go.work: the scratch module (given a go.mod
-// when the tree has none) and the framework, at the newer go version of the two.
-func (o OracleRun) workspace(dir, mod string) (string, error) {
+// toolchainGo is the go version `go mod init` writes: the go command's own,
+// as it runs in dir.
+func toolchainGo(ctx context.Context, dir string) (string, error) {
+	out, err := output(ctx, "go env GOVERSION", "go", []string{"env", "GOVERSION"}, RunOptions{Dir: dir, Env: environ(nil, "GOWORK=off")})
+	if err != nil {
+		return "", err
+	}
+	v, _, _ := strings.Cut(out, " ")
+	if !version.IsValid(v) {
+		return "", fmt.Errorf("the go command's version %q is no release a go.mod can name", out)
+	}
+	return strings.TrimPrefix(v, "go"), nil
+}
+
+// workspace writes the job's go.work: the scratch module (given a go.mod at
+// the toolchain's version when the tree has none) and the framework, at the
+// newer go version of the two.
+func (o OracleRun) workspace(dir, mod, toolchain string) (string, error) {
 	treeMod, err := os.ReadFile(filepath.Join(mod, "go.mod"))
 	if err != nil {
-		treeMod = []byte("module bugsearch.invalid/oracle\n\ngo 1.26.0\n")
+		treeMod = []byte("module bugsearch.invalid/oracle\n\ngo " + toolchain + "\n")
 		if err := os.WriteFile(filepath.Join(mod, "go.mod"), treeMod, 0o644); err != nil {
 			return "", err
 		}
@@ -225,41 +245,25 @@ func (o OracleRun) workspace(dir, mod string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	version := func(b []byte) string {
+	// A go.mod without a go line adds no constraint.
+	goOf := func(b []byte) string {
 		if m := goDirective.FindSubmatch(b); m != nil {
-			return string(m[1])
+			return "go" + string(m[1])
 		}
-		return "1.26.0"
+		return ""
 	}
 	// A tree that is the framework's own module needs no second copy of it.
 	uses := []string{mod}
 	if name, fw := moduleDirective.FindSubmatch(treeMod), moduleDirective.FindSubmatch(fwMod); name == nil || fw == nil || string(name[1]) != string(fw[1]) {
 		uses = append(uses, o.Framework)
 	}
-	goVersion := version(treeMod)
-	if versionLess(goVersion, version(fwMod)) {
-		goVersion = version(fwMod)
+	goVersion := goOf(treeMod)
+	if fw := goOf(fwMod); version.Compare(goVersion, fw) < 0 {
+		goVersion = fw
 	}
-	text := fmt.Sprintf("go %s\n\nuse (\n\t%s\n)\n", goVersion, strings.Join(uses, "\n\t"))
+	text := fmt.Sprintf("go %s\n\nuse (\n\t%s\n)\n", strings.TrimPrefix(goVersion, "go"), strings.Join(uses, "\n\t"))
 	work := filepath.Join(dir, "go.work")
 	return work, os.WriteFile(work, []byte(text), 0o644)
-}
-
-func versionLess(a, b string) bool {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(as), len(bs)) {
-		var x, y int
-		if i < len(as) {
-			x, _ = strconv.Atoi(as[i])
-		}
-		if i < len(bs) {
-			y, _ = strconv.Atoi(bs[i])
-		}
-		if x != y {
-			return x < y
-		}
-	}
-	return false
 }
 
 // testEvent is one line of `go test -json`.

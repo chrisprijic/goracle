@@ -24,7 +24,7 @@ Options shared by all commands:
 
 | Option | Default |
 | --- | --- |
-| `--bench DIR` | `./bench` |
+| `--bench DIR` | `bench` in the goracle module the binary was built from, located as for `BUG_SEARCH_FRAMEWORK` |
 | `--cache DIR` | `BUG_SEARCH_CACHE`, else `$XDG_CACHE_HOME/bug-search`, else `~/.cache/bug-search` |
 | `--keys DIR` | `BUG_SEARCH_KEYS`, else `~/.local/share/bug-search/keys` |
 
@@ -144,7 +144,7 @@ Fix trees are `git archive` outputs plus `treeSetup`. They link the snapshot's d
 
 | Kind | How it runs |
 | --- | --- |
-| `<ID>.go` | Built as `package main` in the tree's module through `go build -overlay`, at `zz_bugsearch_repro/<ID>/main.go`. The tree stays read-only. A build failure counts as exit 2. The build has its own 300-second limit. |
+| `<ID>.go` | Built as `package main` in the tree's module through `go build -overlay`, at `zz_bugsearch_repro/<ID>/main.go`. The tree stays read-only. A build failure counts as exit 2. The build has its own 300-second limit. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. |
 | `<ID>.mjs` | `node [--import <snap>/node_modules/tsx/dist/esm/index.mjs] --expose-gc <ID>.mjs <root>`, as upstream. |
 
 The repro environment drops `NODE_OPTIONS`, `VITEST*` and `GORACLE_*`, and sets a private `TMPDIR`.
@@ -159,7 +159,7 @@ For each run, the runner builds a scratch module. It copies the staged files to 
 go test -json -count=1 -timeout=0 [-run PATTERN] ./PKG
 ```
 
-The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. The `go.work` version is the higher of the tree's and the framework's. When the tree is the framework module, the framework is not added a second time.
+The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. The `go.work` version is the higher of the tree's and the framework's. When the tree is the framework module, the framework is not added a second time.
 
 Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run events, and a parent's clock restarts when one of its subtests ends. A package with no test end for the limit plus 60 seconds is stopped.
 
@@ -206,7 +206,7 @@ The cache stores each batch as `judge-in-<id>.json` and `judge-out-<id>.json`. E
 | --- | --- | --- |
 | `BUG_SEARCH_CACHE` | see `--cache` | Runtime state. |
 | `BUG_SEARCH_KEYS` | see `--keys` | The answer keys. |
-| `BUG_SEARCH_FRAMEWORK` | the binary's module | The goracle module that oracles import. |
+| `BUG_SEARCH_FRAMEWORK` | the binary's module | The goracle module that oracles import. By default it is the source folder the binary was built from. A binary built with `-trimpath`, or one whose folder is gone, uses its release in the module cache and downloads it with `go mod download` when missing. |
 | `BUG_SEARCH_REPRO_PROCS` | no cap | The most repro processes at once. |
 | `BUG_SEARCH_SETUP_TIMEOUT_SEC` | 900 | The setup limit when the manifest sets none. |
 | `AR_JUDGE_PARALLEL` | 6 | The most judge batches at once. |

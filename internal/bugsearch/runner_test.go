@@ -199,7 +199,7 @@ func TestTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fw, err := FrameworkDir(OSEnv)
+	fw, err := FrameworkDir(t.Context(), OSEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,5 +211,46 @@ func TestTwice(t *testing.T) {
 	}
 	if why := couldNotRun(recs["x"]); !strings.Contains(why, `unreadable evidence: duplicate evidence for "TestTwice"`) {
 		t.Fatalf("couldNotRun = %q, record %+v", why, recs["x"])
+	}
+}
+
+// A tree without a go.mod gets one at the go command's own version, as `go
+// mod init` writes it, so oracle files may use all the language it has.
+func TestScratchModuleSpeaksTheToolchainsGo(t *testing.T) {
+	tree := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tree, "q"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "q", "q_oracle_test.go"), []byte(`package q
+
+import (
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestGoLine(t *testing.T) {
+	mod, err := os.ReadFile("../go.mod")
+	want := "\ngo " + strings.TrimPrefix(strings.Fields(runtime.Version())[0], "go") + "\n"
+	if err != nil || !strings.Contains(string(mod), want) {
+		t.Fatalf("go.mod %q lacks %q", mod, want)
+	}
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := FrameworkDir(t.Context(), OSEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, ScratchDir: t.TempDir()}
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := recs["x"]; len(r.Tests) != 1 || r.Tests[0].State != Passed {
+		t.Fatalf("record %+v", r)
 	}
 }

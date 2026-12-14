@@ -142,8 +142,12 @@ func buildGoRepro(ctx context.Context, repro, root, work string, env []string) (
 	pkg := "zz_bugsearch_repro/" + strings.TrimSuffix(filepath.Base(repro), ".go")
 	replace := map[string]string{filepath.Join(root, pkg, "main.go"): src}
 	if !exists(filepath.Join(root, "go.mod")) {
+		toolchain, err := toolchainGo(ctx, work)
+		if err != nil {
+			return "", nil, err
+		}
 		mod := filepath.Join(work, "go.mod")
-		if err := os.WriteFile(mod, []byte("module bugsearchrepro\n\ngo 1.26.0\n"), 0o644); err != nil {
+		if err := os.WriteFile(mod, []byte("module bugsearchrepro\n\ngo "+toolchain+"\n"), 0o644); err != nil {
 			return "", nil, err
 		}
 		replace[filepath.Join(root, "go.mod")] = mod

@@ -79,7 +79,7 @@ func TestEnvironmentKnobsAreParsedAtTheBoundary(t *testing.T) {
 	if s, _ := setupTimeoutSec(&Repo{Manifest: Manifest{SetupTimeoutSec: 3}}, env(map[string]string{"BUG_SEARCH_SETUP_TIMEOUT_SEC": "7"})); s != 3 {
 		t.Fatal(s)
 	}
-	fw, err := FrameworkDir(env(nil))
+	fw, err := FrameworkDir(t.Context(), env(nil))
 	if err != nil {
 		t.Fatalf("framework %q %v", fw, err)
 	}
@@ -93,10 +93,10 @@ func TestEnvironmentKnobsAreParsedAtTheBoundary(t *testing.T) {
 	if err := os.Symlink(fw, link); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := FrameworkDir(env(map[string]string{"BUG_SEARCH_FRAMEWORK": link})); err != nil || got != fw {
+	if got, err := FrameworkDir(t.Context(), env(map[string]string{"BUG_SEARCH_FRAMEWORK": link})); err != nil || got != fw {
 		t.Fatalf("framework through a symlink: %q %v, want %q", got, err, fw)
 	}
-	if _, err := FrameworkDir(env(map[string]string{"BUG_SEARCH_FRAMEWORK": t.TempDir()})); err == nil || !strings.Contains(err.Error(), "has no go.mod") {
+	if _, err := FrameworkDir(t.Context(), env(map[string]string{"BUG_SEARCH_FRAMEWORK": t.TempDir()})); err == nil || !strings.Contains(err.Error(), "has no go.mod") {
 		t.Fatalf("framework without go.mod: %v", err)
 	}
 }

@@ -32,7 +32,7 @@ commands
                       which of NAME's known bugs the Go oracle files (*_oracle_test.go) under DIR catch
 
 options
-  --bench DIR   manifests (default: ./bench)
+  --bench DIR   manifests (default: the bench folder of the goracle module)
   --cache DIR   runtime state (also BUG_SEARCH_CACHE; default $XDG_CACHE_HOME/bug-search or ~/.cache/bug-search)
   --keys DIR    the private answer keys (also BUG_SEARCH_KEYS; default ~/.local/share/bug-search/keys)
 `
@@ -258,7 +258,7 @@ func run(ctx context.Context, cmd string, args []string, stdout io.Writer, say, 
 	if err != nil {
 		return 1, err
 	}
-	benchDir, err := BenchDir(p.values["bench"])
+	benchDir, err := BenchDir(ctx, p.values["bench"])
 	if err != nil {
 		return 1, err
 	}
@@ -346,7 +346,7 @@ func prefixCommand(ctx context.Context, p parsedArgs, repos []*Repo, cache strin
 	if err != nil {
 		return 1, err
 	}
-	framework, err := FrameworkDir(env)
+	framework, err := FrameworkDir(ctx, env)
 	if err != nil {
 		return 1, err
 	}
