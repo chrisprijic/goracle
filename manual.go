@@ -18,12 +18,17 @@ import (
 type Campaign struct {
 	record evidence.Record
 	digest hash.Hash
+	// registered saves the record again, because the unit began without a route.
+	registered func()
 }
 
 // Register names the parameters actually used by this campaign. The last
 // registration wins. Register before starting the driver.
 func (c *Campaign) Register(route Route, seed uint64) {
 	c.record.Route, c.record.Seed = route, seed
+	if c.registered != nil {
+		c.registered()
+	}
 }
 
 // Record appends the public observations of one completed history.
@@ -67,7 +72,9 @@ func RunCampaign(t *testing.T, id, unit string, owns []string, run func(*Campaig
 		return
 	}
 	c := Campaign{record: evidence.Record{Test: t.Name(), File: file, Property: id, Unit: unit, Owns: owns, Path: cfg.Path, Kind: "interrupted"}, digest: sha256.New()}
-	defer beginCapture(t, dir, &c.record)()
+	end, save := capture(t, dir, &c.record)
+	defer end()
+	c.registered = save
 	err = invoke(&c, cfg, run)
 	r := &c.record
 	r.Comparison = "custom"

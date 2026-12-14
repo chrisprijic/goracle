@@ -33,8 +33,17 @@ func selectedTests(t *testing.T, dir string) func(string) bool {
 
 func beginCapture(t *testing.T, dir string, r *evidence.Record) func() {
 	t.Helper()
+	end, _ := capture(t, dir, r)
+	return end
+}
+
+// capture opens the unit that r describes. Run end when the unit is done. Run
+// save after a change to r's route inside the unit.
+func capture(t *testing.T, dir string, r *evidence.Record) (end, save func()) {
+	t.Helper()
+	save = func() {}
 	if dir == "" {
-		return func() {}
+		return func() {}, save
 	}
 	if v, ok := os.LookupEnv("GORACLE_WORK_LIMIT"); ok {
 		limit, err := strconv.ParseUint(v, 10, 64)
@@ -44,24 +53,28 @@ func beginCapture(t *testing.T, dir string, r *evidence.Record) func() {
 		// The runner reads the active record when the process dies before the
 		// unit writes its own.
 		path := filepath.Join(dir, "active")
-		save := func(active evidence.Record) error {
+		write := func(active evidence.Record) error {
 			b, err := json.Marshal(active)
 			if err != nil {
 				return err
 			}
 			return os.WriteFile(path, b, 0600)
 		}
-		begun := *r
-		if err := save(begun); err != nil {
-			t.Fatal(err)
+		var active evidence.Record
+		save = func() {
+			active = *r
+			if err := write(active); err != nil {
+				t.Fatal(err)
+			}
 		}
+		save()
 		site.Begin(limit)
 		site.BeforeCut(func(stats site.Stats) {
 			f := budgetFailure(site.BudgetExceeded{Limit: limit})
-			cut := begun
+			cut := active
 			cut.Kind, cut.Law, cut.Checkpoint, cut.Detail = string(f.Kind), f.Law, f.Checkpoint, f.Difference
 			cut.Work, cut.Clocked = stats.Work, stats.Clocked
-			if err := save(cut); err != nil {
+			if err := write(cut); err != nil {
 				panic(err)
 			}
 		})
@@ -75,13 +88,13 @@ func beginCapture(t *testing.T, dir string, r *evidence.Record) func() {
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
-		}
+		}, save
 	}
 	return func() {
 		if err := r.Write(dir); err != nil {
 			t.Fatal(err)
 		}
-	}
+	}, save
 }
 
 func budgetFailure(err error) *Failure {
