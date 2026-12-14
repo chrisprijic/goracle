@@ -14,7 +14,7 @@ import (
 )
 
 const production = `package sample
-import "time"
+import ("strings";"time";"example.org/sample/dep")
 type Flag bool
 type Num int
 type Response struct{ OK bool; Code Num }
@@ -38,6 +38,8 @@ type buf struct{ n int }
 type Holder struct{ buf buf }
 func Shadow() Holder { buf := buf{n: 2}; return Holder{buf: buf} }
 func Mask(bits uint) uint64 { var n uint64; n = 1<<bits - 1; return n }
+func Lines(s string) int { n := 0; for range strings.SplitSeq(s, "\n") { n++ }; return n }
+func Hidden() int { h := dep.New(); return h.N }
 `
 
 const tester = `package sample
@@ -48,6 +50,7 @@ func TestSemantics(t *testing.T){
  if n,ok:=Forward();n!=1||!ok{t.Fatal("changed pair")}
  if Record()!=(Response{true,3}){t.Fatal("changed record")}
  if Shadow().buf.n!=2||Mask(40)!=1<<40-1{t.Fatal("changed shadowed or shifted value")}
+ if Lines("a\nb")!=2||Hidden()!=4{t.Fatal("changed a value of an unimported type")}
  if Once(false)!=(os.Getenv("GORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
  if steps!=0 && os.Getenv("GORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
  Called()
@@ -71,6 +74,11 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	write("go.mod", "module example.org/sample\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => "+root+"\n")
 	write("sample_test.go", tester)
+	if err := os.MkdirAll(filepath.Join(dir, "dep/internal/hid"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("dep/internal/hid/hid.go", "package hid\ntype T struct{ N int }\n")
+	write("dep/dep.go", "package dep\nimport \"example.org/sample/dep/internal/hid\"\nfunc New() hid.T { return hid.T{N: 4} }\n")
 	build := func(src string) ([]byte, []instrument.Mutation) {
 		write("sample.go", src)
 		graph, err := ownership.Analyze(dir)
@@ -90,7 +98,7 @@ func TestTypedOverlay(t *testing.T) {
 		t.Fatal("site count changed")
 	}
 	var logical string
-	var masked bool
+	var masked, imported bool
 	ops := map[string]bool{}
 	for i, s := range sites {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
@@ -105,6 +113,12 @@ func TestTypedOverlay(t *testing.T) {
 		}
 		if s.Function == "Mask" && s.Operator == "arithmetic-swap" {
 			masked = true
+		}
+		if s.Function == "Lines" && s.Operator == "value-zero" {
+			imported = true
+		}
+		if s.Function == "Hidden" && s.Operator == "value-zero" {
+			t.Error("imported an internal package from outside its tree")
 		}
 		if s.Function == "Once" && s.From == "&&" {
 			logical = s.ID
@@ -123,6 +137,9 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	if !masked {
 		t.Error("no site for arithmetic on an untyped shift")
+	}
+	if !imported {
+		t.Error("no site for a call whose type needs a new import")
 	}
 	write("generated.txt", string(code))
 	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "sample.go"): filepath.Join(dir, "generated.txt")}})

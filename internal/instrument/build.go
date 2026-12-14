@@ -33,6 +33,7 @@ type file struct {
 	text               string
 	offsets            *token.File
 	aliases            map[string]string
+	added              []string // packages the overlay imports so it can name their types
 	edits              []change
 	sites              []Mutation
 	ids, keys          map[string]int
@@ -98,8 +99,15 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 			continue
 		}
 		at := f.offsets.Offset(source.File.Name.End())
-		prefix := f.text[:at] + "\nimport " + f.alias + " \"github.com/chrisprijic/goracle/site\"\n"
-		src := prefix + f.render(at, len(f.text))
+		imports := "\nimport " + f.alias + " \"github.com/chrisprijic/goracle/site\"\n"
+		body := f.render(at, len(f.text))
+		for _, path := range f.added {
+			// A name can be reserved for a site that was then left alone.
+			if strings.Contains(body, f.aliases[path]+".") {
+				imports += "import " + f.aliases[path] + " " + strconv.Quote(path) + "\n"
+			}
+		}
+		src := f.text[:at] + imports + body
 		pretty, err := format.Source([]byte(src))
 		if err != nil {
 			return nil, nil, fmt.Errorf("instrumenting %s: %w", name, err)
@@ -172,8 +180,25 @@ func (f *file) add(n ast.Node, pos token.Pos, op, from, to string) string {
 	return strconv.Quote(id)
 }
 
-// typeName writes t as source that names it at pos, or returns "" when no
-// source can: a local declaration shadows a name, or the file lacks the import.
+// importable applies Go's internal and vendor rules to an import the file
+// does not already have.
+func importable(from, path string) bool {
+	p := "/" + path + "/"
+	if strings.Contains(p, "/vendor/") {
+		return false
+	}
+	i := strings.LastIndex(p, "/internal/")
+	if i < 0 {
+		return true
+	}
+	parent := strings.Trim(p[:i], "/")
+	return parent != "" && (from == parent || strings.HasPrefix(from, parent+"/"))
+}
+
+// typeName writes t as source that names it at pos. A package the file does
+// not import gets an import in the overlay. The result is "" when no source
+// can name t: a local declaration shadows a name, the type is unexported, or
+// its package cannot be imported from here.
 func (f *file) typeName(t types.Type, pos token.Pos) string {
 	if t == nil {
 		return ""
@@ -188,10 +213,22 @@ func (f *file) typeName(t types.Type, pos token.Pos) string {
 		return ""
 	}
 	s := types.TypeString(t, func(p *types.Package) string {
-		if p == f.Package || f.aliases[p.Path()] == "." {
+		if p == f.Package {
 			return ""
 		}
-		return f.aliases[p.Path()]
+		name, ok := f.aliases[p.Path()]
+		if (!ok || name == "_") && importable(f.Package.Path(), p.Path()) {
+			name = f.alias + strconv.Itoa(len(f.added)+1)
+			f.aliases[p.Path()] = name
+			f.added = append(f.added, p.Path())
+			// Declare the name in the file scope, as the overlay will, so
+			// that Eval resolves it below.
+			f.Package.Scope().Innermost(f.File.Name.Pos()).Insert(types.NewPkgName(token.NoPos, f.Package, name, p))
+		}
+		if name == "." {
+			return ""
+		}
+		return name
 	})
 	if tv, err := types.Eval(f.Positions, f.Package, pos, s); err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
 		return ""
