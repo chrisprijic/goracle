@@ -51,6 +51,7 @@ Each package has a state directory, `<root>/<key>`. The key is the first 24 hex 
 | --- | --- |
 | `package` | The package directory, for a person who reads the cache. |
 | `entries/<2 hex>/<64 hex>` | One entry per key. |
+| `startup.lock` | The client that can launch a daemon for this package. |
 | `daemon.lock` | The daemon's lock, and its process id. |
 | `daemon.addr` | The socket path of the live daemon. |
 | `daemon.log` | The daemon's log. A client truncates it before starting a daemon once it passes 1 MiB. |
@@ -67,9 +68,9 @@ One daemon serves one package, through a Unix socket. Packages never share a dae
 
 ### Start
 
-`Dispatch` reads `daemon.addr` and connects to that socket. When no daemon answers and no process holds `daemon.lock`, it starts the running executable again with `ORACLE_GAPS_DAEMON=<package>` and the client's environment. The new process runs in its own session, with standard output and standard error appended to `daemon.log`. `ServeIfRequested` sees the variable and serves.
+`Dispatch` reads `daemon.addr` and connects to that socket. If no daemon answers, one client takes `startup.lock` and checks `daemon.lock`. If the daemon lock is free, that client starts the executable with `ORACLE_GAPS_DAEMON=<package>` and its own environment. It holds the startup lock until it connects or gives up. Other clients retry the socket while they wait. This prevents a second process from starting late and taking over after a stop.
 
-The daemon takes an exclusive `flock` on `daemon.lock` (`LockFileEx` on Windows). The kernel releases the lock when the daemon dies, so a lock is never stale. Clients that start daemons at the same time start one serving daemon. The others find the lock held, see the first daemon answer, and exit. The lock holder removes a dead daemon's socket, listens, and then writes `daemon.addr`.
+The new process runs in its own session and appends its output to `daemon.log`. `ServeIfRequested` takes an exclusive `flock` on `daemon.lock` (`LockFileEx` on Windows). The kernel releases the lock when the daemon dies. The lock holder removes a dead daemon's socket, listens, and then writes `daemon.addr`.
 
 Sockets live in `$TMPDIR/oracle-gaps-<uid>`, a directory the daemon creates with mode 0700. The daemon refuses that directory when another user owns it or when others can enter it. On Unix, a client connects only to a socket this user owns, because a request carries the client's environment.
 

@@ -31,6 +31,10 @@ func TestMain(m *testing.M) {
 	if code := os.Getenv("REUSE_TEST_CODE"); code != "" {
 		codeIdentity = func() (string, error) { return code, nil }
 	}
+	if os.Getenv(daemonEnv) != "" && os.Getenv("REUSE_TEST_SLOW_START") == "1" {
+		fmt.Fprintln(os.Stderr, "starting test daemon")
+		time.Sleep(100 * time.Millisecond)
+	}
 	if ServeIfRequested(demoRun) {
 		os.Exit(0)
 	}
