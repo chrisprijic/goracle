@@ -64,11 +64,11 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 		}
 		var defs []struct{ ID, Source, Find, Replace, Intent, Author string }
 		if err := json.Unmarshal(b, &defs); err != nil || defs == nil {
-			return nil, fmt.Errorf("%s: expected authored mutant object or array", entry.Name())
+			return nil, refuse(authoredFix, "--mutants %s holds no authored mutant object or array", entry.Name())
 		}
 		for _, d := range defs {
 			if d.ID == "" || d.Source == "" || d.Find == "" || d.Replace == "" || d.Intent == "" || d.Author == "" || ids[d.ID] {
-				return nil, fmt.Errorf("%s: each mutant needs a unique id, source, find, replace, intent and author", entry.Name())
+				return nil, refuse(authoredFix, "--mutants %s has a mutant without a unique id, source, find, replace, intent and author", entry.Name())
 			}
 			ids[d.ID] = true
 			src, ok := files[d.Source]
@@ -89,6 +89,8 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 	}
 	return changes, nil
 }
+
+const authoredFix = "Give each authored mutant a unique id, source, find, replace, intent and author, " + help + "."
 
 func symbolAt(name string, src []byte, offset int) string {
 	fs := token.NewFileSet()
@@ -149,11 +151,14 @@ func (o options) selectMutations(all []mutation) ([]mutation, error) {
 	if o.gapsOf != "" {
 		b, err := os.ReadFile(filepath.Join(o.gapsOf, "results.json"))
 		if err != nil {
-			return nil, err
+			return nil, refuse("Pass --gaps-of the output directory of a completed check, which holds its results.json.", "--gaps-of %s has no readable results.json", o.gapsOf)
 		}
 		var prev report
-		if err := json.Unmarshal(b, &prev); err != nil || prev.Package != o.pkg || prev.Results == nil {
-			return nil, fmt.Errorf("expected a completed report for %s", o.pkg)
+		if err := json.Unmarshal(b, &prev); err != nil || prev.Results == nil {
+			return nil, refuse("Pass --gaps-of the output directory of a check that completed, not one that was refused or stopped.", "--gaps-of %s holds no completed check's results", o.gapsOf)
+		}
+		if prev.Package != o.pkg {
+			return nil, refuse("Pass --gaps-of the output directory of a check of this --package.", "--gaps-of %s is a check of %s, not of %s", o.gapsOf, prev.Package, o.pkg)
 		}
 		for _, m := range prev.Results {
 			if m.gap() {
@@ -167,7 +172,7 @@ func (o options) selectMutations(all []mutation) ([]mutation, error) {
 		cmd.Dir = o.pkg
 		b, err := cmd.Output()
 		if err != nil {
-			return nil, fmt.Errorf("unknown --diff-base %q", o.diffBase)
+			return nil, refuse("Pass --diff-base a commit, branch, or tag of the package's git repository, such as HEAD.", "--diff-base %q names no commit of the git repository that holds the package", o.diffBase)
 		}
 		for _, name := range o.sources {
 			lines, err := changedLines(o.pkg, strings.TrimSpace(string(b)), name)
@@ -202,7 +207,7 @@ func (o options) selectMutations(all []mutation) ([]mutation, error) {
 	}
 	for _, id := range o.only {
 		if wanted[id] {
-			return nil, fmt.Errorf("unknown mutation %q", id)
+			return nil, refuse("Pass --only the ids or keys of a report of this package.", "--only %q names no mutant of this run", id)
 		}
 	}
 	if o.sample > 0 {

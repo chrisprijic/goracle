@@ -27,32 +27,30 @@ func runGaps(args []string, out io.Writer) int {
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(out, "goracle gaps: refused %v\ngoracle gaps: done refused\n", err)
-		return 2
+		return end(out, "", err)
 	}
 	if o.out == "" {
 		o.out, err = os.MkdirTemp("", "oracle-gaps-")
-	} else {
-		err = os.Mkdir(o.out, 0700)
+	} else if err = os.Mkdir(o.out, 0700); err != nil {
+		err = refuse("Pass --out a directory that does not exist yet.", "--out %s cannot be made: %v", o.out, err)
 	}
 	if err != nil {
-		fmt.Fprintf(out, "goracle gaps: refused %v\ngoracle gaps: done refused\n", err)
-		return 2
+		return end(out, "", err)
 	}
 	work, err := os.MkdirTemp("", "oracle-work-")
 	if err != nil {
-		return internalError(out, o.out, err)
+		return end(out, o.out, err)
 	}
 	defer os.RemoveAll(work)
 	log, err := os.Create(filepath.Join(o.out, "stream.log"))
 	if err != nil {
-		return internalError(out, o.out, err)
+		return end(out, o.out, err)
 	}
 	defer log.Close()
 	output := io.MultiWriter(out, log)
 	tests, err := os.Create(filepath.Join(o.out, "test-output.log"))
 	if err != nil {
-		return internalError(output, o.out, err)
+		return end(output, o.out, err)
 	}
 	defer tests.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -78,38 +76,38 @@ func runGaps(args []string, out io.Writer) int {
 	report, err := r.check()
 	select {
 	case sig := <-stopped:
-		r.say("done", "stopped (%s)", sig)
+		name, code := "SIGTERM", 143
 		if sig == os.Interrupt {
-			return 130
+			name, code = "SIGINT", 130
 		}
-		return 143
+		r.say("done", "stopped (%s)", name)
+		return code
 	default:
 	}
-	if err != nil {
-		r.say("refused", "%s", err)
-		r.say("done", "refused, report %s", o.out)
-		return 2
+	if err == nil {
+		err = report.write(o.out)
 	}
-	if err := report.write(o.out); err != nil {
-		return internalError(output, o.out, err)
+	if err != nil {
+		return end(output, o.out, err)
 	}
 	r.say("summary", "%d mutants, %d killed, %d gaps, %d unowned. %d reused, %d audited.", len(report.Results), report.Killed, report.Gaps, report.Unowned, report.Evidence.Reused, report.Evidence.Audited)
 	status := ""
 	if report.Provisional {
 		status = " (provisional)"
 	}
-	r.say("done", "completed, %d gaps%s, report %s", report.Gaps, status, filepath.Join(o.out, "summary.md"))
+	r.say("done", "completed, %s%s, report %s", counted(report.Gaps, "gap"), status, filepath.Join(o.out, "summary.md"))
 	if o.failOnGaps && (report.Gaps > 0 || report.Provisional) {
 		return 1
 	}
 	return 0
 }
 
-func internalError(out io.Writer, dir string, err error) int {
-	path := filepath.Join(dir, "error.log")
-	_ = os.WriteFile(path, []byte(err.Error()), 0600)
-	fmt.Fprintf(out, "goracle gaps: error %s\ngoracle gaps: done error, log %s\n", err, path)
-	return 3
+// counted is a count of things, as "1 gap" or "2 gaps".
+func counted(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
 }
 
 // Only the client publishes a named daemon report. A disconnected daemon
@@ -120,7 +118,7 @@ func (o options) dispatch(args []string, out io.Writer) (int, error) {
 	}
 	final := o.out
 	if _, err := os.Lstat(final); !os.IsNotExist(err) {
-		return 2, fmt.Errorf("report directory must be new: %s", final)
+		return 2, refuse("Pass --out a directory that does not exist yet.", "--out %s already exists", final)
 	}
 	tmp, err := os.MkdirTemp(filepath.Dir(final), ".oracle-request-")
 	if err != nil {

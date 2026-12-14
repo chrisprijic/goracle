@@ -33,9 +33,7 @@ type runner struct {
 func (r *runner) say(kind, format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	msg := fmt.Sprintf(format, args...)
-	msg = strings.ReplaceAll(strings.ReplaceAll(msg, "\n", "\\n"), "\r", "\\r")
-	fmt.Fprintf(r.output, "goracle gaps: %s %s\n", kind, msg)
+	fmt.Fprintf(r.output, "goracle gaps: %s %s\n", kind, oneLine(fmt.Sprintf(format, args...)))
 }
 
 func (r *runner) compile(changed map[string][]byte) (string, error) {
@@ -73,7 +71,7 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 	cmd := exec.CommandContext(r.ctx, "go", append(args, ".")...)
 	cmd.Dir = r.pkg
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("compile: %w\n%s", err, out)
+		return "", fmt.Errorf("go test -c: %w\n%s", err, out)
 	}
 	if _, err := os.Stat(binary); err != nil {
 		return "", fmt.Errorf("package has no test binary: %w", err)
@@ -207,7 +205,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 		tests[root] = true
 	}
 	if len(tests) == 0 {
-		return baseline{}, nil, fmt.Errorf("no owning Go tests registered")
+		return baseline{}, nil, refuse("Declare Owns on a goracle property that names code in --source, then check again.", "no test of the package declares an owner")
 	}
 	var ordinary []string
 	if r.ordinary {
@@ -235,7 +233,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 	r.backstop = r.hang + 150*time.Since(start)
 	for _, pass := range passes {
 		if pass.Status == "timeout" || pass.Status != "" && len(pass.Failed) == 0 {
-			return baseline{}, nil, fmt.Errorf("incomplete baseline (%s): %s", pass.Status, pass.Log)
+			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
 		}
 	}
 	b, err := compareRuns(passes[0], passes[1])
@@ -261,7 +259,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 			continue
 		}
 		if (b.excluded[name] == "" || got.Kind != "" && passes[1].Records[name].Kind == got.Kind) && (clean.Digest != got.Digest || clean.Kind != got.Kind) {
-			return b, nil, fmt.Errorf("instrumentation changed the baseline for %s", name)
+			return b, nil, refuse("Keep "+name+" independent of the source text of --source files. If it is, report this as a goracle gaps bug.", "instrumentation changed the baseline for %s", name)
 		}
 	}
 	for root, entries := range decl {
@@ -281,7 +279,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 		}
 	}
 	if len(b.rows) == 0 {
-		return b, nil, fmt.Errorf("no completed property: %s", passes[0].Log)
+		return b, nil, refuse("Make at least one owning property run to its end with no mutant active, then check again.", "no completed property: %s", passes[0].Log)
 	}
 	return b, ordinary, nil
 }

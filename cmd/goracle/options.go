@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,16 +26,12 @@ type options struct {
 	explicitSeed, noStore, ordinary, daemon, stop, failOnGaps, retired bool
 }
 
+const help = "as goracle gaps -h shows"
+
 func parse(args []string, w io.Writer) (options, error) {
 	var o options
 	flags := flag.NewFlagSet("goracle gaps", flag.ContinueOnError)
-	flags.SetOutput(w)
-	flags.Usage = func() {
-		fmt.Fprintln(w, "Usage: goracle gaps --package DIR --source NAME.go[,OTHER.go] [options]")
-		fmt.Fprintln(w, "Each --mutants JSON file contains one object or an array of objects.")
-		fmt.Fprintln(w, `Example: {"id":"tie","source":"limit.go","find":"n > 0","replace":"n >= 0","author":"team","intent":"accept zero"}`)
-		flags.PrintDefaults()
-	}
+	flags.SetOutput(io.Discard)
 	var src, seed string
 	var timeout, hang, first, mutant int
 	flags.StringVar(&o.pkg, "package", ".", "Go package directory")
@@ -68,63 +65,46 @@ func parse(args []string, w io.Writer) (options, error) {
 	flags.BoolVar(&o.noStore, "no-store", false, "disable persistent evidence")
 	flags.BoolVar(&o.ordinary, "ordinary", false, "check whether ordinary tests catch surviving faults")
 	flags.BoolVar(&o.failOnGaps, "fail-on-gaps", false, "exit 1 on gaps or a provisional result")
-	if err := flags.Parse(args); err != nil {
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(w, "Usage: goracle gaps --package DIR --source NAME.go[,OTHER.go] [options]")
+		fmt.Fprintln(w, "Each --mutants JSON file contains one object or an array of objects.")
+		fmt.Fprintln(w, `Example: {"id":"tie","source":"limit.go","find":"n > 0","replace":"n >= 0","author":"team","intent":"accept zero"}`)
+		flags.SetOutput(w)
+		flags.PrintDefaults()
 		return o, err
+	} else if err != nil {
+		return o, refuse("Use only the options "+help+".", "%v", err)
 	}
 	if flags.NArg() != 0 {
-		return o, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		return o, refuse("Use only the options "+help+".", "unknown argument %q", flags.Arg(0))
 	}
 	specified := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { specified[f.Name] = true })
+	named := o.pkg
 	var err error
-	if o.pkg, err = filepath.Abs(o.pkg); err != nil {
-		return o, err
+	if o.pkg, err = filepath.Abs(o.pkg); err == nil {
+		o.pkg, err = filepath.EvalSymlinks(o.pkg)
 	}
-	if o.pkg, err = filepath.EvalSymlinks(o.pkg); err != nil {
-		return o, err
+	if err != nil {
+		return o, refuse("Pass --package the directory of an existing package.", "--package %s does not exist", named)
 	}
 	if o.stop {
 		return o, nil
 	}
 	if o.daemon && o.noStore {
-		return o, fmt.Errorf("--daemon conflicts with --no-store")
+		return o, refuse("Drop --no-store, or drop --daemon.", "--no-store with --daemon: the daemon keeps the evidence store it reads and writes")
 	}
 	for _, path := range []*string{&o.out, &o.gapsOf, &o.mutants} {
 		if *path != "" {
-			*path, err = filepath.Abs(*path)
-			if err != nil {
+			if *path, err = filepath.Abs(*path); err != nil {
 				return o, err
 			}
 		}
 	}
 	if o.config != "" {
-		if !filepath.IsLocal(o.config) {
-			return o, fmt.Errorf("--config must be relative to the package")
-		}
-		real, err := filepath.EvalSymlinks(filepath.Join(o.pkg, o.config))
+		cfg, err := o.readConfig()
 		if err != nil {
 			return o, err
-		}
-		rel, err := filepath.Rel(o.pkg, real)
-		if err != nil || !filepath.IsLocal(rel) {
-			return o, fmt.Errorf("config must be inside package")
-		}
-		f, err := os.Open(real)
-		if err != nil {
-			return o, err
-		}
-		defer f.Close()
-		var cfg struct {
-			Sources, Inputs []string
-			EnvPrefix       string
-		}
-		d := json.NewDecoder(f)
-		d.DisallowUnknownFields()
-		if err := d.Decode(&cfg); err != nil {
-			return o, err
-		}
-		if d.Decode(new(any)) != io.EOF {
-			return o, fmt.Errorf("trailing data in config")
 		}
 		if !specified["source"] {
 			src = strings.Join(cfg.Sources, ",")
@@ -140,10 +120,10 @@ func parse(args []string, w io.Writer) (options, error) {
 		}
 	}
 	if !regexp.MustCompile("^[A-Z][A-Z0-9_]*$").MatchString(o.prefix) {
-		return o, fmt.Errorf("invalid --env-prefix")
+		return o, refuse("Pass --env-prefix the EnvPrefix your goracle.Config uses, such as GORACLE.", "--env-prefix must be an upper-case environment variable prefix, not %s", o.prefix)
 	}
 	if src == "" {
-		return o, fmt.Errorf("supply --source names relative to --package")
+		return o, refuse("Pass --source with the files to mutate, relative to --package, such as --source quota.go.", "--source is required")
 	}
 	for _, s := range strings.Split(src, ",") {
 		name := strings.TrimSpace(s)
@@ -152,10 +132,10 @@ func parse(args []string, w io.Writer) (options, error) {
 		}
 		path, err := filepath.EvalSymlinks(name)
 		if err != nil {
-			return o, err
+			return o, refuse("Pass --source files that exist under --package, relative to it.", "--source %s is not a file of the package", s)
 		}
 		if filepath.Dir(path) != o.pkg {
-			return o, fmt.Errorf("source %q outside Go package", s)
+			return o, refuse("Name a file of the package directory itself, relative to --package.", "--source %s is outside the package", s)
 		}
 		o.sources = append(o.sources, filepath.Base(path))
 	}
@@ -167,23 +147,68 @@ func parse(args []string, w io.Writer) (options, error) {
 		o.seed = uint64(n)
 	}
 	if err != nil {
-		return o, err
+		return o, refuse("Pass --seed a whole number, such as --seed 1.", "--seed must be an integer, not %q", seed)
 	}
 	if !specified["timeout"] {
 		o.timeout = time.Duration(timeout) * time.Millisecond
 	}
 	o.hang = time.Duration(hang) * time.Millisecond
 	o.retired = specified["first-limit"] || specified["mutant-limit"]
-	if o.timeout <= 0 || o.hang <= 0 || timeout <= 0 || hang <= 0 || o.contexts < 1 || specified["sample"] && o.sample <= 0 || specified["first-limit"] && first < 1 || specified["mutant-limit"] && mutant < 1 {
-		return o, fmt.Errorf("limits and counts must be positive")
+	for _, c := range []struct {
+		name string
+		n    int
+	}{{"contexts", o.contexts}, {"sample", o.sample}, {"test-timeout", timeout}, {"hang-limit", hang}, {"first-limit", first}, {"mutant-limit", mutant}} {
+		if specified[c.name] && c.n < 1 {
+			return o, refuse("Pass --"+c.name+" a positive whole number, "+help+".", "--%s must be a positive whole number, not %d", c.name, c.n)
+		}
+	}
+	if o.timeout <= 0 {
+		return o, refuse("Pass --timeout a positive Go duration, such as --timeout 10s.", "--timeout must be positive, not %s", o.timeout)
 	}
 	if specified["audit-reuse"] && (o.audit <= 0 || o.audit > 1 || math.IsNaN(o.audit)) {
-		return o, fmt.Errorf("--audit-reuse must be above 0 and at most 1")
+		return o, refuse("Pass --audit-reuse a fraction, such as --audit-reuse 0.1, or 1 to audit every reused mutant.", "--audit-reuse must be a fraction above 0 and at most 1, not %v", o.audit)
 	}
 	if o.pool != "forks" && o.pool != "threads" {
-		return o, fmt.Errorf("unknown --pool")
+		return o, refuse("Pass --pool threads or --pool forks.", "--pool must be threads or forks, not %q", o.pool)
 	}
 	return o, nil
+}
+
+// config is the goracle JSON file that --config names.
+type config struct {
+	Sources, Inputs []string
+	EnvPrefix       string
+}
+
+func (o options) readConfig() (config, error) {
+	var cfg config
+	bad := func(why string) error {
+		return refuse("Pass --config a goracle JSON file of the package, relative to --package, as docs/gaps.md shows.", "--config %s %s", o.config, why)
+	}
+	if !filepath.IsLocal(o.config) {
+		return cfg, bad("is not a file of the package")
+	}
+	real, err := filepath.EvalSymlinks(filepath.Join(o.pkg, o.config))
+	if err != nil {
+		return cfg, bad("is not a file of the package")
+	}
+	if rel, err := filepath.Rel(o.pkg, real); err != nil || !filepath.IsLocal(rel) {
+		return cfg, bad("is outside the package")
+	}
+	f, err := os.Open(real)
+	if err != nil {
+		return cfg, bad("cannot be read: " + err.Error())
+	}
+	defer f.Close()
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(&cfg); err != nil {
+		return cfg, bad("is not one configuration object: " + err.Error())
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return cfg, bad("has data after its configuration object")
+	}
+	return cfg, nil
 }
 
 func (o options) daemonArgs(args []string) []string {

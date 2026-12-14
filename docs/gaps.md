@@ -91,4 +91,16 @@ On Linux, pbt imports `net`, which can link cgo even in tests that only use Tape
 
 `--no-store` runs fresh. `--audit-reuse 1` reruns every hit and reports discrepancies. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated. A test process that ends early leaves no log of the files it read. The check stores nothing for that mutant and judges it fresh each time. It still stores the other mutants.
 
-The compiled command exits 0 on completion, 1 with `--fail-on-gaps` for a gap or provisional result, 2 on refusal and 3 for an internal error. Interrupt and termination use 130 and 143. The Go launcher can map a nonzero status to 1.
+## Endings and exit codes
+
+The last line of every check is `goracle gaps: done <status>`.
+
+| Exit | Last line | Meaning |
+| --- | --- | --- |
+| 0 | `done completed, <n> gaps, report <path>` | The check ran to its end, whatever its gaps. |
+| 1 | `done completed, ...` | Only with `--fail-on-gaps`: the check found a gap or is provisional. |
+| 2 | `done refused, report <path>` | A problem the author can fix. A `refused: <cause>` line and a `fix: <step>` line come first. |
+| 3 | `done error, log <path>` | A bug in goracle gaps. An `error` line names it, and `error.log` keeps the details. |
+| 130, 143 | `done stopped (SIGINT)`, `done stopped (SIGTERM)` | A signal stopped the check after every process it started ended. |
+
+A refusal or an error writes `results.json` and `summary.md` into the run's directory when it has one, with `status` `refused` or `internal-error`. `go run` maps every nonzero status to 1, so use a built binary when the code matters.

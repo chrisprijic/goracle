@@ -251,7 +251,7 @@ func TestOffDriverFailures(t *testing.T) {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
 	}
 	t.Setenv("WORKER_FIXTURE", "broken")
-	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "incomplete baseline (crashed)") {
-		t.Errorf("a crashed baseline must refuse the check, got %d: %s", code, output)
+	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, "/summary.md\n") {
+		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)
 	}
 }

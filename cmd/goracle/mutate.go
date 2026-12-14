@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +16,7 @@ func (o options) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	cmd.Dir = o.pkg
 	b, err := cmd.Output()
 	if err != nil {
-		return nil, nil, fmt.Errorf("go list %s: %w", o.pkg, err)
+		return nil, nil, refuse("Pass --package a directory where go list finds one Go package.", "go list in %s failed: %v", o.pkg, stderrOf(err))
 	}
 	var pkg struct{ GoFiles []string }
 	if err = json.Unmarshal(b, &pkg); err != nil {
@@ -26,7 +25,7 @@ func (o options) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	files := map[string][]byte{}
 	for _, name := range o.sources {
 		if !slices.Contains(pkg.GoFiles, name) || files[name] != nil {
-			return nil, nil, fmt.Errorf("%q must name a distinct active Go source file", name)
+			return nil, nil, refuse("Pass --source each Go file of the package once, as the current build includes it.", "--source %s is not an active Go source file of the package, or is named twice", name)
 		}
 		data, err := os.ReadFile(filepath.Join(o.pkg, name))
 		if err != nil {

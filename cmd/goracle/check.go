@@ -50,7 +50,7 @@ func (r *runner) check() (report, error) {
 	}
 	g, err := ownership.Analyze(r.pkg)
 	if err != nil {
-		return out, err
+		return out, refuse("Make the package's production code build and type-check without cgo, then check again.", "%v", err)
 	}
 	overlay, mutations, err := r.load(g)
 	if err != nil {
@@ -69,12 +69,12 @@ func (r *runner) check() (report, error) {
 			}
 		}
 		if len(r.omitted) == 0 {
-			return out, err
+			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 		r.say("blocked", "%v failed to compile: %v", r.omitted, err)
 		plain, err = r.compile(nil)
 		if err != nil {
-			return out, err
+			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 	}
 	compiled, err := r.compile(overlay)
@@ -94,7 +94,7 @@ func (r *runner) check() (report, error) {
 	for _, name := range names(b.rows) {
 		rec := b.rows[name]
 		if err := g.Validate(rec.Owns); err != nil {
-			return out, fmt.Errorf("%s: %w", name, err)
+			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", name, err)
 		}
 		out.Baseline = append(out.Baseline, rec)
 		if reason := b.excluded[name]; reason != "" {
@@ -164,7 +164,7 @@ func (r *runner) check() (report, error) {
 	if store != nil {
 		now, err := reuse.Fingerprint(r.pkg, r.inputs)
 		if err != nil || now != fp {
-			return out, fmt.Errorf("inputs changed during check, retry with stable inputs")
+			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}
 	}
 	for _, j := range jobs {
