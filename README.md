@@ -1,10 +1,12 @@
 # goracle
 
-goracle is an independent, Go-native port of [TanStack Oracles](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac) for model-based testing. It uses only the Go standard library.
+goracle is an independent, Go-native port of [TanStack Oracles](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac) for model-based testing.
 
 Generate sequences of calls and compare your implementation with a reference model. When they disagree, goracle shrinks the failing sequence so you can replay it with `go test`. Use `goracle gaps` to inject faults one at a time and see which ones your tests miss.
 
 The [port guide](docs/port.md) maps upstream features to their Go equivalents and explains where the runtimes differ.
+
+To reuse a [pbt](https://github.com/ymotongpoo/pbt) generator, set `Histories.Arbitrary` and `Histories.Runs` on your property and call `Run(t)`. The [first zero example](histories_example_test.go) checks a search against `slices.Index`. Run it with `go test -count=1 -v -run '^TestFirstZero$' .`. To keep a failure as a regression, add the reported history to [`Histories.Fixed`](docs/reference.md#pbt-discovery).
 
 ## Install the CLI
 
