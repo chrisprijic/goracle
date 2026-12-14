@@ -2,7 +2,7 @@
 
 Read when changing a law, the scheduler, the gap checker, or a test that protects them.
 
-Run `make check` for ordinary tests and behavioral properties under the race detector. CI runs this on Go 1.26 and 1.27. Run `make selftest BASE=origin/main` for the additional Go 1.27 check. It needs Git, Bash, and the base commit locally. The candidate includes uncommitted changes. Each run prints a fresh evidence directory. On failure CI saves completed JSON reports for seven days. Read the summary in the job, then the per-package `results.json` and `summary.md` files there when running locally.
+Run `make check` for ordinary tests and behavioral properties under the race detector. CI runs this on Go 1.26 and 1.27. Run `make selftest BASE=origin/main` for the separate Go 1.27 mutation protection job. It needs Git, Bash, and the base commit locally. The candidate includes uncommitted changes. Each run prints a fresh evidence directory. On failure CI saves completed JSON reports for seven days. Read the summary in the job, then the per-package `results.json` and `summary.md` files there when running locally.
 
 ## What the comparison requires
 
