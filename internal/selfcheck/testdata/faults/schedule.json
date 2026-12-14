@@ -1,0 +1,50 @@
+[
+  {
+    "id": "clamp",
+    "source": "schedule.go",
+    "find": "s.choices[0]%uint(len(heads))",
+    "replace": "min(s.choices[0], uint(len(heads)-1))",
+    "intent": "Cap large choices instead of wrapping them",
+    "author": "experiment"
+  },
+  {
+    "id": "reuse-choice",
+    "source": "schedule.go",
+    "find": "s.choices = s.choices[1:]",
+    "replace": "s.choices = s.choices[0:]",
+    "intent": "Read the first choice again on every step",
+    "author": "experiment"
+  },
+  {
+    "id": "two-queues",
+    "source": "schedule.go",
+    "find": "%uint(len(heads))",
+    "replace": "%uint(min(2, len(heads)))",
+    "intent": "Ignore the third queue while choosing",
+    "author": "experiment"
+  },
+  {
+    "id": "last-fallback",
+    "source": "schedule.go",
+    "find": "i := 0\n\tif len(s.choices)",
+    "replace": "i := len(s.pending)-1\n\tif len(s.choices)",
+    "intent": "Run newest after choices run out",
+    "author": "experiment"
+  },
+  {
+    "id": "zero-drain",
+    "source": "schedule.go",
+    "find": "for range limit {",
+    "replace": "for range max(1, limit) {",
+    "intent": "Release work with a zero budget",
+    "author": "experiment"
+  },
+  {
+    "id": "empty-queue",
+    "source": "schedule.go",
+    "find": "if queue == \"\" {",
+    "replace": "if queue == \"\" { queue, _, _ = strings.Cut(label, \"\\t\") }; if queue == \"\" {",
+    "intent": "Group implicit queues by tab prefix",
+    "author": "experiment"
+  }
+]

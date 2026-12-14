@@ -1,0 +1,8 @@
+{
+  "id": "space-only",
+  "source": "schedule.go",
+  "find": "for word := range strings.FieldsSeq(label) {\n\t\t\tqueue = word\n\t\t\tbreak\n\t\t}",
+  "replace": "queue, _, _ = strings.Cut(label, \" \")",
+  "intent": "Restore the literal space split that separates tab and newline labels",
+  "author": "scheduler regression"
+}

@@ -7,13 +7,17 @@ STATICCHECK = go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 # The linter fixtures contain deliberately unresolved and unused imports.
 IMPORT_FILES = find . \( -name .git -o -name vendor -o -path ./internal/oraclelint/testdata \) -prune -o -name '*.go' -type f
 
-.PHONY: check check-supported fmt fmt-check goimports tidy vet lint test race docs build
+.PHONY: check check-supported selftest fmt fmt-check goimports tidy vet lint test race docs build
 
 check: fmt-check goimports tidy vet lint race docs build
 
 check-supported:
 	GOTOOLCHAIN=$(GO_PREVIOUS) $(MAKE) check
 	GOTOOLCHAIN=$(GO_CURRENT) $(MAKE) check
+
+BASE ?= origin/main
+selftest:
+	bash internal/selfcheck/run.sh "$(BASE)"
 
 fmt:
 	$(GOFMT) -w .

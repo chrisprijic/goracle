@@ -1,0 +1,151 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+const initialBase = "a4356539d5eacb2802cabfc7c5ec5d70a855648f"
+
+func main() {
+	if len(os.Args) != 3 {
+		log.Fatal("usage: selfcheck BASE_SHA REPORT_DIR")
+	}
+	bootstrap := os.Args[1] == initialBase
+	for _, source := range []string{"schedule.go", "quota.go", "find.go", "queryids.go"} {
+		base, err := load("base", source, bootstrap)
+		if err != nil {
+			log.Fatalf("base %s: %v", source, err)
+		}
+		head, err := load("candidate", source, false)
+		if err != nil {
+			log.Fatalf("candidate %s: %v", source, err)
+		}
+		if err := compare(base, head, bootstrap); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("- %s retained %d base mutations. Candidate has %d.\n", source, len(base.edits), len(head.edits))
+	}
+	if err := checkProperties(os.Args[2], bootstrap); err != nil {
+		log.Fatal(err)
+	}
+	for _, f := range regressions {
+		if err := f.check(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+
+func load(side, source string, bootstrap bool) (snapshot, error) {
+	var s snapshot
+	r, err := readReport(filepath.Join(os.Args[2], side, source, "results.json"))
+	if err != nil {
+		return s, err
+	}
+	properties := map[string][]string{
+		"quota.go":    {"spending"},
+		"find.go":     {"lookup"},
+		"queryids.go": {"empty-array", "reverse-order"},
+		"schedule.go": {"queue-model", "cut-order", "step-result"},
+	}[source]
+	if source == "schedule.go" && !bootstrap {
+		properties = append(properties, "first-word")
+	}
+	s, err = validate(r, source, properties)
+	if err != nil {
+		return s, err
+	}
+	if source == "schedule.go" {
+		if err := scheduler(s, bootstrap); err != nil {
+			return s, err
+		}
+		for _, mode := range []string{"strong", "weak", "sibling"} {
+			fixture, err := readReport(filepath.Join(os.Args[2], side, mode, "results.json"))
+			if err != nil {
+				return s, err
+			}
+			if err = judge(fixture, mode); err != nil {
+				return s, fmt.Errorf("fixture %s: %w", mode, err)
+			}
+		}
+	}
+	fmt.Printf("- %s %s killed %d of %d. %d gaps, %d unowned.\n", side, source, r.Killed, len(s.edits), r.Gaps, r.Unowned)
+	return s, nil
+}
+
+func scheduler(s snapshot, bootstrap bool) error {
+	faults := []string{"clamp", "reuse-choice", "two-queues", "last-fallback", "zero-drain", "empty-queue"}
+	if !bootstrap {
+		faults = append(faults, "space-only")
+		for _, name := range []string{"tab", "newline"} {
+			if !slices.Contains(s.edits["schedule.go#authored:space-only"].By, "TestFirstWord/first-word/case:_"+name) {
+				return fmt.Errorf("space-only regression missed by %s", name)
+			}
+		}
+	}
+	for _, name := range faults {
+		m := s.edits["schedule.go#authored:"+name]
+		if m.Operator != "authored" || m.Outcome != "killed" {
+			return fmt.Errorf("missing scheduler kill %s", name)
+		}
+	}
+	for key := range knownGaps {
+		m, ok := s.edits[key]
+		if !ok {
+			return fmt.Errorf("missing tracked site %s", key)
+		}
+		fmt.Printf("- %s %s %s\n", key, m.Outcome, m.Class)
+	}
+	return nil
+}
+
+func judge(r report, mode string) error {
+	broken := mode == "sibling"
+	if *r.Provisional != broken || len(r.Results) != 4 || r.Unowned != 2 || r.Evidence.Ran != 2 || r.Gaps+r.Killed != 2 {
+		return fmt.Errorf("wrong report completeness or totals")
+	}
+	if broken {
+		if len(r.Findings) != 1 || len(r.Excluded) != 1 {
+			return fmt.Errorf("expected one finding and exclusion")
+		}
+		f := r.Findings[0]
+		if f.Test != "TestAllowed/positive/case:_broken" || f.Kind != "violation" || f.Law != "strict" || f.Checkpoint != "answer" || r.Excluded[f.Test] == "" {
+			return fmt.Errorf("wrong finding %+v", f)
+		}
+	} else if len(r.Findings)+len(r.Excluded) != 0 {
+		return fmt.Errorf("unexpected baseline failure")
+	}
+	want := map[string]string{
+		"threshold.go#Allowed:binary-swap:9afcf0f2d651e6e7cc6e:1":   "killed",
+		"threshold.go#Allowed:return-zero:9afcf0f2d651e6e7cc6e:1":   "survived/not-distinguished",
+		"threshold.go#Unclaimed:binary-swap:50efe83cfeb577d8aa80:1": "unowned",
+		"threshold.go#Unclaimed:return-zero:50efe83cfeb577d8aa80:1": "unowned",
+	}
+	if mode == "weak" {
+		want["threshold.go#Allowed:binary-swap:9afcf0f2d651e6e7cc6e:1"] = "survived/not-judged"
+	}
+	kills := 0
+	for _, m := range r.Results {
+		got := m.Outcome
+		if m.Class != "" {
+			got += "/" + m.Class
+		}
+		if expected, ok := want[m.Key]; !ok || got != expected {
+			return fmt.Errorf("%s got %q want %q", m.Key, got, expected)
+		}
+		delete(want, m.Key)
+		if got == "killed" {
+			kills++
+			if m.Law != "strict" || m.Test != "TestAllowed/positive/case:_zero" {
+				return fmt.Errorf("wrong kill credit %s", m.Test)
+			}
+		}
+	}
+	if r.Killed != kills {
+		return fmt.Errorf("wrong kill count")
+	}
+	return nil
+}

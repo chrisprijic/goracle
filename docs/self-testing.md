@@ -1,0 +1,37 @@
+# How goracle tests itself
+
+Read when changing a law, the scheduler, the gap checker, or a test that protects them.
+
+Run `make check` for ordinary tests and behavioral properties under the race detector. CI runs this on Go 1.26 and 1.27. Run `make selftest BASE=origin/main` for the additional Go 1.27 check. It needs Git, Bash, and the base commit locally. The candidate includes uncommitted changes. Each run prints a fresh evidence directory. Read the summary in the job, then the per-package `results.json` and `summary.md` files there when running locally.
+
+## What the comparison requires
+
+The [runner](../internal/selfcheck/run.sh) builds a separate CLI in each tree. Each binary tests its own module with workspace overrides off. A pull request compares the GitHub merge checkout to its base SHA. A push to main compares against the preceding SHA. Test-only changes run the same checks.
+
+- The [property list](../internal/selfcheck/testdata/properties.txt) selects the self-tests. Each must record at least one behavioral history and one calibration beyond the determinism check. The job prints both counts. A missing test, a failed unit, or removal from the base list fails the comparison.
+- The full generated mutation sets cover `schedule.go` and the three example packages. The checker uses seed 42, multiplier 1, three contexts, and no store. Declared seeds run too. The scheduler model has nine fixed histories and 100 draws each at seeds 17 and 42.
+- The [comparator](../internal/selfcheck/check.go) checks stable keys, edit contents, owners, routes, seeds, and history counts. A lost kill fails even at a previously documented gap. Missing or changed keys need review. A new key must be killed. Partial, provisional, omitted, excluded, empty, unowned, or duplicate evidence fails. The CLI alone can exit successfully for an unowned site.
+- Each tree also runs the threshold fixture against explicit expected results. At zero, changing `>` to `>=` must fail the strict law. A deliberately weak check must report `not-judged`. A failing sibling must make the baseline provisional with one finding, while the passing case still kills the edit. Two sites in a separate function stay unowned. These controls exercise the judge itself.
+- The [overlay checks](../internal/selfcheck/regressions.go) require the named tests to pass clean and fail for the intended reason with the edit. They remove startup serialization, retain false fixed-seed credit, leak a seed pointer, or accept a negative turn count. A build failure or a missing test earns no credit.
+
+The scheduler campaign copies production code, the original scheduler tests, and the scheduler and cut properties into a fresh module directory. This keeps the synthetic `example.go` owner and deliberately failing nested integration fixtures out of its evidence. All ordinary tests still run in `make check`. This is a bounded campaign. It does not mutate every file in the module.
+
+## Initial comparison and open gaps
+
+The first base, `a435653`, has no scheduler properties. Only that exact revision borrows the candidate FIFO, Step, and cut properties and the six shared faults. Its baseline omits the new whitespace law. An unchanged run of that law on the base selected callback 1 for tab, newline, and nonbreaking space where the explicit queue selected callback 0. The tab and newline counterexamples also failed through `goracle replay`. A space passed.
+
+The fix reads the first word with `strings.FieldsSeq`. The same cases pass. The new `space-only` fault restores the old split and must fail both tab and newline. The enclosing condition's hash changed for `if-true`, `if-false`, and `binary-swap`. Only this base maps those three old keys to their new keys and still requires the same edits and protection.
+
+| Source | Base killed / selected | Candidate killed / selected |
+| --- | ---: | ---: |
+| Scheduler and ForwardCut | 58 / 60 | 59 / 61 |
+| Quota | 9 / 9 | 9 / 9 |
+| Search | 17 / 17 | 17 / 17 |
+| Query IDs | 2 / 2 | 2 / 2 |
+
+All seven authored scheduler edits were killed. The ten ForwardCut edits have an independent earliest-match model. No selected edit was unowned. The two remaining sites are open in both runs.
+
+| Stable key | Observed difference | Limit |
+| --- | --- | --- |
+| `schedule.go#Scheduler.Drain:if-false:91ab1f05d6246ca78bea:1` | `extra-work` after exhaustion | No exact work budget. |
+| `schedule.go#Scheduler.Drain:value-zero:8d8d0bdbe1c701e23bd9:1` | `not-distinguished` when the diagnostic reports zero pending | The law checks error presence and the public pending count. It leaves diagnostic wording open. |
