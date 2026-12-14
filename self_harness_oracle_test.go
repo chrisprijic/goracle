@@ -95,6 +95,7 @@ type synthSpec struct {
 	Bad        string   `json:",omitempty"`
 	Strict     bool     `json:",omitempty"`
 	Shrink     bool     `json:",omitempty"`
+	NoShrink   bool     `json:",omitempty"`
 	SlowShrink bool     `json:",omitempty"`
 	Accepts    bool     `json:",omitempty"`
 	SlowMS     int      `json:",omitempty"`
@@ -263,6 +264,9 @@ func synthetic(s synthSpec) goracle.Property[[]int, any] {
 	}
 	if s.Shrink {
 		p.Shrink = shrinkCandidates
+	}
+	if s.NoShrink {
+		p.Shrink = func([]int) [][]int { return nil }
 	}
 	if s.SlowShrink {
 		// Every candidate fails another law, slowly: a shrink that never ends.

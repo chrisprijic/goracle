@@ -213,6 +213,7 @@ type reachObs struct {
 }
 
 func driveReach(s synthSpec, r *goracle.Recorder[reachObs]) error {
+	s.NoShrink = true
 	for _, lane := range []string{"full", "alone"} {
 		run, err := runChild(childSuite{Specs: []synthSpec{s}, Env: map[string]string{"ORACLE_SEED": "5"},
 			Run: map[string]string{"alone": "^TestSelfRegistration$/^" + s.ID + "$/^reach$"}[lane]})
@@ -292,7 +293,6 @@ func expectReach(s synthSpec, tr goracle.Trace[reachObs]) goracle.Trace[reachObs
 				v := judged(s, h, entersOf(s, w.Unit))
 				addReach(w.Reach, s, h, v)
 				if w.Kind = v.Kind; v.Kind != "" {
-					w.Ran = o.Value.Ran
 					break
 				}
 			}
@@ -328,7 +328,7 @@ var reachLaw = goracle.Property[synthSpec, reachObs]{
 	Law: goracle.Law{Name: "reach",
 		Statement: "Every campaign or case unit reports, per declared state, how many of its judged histories entered it, passing or violating, none that failed before a verdict; the reach unit sums its cases without rerunning them, judges them itself when run alone, and fails when a required state has no entry.",
 		Authority: "docs/reference.md Histories and reach; ORC-015; upstream law reach",
-		Limits:    "Probe-bound reach is judged by self.agreement. A reach unit run alone fails on a case's reach error, which the full run leaves to that case: flagged."},
+		Limits:    "The synthetic shrinker offers no reductions so the log contains only campaign histories. Probe-bound reach is judged by self.agreement. A reach unit run alone fails on a case's reach error, which the full run leaves to that case: flagged."},
 	Owns: []string{"campaign.go#campaign.inspect", "units.go#Property.units", "run.go#Property.Run"},
 	Cases: []goracle.Case[synthSpec]{
 		{Name: "enumerated counts", History: synthSpec{ID: "r", States: []string{"saw-0"}, Measured: []string{"saw-1"}, Reaches: []int{0, 1},
