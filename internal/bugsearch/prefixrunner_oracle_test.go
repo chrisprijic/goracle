@@ -28,7 +28,6 @@ package bugsearch
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -77,7 +76,22 @@ var runnerOracles = map[string]map[string]string{
 	"good":    {"quota/quota_oracle_test.go": runnerOracle, "quota/helpers_test.go": "package quota\n\nfunc positive(n int) bool { return n > 0 }\n", "NOTES.md": "not Go\n"},
 	"broken":  {"quota/quota_oracle_test.go": "package quota\n\nimport \"testing\"\n\nfunc TestQuota(t *testing.T) { Nope() }\n"},
 	"outside": {"quota/quota_oracle_test.go": "package quota\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) { m.Run(); panic(\"outside any test\") }\n\nfunc TestOK(t *testing.T) {}\n"},
-	"hang":    {"quota/quota_oracle_test.go": "package quota\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestHang(t *testing.T) { time.Sleep(30 * time.Second) }\n"},
+	"hang": {"quota/quota_oracle_test.go": `package quota
+
+import (
+    "os"
+    "strconv"
+    "testing"
+    "time"
+)
+
+func TestHang(t *testing.T) {
+    if err := os.WriteFile(os.Getenv("HANG_PID_FILE"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+        t.Fatal(err)
+    }
+    time.Sleep(30 * time.Second)
+}
+`},
 }
 
 type runnerWorld struct {
@@ -189,11 +203,16 @@ func runnerDriver(_ int, r *goracle.Recorder[[]string]) error {
 			seen = append(seen, fmt.Sprintf("%s on %s: %+v, other tests %v", f.Law, v, replayResult(rec, f), others))
 		}
 	}
+	pidFile := filepath.Join(dir, "hang.pid")
 	for _, c := range []struct {
 		oracle, tree string
 		limit        time.Duration
 	}{{"broken", "buggy", 60 * time.Second}, {"outside", "fixed", 60 * time.Second}, {"hang", "fixed", time.Second}} {
-		recs, err := w.run(c.oracle, c.limit, []OracleJob{{ID: c.oracle, Tree: w.trees[c.tree], Env: exploreEnv(7)}})
+		env := exploreEnv(7)
+		if c.oracle == "hang" {
+			env["HANG_PID_FILE"] = pidFile
+		}
+		recs, err := w.run(c.oracle, c.limit, []OracleJob{{ID: c.oracle, Tree: w.trees[c.tree], Env: env}})
 		if err != nil {
 			return err
 		}
@@ -201,9 +220,14 @@ func runnerDriver(_ int, r *goracle.Recorder[[]string]) error {
 		words := map[string][]string{"broken": {"load failed", "undefined: Nope"}, "outside": {"unhandled", "outside any test"}, "hang": {"time limit"}}[c.oracle]
 		seen = append(seen, fmt.Sprintf("%s couldn't run with its reason: %v", c.oracle, why != "" && !slices.ContainsFunc(words, func(s string) bool { return !strings.Contains(why, s) })))
 	}
-	left, _ := os.ReadDir(w.scratch)
-	procs, _ := exec.Command("pgrep", "-f", "quota.test").Output()
-	seen = append(seen, fmt.Sprintf("scratch left %d, test processes left %q", len(left), strings.TrimSpace(string(procs))))
+	left, err := os.ReadDir(w.scratch)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if _, err := os.Stat(pidFile); err != nil {
+		return err
+	}
+	seen = append(seen, fmt.Sprintf("scratch left %d, timed-out test exited %t", len(left), procGone(pidFile)))
 	after := ""
 	if wd, err := os.Getwd(); err == nil {
 		after = digest(wd)
@@ -229,7 +253,7 @@ func runnerModel(int) goracle.Trace[[]string] {
 		"broken couldn't run with its reason: true",
 		"outside couldn't run with its reason: true",
 		"hang couldn't run with its reason: true",
-		`scratch left 0, test processes left ""`,
+		"scratch left 0, timed-out test exited true",
 		"trees unchanged true, working folder unchanged true",
 	}}}
 }
