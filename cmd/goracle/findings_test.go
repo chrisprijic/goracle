@@ -39,9 +39,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 		}
 		write(file, strings.ReplaceAll(string(b), "github.com/chrisprijic/goracle/examples/queryids", "example.org/queries"))
 	}
-	tidy := exec.Command("go", "mod", "tidy")
-	tidy.Dir = dir
-	if out, err := tidy.CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "-C", dir, "mod", "tidy").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
 	bin := filepath.Join(dir, "goracle")

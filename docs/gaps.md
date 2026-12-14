@@ -85,6 +85,8 @@ The checker compares original tests with two runs of the instrumented package. I
 
 `results.json` records `outcome` and a finer `class` for survivors. `status` is the earlier Go summary. A positive `WorkRatio` of at least one limits measured work to that multiple of a stable baseline. The check compares integer hundredths. The bounded work and no progress laws cover count cuts and a Go runtime deadlock. Work judgments require a repeatable route. Code that depends on wall time can make counts unreliable.
 
+On Linux, pbt imports `net`, which can link cgo even in tests that only use Tape. A blocked test may then time out before Go reports a deadlock. Only a runtime deadlock report counts toward the no progress law. For a pure Go package, run `CGO_ENABLED=0 goracle gaps` to check for deadlocks.
+
 ## Repeating a check
 
 `--no-store` runs fresh. `--audit-reuse 1` reruns every hit and reports discrepancies. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated.
