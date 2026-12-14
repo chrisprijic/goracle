@@ -46,8 +46,6 @@ var groups = struct {
 	guarded bool
 }{live: map[int]bool{}}
 
-func killGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) }
-
 // guardExit stops every live group when the runner is interrupted.
 func guardExit() {
 	if groups.guarded {
@@ -96,7 +94,7 @@ func (w *activityWriter) text() string {
 func runCapture(name string, args []string, o RunOptions) RunResult {
 	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	active := make(chan struct{}, 1)
 	touch := func() {
@@ -185,8 +183,8 @@ func runCapture(name string, args []string, o RunOptions) RunResult {
 }
 
 func exitCode(cmd *exec.Cmd, err error) int {
-	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return -int(ws.Signal())
+	if sig, ok := signalOf(cmd.ProcessState); ok {
+		return -sig
 	}
 	if code := cmd.ProcessState.ExitCode(); code >= 0 {
 		return code

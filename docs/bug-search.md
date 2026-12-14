@@ -4,7 +4,7 @@ Read this when you run the bug-search benchmark, add a benchmark repo or an answ
 
 `bug-search` measures an oracle against known bugs. A benchmark repo is a library frozen at a cutoff commit. Its private answer key lists bugs in that snapshot and the upstream commits that fixed them. The command runs the oracle on the commit before each fix and counts a bug as caught when a failure it finds is a stable flip: the failure replays on the snapshot and does not replay on the fix.
 
-The Go port follows upstream `packages/bug-search` command for command. The manifests, key format, cache layout, sealing, scoring, judge files and exit codes are the same. Oracles are Go `*_oracle_test.go` files run with `go test`, and repros may be Go programs. See [Differences from upstream](#differences-from-upstream).
+The Go port follows upstream `packages/bug-search` command for command. The manifests, key format, cache layout, sealing, scoring, judge files and exit codes are the same. Oracles are Go `*_oracle_test.go` files run with `go test`, and repros may be Go programs. See [Deliberate differences](#deliberate-differences).
 
 ## Commands
 
@@ -215,7 +215,7 @@ Numeric variables must be positive integers written in digits.
 
 `Ctrl-C` and `SIGTERM` kill every child process group before the command exits.
 
-## Differences from upstream
+## Deliberate differences
 
 | Upstream | Go port |
 | --- | --- |
@@ -223,6 +223,7 @@ Numeric variables must be positive integers written in digits.
 | Repros are `.mjs`. | Repros are `.go` or `.mjs`. `.go` is tried first. |
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
+| Starts wherever Node runs. | Runs on Unix systems and refuses to start on others. |
 
 The `bench` directory includes all 70 upstream manifests at revision `ef99779`. The 68 ordinary manifests load without keys. The two with live fixes, `emittery` and `nanostores`, require private patches under `<keys>/<name>/live/`. Treat each setup command as third-party code. Inspect it before running a snapshot.
 
@@ -231,7 +232,7 @@ The `bench` directory includes all 70 upstream manifests at revision `ef99779`. 
 - The JavaScript oracle runner is not ported. Use upstream for `.oracle.property.test.*` files.
 - Each oracle package is one `go test` process. One slow package holds its lane until its own limit.
 - Replay requires the structured history and token in the violation record. A hand-written campaign without a token cannot prove a flip.
-- POSIX only: process groups, `sh -c`, `tar` and `git` must be present.
+- Unix only. On other systems every command refuses to start, because setup commands run with `sh -c`, a limit kills a whole process group, and trees rely on symlinks and file modes. `tar` and `git` must be present.
 
 ## Tests
 

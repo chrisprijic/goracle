@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -38,11 +37,6 @@ func randomHex(n int) string {
 // lockMark is what this process writes in a lock: a lock with this pid and
 // other text is a dead run's, since pids come back.
 var lockMark = fmt.Sprintf("%d %s", os.Getpid(), randomHex(8))
-
-func alive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
 
 // lockRepo takes <cache>/locks/<name>.snapshot.lock, waiting while a live run
 // holds it (saying so once) and taking over a lock whose holder is gone.

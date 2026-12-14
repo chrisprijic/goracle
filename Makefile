@@ -7,9 +7,12 @@ STATICCHECK = go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 # The linter fixtures contain deliberately unresolved and unused imports.
 IMPORT_FILES = find . \( -name .git -o -name vendor -o -path ./internal/oraclelint/testdata \) -prune -o -name '*.go' -type f
 
-.PHONY: check check-supported fmt fmt-check goimports tidy vet lint test race docs build
+# Each platform's packages and tests must type-check wherever the gate runs.
+CROSS = linux/amd64 windows/amd64 darwin/arm64
 
-check: fmt-check goimports tidy vet lint race docs build
+.PHONY: check check-supported fmt fmt-check goimports tidy vet cross lint test race docs build
+
+check: fmt-check goimports tidy vet cross lint race docs build
 
 check-supported:
 	GOTOOLCHAIN=$(GO_PREVIOUS) $(MAKE) check
@@ -32,6 +35,12 @@ tidy:
 
 vet:
 	go vet ./...
+
+cross:
+	@for target in $(CROSS); do \
+		echo "GOOS=$${target%/*} GOARCH=$${target#*/} go vet ./..."; \
+		GOOS=$${target%/*} GOARCH=$${target#*/} go vet ./... || exit 1; \
+	done
 
 lint:
 	$(STATICCHECK) ./...

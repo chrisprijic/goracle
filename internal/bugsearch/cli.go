@@ -207,6 +207,9 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 		fmt.Fprint(stdout, Help)
 		return 0, nil
 	}
+	if errPlatform != nil {
+		return 1, errPlatform
+	}
 	if len(p.positional) == 0 {
 		return 1, fmt.Errorf("%s takes repo names", cmd)
 	}
