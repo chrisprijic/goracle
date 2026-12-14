@@ -37,6 +37,10 @@ func TestDrain(t *testing.T) {
 		Cases: []goracle.Case[int]{{Name: "one", History: 1}},
 		Model: func(int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "remainder"}} },
 		Driver: func(n int, r *goracle.Recorder[int]) error {
+			if os.Getenv("WORKER_FIXTURE") == "spawn" {
+				r.Observe("remainder", Spawn(n))
+				return nil
+			}
 			r.Observe("remainder", elsewhere(func() int { return Drain(n) }))
 			return nil
 		},

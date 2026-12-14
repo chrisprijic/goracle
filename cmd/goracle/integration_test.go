@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,49 +200,52 @@ func TestDeterministicWork(t *testing.T) {
 func TestOffDriverFailures(t *testing.T) {
 	temp := t.TempDir()
 	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
-	check := func(name string) report {
+	gaps := func(name string, flags ...string) (int, string, report) {
 		t.Helper()
 		dir := filepath.Join(temp, name)
 		var output strings.Builder
-		if code := runGaps([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, &output); code != 0 {
-			t.Fatalf("%d: %s", code, output.String())
-		}
-		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
 		var r report
-		if err := json.Unmarshal(b, &r); err != nil {
-			t.Fatal(err)
+		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output)
+		if b, err := os.ReadFile(filepath.Join(dir, "results.json")); err == nil {
+			if err := json.Unmarshal(b, &r); err != nil {
+				t.Fatal(err)
+			}
 		}
-		return r
+		return code, output.String(), r
 	}
-	cold := check("cold")
-	judged := 0
-	for _, v := range cold.Results {
-		var ok bool
-		switch v.From {
-		case "--":
-			ok = v.Outcome == "killed" && v.Law == "bounded work" && strings.HasPrefix(v.Test, "TestDrain/")
-		case "<":
-			ok = v.Outcome == "crashed" && strings.HasPrefix(v.Test, "TestTotal/") && strings.Contains(v.Detail, "index out of range")
-		default:
-			continue
+	row := func(r report, from string) result {
+		t.Helper()
+		var found []result
+		for _, v := range r.Results {
+			if v.From == from {
+				found = append(found, v)
+			}
 		}
-		judged++
-		if !ok {
-			t.Errorf("%s to %s: %s %q by %q: %s", v.From, v.To, v.Outcome, v.Law, v.Test, v.Detail)
+		if len(found) != 1 {
+			t.Fatalf("want one %q mutant, got %d", from, len(found))
 		}
+		return found[0]
 	}
-	if judged != 2 {
-		t.Errorf("judged %d of 2 off-driver mutants", judged)
+	show := func(v result) string {
+		return fmt.Sprintf("%s %s %q by %q: %s", v.Outcome, v.Class, v.Law, v.Test, v.Detail)
 	}
-	if warm := check("warm"); warm.Evidence.Reused == 0 {
+	_, _, cold := gaps("cold")
+	if v := row(cold, "--"); v.Outcome != "killed" || v.Law != "bounded work" || !strings.HasPrefix(v.Test, "TestDrain/") {
+		t.Errorf("work limit passed off the driver goroutine: %s", show(v))
+	}
+	if v := row(cold, "<"); v.Outcome != "crashed" || !strings.HasPrefix(v.Test, "TestTotal/") || !strings.Contains(v.Detail, "index out of range") {
+		t.Errorf("panic off the driver goroutine: %s", show(v))
+	}
+	if _, _, warm := gaps("warm"); warm.Evidence.Reused == 0 {
 		t.Errorf("a crashed copy stopped reuse for every mutant: %+v", warm.Evidence)
 	}
+	t.Setenv("WORKER_FIXTURE", "spawn")
+	_, _, clocked := gaps("spawn", "--no-store")
+	if v := row(clocked, "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
+		t.Errorf("work limit passed in clocked code: %s", show(v))
+	}
 	t.Setenv("WORKER_FIXTURE", "broken")
-	var output strings.Builder
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/worker", "--source", "worker.go", "--out", filepath.Join(temp, "broken")}, &output); code != 2 || !strings.Contains(output.String(), "incomplete baseline (crashed)") {
-		t.Errorf("a crashed baseline must refuse the check, got %d: %s", code, output.String())
+	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "incomplete baseline (crashed)") {
+		t.Errorf("a crashed baseline must refuse the check, got %d: %s", code, output)
 	}
 }

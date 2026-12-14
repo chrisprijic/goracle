@@ -14,3 +14,9 @@ func Drain(n int) int {
 	}
 	return n
 }
+
+func Spawn(n int) int {
+	done := make(chan int)
+	go func() { done <- Drain(n) }()
+	return <-done
+}
