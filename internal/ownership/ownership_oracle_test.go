@@ -356,7 +356,9 @@ var callTree = goracle.Property[graphHistory, graphView]{
 		{Name: "dispatch through a table", Enters: []string{"interface dispatch", "table read", "cross file"}, Build: func(h graphHistory) graphHistory {
 			h.Refs[2] = append(h.Refs[2], ref{Kind: "table"})
 			h.Refs[4] = []ref{{Kind: "iface"}} // an interface call is no initialization reference
-			h.Table = append(h.Table, 4)
+			if !slices.Contains(h.Table, 4) {
+				h.Table = append(h.Table, 4)
+			}
 			return acyclic(h)
 		}},
 		{Name: "value cycle", Enters: []string{"function value", "cycle"}, Build: func(h graphHistory) graphHistory {
