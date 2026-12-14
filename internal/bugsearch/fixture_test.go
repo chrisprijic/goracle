@@ -216,23 +216,21 @@ import (
 )
 
 var allowed = goracle.Property[int, bool]{
-	ID:       "allowed",
-	Law:      goracle.Law{Name: "admission", Statement: "Only positive counts are allowed."},
-	Generate: func(t *goracle.Tape) int { return t.Intn(41) - 20 },
-	Runs:     40,
-	Owns:     []string{"quota.go#Allowed"},
-	Model:    func(n int) goracle.Trace[bool] { return goracle.Trace[bool]{{Checkpoint: "allowed", Value: n > 0}} },
-	Driver:   func(n int, r *goracle.Recorder[bool]) error { r.Observe("allowed", Allowed(n)); return nil },
+	ID:        "allowed",
+	Law:       goracle.Law{Name: "admission", Statement: "Only positive counts are allowed."},
+	Histories: goracle.GeneratedHistories[int]{Arbitrary: func(t *goracle.Tape) int { return t.Intn(41) - 20 }, Runs: 40},
+	Owns:      []string{"quota.go#Allowed"},
+	Model:     func(n int) goracle.Trace[bool] { return goracle.Trace[bool]{{Checkpoint: "allowed", Value: n > 0}} },
+	Driver:    func(n int, r *goracle.Recorder[bool]) error { r.Observe("allowed", Allowed(n)); return nil },
 }
 
 var clamp = goracle.Property[int, int]{
-	ID:       "clamp",
-	Law:      goracle.Law{Name: "cap", Statement: "Clamp never exceeds ten."},
-	Generate: func(t *goracle.Tape) int { return t.Intn(41) - 20 },
-	Runs:     40,
-	Owns:     []string{"quota.go#Clamp"},
-	Model:    func(n int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "clamped", Value: min(n, 10)}} },
-	Driver:   func(n int, r *goracle.Recorder[int]) error { r.Observe("clamped", Clamp(n)); return nil },
+	ID:        "clamp",
+	Law:       goracle.Law{Name: "cap", Statement: "Clamp never exceeds ten."},
+	Histories: goracle.GeneratedHistories[int]{Arbitrary: func(t *goracle.Tape) int { return t.Intn(41) - 20 }, Runs: 40},
+	Owns:      []string{"quota.go#Clamp"},
+	Model:     func(n int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "clamped", Value: min(n, 10)}} },
+	Driver:    func(n int, r *goracle.Recorder[int]) error { r.Observe("clamped", Clamp(n)); return nil },
 }
 
 func TestQuota(t *testing.T) {

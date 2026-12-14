@@ -18,20 +18,26 @@ var fixed = []uint64{1, 2, pinned}
 
 var clocked = goracle.Property[int, int]{
 	ID: "clocked", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
-	Generate: generate, Runs: 10,
-	Seeds: []uint64{42, uint64(time.Now().UnixNano())},
+	Histories: goracle.GeneratedHistories[int]{
+		Arbitrary: generate, Runs: 10,
+		FixedSeeds: []uint64{42, uint64(time.Now().UnixNano())},
+	},
 }
 
 var helped = goracle.Property[int, int]{
 	ID: "helped", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
-	Generate: generate, Runs: 10,
-	Seeds: seeds(),
+	Histories: goracle.GeneratedHistories[int]{
+		Arbitrary: generate, Runs: 10,
+		FixedSeeds: seeds(),
+	},
 }
 
 var pinnedSeeds = goracle.Property[int, int]{
 	ID: "pinned", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
-	Generate: generate, Runs: 10,
-	Seeds: append(fixed, 9),
+	Histories: goracle.GeneratedHistories[int]{
+		Arbitrary: generate, Runs: 10,
+		FixedSeeds: append(fixed, 9),
+	},
 }
 
 var (

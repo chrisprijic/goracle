@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// ProbeCases selects the two clean histories used for forced probe controls.
+// ProbeHistories selects the two clean histories used for forced probe controls.
 // Omit Entered if exactly one construction names the state.
-type ProbeCases struct{ Entered, NotEntered string }
+type ProbeHistories struct{ Entered, NotEntered string }
 
 type probeKey struct{}
 type probeWindow struct {
@@ -37,7 +37,7 @@ func Probe(ctx context.Context, name string, entered bool) {
 	w.calls[name] = w.calls[name] || entered
 }
 
-func (p Property[H, V]) recorder() *Recorder[V] {
+func (p propertyRun[H, V]) recorder() *Recorder[V] {
 	w := &probeWindow{calls: make(map[string]bool)}
 	r := &Recorder[V]{states: map[string]bool{}, ctx: context.WithValue(context.Background(), probeKey{}, w),
 		clock: NewClock(time.Unix(0, 0).UTC(), p.MaxTimers)}
@@ -58,7 +58,7 @@ type forcedProbe struct {
 	entered bool
 }
 
-func (p Property[H, V]) probeStates() []string {
+func (p propertyRun[H, V]) probeStates() []string {
 	names := make([]string, 0, len(p.Probes))
 	for name := range p.Probes {
 		names = append(names, name)
@@ -67,7 +67,7 @@ func (p Property[H, V]) probeStates() []string {
 	return names
 }
 
-func (p Property[H, V]) agreement(h H, o *outcome[V]) *Failure {
+func (p propertyRun[H, V]) agreement(h H, o *outcome[V]) *Failure {
 	if len(p.Probes) == 0 {
 		return nil
 	}
@@ -98,7 +98,7 @@ func (p Property[H, V]) agreement(h H, o *outcome[V]) *Failure {
 	return nil
 }
 
-func (p Property[H, V]) controls(state string) (ProbeCases, error) {
+func (p propertyRun[H, V]) controls(state string) (ProbeHistories, error) {
 	c, ok := p.ProbeHistories[state]
 	if !ok {
 		return c, nil
@@ -122,7 +122,7 @@ func (p Property[H, V]) controls(state string) (ProbeCases, error) {
 	return c, nil
 }
 
-func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
+func (p propertyRun[H, V]) probeControl(state string, entered bool) *Failure {
 	bound, err := p.controls(state)
 	if err != nil {
 		return failure(CalibrationError, "%w", err)
@@ -133,7 +133,7 @@ func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
 	}
 	var candidates []example[H]
 	if name != "" {
-		candidates = append(candidates, p.calibrationCase(Calibration[H, V]{Name: "probe " + state, Case: name}))
+		candidates = append(candidates, p.calibrationHistory(Calibration[H, V]{Name: "probe " + state, History: name}))
 	} else {
 		candidates = p.candidates()
 	}
@@ -141,7 +141,7 @@ func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
 		if e.failure != nil {
 			return e.failure
 		}
-		clean := p.judge(e.history, e.enters, nil)
+		clean := p.runOne(e.history, e.enters, nil)
 		if clean.failure != nil {
 			return failure(CalibrationError, "%s clean control: %v", state, clean.failure)
 		}
@@ -149,7 +149,7 @@ func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
 			continue
 		}
 		p.force = &forcedProbe{p.Probes[state], !entered}
-		mutant := p.judge(e.history, nil, nil)
+		mutant := p.runOne(e.history, nil, nil)
 		f := mutant.failure
 		if f == nil || f.Kind != LawViolation || f.Law != "reach agreement" {
 			return failure(CalibrationError, "forced probe %s=%t did not break reach agreement", state, !entered)

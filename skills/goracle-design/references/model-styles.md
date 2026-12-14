@@ -7,8 +7,8 @@ Two rules hold for every style:
 
 - **Each model rule is one sentence of the law.** A reviewer can point from a
   sentence of `Law.Statement` to the rule that enforces it, and back.
-- **Legality is not the model.** If `Generate` needs state to pick legal
-  actions (counts, phases, open handles), track it inside `Generate`. The
+- **Legality is not the model.** If `GeneratedHistories.Arbitrary` needs state to pick legal
+  actions (counts, phases, open handles), track it inside that function. The
   model stays a pure function from the history to the expected trace.
 
 ## 1. A pure function of the history

@@ -14,12 +14,12 @@ import (
 
 var p = goracle.Property[int, int]{
 	ID: "p", Law: goracle.Law{Name: "one"}, Owns: []string{"quota.go#Do"},
-	Cases:  []goracle.Case[int]{{Name: "zero"}},
-	Model:  func(int) goracle.Trace[int] { return nil },
-	Driver: func(int, *goracle.Recorder[int]) error { return nil },
+	Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0}},
+	Model:     func(int) goracle.Trace[int] { return nil },
+	Driver:    func(int, *goracle.Recorder[int]) error { return nil },
 }
 
-var noModel = goracle.Property[int, int]{ID: "noModel", Law: p.Law, Owns: p.Owns, Cases: p.Cases, Driver: p.Driver}
+var noModel = goracle.Property[int, int]{ID: "noModel", Law: p.Law, Owns: p.Owns, Histories: p.Histories, Driver: p.Driver}
 
 func build() goracle.Property[int, int] { return p }
 
@@ -77,7 +77,7 @@ func TestIncomplete(t *testing.T) {
 }
 
 func TestDeclared(t *testing.T) {
-	q := goracle.Property[int, int]{ID: "q", Law: p.Law, Owns: p.Owns, Cases: p.Cases, Model: p.Model, Driver: p.Driver}
+	q := goracle.Property[int, int]{ID: "q", Law: p.Law, Owns: p.Owns, Histories: p.Histories, Model: p.Model, Driver: p.Driver}
 	q.Run(t)
 }
 

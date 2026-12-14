@@ -35,7 +35,7 @@ func TestClockOrderAndBound(t *testing.T) {
 		if value != 1 {
 			want = "unchanged"
 		}
-		if err := p.Evaluate(1); !errors.As(err, &f) || f.Law != want {
+		if err := p.RunOne(1); !errors.As(err, &f) || f.Law != want {
 			t.Fatalf("want %s got %v", want, err)
 		}
 	}
@@ -49,8 +49,10 @@ func TestReachDisagreement(t *testing.T) {
 		{true, false, false, "never reached"}, {true, true, false, "entered false"}, {false, true, true, "entered true"},
 	} {
 		p := identity()
-		p.States = []string{"ready"}
-		p.Probes = map[string]string{"ready": "test#ready"}
+		p.Histories = goracle.GeneratedHistories[int]{
+			States: []string{"ready"},
+			Probes: map[string]string{"ready": "test#ready"},
+		}
 		p.Predict = func(int) map[string]bool { return map[string]bool{"ready": tc.prediction} }
 		p.Driver = func(n int, r *goracle.Recorder[int]) error {
 			r.Observe("value", n)
@@ -61,7 +63,7 @@ func TestReachDisagreement(t *testing.T) {
 			return nil
 		}
 		var f *goracle.Failure
-		if err := p.Evaluate(1); !errors.As(err, &f) || f.Law != "reach agreement" || !strings.Contains(f.Difference, tc.want) {
+		if err := p.RunOne(1); !errors.As(err, &f) || f.Law != "reach agreement" || !strings.Contains(f.Difference, tc.want) {
 			t.Fatalf("%v: %v", tc, err)
 		}
 	}
@@ -75,7 +77,7 @@ func TestProbeLifetime(t *testing.T) {
 		r.Observe("value", n)
 		return nil
 	}
-	if err := p.Evaluate(1); err != nil {
+	if err := p.RunOne(1); err != nil {
 		t.Fatal(err)
 	}
 	goracle.Probe(context.Background(), "outside", true)
@@ -90,14 +92,16 @@ func TestProbeLifetime(t *testing.T) {
 func TestProbeControls(t *testing.T) {
 	p := identity()
 	p.Owns = []string{"example.go"}
-	p.States = []string{"positive"}
-	p.Probes = map[string]string{"positive": "counter#positive"}
-	p.ProbeHistories = map[string]goracle.ProbeCases{"positive": {NotEntered: "zero"}}
-	p.Cases = []goracle.Case[int]{{Name: "zero", History: 0}}
+	p.Histories = goracle.GeneratedHistories[int]{
+		States:      []string{"positive"},
+		Probes:      map[string]string{"positive": "counter#positive"},
+		Fixed:       []goracle.FixedHistory[int]{{Name: "zero", History: 0}},
+		Arbitrary:   func(tape *goracle.Tape) int { return tape.Intn(2) },
+		Runs:        3,
+		Constructed: []goracle.ConstructedHistory[int]{{Name: "one", Build: func(int) int { return 1 }, Enters: []string{"positive"}}},
+	}
+	p.ProbeHistories = map[string]goracle.ProbeHistories{"positive": {NotEntered: "zero"}}
 	p.Predict = func(n int) map[string]bool { return map[string]bool{"positive": n > 0} }
-	p.Generate = func(tape *goracle.Tape) int { return tape.Intn(2) }
-	p.Runs = 3
-	p.Constructed = []goracle.Construction[int]{{Name: "one", Build: func(int) int { return 1 }, Enters: []string{"positive"}}}
 	p.Driver = func(n int, r *goracle.Recorder[int]) error {
 		goracle.Probe(r.Context(), "counter#positive", n > 0)
 		r.Observe("value", n)

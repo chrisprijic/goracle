@@ -17,6 +17,19 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Snapshot, verify, prefix, private keys, judge modes and scoring | [goracle bug-search](bug-search.md), [public manifests](../bench) | `go test ./cmd/goracle ./internal/bugsearch` |
 | Exploration, design, review, evaluation and setup workflows | [Five agent skills and installer](agent-guide.md) | `go test ./skills/...` |
 
+## History sources
+
+[Upstream `histories`](https://github.com/TanStack/oracles/blob/ef99779e3cee77c93fa87e4792f38e0084d294ac/packages/oracles/src/oracle-property.ts#L630-L728) maps to [`Property.Histories`](reference.md#histories-and-reach).
+
+| Upstream | Go |
+| --- | --- |
+| Plain array or `EnumeratedHistories` | `EnumeratedHistories[H]` with an `Enumerated` slice |
+| `GeneratedHistories` with a fast-check arbitrary | `GeneratedHistories[H]` with an `Arbitrary` function that draws from a `Tape` |
+| `fixed` and `constructed` | `Fixed` and `Constructed` slices of `FixedHistory[H]` and `ConstructedHistory[H]` |
+| `runOne` | `Property.RunOne(h)` checks one supplied history |
+
+Go also supports [`DiscoveryHistories[H]`](reference.md#pbt-discovery) for native pbt generators. Keep failures in `Fixed` for replay and mutation evidence.
+
 ## Where the runtimes differ
 
 Go subtests and native fuzz inputs replace Vitest tasks and fast-check. Replay tokens, shrink paths and mutation keys belong to the Go suite. A JavaScript path or corpus cannot be loaded into a Go generator. A Go driver receives an explicit probe context and controlled clock. It must arrange for the code under test to use them. A Go scheduler yield does not guarantee another goroutine has run.

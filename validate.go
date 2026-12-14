@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func (p Property[H, V]) validateLaw() error {
+func (p propertyRun[H, V]) validateLaw() error {
 	if strings.TrimSpace(p.ID) == "" || strings.Contains(p.ID, "/") || strings.TrimSpace(p.Law.Name) == "" {
 		return fmt.Errorf("a property needs an ID without slashes and a named law")
 	}
@@ -34,7 +34,10 @@ func (p Property[H, V]) validateLaw() error {
 	return nil
 }
 
-func (p Property[H, V]) validate() error {
+func (p *propertyRun[H, V]) prepare() error {
+	if err := p.prepareHistories(); err != nil {
+		return err
+	}
 	if err := p.validateLaw(); err != nil {
 		return err
 	}
@@ -48,19 +51,6 @@ func (p Property[H, V]) validate() error {
 	}
 	if p.Bases < 0 || p.DrawnBases < 0 {
 		return fmt.Errorf("negative construction size")
-	}
-	if p.Generate == nil {
-		if len(p.Cases) == 0 && p.Histories.Runs == 0 {
-			return fmt.Errorf("supply Cases, Generate or Histories")
-		}
-		if len(p.Cases) == 0 && len(p.States)+len(p.Measured)+len(p.Calibrations) != 0 {
-			return fmt.Errorf("%s: States, Measured and Calibrations require Histories.Fixed", p.ID)
-		}
-		if p.Runs != 0 || len(p.Seeds)+len(p.Constructed)+len(p.Probes) != 0 || p.Bases != 0 || p.DrawnBases != 0 {
-			return fmt.Errorf("campaign options require Generate")
-		}
-	} else if p.Runs < 1 {
-		return fmt.Errorf("Runs must be positive")
 	}
 	states := make(map[string]bool)
 	for _, state := range slices.Concat(p.States, p.Measured) {
@@ -82,7 +72,7 @@ func (p Property[H, V]) validate() error {
 		}
 		return nil
 	}
-	for _, c := range p.Cases {
+	for _, c := range p.Fixed {
 		if err := register(c.Name, c.Enters); err != nil {
 			return err
 		}
@@ -124,9 +114,9 @@ func (p Property[H, V]) validate() error {
 			return fmt.Errorf("unknown probe history for %q", state)
 		}
 	}
-	if p.Generate != nil {
+	if p.Arbitrary != nil {
 		for _, s := range p.States {
-			if !slices.ContainsFunc(p.Constructed, func(c Construction[H]) bool { return slices.Contains(c.Enters, s) }) {
+			if !slices.ContainsFunc(p.Constructed, func(c ConstructedHistory[H]) bool { return slices.Contains(c.Enters, s) }) {
 				return fmt.Errorf("no construction declares required state %q", s)
 			}
 		}
@@ -145,8 +135,8 @@ func (p Property[H, V]) validate() error {
 		if c.Pattern != nil && (c.Pattern.MatchString("") || c.Difference != "") {
 			return fmt.Errorf("invalid difference constraint for %q", c.Name)
 		}
-		if c.Case != "" && !names[c.Case] {
-			return fmt.Errorf("calibration %q names unknown history %q", c.Name, c.Case)
+		if c.History != "" && !names[c.History] {
+			return fmt.Errorf("calibration %q names unknown history %q", c.Name, c.History)
 		}
 	}
 	return nil

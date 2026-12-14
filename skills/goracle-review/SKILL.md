@@ -23,7 +23,7 @@ skill. Apply both.
 - Use [confirm intended behavior](../references/behavior.md) to check each
   finding against the developer's decisions. Flag a new expectation inferred
   from production, a passing test, or a mutant alone.
-- For a history relation, verify the transformation preserves its premises,
+- For a metamorphic relation, verify the transformation preserves its premises,
   each side starts fresh, and both observations are at the promised boundary.
 - Follow the law's authority to its source, and read the neighboring
   promises there. The oracle's summary can omit an obligation it should
@@ -31,7 +31,7 @@ skill. Apply both.
 - From the contract alone, without production, predict one promised
   observation for one history.
 - Then trace what the oracle does with that history: the model's rule, the
-  legal histories that reach it (`Generate`, `Cases`, `Constructed`), the
+  legal histories that reach it (`Enumerated` or `Arbitrary` with `Fixed` and `Constructed`), the
   production path the driver calls, what it records with `Observe`, and the
   check at the checkpoint.
 
@@ -58,7 +58,7 @@ contains one is not ready.
 | **Model hacking** | A model rule changed to match production output without an authority. |
 | **Unreachable claim** | A claim about a state no construction enters, or a reach count nobody measured. Also a state a law depends on that sits in `Measured`. |
 | **Quiet exclusion** | Any `t.Skip`, build tag, narrowed generator, early return on an input, relaxed comparison, or normalization the contract does not permit. |
-| **Pinned only** | A `Case` where the law needs a generator dimension. |
+| **Pinned only** | A `FixedHistory` where the law needs a generator dimension. |
 | **Lowered budget** | Lower `Runs`, a removed seed, or a removed construction, without a stated reason. |
 | **Inserted, not refactored** | A production change that adds a branch, flag, or path beside a similar one, or leaves code no law needs. |
 | **Unit test in an oracle file** | An ordinary `TestXxx` or a fixed expected answer in a `*_oracle_test.go` file. |

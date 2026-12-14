@@ -1,6 +1,6 @@
 ---
 name: goracle-explore
-description: Explore Go code with github.com/chrisprijic/goracle. Use for a first oracle, API contract discovery, divergent histories, or a before and after audit of what tests miss. Probe unchanged code, confirm intended behavior with the developer, and separate implementation findings from mutation gaps.
+description: Explore Go code with github.com/chrisprijic/goracle. Use for a first oracle, API contract discovery, metamorphic relations, or a before and after audit of what tests miss. Probe unchanged code, confirm intended behavior with the developer, and separate implementation findings from mutation gaps.
 ---
 
 # Explore a Go codebase with oracles
