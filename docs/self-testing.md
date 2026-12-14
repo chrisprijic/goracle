@@ -16,7 +16,15 @@ The [runner](../internal/selfcheck/run.sh) builds a separate CLI in each tree. E
 
 The scheduler campaign runs the root package. `TestProbeControls` owns the actual `Probe` function. `TestReplayWithInterfaceHistory` checks that even a deliberately failing child leaves the parent's evidence directory untouched. The ordinary tests still run in `make check`. Mutation selection is limited to the four sources above.
 
-## Replaying a termination
+## Failures on the unchanged base
+
+These regressions reproduced at `a435653` before injecting faults. The [inventory](self-oracles.md) describes the independent predictions and the limits of each check.
+
+- `TestSelfAgreement` recorded one entry when the driver claimed a state whose probe was missing or false, or whose agreement check an earlier violation prevented. Only a matching positive probe earns credit now. An earlier violation still decides the verdict.
+- `TestSelectionOracle` requested the first and last line of an untracked file with `--diff-base HEAD`. Neither was selected. The CLI test also saw a successful empty report. Git omits these files from a plain diff. Every line of an untracked source now qualifies. The CLI fixture requires two unowned sites and a successful exit.
+- `TestFirstWord` failed on tab, newline and nonbreaking space. The scheduler comparison below accounts for the resulting key changes.
+
+### Replaying a termination
 
 With the unchanged `a435653` CLI, a SIGTERM sent after a child announced it had started left an `oracle-replay-*` directory. `TestReplayCleanup` failed with `Clean=false`. Replay now supervises the test process group so cleanup runs. An uninterrupted replay must pass. A loopback connection from the test process detects an orphan that finishes after its parent exits. The regression check passes the build overlay to the child that compiles the CLI too.
 
