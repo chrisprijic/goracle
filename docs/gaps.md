@@ -40,7 +40,7 @@ Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A 
 
 - `--only ID,ID` selects mutations by report ID. A stable key containing `#` is taken as one argument. Repeat the flag to add more.
 - `--gaps-of DIR` adds the remaining gaps from a completed report for this package, by stable key.
-- `--diff-base REV` restricts the selection to new or changed lines since a Git commit.
+- `--diff-base REV` restricts the selection to new or changed lines since a Git commit. Every line of an untracked source counts as new.
 - `--sample N` takes a deterministic sample per source. `--seed N` sets the selection seed and declares the campaign seed fixed. Without that flag the checker supplies a consistent draw across copies and treats the random route as random.
 - `--ordinary` reruns ordinary Go tests on surviving faults. A repeat failure appears alongside the gap. It earns no oracle credit.
 - `--contexts N` limits concurrent checks. Go runs each mutated copy in its own test process. The Go runner accepts both upstream pool names. Both use process isolation.

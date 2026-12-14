@@ -121,7 +121,17 @@ func symbolAt(name string, src []byte, offset int) string {
 var hunk = regexp.MustCompile(`(?m)^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@`)
 
 func changedLines(pkg, rev, name string) (map[int]bool, error) {
-	cmd := exec.Command("git", "diff", "--no-ext-diff", "--unified=0", rev, "--", name)
+	untracked := exec.Command("git", "--literal-pathspecs", "ls-files", "--others", "--", name)
+	untracked.Dir = pkg
+	files, err := untracked.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	if len(files) != 0 {
+		// Git diff omits untracked files. Every line is eligible.
+		return nil, nil
+	}
+	cmd := exec.Command("git", "--literal-pathspecs", "diff", "--no-ext-diff", "--unified=0", rev, "--", name)
 	cmd.Dir = pkg
 	b, err := cmd.CombinedOutput()
 	if err != nil {
