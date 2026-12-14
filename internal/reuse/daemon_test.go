@@ -181,7 +181,7 @@ func TestDaemonsArePerPackage(t *testing.T) {
 }
 
 func TestManyClientsStartOneDaemon(t *testing.T) {
-	c := newCLI(t)
+	c := newCLI(t, "REUSE_TEST_SLOW_START=1")
 	var wg sync.WaitGroup
 	outs := make([]outcomeOf, 6)
 	for i := range outs {
@@ -202,5 +202,12 @@ func TestManyClientsStartOneDaemon(t *testing.T) {
 	}
 	if slices.Sort(pids); pids[0] != pids[len(pids)-1] {
 		t.Fatalf("clients started more than one serving daemon: %v", pids)
+	}
+	log, err := os.ReadFile(c.state().path("daemon.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(log), "starting test daemon"); n != 1 {
+		t.Fatalf("six clients launched %d daemons, want one\n%s", n, log)
 	}
 }
