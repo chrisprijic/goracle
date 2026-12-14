@@ -65,7 +65,7 @@ func TestFingerprintSeesEveryInput(t *testing.T) {
 		"new go.sum":            edit("go.sum", ""),
 		"declared file":         edit("../outside/data.txt", "external changed\n"),
 		"declared file appears": edit("../outside/absent", "now here\n"),
-		"environment variable":  func(t *testing.T) { t.Setenv("ORACLE_REUSE_TEST_INPUT", "set") },
+		"environment variable":  func(t *testing.T) { t.Setenv("GORACLE_REUSE_TEST_INPUT", "set") },
 		"go setting":            func(t *testing.T) { t.Setenv("GOFLAGS", "-tags=extra") },
 		"cgo setting":           func(t *testing.T) { t.Setenv("CGO_ENABLED", "0") },
 		"testdata becomes a link": func(t *testing.T) {

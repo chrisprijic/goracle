@@ -2,7 +2,7 @@
 
 Read when adding an operator or diagnosing an unexpected gap.
 
-`goracle gaps` reads the active files and their Go types from the same analysis as [ownership](ownership.md). It prepares replacements in a temporary directory. A `go test -c -overlay` build produces one test executable for all operator edits in a package. Each execution selects a site with `ORACLE_MUTANT`. The original files remain untouched. The build sets `-cover=false` because coverage rewriting can bypass overlays. A compiled regression runs with `GOFLAGS=-cover=true` in the caller's environment.
+`goracle gaps` reads the active files and their Go types from the same analysis as [ownership](ownership.md). It prepares replacements in a temporary directory. A `go test -c -overlay` build produces one test executable for all operator edits in a package. Each execution selects a site with `GORACLE_MUTANT`. The original files remain untouched. The build sets `-cover=false` because coverage rewriting can bypass overlays. A compiled regression runs with `GOFLAGS=-cover=true` in the caller's environment.
 
 Each ID gives a file, line and column, with an operator suffix when more than one edit starts there. A stable key combines the file, owning symbol, operator, normalized statement hash and occurrence. New lines before that statement preserve the key. Identical repeated statements can change ordinal after insertion.
 

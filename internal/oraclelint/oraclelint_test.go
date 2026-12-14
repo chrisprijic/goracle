@@ -171,14 +171,14 @@ func TestEnvPrefix(t *testing.T) {
 		}
 		return out
 	}
-	// QUOTA_UNIT becomes shared; ORACLE_SEED and ORACLE_PATH become private.
+	// QUOTA_UNIT becomes shared; GORACLE_SEED and GORACLE_PATH become private.
 	compare(t, ids("no-disabled", "QUOTA"), []string{
 		"quota_oracle_test.go:93:6 replayVariable `MY_SEED`",
-		"quota_oracle_test.go:94:9 replayVariable `ORACLE_RUNS`",
-		"quota_oracle_test.go:95:6 replayVariable `ORACLE_SEED`",
-		"quota_oracle_test.go:96:6 replayVariable `ORACLE_PATH`",
+		"quota_oracle_test.go:94:9 replayVariable `GORACLE_RUNS`",
+		"quota_oracle_test.go:95:6 replayVariable `GORACLE_SEED`",
+		"quota_oracle_test.go:96:6 replayVariable `GORACLE_PATH`",
 	})
-	// ORACLE_REPLAY keeps its name under any prefix.
+	// GORACLE_REPLAY keeps its name under any prefix.
 	compare(t, ids("replayable-seed", "QUOTA"), []string{
 		"quota_oracle_test.go:45:2 sharedWrite `os.Unsetenv`",
 	})

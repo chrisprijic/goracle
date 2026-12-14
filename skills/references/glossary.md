@@ -43,10 +43,10 @@ API; `go doc github.com/chrisprijic/goracle` lists the current set.
 | check | Compares the observed trace with the model using `Check` or `goracle.Exact`, or compares two outcomes using `Relation`. |
 | violation | A check's report that a history broke a law at a checkpoint: `*goracle.Violation`. |
 | calibration | A named wrong answer, a `Corrupt` trace or a faulty `Driver`, bound to one case or construction, and the law that must reject it. |
-| campaign | One run of a generated property: each fixed seed in `Seeds`, and one fresh seed. `ORACLE_SEED` fixes the fresh one. |
+| campaign | One run of a generated property: each fixed seed in `Seeds`, and one fresh seed. `GORACLE_SEED` fixes the fresh one. |
 | replay | Rerunning a recorded failure with the `goracle replay` command it prints. |
 | shrinking | Reducing a failing history's tape while it fails the same law at the same checkpoint. |
-| seed | The number that makes a run's generated histories the same every time. A failure prints it; `ORACLE_SEED` sets it. |
+| seed | The number that makes a run's generated histories the same every time. A failure prints it; `GORACLE_SEED` sets it. |
 | bounded exhaustiveness | Running every case inside stated finite bounds: `Cases` with no `Generate`. |
 
 ## Reach

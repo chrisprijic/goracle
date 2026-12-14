@@ -86,12 +86,12 @@ func (r *runner) env(dir, mutant string, limit uint64) []string {
 	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
-		case r.prefix + "_PATH", r.prefix + "_PROPERTY", r.prefix + "_UNIT", r.prefix + "_CALIBRATION", r.prefix + "_REPLAY_WITNESS", "ORACLE_TARGET_FILE":
+		case r.prefix + "_PATH", r.prefix + "_PROPERTY", r.prefix + "_UNIT", r.prefix + "_CALIBRATION", r.prefix + "_REPLAY_WITNESS", "GORACLE_TARGET_FILE":
 			return true
 		}
 		return false
 	})
-	return append(env, "ORACLE_DRAWN_SEED="+strconv.FormatBool(!r.explicitSeed), evidence.Dir+"="+dir, "ORACLE_MANIFEST=", evidence.Replay+"=", "ORACLE_RUNNING_PREFIX="+r.prefix, r.prefix+"_SEED="+strconv.FormatUint(r.seed, 10), "ORACLE_MUTANT="+mutant, "ORACLE_WORK_LIMIT="+strconv.FormatUint(limit, 10))
+	return append(env, "GORACLE_DRAWN_SEED="+strconv.FormatBool(!r.explicitSeed), evidence.Dir+"="+dir, "GORACLE_MANIFEST=", evidence.Replay+"=", "GORACLE_RUNNING_PREFIX="+r.prefix, r.prefix+"_SEED="+strconv.FormatUint(r.seed, 10), "GORACLE_MUTANT="+mutant, "GORACLE_WORK_LIMIT="+strconv.FormatUint(limit, 10))
 }
 
 func rootsOf(tests []string) string {

@@ -109,7 +109,7 @@ func parseArgs(cmd string, args []string) (parsedArgs, error) {
 	return p, nil
 }
 
-// parseSeed reads a campaign seed: any 64-bit integer, as the framework reads ORACLE_SEED.
+// parseSeed reads a campaign seed: any 64-bit integer, as the framework reads GORACLE_SEED.
 func parseSeed(s string, given bool) (uint64, error) {
 	if !given {
 		return 1, nil

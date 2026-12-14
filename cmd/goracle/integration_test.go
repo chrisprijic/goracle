@@ -37,7 +37,7 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" {
 				cmd.Args = append(cmd.Args, "--ordinary")
 			}
-			cmd.Env = append(os.Environ(), "ORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, "marker"))
+			cmd.Env = append(os.Environ(), "GORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, "marker"))
 			if mode == "strong" {
 				cmd.Env = append(cmd.Env, "GOFLAGS=-cover=true")
 			}
@@ -83,7 +83,7 @@ func TestCompiledCommand(t *testing.T) {
 
 func TestPersistentReports(t *testing.T) {
 	temp := t.TempDir()
-	t.Setenv("ORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
+	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
 	t.Setenv("ORACLES_FIXTURE", "strong")
 	bin := filepath.Join(temp, "goracle")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {

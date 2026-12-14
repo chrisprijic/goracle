@@ -36,7 +36,7 @@ func beginCapture(t *testing.T, dir string, r *evidence.Record) func() {
 	if dir == "" {
 		return func() {}
 	}
-	if v, ok := os.LookupEnv("ORACLE_WORK_LIMIT"); ok {
+	if v, ok := os.LookupEnv("GORACLE_WORK_LIMIT"); ok {
 		limit, err := strconv.ParseUint(v, 10, 64)
 		if err != nil {
 			t.Fatal(err)

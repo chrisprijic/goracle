@@ -82,11 +82,11 @@ func classifyExit(r RunResult) ExitStatus {
 // ReproRunner runs one repro against one tree.
 type ReproRunner func(repo *Repo, repro, root string) (ExitStatus, error)
 
-// reproEnv drops what a tool injected (NODE_OPTIONS, VITEST*, ORACLE_*) and
+// reproEnv drops what a tool injected (NODE_OPTIONS, VITEST*, GORACLE_*) and
 // sets TMPDIR to a folder under the cache.
 func reproEnv(tmpDir string) []string {
 	return environ(func(name string) bool {
-		return name == "NODE_OPTIONS" || strings.HasPrefix(name, "VITEST") || strings.HasPrefix(name, "ORACLE_")
+		return name == "NODE_OPTIONS" || strings.HasPrefix(name, "VITEST") || strings.HasPrefix(name, "GORACLE_")
 	}, "TMPDIR="+tmpDir)
 }
 

@@ -35,7 +35,7 @@ func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 	e := exploration(rec)
 	want := []Failure{{Property: "allowed", Law: "admission", History: "0",
 		Difference: `seed 1, draw 3: violation law "admission" at "allowed": observation 0: got true, want false`,
-		Replay:     Replay{Package: "./q", Test: "TestQ/allowed", Env: map[string]string{"ORACLE_REPLAY": "TOKEN"}}}}
+		Replay:     Replay{Package: "./q", Test: "TestQ/allowed", Env: map[string]string{"GORACLE_REPLAY": "TOKEN"}}}}
 	if e.CouldNotRun != "" || !reflect.DeepEqual(e.Failures, want) {
 		t.Fatalf("%+v", e)
 	}
@@ -67,7 +67,7 @@ func TestCouldNotRunReasons(t *testing.T) {
 	}
 	noToken := evidence.Record{Test: "TestQ/p", Kind: "violation", Detail: "violation", History: "1"}
 	e := exploration(RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ/p", State: Failed, Evidence: &noToken}}})
-	if len(e.Failures) != 1 || !reflect.DeepEqual(e.Failures[0].Replay.Lacks, []string{"ORACLE_REPLAY"}) || e.Failures[0].Property != "TestQ/p" {
+	if len(e.Failures) != 1 || !reflect.DeepEqual(e.Failures[0].Replay.Lacks, []string{"GORACLE_REPLAY"}) || e.Failures[0].Property != "TestQ/p" {
 		t.Fatalf("%+v", e)
 	}
 }
@@ -124,7 +124,7 @@ func TestLayoutPlanCopiesStagedFilesAndLinksTheRest(t *testing.T) {
 }
 
 func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
-	job := OracleJob{ID: "explore 0", Tree: "/c/trees/lib-1234/sha", Env: map[string]string{"ORACLE_SEED": "1"}}
+	job := OracleJob{ID: "explore 0", Tree: "/c/trees/lib-1234/sha", Env: map[string]string{"GORACLE_SEED": "1"}}
 	files := [][2]string{{"q/a_oracle_test.go", "x"}}
 	base := cacheKey(job, files, 60, "seal", "fw")
 	renamed := job
@@ -133,7 +133,7 @@ func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
 		t.Fatal("the job id changed the key")
 	}
 	seed := job
-	seed.Env = map[string]string{"ORACLE_SEED": "2"}
+	seed.Env = map[string]string{"GORACLE_SEED": "2"}
 	for name, k := range map[string]string{
 		"file":      cacheKey(job, [][2]string{{"q/a_oracle_test.go", "y"}}, 60, "seal", "fw"),
 		"limit":     cacheKey(job, files, 30, "seal", "fw"),
@@ -164,7 +164,7 @@ import (
 
 func TestTwice(t *testing.T) {
 	for _, name := range []string{"a.json", "b.json"} {
-		if err := os.WriteFile(filepath.Join(os.Getenv("ORACLE_EVIDENCE_DIR"), name), []byte(` + "`" + `{"Test":"TestTwice","Kind":""}` + "`" + `), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), name), []byte(` + "`" + `{"Test":"TestTwice","Kind":""}` + "`" + `), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

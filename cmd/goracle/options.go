@@ -41,7 +41,7 @@ func parse(args []string, w io.Writer) (options, error) {
 	flags.StringVar(&src, "source", "", "comma-separated source files relative to --package")
 	flags.StringVar(&o.out, "out", "", "new report directory, default in the OS temporary directory")
 	flags.StringVar(&o.mutants, "mutants", "", "directory of authored JSON mutants")
-	flags.StringVar(&o.prefix, "env-prefix", "ORACLE", "campaign environment prefix")
+	flags.StringVar(&o.prefix, "env-prefix", "GORACLE", "campaign environment prefix")
 	flags.StringVar(&o.config, "config", "", "JSON configuration file relative to --package")
 	flags.StringVar(&o.pool, "pool", "threads", "threads or forks for the worker pool")
 	flags.StringVar(&seed, "seed", "1", "seed used by every copy")

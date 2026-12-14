@@ -44,7 +44,7 @@ var pathPattern = regexp.MustCompile("^[0-9]+(:[0-9]+)*$")
 
 func (c Config) prefix() string {
 	if c.EnvPrefix == "" {
-		return "ORACLE"
+		return "GORACLE"
 	}
 	return c.EnvPrefix
 }
@@ -173,7 +173,7 @@ func configFor(id string) (RunConfig, error) {
 	settings.Lock()
 	defer settings.Unlock()
 	if settings.run == nil {
-		settings.config.EnvPrefix = os.Getenv("ORACLE_RUNNING_PREFIX")
+		settings.config.EnvPrefix = os.Getenv("GORACLE_RUNNING_PREFIX")
 		r, err := settings.config.Parse(currentEnvironment())
 		if err != nil {
 			return r, err
@@ -183,7 +183,7 @@ func configFor(id string) (RunConfig, error) {
 	settings.read = true
 	r := *settings.run
 	if r.Seed != nil {
-		if os.Getenv("ORACLE_DRAWN_SEED") != "true" {
+		if os.Getenv("GORACLE_DRAWN_SEED") != "true" {
 			r.fixed = r.Seed
 		}
 		seed := *r.Seed
