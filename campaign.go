@@ -16,7 +16,7 @@ import (
 
 type campaign[H, V any] struct {
 	cal    *Calibration[H, V]
-	p      Property[H, V]
+	p      propertyRun[H, V]
 	reach  map[string]int
 	count  int
 	digest hash.Hash
@@ -32,7 +32,7 @@ type example[H any] struct {
 	report  *FailureReport
 }
 
-func (p Property[H, V]) campaign() *campaign[H, V] {
+func (p propertyRun[H, V]) campaign() *campaign[H, V] {
 	c := &campaign[H, V]{p: p, reach: make(map[string]int), digest: sha256.New(), start: time.Now()}
 	for _, s := range slices.Concat(p.States, p.Measured) {
 		c.reach[s] = 0
@@ -44,9 +44,9 @@ func (c *campaign[H, V]) inspect(e example[H], repeat bool) example[H] {
 	if e.failure != nil {
 		return e
 	}
-	o := c.p.judge(e.history, e.enters, nil)
+	o := c.p.runOne(e.history, e.enters, nil)
 	if repeat {
-		again := c.p.judge(e.history, e.enters, nil)
+		again := c.p.runOne(e.history, e.enters, nil)
 		if !data.Equal(o.Trace, again.Trace) || !data.Equal(o.States, again.States) || !data.Equal(o.Probes, again.Probes) || fmt.Sprint(o.failure) != fmt.Sprint(again.failure) {
 			e.failure = failure(Unstable, "repeated history changed trace, states or verdict")
 			return e
@@ -76,7 +76,7 @@ func stream(seed uint64, name string) *rand.Rand {
 	return rand.New(rand.NewPCG(seed, binary.LittleEndian.Uint64(key[:])))
 }
 
-func (p Property[H, V]) draw(tape *Tape, build Construction[H]) (e example[H]) {
+func (p propertyRun[H, V]) draw(tape *Tape, build Construction[H]) (e example[H]) {
 	defer func() {
 		if v := recover(); v != nil {
 			e.failure = failure(GeneratorError, "panic: %v", v)
@@ -165,7 +165,7 @@ func (c *campaign[H, V]) reduce(e example[H], data []byte, b Construction[H], re
 			if c.p.Timeout > 0 && time.Since(c.start) >= c.p.Timeout/2 {
 				return false
 			}
-			next.failure = c.p.judge(next.history, next.enters, nil).failure
+			next.failure = c.p.runOne(next.history, next.enters, nil).failure
 			if next.failure == nil || !log.Record(display(next.history), next.failure) {
 				return false
 			}
@@ -204,7 +204,7 @@ func (c *campaign[H, V]) reduce(e example[H], data []byte, b Construction[H], re
 	return e
 }
 
-func (p Property[H, V]) calibrationCase(cal Calibration[H, V]) example[H] {
+func (p propertyRun[H, V]) calibrationCase(cal Calibration[H, V]) example[H] {
 	for _, c := range p.Cases {
 		if c.Name == cal.Case {
 			return example[H]{history: c.History, enters: c.Enters}

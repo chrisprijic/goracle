@@ -23,7 +23,7 @@ skill. Apply both.
 - Use [confirm intended behavior](../references/behavior.md) to check each
   finding against the developer's decisions. Flag a new expectation inferred
   from production, a passing test, or a mutant alone.
-- For a history relation, verify the transformation preserves its premises,
+- For a metamorphic relation, verify the transformation preserves its premises,
   each side starts fresh, and both observations are at the promised boundary.
 - Follow the law's authority to its source, and read the neighboring
   promises there. The oracle's summary can omit an obligation it should

@@ -62,7 +62,6 @@ type Plan[V any] struct {
 type Property[H, V any] struct {
 	ID                string
 	Label             func(H) string
-	recordOnly        bool
 	Law               Law
 	Owns              []string
 	Histories         Histories[H]
@@ -89,8 +88,13 @@ type Property[H, V any] struct {
 	Timeout           time.Duration
 	Shrink            func(H) []H
 	Accepts           func(H) bool
-	force             *forcedProbe
-	mutant            Driver[H, V]
+}
+
+type propertyRun[H, V any] struct {
+	Property[H, V]
+	recordOnly bool
+	force      *forcedProbe
+	mutant     Driver[H, V]
 }
 
 // Recorder belongs to one driver invocation. Record in order on one goroutine.
@@ -220,18 +224,19 @@ func drive[H, V any](driver Driver[H, V], h H, r *Recorder[V]) (err error) {
 	return driver(h, r)
 }
 
-// Evaluate checks one history without running a campaign or calibrations.
-func (p Property[H, V]) Evaluate(h H) error {
+// RunOne checks one history without running a campaign or calibrations.
+func (prop Property[H, V]) RunOne(h H) error {
+	p := prop.newRun()
 	if err := p.validateLaw(); err != nil {
 		return err
 	}
-	if f := p.judge(h, nil, nil).failure; f != nil {
+	if f := p.runOne(h, nil, nil).failure; f != nil {
 		return f
 	}
 	return nil
 }
 
-func (p Property[H, V]) judge(h H, enters []string, corrupt func(Trace[V]) Trace[V]) (o outcome[V]) {
+func (p propertyRun[H, V]) runOne(h H, enters []string, corrupt func(Trace[V]) Trace[V]) (o outcome[V]) {
 	phase := DataError
 	defer func() {
 		if v := recover(); v != nil {

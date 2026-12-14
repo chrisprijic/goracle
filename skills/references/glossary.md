@@ -41,6 +41,7 @@ API; `go doc github.com/chrisprijic/goracle` lists the current set.
 | trace | The ordered observations of one history: `goracle.Trace[V]`. |
 | checkpoint | The exact point where the contract owes an observation. |
 | check | Compares the observed trace with the model using `Check` or `goracle.Exact`, or compares two outcomes using `Relation`. |
+| metamorphic relation | A rule for how a transformation of a history affects its result. For example, reversing the inputs must preserve the sorted output. |
 | violation | A check's report that a history broke a law at a checkpoint: `*goracle.Violation`. |
 | calibration | A named wrong answer, a `Corrupt` trace or a faulty `Driver`, bound to one case or construction, and the law that must reject it. |
 | campaign | One run of a generated property: each fixed seed in `Seeds`, and one fresh seed. `GORACLE_SEED` fixes the fresh one. |

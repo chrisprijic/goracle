@@ -76,7 +76,7 @@ The rule reads oracle files that declare a property. The law block is the commen
 package quota_test
 ```
 
-A contract line may not call `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`, `Skip`, `Skipf`, `Log`, or `Logf` on `t`, `tb`, `b`, or `f`. It may not call `assert` or `require`, `Observe`, `Reach`, or `Evaluate`, `reflect.DeepEqual`, `cmp.Diff`, `cmp.Equal`, or anything in the `oracles` package.
+A contract line may not call `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`, `Skip`, `Skipf`, `Log`, or `Logf` on `t`, `tb`, `b`, or `f`. It may not call `assert` or `require`, `Observe`, `Reach`, or `RunOne`, `reflect.DeepEqual`, `cmp.Diff`, `cmp.Equal`, or anything in the `oracles` package.
 
 ### owns
 
@@ -118,7 +118,7 @@ The rule reports `//nolint` with no list, `//nolint:all`, a `//nolint:` list wit
 
 - `rawCampaign` reports `quick.Check` and `quick.CheckEqual` from `testing/quick`, `rapid.Check`, `rapid.MakeCheck`, and `rapid.MakeFuzz` from `pgregory.net/rapid`, the `prop.ForAll` family from `github.com/leanovate/gopter/prop`, and `goracle.RunCampaign`.
 - `rawFuzz` reports `f.Fuzz` on a `*testing.F`. Use `Property.Fuzz(f)`.
-- `rawEvaluate` reports `p.Evaluate` on a property. Put the history in `Cases`.
+- `rawEvaluate` reports `p.RunOne` on a property. Put the history in `Cases`.
 
 ### pure-model
 

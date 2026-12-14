@@ -31,8 +31,8 @@ func TestRapid(t *testing.T) {
 
 func TestGopter(t *testing.T) { _ = prop.ForAll(func(int) bool { return true }) }
 
-func TestEvaluate(t *testing.T) {
-	if err := p.Evaluate(3); err != nil {
+func TestRunOne(t *testing.T) {
+	if err := p.RunOne(3); err != nil {
 		t.Fatal(err)
 	}
 }

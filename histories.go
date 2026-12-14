@@ -18,7 +18,11 @@ type Histories[H any] struct {
 	Fixed      []Case[H]
 }
 
-func (p *Property[H, V]) prepareHistories() error {
+func (p Property[H, V]) newRun() propertyRun[H, V] {
+	return propertyRun[H, V]{Property: p}
+}
+
+func (p *propertyRun[H, V]) prepareHistories() error {
 	h := p.Histories
 	if reflect.ValueOf(h.Arbitrary).IsZero() {
 		if h.Runs != 0 || len(h.FixedSeeds) > 0 {
@@ -37,7 +41,7 @@ func (p *Property[H, V]) prepareHistories() error {
 	return nil
 }
 
-func (p Property[H, V]) discover(t *testing.T, cfg RunConfig) {
+func (p propertyRun[H, V]) discover(t *testing.T, cfg RunConfig) {
 	t.Run("discovery", func(t *testing.T) {
 		params, err := cfg.Parameters(p.ID, p.Histories.Runs)
 		if err != nil {
@@ -56,10 +60,10 @@ func (p Property[H, V]) discover(t *testing.T, cfg RunConfig) {
 	})
 }
 
-func (p Property[H, V]) checkSeed(t *testing.T, seed uint64, runs int) {
+func (p propertyRun[H, V]) checkSeed(t *testing.T, seed uint64, runs int) {
 	var oracleErr *Failure
 	pbt.Check(t, pbt.ForAll(p.Histories.Arbitrary, func(pt *pbt.T, h H) {
-		f := p.judge(h, nil, nil).failure
+		f := p.runOne(h, nil, nil).failure
 		if f == nil {
 			return
 		}

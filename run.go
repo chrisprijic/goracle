@@ -66,8 +66,9 @@ func registerProperty(t *testing.T, file, id string) {
 
 // Run registers one subtest per case, campaign stream, self-check and discovery seed.
 // Set GORACLE_MANIFEST to collect declarations without invoking drivers.
-func (p Property[H, V]) Run(t *testing.T) {
+func (prop Property[H, V]) Run(t *testing.T) {
 	t.Helper()
+	p := prop.newRun()
 	cfg, err := configFor(p.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -224,11 +225,12 @@ func (e example[H]) describe(r *evidence.Record, law Law) string {
 
 // Fuzz feeds the same generator with Go's native byte corpus. Go owns
 // minimization and persists failures under testdata/fuzz.
-func (p Property[H, V]) Fuzz(f *testing.F) {
+func (prop Property[H, V]) Fuzz(f *testing.F) {
 	f.Helper()
 	if os.Getenv("GORACLE_MANIFEST") != "" || os.Getenv(evidence.Replay) != "" {
 		f.Skip("collecting or replaying one property")
 	}
+	p := prop.newRun()
 	cfg, err := configFor(p.ID)
 	if err != nil {
 		f.Fatal(err)
@@ -257,7 +259,7 @@ func (p Property[H, V]) Fuzz(f *testing.F) {
 		if e.failure != nil {
 			t.Fatal(e.failure)
 		}
-		if err := p.Evaluate(e.history); err != nil {
+		if err := p.runOne(e.history, nil, nil).failure; err != nil {
 			t.Fatalf("%s: %v\nhistory: %#v", p.ID, err, e.history)
 		}
 	})

@@ -1,6 +1,6 @@
 ---
 name: goracle-design
-description: Write or change a Go contract oracle or paired-history relation with github.com/chrisprijic/goracle. Use for a new property, an oracle repair, changes to owned production code, or investigation of a surviving mutation.
+description: Write or change a Go contract oracle or metamorphic relation with github.com/chrisprijic/goracle. Use for a new property, an oracle repair, changes to owned production code, or investigation of a surviving mutation.
 ---
 
 # Design a Go oracle
