@@ -64,12 +64,15 @@ func registerProperty(t *testing.T, file, id string) {
 	t.Cleanup(func() { registrations.Delete(entry) })
 }
 
-// Run registers one subtest per case, campaign stream and self-check.
+// Run registers one subtest per case, campaign stream, self-check and discovery seed.
 // Set GORACLE_MANIFEST to collect declarations without invoking drivers.
 func (p Property[H, V]) Run(t *testing.T) {
 	t.Helper()
 	cfg, err := configFor(p.ID)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.prepareHistories(); err != nil {
 		t.Fatal(err)
 	}
 	if p.Label != nil || p.Generate == nil {
@@ -119,11 +122,16 @@ func (p Property[H, V]) Run(t *testing.T) {
 		witness = &w
 		cfg.Path, cfg.Unit, cfg.Calibration = "", "", ""
 	}
-	units, err := p.units(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := os.Getenv(evidence.Dir)
+	discover := p.Histories.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
+	var units []unit[H, V]
+	if p.Generate != nil || len(p.Cases) > 0 {
+		if units, err = p.units(cfg); err != nil {
+			t.Fatal(err)
+		}
+	} else if !discover {
+		t.Fatalf("%s has no fixed histories for replay or evidence, add Histories.Fixed", p.ID)
+	}
 	selected := selectedTests(t, dir)
 	t.Run(p.ID, func(t *testing.T) {
 		total := 0
@@ -185,7 +193,12 @@ func (p Property[H, V]) Run(t *testing.T) {
 				t.Logf("%d histories, reach %v", c.count, c.reach)
 			})
 		}
-		t.Logf("%d histories, reach %v", total, reach)
+		if len(units) > 0 {
+			t.Logf("%d histories, reach %v", total, reach)
+		}
+		if discover {
+			p.discover(t, cfg)
+		}
 	})
 }
 
@@ -222,6 +235,9 @@ func (p Property[H, V]) Fuzz(f *testing.F) {
 	}
 	if cfg.Path != "" {
 		f.Skip("path replay")
+	}
+	if err := p.prepareHistories(); err != nil {
+		f.Fatal(err)
 	}
 	if err := p.validate(); err != nil {
 		f.Fatal(err)

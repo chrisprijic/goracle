@@ -50,8 +50,11 @@ func (p Property[H, V]) validate() error {
 		return fmt.Errorf("negative construction size")
 	}
 	if p.Generate == nil {
-		if len(p.Cases) == 0 {
-			return fmt.Errorf("supply Cases or Generate")
+		if len(p.Cases) == 0 && p.Histories.Runs == 0 {
+			return fmt.Errorf("supply Cases, Generate or Histories")
+		}
+		if len(p.Cases) == 0 && len(p.States)+len(p.Measured)+len(p.Calibrations) != 0 {
+			return fmt.Errorf("%s: States, Measured and Calibrations require Histories.Fixed", p.ID)
 		}
 		if p.Runs != 0 || len(p.Seeds)+len(p.Constructed)+len(p.Probes) != 0 || p.Bases != 0 || p.DrawnBases != 0 {
 			return fmt.Errorf("campaign options require Generate")
