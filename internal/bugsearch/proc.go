@@ -94,6 +94,12 @@ func (w *activityWriter) text() string {
 
 // runCapture runs a command to its end or its limit and captures its output.
 func runCapture(name string, args []string, o RunOptions) RunResult {
+	if o.Timeout < 0 {
+		return RunResult{Code: 127, Stderr: "negative timeout: " + o.Timeout.String()}
+	}
+	if o.Idle < 0 {
+		return RunResult{Code: 127, Stderr: "negative idle: " + o.Idle.String()}
+	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
