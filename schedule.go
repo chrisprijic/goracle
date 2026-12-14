@@ -38,7 +38,10 @@ func ScheduleFrom(choices []uint) *Scheduler {
 
 func (s *Scheduler) Schedule(queue, label string, run func()) {
 	if queue == "" {
-		queue, _, _ = strings.Cut(label, " ")
+		for word := range strings.FieldsSeq(label) {
+			queue = word
+			break
+		}
 	}
 	s.pending = append(s.pending, task{queue, label, run})
 }

@@ -45,7 +45,7 @@ Two matching results alone cannot establish that either is correct.
 
 ## Logical time
 
-`ScheduleFrom` orders callbacks by the choices in a history. `Step` picks a pending queue modulo the queue count and releases that queue's oldest task. An empty queue name defaults to the first word of the label. After the choices run out, the oldest pending task wins. `Drain(limit)` bounds the number of releases. `Released()` returns a copy of the release order.
+`ScheduleFrom` orders callbacks by the choices in a history. `Step` picks a pending queue modulo the queue count and releases that queue's oldest task. An empty queue name defaults to the first word of the label. Whitespace separates words, including tabs and newlines. After the choices run out, the oldest pending task wins. `Drain(limit)` bounds the number of releases. `Released()` returns a copy of the release order.
 
 Use `r.Clock()` in drivers or inject a `NewClock` into production. Each history starts at the Unix epoch. `AfterFunc` and `Every` schedule callbacks. `Advance` moves forward by a duration and `Drain` runs until idle. Equal deadlines fire in insertion order. Exceeding `MaxTimers` (default 1,000) fails the bounded clock law even if the driver discards the error. `WithinTurns` checks a completion channel before and after each Go scheduler yield. A yield cannot guarantee that another goroutine ran.
 
