@@ -1,8 +1,10 @@
 # goracle
 
-Check a Go implementation against an independent model. Generate sequences of calls, shrink a failure, and replay it with `go test`. The `goracle gaps` command changes one operator at a time to see which faults your checks catch.
+goracle is an independent, Go-native port of [TanStack Oracles](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac) for model-based testing. It uses only the Go standard library.
 
-goracle was initially based on [TanStack Oracles](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac). It uses Go's standard library.
+Generate sequences of calls and compare your implementation with a reference model. When they disagree, goracle shrinks the failing sequence so you can replay it with `go test`. Use `goracle gaps` to inject faults one at a time and see which ones your tests miss.
+
+The [port guide](docs/port.md) maps upstream features to their Go equivalents and explains where the runtimes differ.
 
 ## Install the CLI
 
@@ -18,8 +20,6 @@ goracle --help
 | [goracle lint](docs/lint.md) | Find shortcuts in oracle tests and probes. |
 | [goracle bug-search](docs/bug-search.md) | Evaluate an oracle against known bugs in a Git snapshot. |
 | [goracle init](docs/agent-guide.md) | Install agent skills and project instructions. Preview writes with `-dry-run`. |
-
-The [port guide](docs/port.md) maps the upstream components to their Go equivalents and lists the runtime differences.
 
 ## Go support
 
