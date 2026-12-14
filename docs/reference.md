@@ -43,6 +43,14 @@ Two matching results alone cannot establish that either is correct.
 - A calibration tries a named case or construction, or searches fixed cases, constructions and up to 100 generated candidates. The clean history must pass. Change its trace with `Corrupt` or substitute a faulty `Driver`. The violation must match `Law` and any `Difference` substring or `Pattern`. For each probe the framework forces entry and non-entry on clean histories. `ProbeHistories` binds those controls to specific cases.
 - The determinism checks repeat a sample of up to eight enumerated histories or each fixed and constructed history plus three generated histories. They compare the recorded trace, probe outcomes and reached states. Calibrations and determinism checks have their own route and add nothing to the campaign count.
 
+## pbt discovery
+
+[`Histories[H]`](../histories_example_test.go) accepts a native `pbt.Gen[H]` in `Arbitrary`. Set a positive `Histories.Runs` per seed. After the `Fixed` cases, `Run(t)` checks each `FixedSeeds` entry and then a fresh seed. To repeat the fresh campaign, set `GORACLE_SEED` to the logged seed. `GORACLE_RUNS_MULTIPLIER` scales the check count for every seed. Goracle overrides `-pbt.seed` and `-pbt.checks`.
+
+pbt generates and shrinks histories. Goracle identifies a violation by its law and checkpoint. To keep a regression, copy the history from the `Fixed case` line into `Fixed` as a named `Case`. That line preserves the value before generator cleanup, even if cleanup changes the slice in pbt's report. You can also supply `Fixed` alone. `Evaluate(h)` checks one history from any source.
+
+For properties with `Histories`, Goracle requires fixed cases for replay, mutation evidence, reach counts and calibrations. Even a fixed pbt seed earns no mutation credit. pbt manages its own saved failures. Use `Generate` with a `Tape` for shrink path replay, custom reduction and Go fuzzing.
+
 ## Logical time
 
 `ScheduleFrom` orders callbacks by the choices in a history. `Step` picks a pending queue modulo the queue count and releases that queue's oldest task. An empty queue name defaults to the first word of the label. After the choices run out, the oldest pending task wins. `Drain(limit)` bounds the number of releases. `Released()` returns a copy of the release order.
@@ -63,11 +71,11 @@ Run tests with `-count=1` to avoid Go's test result cache. `Configure` sets an e
 | `GORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
 | `GORACLE_MANIFEST` | Append declarations as JSON lines without starting any drivers. |
 
-A generated failure triggers up to 512 shrink attempts. The runner deletes or lowers bytes, keeping the same failure fingerprint. Supply `Shrink` to give smaller histories directly and `Accepts` to declare a domain. Shrinking stops accepting changes at half the unit's `Timeout` (default two minutes). The runner checks elapsed time between draws and after callbacks. Use the Go test timeout to interrupt a blocked callback.
+A Tape failure triggers up to 512 shrink attempts. The runner deletes or lowers bytes, keeping the same failure fingerprint. Supply `Shrink` to give smaller histories directly and `Accepts` to declare a domain. Shrinking stops accepting changes at half the unit's `Timeout` (default two minutes). The runner checks elapsed time between draws and after callbacks. Use the Go test timeout to interrupt a blocked callback.
 
 Run the printed `goracle replay -case` command from the tested package. It reruns the encoded history through the current driver and checker without drawing or shrinking. The base64 token contains the original input. For an independent replay by path, supply the variables above and the test file to `goracle replay`. A passing invocation needs exactly one matching completed history. A missing test, mismatched file or stale path cannot produce a successful witness.
 
-`Property.Fuzz(f)` uses the same generator and evaluator. Go handles the fuzz corpus, minimization and replay. The tape reads zeros past the supplied bytes. Bound generator loops explicitly. A draw can consume at most 65,536 bytes. `Intn` uses modulo reduction, so draws can be biased.
+`Property.Fuzz(f)` requires a Tape generator and uses the same evaluator. Go handles the fuzz corpus, minimization and replay. The tape reads zeros past the supplied bytes. Bound generator loops explicitly. A draw can consume at most 65,536 bytes. `Intn` uses modulo reduction, so draws can be biased.
 
 ## Custom runners
 

@@ -141,6 +141,8 @@ func TestPersistentReports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "changes.json"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// With cgo linked, the runtime can wait for a callback instead of reporting the deadlock.
+	t.Setenv("CGO_ENABLED", "0")
 	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall", "--timeout", "3s")
 	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed"}
 	for _, row := range authored.Results {

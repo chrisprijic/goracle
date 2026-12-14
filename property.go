@@ -56,6 +56,7 @@ type Plan[V any] struct {
 
 // Property describes a law over histories H and observable values V.
 // Cases run in order. Generate adds one campaign per seed and one fresh campaign.
+// Histories replaces both with native pbt discovery and fixed cases.
 // Model predictions are compared in order by default. Alternatively, Relation
 // judges exactly two recorded outcomes from related histories.
 type Property[H, V any] struct {
@@ -64,6 +65,7 @@ type Property[H, V any] struct {
 	recordOnly        bool
 	Law               Law
 	Owns              []string
+	Histories         Histories[H]
 	Cases             []Case[H]
 	Generate          func(*Tape) H
 	Runs              int
