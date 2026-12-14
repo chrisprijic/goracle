@@ -14,9 +14,9 @@ import (
 
 var p = goracle.Property[int, int]{
 	ID: "p", Law: goracle.Law{Name: "one"}, Owns: []string{"quota.go#Do"},
-	Cases:  []goracle.Case[int]{{Name: "zero"}},
-	Model:  func(int) goracle.Trace[int] { return nil },
-	Driver: func(int, *goracle.Recorder[int]) error { return nil },
+	Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0}},
+	Model:     func(int) goracle.Trace[int] { return nil },
+	Driver:    func(int, *goracle.Recorder[int]) error { return nil },
 }
 
 func TestQuick(t *testing.T) {

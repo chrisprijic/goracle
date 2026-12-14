@@ -7,7 +7,7 @@ import (
 
 func (p propertyRun[H, V]) candidates() []example[H] {
 	var candidates []example[H]
-	for _, c := range p.Cases {
+	for _, c := range p.Fixed {
 		candidates = append(candidates, example[H]{name: c.Name, history: c.History, enters: c.Enters})
 	}
 	if p.Generate != nil {
@@ -24,8 +24,8 @@ func (p propertyRun[H, V]) candidates() []example[H] {
 
 func (p propertyRun[H, V]) calibrate(cal Calibration[H, V]) *Failure {
 	var histories []example[H]
-	if cal.Case != "" {
-		histories = []example[H]{p.calibrationCase(cal)}
+	if cal.History != "" {
+		histories = []example[H]{p.calibrationHistory(cal)}
 	} else {
 		histories = p.candidates()
 	}
@@ -40,18 +40,18 @@ func (p propertyRun[H, V]) reject(cal Calibration[H, V], histories []example[H],
 		}
 		if cleanRequired {
 			if clean := p.runOne(e.history, e.enters, nil); clean.failure != nil {
-				return failure(CalibrationError, "clean case %q: %v", cal.Case, clean.failure)
+				return failure(CalibrationError, "clean history %q: %v", cal.History, clean.failure)
 			}
 		}
 		mutant := p
 		mutant.mutant = cal.Driver
 		f := mutant.runOne(e.history, nil, cal.Corrupt).failure
 		if f == nil {
-			reason = fmt.Errorf("case %q accepted the fault", cal.Case)
+			reason = fmt.Errorf("history %q accepted the fault", cal.History)
 			continue
 		}
 		if f.Kind != LawViolation {
-			return failure(CalibrationError, "case %q: %w", cal.Case, f)
+			return failure(CalibrationError, "history %q: %w", cal.History, f)
 		}
 		if f.Law != cal.Law {
 			reason = fmt.Errorf("expected law %q, got %v", cal.Law, f)

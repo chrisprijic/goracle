@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// ProbeCases selects the two clean histories used for forced probe controls.
+// ProbeHistories selects the two clean histories used for forced probe controls.
 // Omit Entered if exactly one construction names the state.
-type ProbeCases struct{ Entered, NotEntered string }
+type ProbeHistories struct{ Entered, NotEntered string }
 
 type probeKey struct{}
 type probeWindow struct {
@@ -98,7 +98,7 @@ func (p propertyRun[H, V]) agreement(h H, o *outcome[V]) *Failure {
 	return nil
 }
 
-func (p propertyRun[H, V]) controls(state string) (ProbeCases, error) {
+func (p propertyRun[H, V]) controls(state string) (ProbeHistories, error) {
 	c, ok := p.ProbeHistories[state]
 	if !ok {
 		return c, nil
@@ -133,7 +133,7 @@ func (p propertyRun[H, V]) probeControl(state string, entered bool) *Failure {
 	}
 	var candidates []example[H]
 	if name != "" {
-		candidates = append(candidates, p.calibrationCase(Calibration[H, V]{Name: "probe " + state, Case: name}))
+		candidates = append(candidates, p.calibrationHistory(Calibration[H, V]{Name: "probe " + state, History: name}))
 	} else {
 		candidates = p.candidates()
 	}

@@ -34,7 +34,10 @@ func (p propertyRun[H, V]) validateLaw() error {
 	return nil
 }
 
-func (p propertyRun[H, V]) validate() error {
+func (p *propertyRun[H, V]) prepare() error {
+	if err := p.prepareHistories(); err != nil {
+		return err
+	}
 	if err := p.validateLaw(); err != nil {
 		return err
 	}
@@ -48,19 +51,6 @@ func (p propertyRun[H, V]) validate() error {
 	}
 	if p.Bases < 0 || p.DrawnBases < 0 {
 		return fmt.Errorf("negative construction size")
-	}
-	if p.Generate == nil {
-		if len(p.Cases) == 0 && p.Histories.Runs == 0 {
-			return fmt.Errorf("supply Cases, Generate or Histories")
-		}
-		if len(p.Cases) == 0 && len(p.States)+len(p.Measured)+len(p.Calibrations) != 0 {
-			return fmt.Errorf("%s: States, Measured and Calibrations require Histories.Fixed", p.ID)
-		}
-		if p.Runs != 0 || len(p.Seeds)+len(p.Constructed)+len(p.Probes) != 0 || p.Bases != 0 || p.DrawnBases != 0 {
-			return fmt.Errorf("campaign options require Generate")
-		}
-	} else if p.Runs < 1 {
-		return fmt.Errorf("Runs must be positive")
 	}
 	states := make(map[string]bool)
 	for _, state := range slices.Concat(p.States, p.Measured) {
@@ -82,7 +72,7 @@ func (p propertyRun[H, V]) validate() error {
 		}
 		return nil
 	}
-	for _, c := range p.Cases {
+	for _, c := range p.Fixed {
 		if err := register(c.Name, c.Enters); err != nil {
 			return err
 		}
@@ -145,8 +135,8 @@ func (p propertyRun[H, V]) validate() error {
 		if c.Pattern != nil && (c.Pattern.MatchString("") || c.Difference != "") {
 			return fmt.Errorf("invalid difference constraint for %q", c.Name)
 		}
-		if c.Case != "" && !names[c.Case] {
-			return fmt.Errorf("calibration %q names unknown history %q", c.Name, c.Case)
+		if c.History != "" && !names[c.History] {
+			return fmt.Errorf("calibration %q names unknown history %q", c.Name, c.History)
 		}
 	}
 	return nil

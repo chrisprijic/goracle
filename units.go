@@ -38,7 +38,7 @@ func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 		}
 	}
 	seen := map[int]map[string]int{}
-	for i, fixed := range p.Cases {
+	for i, fixed := range p.Fixed {
 		route := evidence.Case
 		if p.Generate != nil {
 			route = evidence.FixedHistory
@@ -129,7 +129,7 @@ func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 	}
 	if p.Generate == nil && len(p.States)+len(p.Measured) > 0 {
 		units = append(units, unit[H, V]{"reach", CalibrationRoute, 0, func(c *campaign[H, V]) example[H] {
-			for i, h := range p.Cases {
+			for i, h := range p.Fixed {
 				if prior, ok := seen[i]; ok {
 					for state, n := range prior {
 						c.reach[state] += n
@@ -185,8 +185,8 @@ func (p propertyRun[H, V]) determinism() []unit[H, V] {
 	}
 	if p.Generate == nil {
 		return []unit[H, V]{p.control("determinism", func() *Failure {
-			for i := 0; i < len(p.Cases); i += (len(p.Cases) + 7) / 8 {
-				if f := check(example[H]{history: p.Cases[i].History}); f != nil {
+			for i := 0; i < len(p.Fixed); i += (len(p.Fixed) + 7) / 8 {
+				if f := check(example[H]{history: p.Fixed[i].History}); f != nil {
 					return f
 				}
 			}
@@ -194,7 +194,7 @@ func (p propertyRun[H, V]) determinism() []unit[H, V] {
 		})}
 	}
 	var out []unit[H, V]
-	for _, h := range p.Cases {
+	for _, h := range p.Fixed {
 		out = append(out, p.control("determinism: fixed history: "+h.Name, func() *Failure { return check(example[H]{history: h.History}) }))
 	}
 	for _, b := range p.Constructed {

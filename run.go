@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,20 +72,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.prepareHistories(); err != nil {
-		t.Fatal(err)
-	}
-	if p.Label != nil || p.Generate == nil {
-		p.Cases = slices.Clone(p.Cases)
-		for i, h := range p.Cases {
-			if p.Label != nil {
-				p.Cases[i].Name = p.Label(h.History)
-			} else if h.Name == "" {
-				p.Cases[i].Name = display(h.History)
-			}
-		}
-	}
-	if err := p.validate(); err != nil {
+	if err := p.prepare(); err != nil {
 		t.Fatal(err)
 	}
 	if p.Timeout == 0 {
@@ -98,7 +84,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 	}
 	registerProperty(t, file, p.ID)
 	if out := os.Getenv("GORACLE_MANIFEST"); out != "" {
-		var histories any = len(p.Cases)
+		var histories any = len(p.Fixed)
 		if p.Generate != nil {
 			histories = map[string]int{"runs": p.Runs}
 		}
@@ -124,14 +110,14 @@ func (prop Property[H, V]) Run(t *testing.T) {
 		cfg.Path, cfg.Unit, cfg.Calibration = "", "", ""
 	}
 	dir := os.Getenv(evidence.Dir)
-	discover := p.Histories.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
+	discover := p.discovery != nil && p.discovery.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
 	var units []unit[H, V]
-	if p.Generate != nil || len(p.Cases) > 0 {
+	if p.Generate != nil || len(p.Fixed) > 0 {
 		if units, err = p.units(cfg); err != nil {
 			t.Fatal(err)
 		}
 	} else if !discover {
-		t.Fatalf("%s has no fixed histories for replay or evidence, add Histories.Fixed", p.ID)
+		t.Fatalf("%s has no fixed histories for replay or evidence, add DiscoveryHistories.Fixed", p.ID)
 	}
 	selected := selectedTests(t, dir)
 	t.Run(p.ID, func(t *testing.T) {
@@ -238,10 +224,7 @@ func (prop Property[H, V]) Fuzz(f *testing.F) {
 	if cfg.Path != "" {
 		f.Skip("path replay")
 	}
-	if err := p.prepareHistories(); err != nil {
-		f.Fatal(err)
-	}
-	if err := p.validate(); err != nil {
+	if err := p.prepare(); err != nil {
 		f.Fatal(err)
 	}
 	if p.Generate == nil {

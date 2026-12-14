@@ -23,12 +23,14 @@ type result struct {
 	Left     int
 }
 
+var boundaries = history{0, 10}
+
 var spending = goracle.Property[history, result]{
 	ID:   "spending",
 	Law:  goracle.Law{Name: "budget", Statement: "The balance is ten minus the accepted requests."},
 	Owns: []string{"quota.go#Quota.Spend", "quota.go#New", "quota.go"},
-	Cases: []goracle.Case[history]{
-		{Name: "boundaries", History: history{0, 10}, Enters: []string{"empty"}},
+	Fixed: []goracle.FixedHistory[history]{
+		{Name: "boundaries", History: boundaries, Enters: []string{"empty"}},
 	},
 	Generate: func(tape *goracle.Tape) history {
 		h := make(history, tape.Intn(8))
@@ -46,7 +48,7 @@ var spending = goracle.Property[history, result]{
 	Model:  predict,
 	Driver: drive,
 	Calibrations: []goracle.Calibration[history, result]{
-		{Name: "accept zero", Case: "boundaries", Law: "budget", Corrupt: func(tr goracle.Trace[result]) goracle.Trace[result] {
+		{Name: "accept zero", History: "boundaries", Law: "budget", Corrupt: func(tr goracle.Trace[result]) goracle.Trace[result] {
 			tr[0].Value.Accepted = true
 			return tr
 		}},
@@ -69,20 +71,20 @@ func TestSubtest(t *testing.T) {
 }
 
 func TestLocal(t *testing.T) {
-	local := goracle.Property[history, result]{ID: "local", Law: spending.Law, Owns: []string{"quota.go"}, Cases: spending.Cases, Model: predict, Driver: drive}
+	local := goracle.Property[history, result]{ID: "local", Law: spending.Law, Owns: []string{"quota.go"}, Histories: goracle.EnumeratedHistories[history]{Enumerated: []history{boundaries}}, Model: predict, Driver: drive}
 	local.Run(t)
 }
 
 func FuzzSpend(f *testing.F) { spending.Fuzz(f) }
 
 var resolved = goracle.Property[history, result]{
-	ID: "resolved", Law: spending.Law, Owns: spending.Owns, Cases: spending.Cases,
+	ID: "resolved", Law: spending.Law, Owns: spending.Owns, Histories: goracle.EnumeratedHistories[history]{Enumerated: []history{boundaries}},
 	Resolve: func(h history) goracle.Plan[result] {
 		return goracle.Plan[result]{Driver: func(r *goracle.Recorder[result]) error { return drive(h, r) }, Model: func(goracle.Trace[result]) goracle.Trace[result] { return predict(h) }}
 	},
 }
 var traced = goracle.Property[history, result]{
-	ID: "traced", Law: spending.Law, Owns: spending.Owns, Cases: spending.Cases,
+	ID: "traced", Law: spending.Law, Owns: spending.Owns, Histories: goracle.EnumeratedHistories[history]{Enumerated: []history{boundaries}},
 	Driver: drive, ModelWithTrace: func(h history, _ goracle.Trace[result]) goracle.Trace[result] { return predict(h) },
 }
 

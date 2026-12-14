@@ -13,7 +13,7 @@ var oraclePropertyOnlyRule = &rule{
 	messages: map[string]string{
 		"rawCampaign": "`%s` runs a raw property campaign, which " + rawHint,
 		"rawFuzz":     "`%s` runs a raw fuzz target, which " + rawHint + " Fuzz through `Property.Fuzz(f)`.",
-		"rawEvaluate": "`%s` checks a history outside the property's campaign, so no reach, determinism check, or calibration runs with it. Put the history in the property's Cases.",
+		"rawEvaluate": "`%s` checks a history outside the property's campaign, so no reach, determinism check, or calibration runs with it. Add it to Enumerated or, for a generated property, to Fixed.",
 	},
 	check: checkOraclePropertyOnly,
 }
