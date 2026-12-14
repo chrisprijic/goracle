@@ -6,15 +6,18 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
-
-const initialBase = "a4356539d5eacb2802cabfc7c5ec5d70a855648f"
 
 func main() {
 	if len(os.Args) != 3 {
 		log.Fatal("usage: selfcheck BASE_SHA REPORT_DIR")
 	}
-	bootstrap := os.Args[1] == initialBase
+	initial, err := os.ReadFile("internal/selfcheck/testdata/bootstrap")
+	if err != nil {
+		log.Fatal(err)
+	}
+	bootstrap := os.Args[1] == strings.TrimSpace(string(initial))
 	for _, source := range []string{"schedule.go", "quota.go", "find.go", "queryids.go"} {
 		base, err := load("base", source, bootstrap)
 		if err != nil {
@@ -32,10 +35,8 @@ func main() {
 	if err := checkProperties(os.Args[2], bootstrap); err != nil {
 		log.Fatal(err)
 	}
-	for _, f := range regressions {
-		if err := f.check(os.Args[2]); err != nil {
-			log.Fatal(err)
-		}
+	if err := checkRegressions(os.Args[2], bootstrap); err != nil {
+		log.Fatal(err)
 	}
 }
 
@@ -52,7 +53,12 @@ func load(side, source string, bootstrap bool) (snapshot, error) {
 		"schedule.go": {"queue-model", "cut-order", "step-result"},
 	}[source]
 	if source == "schedule.go" && !bootstrap {
-		properties = append(properties, "first-word", "identity", "route-history", "process-config", "turn-deadline", "saved-example")
+		properties = append(properties, "first-word", "identity", "route-history", "process-config", "turn-deadline", "saved-example",
+			"self.agreement", "self.calibration", "self.campaign-budget", "self.constructed-independence",
+			"self.determinism", "self.membership", "self.names", "self.reach",
+			"self.registration", "self.replay", "self.replay-config", "self.route",
+			"self.seed-log", "self.shrink", "self.timeout", "self.units",
+			"self.verdict")
 	}
 	s, err = validate(r, source, properties)
 	if err != nil {
@@ -80,7 +86,7 @@ func scheduler(s snapshot, bootstrap bool) error {
 	faults := []string{"clamp", "reuse-choice", "two-queues", "last-fallback", "zero-drain", "empty-queue"}
 	if !bootstrap {
 		faults = append(faults, "space-only")
-		for _, name := range []string{"tab", "newline"} {
+		for _, name := range []string{"tab", "newline", "nonbreaking_space"} {
 			if !slices.Contains(s.edits["schedule.go#authored:space-only"].By, "TestFirstWord/first-word/case:_"+name) {
 				return fmt.Errorf("space-only regression missed by %s", name)
 			}

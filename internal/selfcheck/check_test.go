@@ -75,6 +75,7 @@ func TestCompareByKey(t *testing.T) {
 		"renamed":      func(s snapshot) { s.edits["x.go#g"] = s.edits["x.go#f"]; delete(s.edits, "x.go#f") },
 		"replaced":     func(s snapshot) { m := s.edits["x.go#f"]; m.To = "=="; s.edits[m.Key] = m },
 		"lost kill":    func(s snapshot) { m := s.edits["x.go#f"]; m.Outcome = "survived"; s.edits[m.Key] = m },
+		"lost credit":  func(s snapshot) { m := s.edits["x.go#f"]; m.By = []string{"B"}; s.edits[m.Key] = m },
 		"lost owner":   func(s snapshot) { m := s.edits["x.go#f"]; m.Owners = []string{"B"}; s.edits[m.Key] = m },
 		"missing test": func(s snapshot) { delete(s.tests, "A") },
 		"changed seed": func(s snapshot) { u := s.tests["A"]; u.Seed++; s.tests["A"] = u },

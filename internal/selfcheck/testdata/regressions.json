@@ -1,0 +1,11 @@
+[
+  {"file": "cmd/goracle/replay.go", "find": "os.Interrupt, syscall.SIGTERM", "replace": "os.Interrupt, syscall.SIGINT", "test": "TestReplayCleanup", "reason": "violation law \"cleanup\""},
+  {"file": "cmd/goracle/replay.go", "find": "supervise(cmd)", "replace": "_ = cmd", "test": "TestReplayCleanup", "reason": "violation law \"cleanup\""},
+  {"file": "cmd/goracle/replay.go", "find": "exec.CommandContext(ctx,", "replace": "exec.CommandContext(context.WithoutCancel(ctx),", "test": "TestReplayCleanup", "reason": "violation law \"cleanup\""},
+  {"file": "internal/oraclelint/rule_disabled.go", "find": "ok && n <= 1", "replace": "ok && n < 1", "test": "TestReplayObservation", "reason": "violation law \"replay observation reports\""},
+  {"file": "internal/reuse/store.go", "find": "return writeAtomic(name, encodeEntry(sum, data))", "replace": "return os.WriteFile(name, encodeEntry(sum, data), 0600)", "test": "TestStorePublication", "reason": "violation law \"whole entry\""},
+  {"file": "internal/reuse/client.go", "find": "startup != nil && !st.lockHeld()", "replace": "!st.lockHeld()", "test": "TestManyClientsStartOneDaemon", "reason": "six clients launched"},
+  {"file": "route.go", "find": "p.fixed != nil && p.Seed == *p.fixed", "replace": "p.fixed != nil", "test": "TestRouteHistory", "reason": "violation law \"provenance\""},
+  {"file": "config.go", "find": "r.Seed = &seed", "replace": "_ = seed", "test": "TestProcessConfig", "reason": "violation law \"snapshot\""},
+  {"file": "clock.go", "find": "if turns < 0 {", "replace": "if turns < 0 { return false;", "test": "TestTurnDeadline", "reason": "violation law \"completion\""}
+]

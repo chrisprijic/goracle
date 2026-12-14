@@ -7,35 +7,74 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-type regression struct{ file, find, replace, test, reason string }
+type regression struct{ File, Find, Replace, Test, Reason string }
 
-var regressions = []regression{
-	{"cmd/goracle/replay.go", "os.Interrupt, syscall.SIGTERM", "os.Interrupt, syscall.SIGINT", "TestReplayCleanup", `violation law "cleanup"`},
-	{"internal/oraclelint/rule_disabled.go", "ok && n <= 1", "ok && n < 1", "TestReplayObservation", `violation law "replay observation reports"`},
-	{"internal/reuse/store.go", "return writeAtomic(name, encodeEntry(sum, data))", "return os.WriteFile(name, encodeEntry(sum, data), 0600)", "TestStorePublication", `violation law "whole entry"`},
-	{"internal/reuse/client.go", "startup != nil && !st.lockHeld()", "!st.lockHeld()", "TestManyClientsStartOneDaemon", "six clients launched"},
-	{"route.go", "p.fixed != nil && p.Seed == *p.fixed", "p.fixed != nil", "TestRouteHistory", `violation law "provenance"`},
-	{"config.go", "r.Seed = &seed", "_ = seed", "TestProcessConfig", `violation law "snapshot"`},
-	{"clock.go", "if turns < 0 {", "if turns < 0 { return false;", "TestTurnDeadline", `violation law "completion"`},
+const faultsFile = "internal/selfcheck/testdata/regressions.json"
+
+func faults(name string) ([]regression, error) {
+	raw, err := os.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+	var edits []regression
+	if err := json.Unmarshal(raw, &edits); err != nil {
+		return nil, err
+	}
+	if len(edits) == 0 {
+		return nil, fmt.Errorf("empty regressions in %s", name)
+	}
+	for i, f := range edits {
+		if f.File == "" || f.Find == "" || f.Find == f.Replace || f.Test == "" || f.Reason == "" || slices.Contains(edits[:i], f) {
+			return nil, fmt.Errorf("invalid regression %d in %s", i, name)
+		}
+	}
+	return edits, nil
 }
 
-func (f regression) check(out string) error {
-	src, err := os.ReadFile(f.file)
+func checkRegressions(out string, bootstrap bool) error {
+	edits, err := faults(faultsFile)
 	if err != nil {
 		return err
 	}
-	if bytes.Count(src, []byte(f.find)) != 1 {
-		return fmt.Errorf("%s no longer matches exactly once", f.file)
+	if !bootstrap {
+		base, err := faults(filepath.Join(out, "previous", faultsFile))
+		if err != nil {
+			return err
+		}
+		for _, prior := range base {
+			if !slices.Contains(edits, prior) {
+				return fmt.Errorf("lost or changed regression %+v", prior)
+			}
+		}
 	}
-	path := filepath.Join(out, f.test+".go")
-	if err = os.WriteFile(path, bytes.Replace(src, []byte(f.find), []byte(f.replace), 1), 0600); err != nil {
+	passed := map[string]bool{}
+	for _, f := range edits {
+		if err := f.check(out, passed[f.Test]); err != nil {
+			return err
+		}
+		passed[f.Test] = true
+	}
+	return nil
+}
+
+func (f regression) check(out string, cleanPassed bool) error {
+	src, err := os.ReadFile(f.File)
+	if err != nil {
 		return err
 	}
-	original, err := filepath.Abs(f.file)
+	if bytes.Count(src, []byte(f.Find)) != 1 {
+		return fmt.Errorf("%s no longer matches exactly once", f.File)
+	}
+	path := filepath.Join(out, f.Test+".go")
+	if err = os.WriteFile(path, bytes.Replace(src, []byte(f.Find), []byte(f.Replace), 1), 0600); err != nil {
+		return err
+	}
+	original, err := filepath.Abs(f.File)
 	if err != nil {
 		return err
 	}
@@ -48,8 +87,11 @@ func (f regression) check(out string) error {
 		return err
 	}
 	for _, broken := range []bool{false, true} {
-		args := []string{"test", "-count=1", "-v", "-run", "^" + f.test + "$"}
-		cmd := exec.Command("go", append(args, "./"+filepath.Dir(f.file))...)
+		if !broken && cleanPassed {
+			continue
+		}
+		args := []string{"test", "-count=1", "-v", "-run", "^" + f.Test + "$"}
+		cmd := exec.Command("go", append(args, "./"+filepath.Dir(f.File))...)
 		cmd.Env = append(os.Environ(), "ORACLE_SEED=42")
 		if broken {
 			// The CLI tests also build the command in a child process.
@@ -57,14 +99,14 @@ func (f regression) check(out string) error {
 		}
 		b, err := cmd.CombinedOutput()
 		log := string(b)
-		if !broken && err == nil && strings.Contains(log, "--- PASS: "+f.test+" (") {
+		if !broken && err == nil && strings.Contains(log, "--- PASS: "+f.Test+" (") {
 			continue
 		}
-		if broken && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && strings.Contains(log, "--- FAIL: "+f.test+" (") && strings.Contains(log, f.reason) {
+		if broken && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && strings.Contains(log, "--- FAIL: "+f.Test+" (") && strings.Contains(log, f.Reason) {
 			continue
 		}
-		return fmt.Errorf("%s injected=%t unexpected result %v\n%s", f.test, broken, err, b)
+		return fmt.Errorf("%s injected=%t unexpected result %v\n%s", f.Test, broken, err, b)
 	}
-	fmt.Printf("- %s passed clean and rejected the edit in %s.\n", f.test, f.file)
+	fmt.Printf("- %s passed clean and rejected the edit to `%s` in %s.\n", f.Test, f.Find, f.File)
 	return nil
 }

@@ -18,7 +18,7 @@ campaigns() (
   go build -o "$side/goracle" ./cmd/goracle
   pkg=.
   faults=internal/selfcheck/testdata/faults
-  if [[ $2 == base && $base == a4356539d5eacb2802cabfc7c5ec5d70a855648f ]]; then
+  if [[ $2 == base && $base == "$(cat "$root/internal/selfcheck/testdata/bootstrap")" ]]; then
     echo "First comparison. Apply the new FIFO, Step and cut tests to the pre-fix base."
     pkg=$side/scheduler
     faults=$side/faults

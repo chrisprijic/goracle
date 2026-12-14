@@ -113,9 +113,9 @@ func validate(r report, source string, properties []string) (snapshot, error) {
 }
 
 var initialScheduleKeys = map[string]string{
-	"schedule.go#Scheduler.Schedule:binary-swap:d83f7c2408001ee75532:1": "schedule.go#Scheduler.Schedule:binary-swap:b39264cb07669caf3b0c:1",
-	"schedule.go#Scheduler.Schedule:if-true:d83f7c2408001ee75532:1":     "schedule.go#Scheduler.Schedule:if-true:b39264cb07669caf3b0c:1",
-	"schedule.go#Scheduler.Schedule:if-false:d83f7c2408001ee75532:1":    "schedule.go#Scheduler.Schedule:if-false:b39264cb07669caf3b0c:1",
+	"schedule.go#Scheduler.Schedule:binary-swap:d83f7c2408001ee75532:1": "schedule.go#Scheduler.Schedule:binary-swap:f536b18ed71f96bcc4f2:1",
+	"schedule.go#Scheduler.Schedule:if-true:d83f7c2408001ee75532:1":     "schedule.go#Scheduler.Schedule:if-true:f536b18ed71f96bcc4f2:1",
+	"schedule.go#Scheduler.Schedule:if-false:d83f7c2408001ee75532:1":    "schedule.go#Scheduler.Schedule:if-false:f536b18ed71f96bcc4f2:1",
 }
 
 func compare(base, head snapshot, bootstrap bool) error {
@@ -135,6 +135,11 @@ func compare(base, head snapshot, bootstrap bool) error {
 		}
 		if old.Outcome == "killed" && next.Outcome != "killed" {
 			return fmt.Errorf("lost kill %s", key)
+		}
+		for _, test := range old.By {
+			if !slices.Contains(next.By, test) {
+				return fmt.Errorf("lost kill by %s on %s", test, key)
+			}
 		}
 		for _, owner := range old.Owners {
 			if !slices.Contains(next.Owners, owner) {
