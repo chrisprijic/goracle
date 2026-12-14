@@ -10,11 +10,11 @@ import (
 	"strings"
 )
 
-// Test the framework through its callers. An injected fault must fail the
-// intended test for the intended reason, even when the CLI cannot judge itself.
 type regression struct{ file, find, replace, test, reason string }
 
 var regressions = []regression{
+	{"internal/oraclelint/rule_disabled.go", "ok && n <= 1", "ok && n < 1", "TestReplayObservation", `violation law "replay observation reports"`},
+	{"internal/reuse/store.go", "return writeAtomic(name, encodeEntry(sum, data))", "return os.WriteFile(name, encodeEntry(sum, data), 0600)", "TestStorePublication", `violation law "whole entry"`},
 	{"internal/reuse/client.go", "startup != nil && !st.lockHeld()", "!st.lockHeld()", "TestManyClientsStartOneDaemon", "six clients launched"},
 	{"route.go", "p.fixed != nil && p.Seed == *p.fixed", "p.fixed != nil", "TestRouteHistory", `violation law "provenance"`},
 	{"config.go", "r.Seed = &seed", "_ = seed", "TestProcessConfig", `violation law "snapshot"`},

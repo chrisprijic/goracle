@@ -1,4 +1,3 @@
-// Command selfcheck compares reports from two independent goracle builds.
 package main
 
 import (
@@ -93,7 +92,12 @@ func validate(r report, source string, properties []string) (snapshot, error) {
 			}
 		}
 		if m.Outcome == "killed" {
-			if m.Law == "" || m.Class != "" || !slices.Contains(m.By, m.Test) || !slices.Contains(m.Owners, m.Test) || s.tests[m.Test].Histories < 1 {
+			for _, test := range m.By {
+				if !slices.Contains(m.Owners, test) || s.tests[test].Histories < 1 {
+					return s, fmt.Errorf("invalid kill credit %s for %s", test, m.Key)
+				}
+			}
+			if m.Law == "" || m.Class != "" || !slices.Contains(m.By, m.Test) {
 				return s, fmt.Errorf("missing behavioral evidence %s", m.Key)
 			}
 			killed++
@@ -108,6 +112,12 @@ func validate(r report, source string, properties []string) (snapshot, error) {
 	return s, nil
 }
 
+var initialScheduleKeys = map[string]string{
+	"schedule.go#Scheduler.Schedule:binary-swap:d83f7c2408001ee75532:1": "schedule.go#Scheduler.Schedule:binary-swap:b39264cb07669caf3b0c:1",
+	"schedule.go#Scheduler.Schedule:if-true:d83f7c2408001ee75532:1":     "schedule.go#Scheduler.Schedule:if-true:b39264cb07669caf3b0c:1",
+	"schedule.go#Scheduler.Schedule:if-false:d83f7c2408001ee75532:1":    "schedule.go#Scheduler.Schedule:if-false:b39264cb07669caf3b0c:1",
+}
+
 func compare(base, head snapshot, bootstrap bool) error {
 	for name, old := range base.tests {
 		next, ok := head.tests[name]
@@ -116,9 +126,8 @@ func compare(base, head snapshot, bootstrap bool) error {
 		}
 	}
 	for key, old := range base.edits {
-		// The initial fix changes the enclosing if statement's structural hash.
-		if bootstrap && old.Source == "schedule.go" && slices.Contains([]string{"binary-swap", "if-true", "if-false"}, old.Operator) && key == "schedule.go#Scheduler.Schedule:"+old.Operator+":d83f7c2408001ee75532:1" {
-			key = strings.Replace(key, "d83f7c2408001ee75532", "b39264cb07669caf3b0c", 1)
+		if replacement, ok := initialScheduleKeys[key]; bootstrap && ok {
+			key = replacement
 		}
 		next, ok := head.edits[key]
 		if !ok || old.From != next.From || old.To != next.To || old.Operator != next.Operator {

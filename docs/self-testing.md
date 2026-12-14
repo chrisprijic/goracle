@@ -2,7 +2,7 @@
 
 Read when changing a law, the scheduler, the gap checker, or a test that protects them.
 
-Run `make check` for ordinary tests and behavioral properties under the race detector. CI runs this on Go 1.26 and 1.27. Run `make selftest BASE=origin/main` for the additional Go 1.27 check. It needs Git, Bash, and the base commit locally. The candidate includes uncommitted changes. Each run prints a fresh evidence directory. Read the summary in the job, then the per-package `results.json` and `summary.md` files there when running locally.
+Run `make check` for ordinary tests and behavioral properties under the race detector. CI runs this on Go 1.26 and 1.27. Run `make selftest BASE=origin/main` for the additional Go 1.27 check. It needs Git, Bash, and the base commit locally. The candidate includes uncommitted changes. Each run prints a fresh evidence directory. On failure CI saves completed JSON reports for seven days. Read the summary in the job, then the per-package `results.json` and `summary.md` files there when running locally.
 
 ## What the comparison requires
 
@@ -12,7 +12,7 @@ The [runner](../internal/selfcheck/run.sh) builds a separate CLI in each tree. E
 - The full generated mutation sets cover `schedule.go` and the three example packages. The checker uses seed 42, multiplier 1, three contexts, and no store. Declared seeds run too. The scheduler model has nine fixed histories and 100 draws each at seeds 17 and 42.
 - The [comparator](../internal/selfcheck/check.go) checks stable keys, edit contents, owners, routes, seeds, and history counts. A lost kill fails even at a previously documented gap. Missing or changed keys need review. A new key must be killed. Partial, provisional, omitted, excluded, empty, unowned, or duplicate evidence fails. The CLI alone can exit successfully for an unowned site.
 - Each tree also runs the threshold fixture against explicit expected results. At zero, changing `>` to `>=` must fail the strict law. A deliberately weak check must report `not-judged`. A failing sibling must make the baseline provisional with one finding, while the passing case still kills the edit. Two sites in a separate function stay unowned. These controls exercise the judge itself.
-- The [overlay checks](../internal/selfcheck/regressions.go) require the named tests to pass clean and fail for the intended reason with the edit. They remove startup serialization, retain false fixed-seed credit, leak a seed pointer, or accept a negative turn count. A build failure or a missing test earns no credit.
+- The [overlay checks](../internal/selfcheck/regressions.go) require the named tests to pass clean and fail for the intended reason with the edit. They remove startup serialization, retain false fixed-seed credit, leak a seed pointer, accept a negative turn count, miss a one-run campaign, or replace a cache entry in place. A build failure or a missing test earns no credit.
 
 The scheduler campaign copies production code, the original scheduler tests, and the scheduler and cut properties into a fresh module directory. This keeps the synthetic `example.go` owner and deliberately failing nested integration fixtures out of its evidence. All ordinary tests still run in `make check`. This is a bounded campaign. It does not mutate every file in the module.
 

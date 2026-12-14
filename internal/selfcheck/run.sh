@@ -5,6 +5,9 @@ root=$PWD
 base=$(git rev-parse --verify "${1:?supply a base revision}^{commit}")
 out=$(mktemp -d "${TMPDIR:-/tmp}/goracle-self.XXXXXXXX")
 echo "Comparing $base against the checkout. Evidence in $out"
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+  echo "reports=$out" >> "$GITHUB_OUTPUT"
+fi
 mkdir "$out/previous"
 git archive "$base" | tar -x -C "$out/previous"
 

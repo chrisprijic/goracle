@@ -27,6 +27,7 @@ func TestRejectBadEvidence(t *testing.T) {
 		"finding":      func(r *report) { r.Findings = append(r.Findings, unit{}) },
 		"excluded":     func(r *report) { r.Excluded["A"] = "failed" },
 		"unowned":      func(r *report) { r.Results[0].Outcome = "unowned" },
+		"false credit": func(r *report) { r.Results[0].By = append(r.Results[0].By, "B") },
 		"no owner":     func(r *report) { r.Results[0].Owners = nil },
 		"no law":       func(r *report) { r.Results[0].Law = "" },
 		"no tests":     func(r *report) { r.Baseline = nil },

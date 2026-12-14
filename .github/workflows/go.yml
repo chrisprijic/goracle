@@ -38,7 +38,17 @@ jobs:
       - run: go version
       - run: make check
       - name: Compare oracle protection with the base
+        id: protection
         if: matrix.go == '1.27.x'
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: make selftest
+      - name: Save mutation reports on failure
+        if: failure() && steps.protection.outputs.reports != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selftest-reports
+          retention-days: 7
+          path: |
+            ${{ steps.protection.outputs.reports }}/base/*/results.json
+            ${{ steps.protection.outputs.reports }}/candidate/*/results.json

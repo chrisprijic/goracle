@@ -107,6 +107,22 @@ func judge(r report, mode string) error {
 	if *r.Provisional != broken || len(r.Results) != 4 || r.Unowned != 2 || r.Evidence.Ran != 2 || r.Gaps+r.Killed != 2 {
 		return fmt.Errorf("wrong report completeness or totals")
 	}
+	const zero = "TestAllowed/positive/case:_zero"
+	type verdict struct{ route, kind string }
+	expected := map[string]verdict{zero: {"case", ""}, "TestAllowed/positive/calibration:_determinism": {"calibration", ""}}
+	if broken {
+		expected["TestAllowed/positive/case:_broken"] = verdict{"case", "violation"}
+	}
+	for _, b := range r.Baseline {
+		want, known := expected[b.Test]
+		if !known || b.Property != "positive" || b.Route != want.route || b.Kind != want.kind || b.Route == "case" && (b.Histories != 1 || b.Seed != 42) {
+			return fmt.Errorf("unexpected control baseline %+v", b)
+		}
+		delete(expected, b.Test)
+	}
+	if len(expected) > 0 {
+		return fmt.Errorf("missing control units %v", expected)
+	}
 	if broken {
 		if len(r.Findings) != 1 || len(r.Excluded) != 1 {
 			return fmt.Errorf("expected one finding and exclusion")
@@ -137,9 +153,12 @@ func judge(r report, mode string) error {
 			return fmt.Errorf("%s got %q want %q", m.Key, got, expected)
 		}
 		delete(want, m.Key)
+		if got == "unowned" && len(m.Owners) != 0 || got != "unowned" && !slices.Contains(m.Owners, zero) {
+			return fmt.Errorf("wrong control owners for %s", m.Key)
+		}
 		if got == "killed" {
 			kills++
-			if m.Law != "strict" || m.Test != "TestAllowed/positive/case:_zero" {
+			if m.Law != "strict" || m.Test != zero || !slices.Equal(m.By, []string{zero}) {
 				return fmt.Errorf("wrong kill credit %s", m.Test)
 			}
 		}
