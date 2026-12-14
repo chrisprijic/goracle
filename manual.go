@@ -50,13 +50,13 @@ func RunCampaign(t *testing.T, id, unit string, owns []string, run func(*Campaig
 		t.Fatal("RunCampaign needs a property, owner and run function")
 	}
 	file := testFile()
-	if target := os.Getenv("ORACLE_TARGET_FILE"); target != "" && target != file {
+	if target := os.Getenv("GORACLE_TARGET_FILE"); target != "" && target != file {
 		return
 	}
 	if cfg.Skips(id) || cfg.Path != "" && cfg.Unit != unit || os.Getenv(evidence.Replay) != "" {
 		return
 	}
-	if path := os.Getenv("ORACLE_MANIFEST"); path != "" {
+	if path := os.Getenv("GORACLE_MANIFEST"); path != "" {
 		if err := appendJSON(path, map[string]any{"id": id, "test": t.Name(), "unit": unit, "owns": owns, "file": file}); err != nil {
 			t.Fatal(err)
 		}

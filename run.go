@@ -65,7 +65,7 @@ func registerProperty(t *testing.T, file, id string) {
 }
 
 // Run registers one subtest per case, campaign stream and self-check.
-// Set ORACLE_MANIFEST to collect declarations without invoking drivers.
+// Set GORACLE_MANIFEST to collect declarations without invoking drivers.
 func (p Property[H, V]) Run(t *testing.T) {
 	t.Helper()
 	cfg, err := configFor(p.ID)
@@ -89,11 +89,11 @@ func (p Property[H, V]) Run(t *testing.T) {
 		p.Timeout = 120 * time.Second
 	}
 	file := testFile()
-	if target := os.Getenv("ORACLE_TARGET_FILE"); target != "" && target != file {
+	if target := os.Getenv("GORACLE_TARGET_FILE"); target != "" && target != file {
 		return
 	}
 	registerProperty(t, file, p.ID)
-	if out := os.Getenv("ORACLE_MANIFEST"); out != "" {
+	if out := os.Getenv("GORACLE_MANIFEST"); out != "" {
 		var histories any = len(p.Cases)
 		if p.Generate != nil {
 			histories = map[string]int{"runs": p.Runs}
@@ -158,7 +158,7 @@ func (p Property[H, V]) Run(t *testing.T) {
 					e = c.inspect(e, false)
 				} else {
 					if strings.HasPrefix(u.name, "random seed: ") {
-						t.Logf("ORACLE_SEED=%d", u.seed)
+						t.Logf("GORACLE_SEED=%d", u.seed)
 					}
 					e = u.run(c)
 				}
@@ -213,7 +213,7 @@ func (e example[H]) describe(r *evidence.Record, law Law) string {
 // minimization and persists failures under testdata/fuzz.
 func (p Property[H, V]) Fuzz(f *testing.F) {
 	f.Helper()
-	if os.Getenv("ORACLE_MANIFEST") != "" || os.Getenv(evidence.Replay) != "" {
+	if os.Getenv("GORACLE_MANIFEST") != "" || os.Getenv(evidence.Replay) != "" {
 		f.Skip("collecting or replaying one property")
 	}
 	cfg, err := configFor(p.ID)

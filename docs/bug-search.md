@@ -147,7 +147,7 @@ Fix trees are `git archive` outputs plus `treeSetup`. They link the snapshot's d
 | `<ID>.go` | Built as `package main` in the tree's module through `go build -overlay`, at `zz_bugsearch_repro/<ID>/main.go`. The tree stays read-only. A build failure counts as exit 2. The build has its own 300-second limit. |
 | `<ID>.mjs` | `node [--import <snap>/node_modules/tsx/dist/esm/index.mjs] --expose-gc <ID>.mjs <root>`, as upstream. |
 
-The repro environment drops `NODE_OPTIONS`, `VITEST*` and `ORACLE_*`, and sets a private `TMPDIR`.
+The repro environment drops `NODE_OPTIONS`, `VITEST*` and `GORACLE_*`, and sets a private `TMPDIR`.
 
 ## Oracles
 
@@ -165,12 +165,12 @@ Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run ev
 
 ### Evidence contract
 
-The runner sets `ORACLE_EVIDENCE_DIR` and reads the framework's `internal/evidence.Record` files (only `*.json`).
+The runner sets `GORACLE_EVIDENCE_DIR` and reads the framework's `internal/evidence.Record` files (only `*.json`).
 
 | Run | Environment |
 | --- | --- |
-| Exploration on `fix^` | `ORACLE_SEED=<seed>`, `ORACLE_RUNS_MULTIPLIER=50` |
-| Replay on the snapshot and on `fix` | `ORACLE_REPLAY=<token>`, with `-run` set to `evidence.Pattern(record.Test)` |
+| Exploration on `fix^` | `GORACLE_SEED=<seed>`, `GORACLE_RUNS_MULTIPLIER=50` |
+| Replay on the snapshot and on `fix` | `GORACLE_REPLAY=<token>`, with `-run` set to `evidence.Pattern(record.Test)` |
 
 A record of kind `violation` is a failure. Its property is `record.Property`, or `record.Test` when that is empty. Its history is the last `counterexample: ` line of `Detail`. Its replay token is the text after ` -case ` on the `replay: ` line. A failure without a token is kept but not replayed, and the bug is marked `couldnt_run`.
 
@@ -221,7 +221,7 @@ Numeric variables must be positive integers written in digits.
 | --- | --- |
 | vitest runs `*.oracle.property.test.ts` files. | `go test` runs `*_oracle_test.go` files in a scratch module. |
 | Repros are `.mjs`. | Repros are `.go` or `.mjs`. `.go` is tried first. |
-| Exploration scales runs through the vitest config. | Exploration sets `ORACLE_RUNS_MULTIPLIER=50`. |
+| Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
 
 The `bench` directory includes all 70 upstream manifests at revision `ef99779`. The 68 ordinary manifests load without keys. The two with live fixes, `emittery` and `nanostores`, require private patches under `<keys>/<name>/live/`. Treat each setup command as third-party code. Inspect it before running a snapshot.

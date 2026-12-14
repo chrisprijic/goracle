@@ -13,7 +13,7 @@ func fixture(t *testing.T, mode, want string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("go", args...)
 	cmd.Dir = "testdata/threshold"
-	cmd.Env = append(os.Environ(), "ORACLES_FIXTURE="+mode, "ORACLE_SEED=42", "ORACLE_REPLAY=", "ORACLE_EVIDENCE_DIR=")
+	cmd.Env = append(os.Environ(), "ORACLES_FIXTURE="+mode, "GORACLE_SEED=42", "GORACLE_REPLAY=", "GORACLE_EVIDENCE_DIR=")
 	out, err := cmd.CombinedOutput()
 	if (err == nil) != (want == "") || !strings.Contains(string(out), want) {
 		t.Fatalf("%v %q: %v, wanted %q\n%s", args, mode, err, want, out)

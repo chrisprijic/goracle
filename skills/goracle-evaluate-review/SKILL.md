@@ -96,7 +96,7 @@ A reviewer's bug shows one history. The oracle must cover its family.
   the condition. Keep the original history as a `Case`. A pinned case alone
   is not the fix.
 - **Search the neighbors:** run the extended oracle with several
-  `ORACLE_SEED` values and look for related failures the reviewer did not
+  `GORACLE_SEED` values and look for related failures the reviewer did not
   report. Record each as a separate ledger item.
 - **Keep a nearby passing case:** a history close to the bug that must still
   pass, such as the same calls in a legal order. It stops the repair from

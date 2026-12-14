@@ -308,7 +308,7 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 	for _, k := range sortedKeys(job.Env) {
 		set = append(set, k+"="+job.Env[k])
 	}
-	env := environ(func(name string) bool { return strings.HasPrefix(name, "ORACLE_") }, set...)
+	env := environ(func(name string) bool { return strings.HasPrefix(name, "GORACLE_") }, set...)
 	clock := &testClock{active: map[string]time.Time{}}
 	var events []testEvent
 	var mu sync.Mutex

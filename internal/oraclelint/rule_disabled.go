@@ -20,14 +20,14 @@ import (
 //   - A registration (p.Run(t), p.Fuzz(f), t.Run, or a helper that
 //     registers) that runs only under a condition: in a branch of an if,
 //     switch, or select, or after an earlier statement that can return.
-//     Property.Run selects a replay through ORACLE_REPLAY on its own, so no
+//     Property.Run selects a replay through GORACLE_REPLAY on its own, so no
 //     condition is needed for one.
 //   - p.Run, p.Fuzz, t.Run, or t.Skip passed around as a method value.
 //   - A generated property whose literal Runs is at most 1.
 //   - A read of a private replay variable: an environment name that ends
 //     in _SEED, _PATH, _PROPERTY, _UNIT, _RUNS, or _REPLAY, other than the
 //     shared ones the framework reads: PREFIX_SEED, PREFIX_PATH,
-//     PREFIX_PROPERTY, PREFIX_UNIT, and ORACLE_REPLAY, where PREFIX is the
+//     PREFIX_PROPERTY, PREFIX_UNIT, and GORACLE_REPLAY, where PREFIX is the
 //     prefix that goracle.Configure sets.
 //   - A //go:build or // +build constraint on an oracle file.
 //   - A TestMain in the package's test files that calls m.Run only under

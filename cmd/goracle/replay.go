@@ -106,7 +106,7 @@ func (q request) run() error {
 	defer os.RemoveAll(dir)
 	cmd := exec.Command("go", "test", "-v", "-count=1", "-run", q.pattern, ".")
 	cmd.Dir = q.pkg
-	cmd.Env = append(os.Environ(), evidence.Dir+"="+dir, evidence.Replay+"="+q.token, "ORACLE_MANIFEST=", "ORACLE_TARGET_FILE="+w.File, "ORACLE_RUNNING_PREFIX="+q.prefix)
+	cmd.Env = append(os.Environ(), evidence.Dir+"="+dir, evidence.Replay+"="+q.token, "GORACLE_MANIFEST=", "GORACLE_TARGET_FILE="+w.File, "GORACLE_RUNNING_PREFIX="+q.prefix)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return err

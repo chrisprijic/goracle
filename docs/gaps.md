@@ -33,7 +33,7 @@ intended behavior with the developer when adopting or revising the law.
 `--package` names one Go package directory. `--source` accepts comma-separated active production Go files relative to that directory. Use `--config file.json` for shared settings. Paths in this file resolve from the package.
 
 ```json
-{"sources":["quota.go"],"envPrefix":"ORACLE","inputs":["fixtures"]}
+{"sources":["quota.go"],"envPrefix":"GORACLE","inputs":["fixtures"]}
 ```
 
 Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A symbol owns its static dependency tree within the package. A whole-file entry covers just that file. See [ownership](ownership.md) and [instrumentation](instrument.md).
