@@ -31,7 +31,7 @@ func TestDriverErrorDoesNotInventOrHideViolation(t *testing.T) {
 			}
 			return stop
 		}
-		err := p.Evaluate(1)
+		err := p.RunOne(1)
 		var f *goracle.Failure
 		if !errors.As(err, &f) || f.Kind != tc.kind || !errors.Is(err, stop) {
 			t.Errorf("%v: %v", tc, err)
@@ -46,7 +46,7 @@ func TestMutableValuesAreSnapshots(t *testing.T) {
 		Driver: func(h []int, r *goracle.Recorder[[]int]) error { r.Observe("before", h); h[0] = 5; return nil },
 	}
 	input := []int{1}
-	if err := p.Evaluate(input); err != nil || input[0] != 1 {
+	if err := p.RunOne(input); err != nil || input[0] != 1 {
 		t.Fatalf("input %v: %v", input, err)
 	}
 }
@@ -55,7 +55,7 @@ func TestModelPanicIsNotALawFailure(t *testing.T) {
 	p := identity()
 	p.Model = func(int) goracle.Trace[int] { panic("bad model") }
 	var f *goracle.Failure
-	if err := p.Evaluate(1); !errors.As(err, &f) || f.Kind != goracle.ModelError {
+	if err := p.RunOne(1); !errors.As(err, &f) || f.Kind != goracle.ModelError {
 		t.Fatal(err)
 	}
 }

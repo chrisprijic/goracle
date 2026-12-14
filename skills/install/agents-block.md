@@ -20,7 +20,7 @@ module.
   small Go programs and show what they print. Every law and every finding
   comes with a probe that can be rerun.
 - **Check the contract.** Predict the result from the approved promise and
-  test unchanged code. For a history relation, run both sides from equivalent
+  test unchanged code. For a metamorphic relation, run both sides from equivalent
   fresh state and compare only what the promise constrains.
 - **Reproduce before repairing.** Verify the law, driver and model. For a
   requested fix, show the unchanged failure and the repaired pass. For an

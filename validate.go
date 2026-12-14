@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func (p Property[H, V]) validateLaw() error {
+func (p propertyRun[H, V]) validateLaw() error {
 	if strings.TrimSpace(p.ID) == "" || strings.Contains(p.ID, "/") || strings.TrimSpace(p.Law.Name) == "" {
 		return fmt.Errorf("a property needs an ID without slashes and a named law")
 	}
@@ -34,7 +34,7 @@ func (p Property[H, V]) validateLaw() error {
 	return nil
 }
 
-func (p Property[H, V]) validate() error {
+func (p propertyRun[H, V]) validate() error {
 	if err := p.validateLaw(); err != nil {
 		return err
 	}

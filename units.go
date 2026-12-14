@@ -16,7 +16,7 @@ type unit[H, V any] struct {
 	run   func(*campaign[H, V]) example[H]
 }
 
-func (p Property[H, V]) units(config RunConfig) ([]unit[H, V], error) {
+func (p propertyRun[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 	var units []unit[H, V]
 	seed := rand.Uint64()
 	if config.Seed != nil {
@@ -162,18 +162,18 @@ func (p Property[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 	return units, nil
 }
 
-func (p Property[H, V]) control(name string, f func() *Failure) unit[H, V] {
+func (p propertyRun[H, V]) control(name string, f func() *Failure) unit[H, V] {
 	return unit[H, V]{"calibration: " + name, CalibrationRoute, 0, func(*campaign[H, V]) example[H] { return example[H]{name: name, failure: f()} }}
 }
 
-func (p Property[H, V]) firstSeed() uint64 {
+func (p propertyRun[H, V]) firstSeed() uint64 {
 	if len(p.Seeds) > 0 {
 		return p.Seeds[0]
 	}
 	return 0
 }
 
-func (p Property[H, V]) determinism() []unit[H, V] {
+func (p propertyRun[H, V]) determinism() []unit[H, V] {
 	p.recordOnly = true
 	check := func(e example[H]) *Failure {
 		c := p.campaign()

@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func (p Property[H, V]) candidates() []example[H] {
+func (p propertyRun[H, V]) candidates() []example[H] {
 	var candidates []example[H]
 	for _, c := range p.Cases {
 		candidates = append(candidates, example[H]{name: c.Name, history: c.History, enters: c.Enters})
@@ -22,7 +22,7 @@ func (p Property[H, V]) candidates() []example[H] {
 	return candidates
 }
 
-func (p Property[H, V]) calibrate(cal Calibration[H, V]) *Failure {
+func (p propertyRun[H, V]) calibrate(cal Calibration[H, V]) *Failure {
 	var histories []example[H]
 	if cal.Case != "" {
 		histories = []example[H]{p.calibrationCase(cal)}
@@ -32,20 +32,20 @@ func (p Property[H, V]) calibrate(cal Calibration[H, V]) *Failure {
 	return p.reject(cal, histories, true)
 }
 
-func (p Property[H, V]) reject(cal Calibration[H, V], histories []example[H], cleanRequired bool) *Failure {
+func (p propertyRun[H, V]) reject(cal Calibration[H, V], histories []example[H], cleanRequired bool) *Failure {
 	var reason error
 	for _, e := range histories {
 		if e.failure != nil {
 			return e.failure
 		}
 		if cleanRequired {
-			if clean := p.judge(e.history, e.enters, nil); clean.failure != nil {
+			if clean := p.runOne(e.history, e.enters, nil); clean.failure != nil {
 				return failure(CalibrationError, "clean case %q: %v", cal.Case, clean.failure)
 			}
 		}
 		mutant := p
 		mutant.mutant = cal.Driver
-		f := mutant.judge(e.history, nil, cal.Corrupt).failure
+		f := mutant.runOne(e.history, nil, cal.Corrupt).failure
 		if f == nil {
 			reason = fmt.Errorf("case %q accepted the fault", cal.Case)
 			continue

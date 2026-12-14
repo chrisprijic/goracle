@@ -5,15 +5,8 @@ import (
 	"go/types"
 )
 
-// oraclePropertyOnlyRule: an oracle file runs its generated histories
-// through goracle.Property and no other campaign. Only a construction
-// makes a state's reach required, so a raw campaign reaches the states
-// its law needs only where the seed draws them. The rule reports a call
-// of a property-testing library (rawCampaigns), the framework's
-// hand-written campaign adapter goracle.RunCampaign, which belongs in an
-// ordinary test file, a native fuzz target f.Fuzz written outside
-// Property.Fuzz, and Property.Evaluate, which checks one history with no
-// reach, determinism check, or calibration.
+// Raw campaigns leave required states to chance. RunOne checks a single
+// history without the campaign's reach counts or self-checks.
 var oraclePropertyOnlyRule = &rule{
 	name:  "oracle-property-only",
 	scope: oracleFile,
@@ -61,7 +54,7 @@ func checkOraclePropertyOnly(p *pass) {
 			if p.testingParam(f, sel.X) == "F" {
 				p.report(ce.Pos(), "rawFuzz", types.ExprString(sel))
 			}
-		case "Evaluate":
+		case "RunOne":
 			if _, ok := p.property(f, sel.X); ok {
 				p.report(ce.Pos(), "rawEvaluate", types.ExprString(sel))
 			}

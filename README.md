@@ -34,7 +34,7 @@ The toolchain preference applies when working in goracle itself. Consumers on Go
 | Question | Run from the module root |
 | --- | --- |
 | **Contract discovery.** Does the unchanged API return the promised empty JSON array? | `go test -count=1 ./examples/queryids -run '^TestContract$'` |
-| **History divergence.** Does reversing the inputs change the response? | `go test -count=1 ./examples/queryids -run '^TestHistoryRelation$'` |
+| **Metamorphic relation.** Does reversing the inputs change the response? | `go test -count=1 ./examples/queryids -run '^TestHistoryRelation$'` |
 | **Gap discovery.** Which injected changes do those checks miss? | `go run ./cmd/goracle gaps --package examples/queryids --source queryids.go` |
 
 The [two properties](examples/queryids/queryids_oracle_test.go) check different
