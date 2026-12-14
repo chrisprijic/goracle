@@ -199,17 +199,84 @@ func TestTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fw, err := FrameworkDir(OSEnv)
+	fw, err := FrameworkDir(t.Context(), OSEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
 		Framework: fw, TestLimit: time.Minute, ScratchDir: t.TempDir()}
-	recs, err := o.Run([]OracleJob{{ID: "x", Tree: tree}})
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if why := couldNotRun(recs["x"]); !strings.Contains(why, `unreadable evidence: duplicate evidence for "TestTwice"`) {
 		t.Fatalf("couldNotRun = %q, record %+v", why, recs["x"])
+	}
+}
+
+// A tree without a go.mod gets one at the go command's own version, as `go
+// mod init` writes it, so oracle files may use all the language it has.
+func TestScratchModuleSpeaksTheToolchainsGo(t *testing.T) {
+	tree := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tree, "q"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "q", "q_oracle_test.go"), []byte(`package q
+
+import (
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestGoLine(t *testing.T) {
+	mod, err := os.ReadFile("../go.mod")
+	want := "\ngo " + strings.TrimPrefix(strings.Fields(runtime.Version())[0], "go") + "\n"
+	if err != nil || !strings.Contains(string(mod), want) {
+		t.Fatalf("go.mod %q lacks %q", mod, want)
+	}
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := FrameworkDir(t.Context(), OSEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, ScratchDir: t.TempDir()}
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := recs["x"]; len(r.Tests) != 1 || r.Tests[0].State != Passed {
+		t.Fatalf("record %+v", r)
+	}
+}
+
+// The framework id covers every package of the framework module, not only
+// those its root package loads, as upstream hashes all its built files.
+func TestFrameworkIDCoversEveryPackage(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/fw\n\ngo 1.26\n")
+	write("fw.go", "package fw\n")
+	write("sub/sub.go", "package sub\n\nconst V = 1\n")
+	before, err := frameworkID(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("sub/sub.go", "package sub\n\nconst V = 2\n")
+	if after, err := frameworkID(t.Context(), dir); err != nil || after == before {
+		t.Fatalf("an edit outside the root package kept the id: %v", err)
 	}
 }

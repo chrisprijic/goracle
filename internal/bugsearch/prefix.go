@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -42,8 +43,9 @@ type PrefixResult struct {
 }
 
 // Prefix scores the oracle files. The runs use copies of the oracle files
-// taken once when it begins, so an edit while it runs changes nothing.
-func Prefix(o PrefixOptions) (PrefixResult, error) {
+// taken once when it begins, so an edit while it runs changes nothing. It
+// stops when ctx ends, with ctx's cause.
+func Prefix(ctx context.Context, o PrefixOptions) (PrefixResult, error) {
 	done, err := readSnapDone(o.Repo)
 	if err != nil {
 		return PrefixResult{}, err
@@ -69,7 +71,7 @@ func Prefix(o PrefixOptions) (PrefixResult, error) {
 		}
 	}
 	o.OracleRoot = stage
-	return o.run(done.Seal)
+	return o.run(ctx, done.Seal)
 }
 
 type prefixRun struct {
@@ -79,7 +81,7 @@ type prefixRun struct {
 }
 
 // cachedRuns serves kept records and runs the rest in one batch, keeping each cacheable result.
-func (p prefixRun) cachedRuns(jobs []OracleJob) (map[string]RunRecord, error) {
+func (p prefixRun) cachedRuns(ctx context.Context, jobs []OracleJob) (map[string]RunRecord, error) {
 	dir := filepath.Join(p.CacheRoot, p.Repo.Name, "runs")
 	file := func(j OracleJob) string {
 		return filepath.Join(dir, cacheKey(j, p.files, p.TestLimit.Seconds(), p.seal, p.framework)+".json")
@@ -100,7 +102,7 @@ func (p prefixRun) cachedRuns(jobs []OracleJob) (map[string]RunRecord, error) {
 	}
 	run := OracleRun{OracleRoot: p.OracleRoot, OracleFiles: p.OracleFiles, StagedFiles: p.StagedFiles,
 		Framework: p.Framework, TestLimit: p.TestLimit, ScratchDir: filepath.Join(p.CacheRoot, "scratch")}
-	ran, err := run.Run(todo)
+	ran, err := run.Run(ctx, todo)
 	if err != nil {
 		return nil, err
 	}
@@ -128,17 +130,17 @@ func (p prefixRun) cachedRuns(jobs []OracleJob) (map[string]RunRecord, error) {
 	return out, nil
 }
 
-func (o PrefixOptions) run(seal string) (PrefixResult, error) {
+func (o PrefixOptions) run(ctx context.Context, seal string) (PrefixResult, error) {
 	repo := o.Repo
 	key, err := ReadKey(repo.Key)
 	if err != nil {
 		return PrefixResult{}, err
 	}
-	order, err := keyCommits(repo.Full, key, o.Warn)
+	order, err := keyCommits(ctx, repo.Full, key, o.Warn)
 	if err != nil {
 		return PrefixResult{}, err
 	}
-	kc, err := keyClasses(repo, order, o.Trees, key.Bugs, key.Lines)
+	kc, err := keyClasses(ctx, repo, order, o.Trees, key.Bugs, key.Lines)
 	if err != nil {
 		return PrefixResult{}, err
 	}
@@ -152,7 +154,7 @@ func (o PrefixOptions) run(seal string) (PrefixResult, error) {
 		}
 		p.files = append(p.files, [2]string{f, string(data)})
 	}
-	if p.framework, err = frameworkID(o.Framework); err != nil {
+	if p.framework, err = frameworkID(ctx, o.Framework); err != nil {
 		return PrefixResult{}, err
 	}
 	keyShas := map[SHA]bool{}
@@ -167,9 +169,13 @@ func (o PrefixOptions) run(seal string) (PrefixResult, error) {
 	if o.Placebo {
 		for _, c := range kc.Classes {
 			for _, pair := range c.Pairs {
-				in := placeboInput{fixRef: fixRef{c.ID, pair.SHA}, ParentSHA: revParse(repo.Full, string(pair.SHA)+"^")}
+				parent, err := revParse(ctx, repo.Full, string(pair.SHA)+"^")
+				if err != nil {
+					return PrefixResult{}, err
+				}
+				in := placeboInput{fixRef: fixRef{c.ID, pair.SHA}, ParentSHA: parent}
 				if !keyShas[in.ParentSHA] {
-					if in.Grandparent, _, err = o.Trees.Tree(repo, string(pair.SHA)+"^^"); err != nil {
+					if in.Grandparent, _, err = o.Trees.Tree(ctx, repo, string(pair.SHA)+"^^"); err != nil {
 						return PrefixResult{}, err
 					}
 				}
@@ -183,7 +189,7 @@ func (o PrefixOptions) run(seal string) (PrefixResult, error) {
 	for i, e := range explores {
 		exploreJobs[i] = OracleJob{ID: fmt.Sprintf("explore %d", i), Tree: e.Tree, Env: exploreEnv(o.Seed)}
 	}
-	explored, err := p.cachedRuns(exploreJobs)
+	explored, err := p.cachedRuns(ctx, exploreJobs)
 	if err != nil {
 		return PrefixResult{}, err
 	}
@@ -199,7 +205,7 @@ func (o PrefixOptions) run(seal string) (PrefixResult, error) {
 		replayJobs[i] = OracleJob{ID: fmt.Sprintf("replay %d", i), Tree: r.Tree, Env: r.Failure.Replay.Env,
 			Package: r.Failure.Replay.Package, Test: evidence.Pattern(r.Failure.Replay.Test)}
 	}
-	replayed, err := p.cachedRuns(replayJobs)
+	replayed, err := p.cachedRuns(ctx, replayJobs)
 	if err != nil {
 		return PrefixResult{}, err
 	}
@@ -238,7 +244,7 @@ func (o PrefixOptions) run(seal string) (PrefixResult, error) {
 	var judgedVerdicts map[string]bool
 	if o.Judge != nil {
 		dir := filepath.Join(o.CacheRoot, "judge", repo.Name)
-		if judgedVerdicts, err = askJudge(dir, repo.Name, o.Judge, o.JudgeOptions, judgeRequests(bugRuns), kc.Lines); err != nil {
+		if judgedVerdicts, err = askJudge(ctx, dir, repo.Name, o.Judge, o.JudgeOptions, judgeRequests(bugRuns), kc.Lines); err != nil {
 			return PrefixResult{}, err
 		}
 	}
@@ -248,7 +254,7 @@ func (o PrefixOptions) run(seal string) (PrefixResult, error) {
 // askJudge writes each request as a file the judge reads, in a run folder of
 // its own (no two runs see each other's evidence), and keeps the verdicts in
 // the repo's judge folder, keyed by the request's path from <repo> on.
-func askJudge(dir, repo string, judge Judge, o JudgeOptions, asked []JudgeAsk, lines map[BugID]string) (map[string]bool, error) {
+func askJudge(ctx context.Context, dir, repo string, judge Judge, o JudgeOptions, asked []JudgeAsk, lines map[BugID]string) (map[string]bool, error) {
 	runRoot := filepath.Join(dir, "runs", randomUUID())
 	defer os.RemoveAll(runRoot)
 	run := filepath.Join(runRoot, repo)
@@ -280,7 +286,7 @@ func askJudge(dir, repo string, judge Judge, o JudgeOptions, asked []JudgeAsk, l
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	verdict, _, err := judgeItems(repo, dir, items, cands, judge, o)
+	verdict, _, err := judgeItems(ctx, repo, dir, items, cands, judge, o)
 	if err != nil {
 		return nil, err
 	}

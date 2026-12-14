@@ -1,6 +1,8 @@
 package bugsearch
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -24,6 +26,8 @@ func isPyWS(r rune) bool {
 
 func pyStrip(s string) string { return strings.TrimFunc(s, isPyWS) }
 
+// decodeLossy decodes UTF-8 as TextDecoder does (text.ts:13): each maximal
+// invalid subpart becomes one U+FFFD.
 func decodeLossy(b []byte) string {
 	if utf8.Valid(b) {
 		return string(b)
@@ -31,8 +35,70 @@ func decodeLossy(b []byte) string {
 	var sb strings.Builder
 	for len(b) > 0 {
 		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			n = invalidPrefix(b)
+		}
 		sb.WriteRune(r)
 		b = b[n:]
+	}
+	return sb.String()
+}
+
+// invalidPrefix is the length of the maximal invalid subpart that starts b,
+// which holds no valid sequence at its start: a lead byte with the
+// continuation bytes that could still have completed it, else one byte.
+func invalidPrefix(b []byte) int {
+	need, lo, hi := 0, byte(0x80), byte(0xBF)
+	switch c := b[0]; {
+	case c >= 0xC2 && c <= 0xDF:
+		need = 1
+	case c == 0xE0:
+		need, lo = 2, 0xA0
+	case c == 0xED:
+		need, hi = 2, 0x9F
+	case c >= 0xE1 && c <= 0xEF:
+		need = 2
+	case c == 0xF0:
+		need, lo = 3, 0x90
+	case c == 0xF4:
+		need, hi = 3, 0x8F
+	case c >= 0xF1 && c <= 0xF3:
+		need = 3
+	}
+	n := 1
+	for n <= need && n < len(b) && b[n] >= lo && b[n] <= hi {
+		n, lo, hi = n+1, 0x80, 0xBF
+	}
+	return n
+}
+
+// jsonText is JSON.stringify's text for v, as upstream hashes keys with it:
+// no HTML escaping, and U+2028 and U+2029 written as themselves.
+func jsonText(v any) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	out := strings.TrimSuffix(b.String(), "\n")
+	if !strings.Contains(out, `\u202`) {
+		return out
+	}
+	// Outside strings JSON has no backslash, so reading escapes from the left is exact.
+	var sb strings.Builder
+	for i := 0; i < len(out); i++ {
+		switch {
+		case out[i] != '\\':
+			sb.WriteByte(out[i])
+		case strings.HasPrefix(out[i:], `\u2028`):
+			sb.WriteRune('\u2028')
+			i += 5
+		case strings.HasPrefix(out[i:], `\u2029`):
+			sb.WriteRune('\u2029')
+			i += 5
+		default:
+			sb.WriteString(out[i : i+2])
+			i++
+		}
 	}
 	return sb.String()
 }

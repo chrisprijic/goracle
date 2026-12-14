@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,33 +21,50 @@ var liveIdentity = []string{
 // livePinned sets the clone's own config that could change a live sha to git's defaults.
 var livePinned = []string{"-c", "apply.whitespace=nowarn", "-c", "apply.ignoreWhitespace=no", "-c", "i18n.commitEncoding=UTF-8"}
 
-func git(dir string, args ...string) RunResult {
-	return runCapture("git", append([]string{"-C", dir}, args...), RunOptions{})
+// git runs git in dir.
+func git(ctx context.Context, dir string, args ...string) (RunResult, error) {
+	return runCapture(ctx, "git", append([]string{"-C", dir}, args...), RunOptions{})
 }
 
-func must(what string, r RunResult) (string, error) {
-	if r.Code != 0 {
-		return "", fmt.Errorf("%s failed: %s", what, strings.TrimSpace(r.Stderr))
+// output is the trimmed stdout of a command that must succeed. Its error
+// names the command by what and carries its stderr, or its stdout when
+// stderr is empty.
+func output(ctx context.Context, what, name string, args []string, o RunOptions) (string, error) {
+	r, err := runCapture(ctx, name, args, o)
+	if err != nil {
+		return "", err
 	}
-	return r.Stdout, nil
+	if r.Code != 0 {
+		msg := r.Stderr
+		if msg == "" {
+			msg = r.Stdout
+		}
+		return "", fmt.Errorf("%s failed: %s", what, strings.TrimSpace(msg))
+	}
+	return strings.TrimSpace(r.Stdout), nil
 }
 
 // revParse is the full sha rev names, or "" when it names no commit.
-func revParse(full, rev string) SHA {
-	return SHA(strings.TrimSpace(git(full, "rev-parse", "--verify", "--quiet", rev+"^{commit}").Stdout))
+func revParse(ctx context.Context, full, rev string) (SHA, error) {
+	r, err := git(ctx, full, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+	return SHA(strings.TrimSpace(r.Stdout)), err
 }
 
 // revList is every commit oldest first: HEAD's history, origin's branches
 // when remotes is set, and the live chain when the clone has it.
-func revList(full string, remotes bool) ([]SHA, error) {
-	args := []string{"rev-list", "--topo-order", "--reverse", "HEAD"}
+func revList(ctx context.Context, full string, remotes bool) ([]SHA, error) {
+	args := []string{"-C", full, "rev-list", "--topo-order", "--reverse", "HEAD"}
 	if remotes {
 		args = append(args, "--remotes=origin")
 	}
-	if revParse(full, LiveRef) != "" {
+	live, err := revParse(ctx, full, LiveRef)
+	if err != nil {
+		return nil, err
+	}
+	if live != "" {
 		args = append(args, LiveRef)
 	}
-	out, err := must("git rev-list in "+full, git(full, args...))
+	out, err := output(ctx, "git rev-list in "+full, "git", args, RunOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -57,19 +75,14 @@ func revList(full string, remotes bool) ([]SHA, error) {
 	return shas, nil
 }
 
-func fetchOrigin(full string) error {
-	_, err := must("git fetch in "+full, git(full, "fetch", "--quiet", "origin"))
-	return err
-}
-
 // archiveInto extracts sha's tree into dir through a tar file beside it.
-func archiveInto(full string, sha SHA, dir string) error {
+func archiveInto(ctx context.Context, full string, sha SHA, dir string) error {
 	tarFile := dir + ".archive.tar"
 	defer os.Remove(tarFile)
-	if _, err := must("git archive "+string(sha), git(full, "archive", "--format=tar", "-o", tarFile, string(sha))); err != nil {
+	if _, err := output(ctx, "git archive "+string(sha), "git", []string{"-C", full, "archive", "--format=tar", "-o", tarFile, string(sha)}, RunOptions{}); err != nil {
 		return err
 	}
-	_, err := must("tar for "+string(sha), runCapture("tar", []string{"-x", "-f", tarFile, "-C", dir}, RunOptions{}))
+	_, err := output(ctx, "tar for "+string(sha), "tar", []string{"-x", "-f", tarFile, "-C", dir}, RunOptions{})
 	return err
 }
 
@@ -78,33 +91,26 @@ func isolatedGitEnv(set ...string) []string {
 		append([]string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}, set...)...)
 }
 
-func liveGit(full string, env []string, args ...string) (string, error) {
-	r := runCapture("git", append(append([]string{"-C", full}, livePinned...), args...), RunOptions{Env: env})
-	if r.Code != 0 {
-		msg := r.Stderr
-		if msg == "" {
-			msg = r.Stdout
-		}
-		return "", fmt.Errorf("git %s failed in %s: %s", strings.Join(args, " "), full, strings.TrimSpace(msg))
-	}
-	return strings.TrimSpace(r.Stdout), nil
+func liveGit(ctx context.Context, full string, env []string, args ...string) (string, error) {
+	return output(ctx, "git "+strings.Join(args, " ")+" in "+full, "git", append(append([]string{"-C", full}, livePinned...), args...), RunOptions{Env: env})
 }
 
 // clearLive removes the live ref when the clone has it; it writes nothing otherwise.
-func clearLive(full string) error {
+func clearLive(ctx context.Context, full string) error {
 	env := isolatedGitEnv()
-	if runCapture("git", []string{"-C", full, "rev-parse", "--verify", "--quiet", LiveRef}, RunOptions{Env: env}).Code != 0 {
-		return nil
+	r, err := runCapture(ctx, "git", []string{"-C", full, "rev-parse", "--verify", "--quiet", LiveRef}, RunOptions{Env: env})
+	if err != nil || r.Code != 0 {
+		return err
 	}
-	_, err := liveGit(full, env, "update-ref", "-d", LiveRef)
+	_, err = liveGit(ctx, full, env, "update-ref", "-d", LiveRef)
 	return err
 }
 
 // buildLive applies the live patches as a chain of commits on the base and
 // points LiveRef at the last. A rebuild gives the same shas.
-func buildLive(full string, live *LiveFixes) error {
+func buildLive(ctx context.Context, full string, live *LiveFixes) error {
 	if len(live.Patches) == 0 {
-		return clearLive(full)
+		return clearLive(ctx, full)
 	}
 	scratch, err := os.MkdirTemp(filepath.Dir(full), ".live-")
 	if err != nil {
@@ -112,7 +118,7 @@ func buildLive(full string, live *LiveFixes) error {
 	}
 	defer os.RemoveAll(scratch)
 	env := isolatedGitEnv(append([]string{"GIT_INDEX_FILE=" + filepath.Join(scratch, "index")}, liveIdentity...)...)
-	parent, err := liveGit(full, env, "rev-parse", "--verify", "--quiet", string(live.Base)+"^{commit}")
+	parent, err := liveGit(ctx, full, env, "rev-parse", "--verify", "--quiet", string(live.Base)+"^{commit}")
 	if err != nil {
 		return fmt.Errorf("live base %s is not in %s", live.Base, full)
 	}
@@ -121,20 +127,20 @@ func buildLive(full string, live *LiveFixes) error {
 		if err != nil {
 			return err
 		}
-		if _, err := liveGit(full, env, "read-tree", parent); err != nil {
+		if _, err := liveGit(ctx, full, env, "read-tree", parent); err != nil {
 			return err
 		}
-		if _, err := liveGit(full, env, "apply", "--cached", file); err != nil {
+		if _, err := liveGit(ctx, full, env, "apply", "--cached", file); err != nil {
 			return fmt.Errorf("live patch %s (%s) does not apply on %s: %w", p.ID, file, parent, err)
 		}
-		tree, err := liveGit(full, env, "write-tree")
+		tree, err := liveGit(ctx, full, env, "write-tree")
 		if err != nil {
 			return err
 		}
-		if parent, err = liveGit(full, env, "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-m", "live fix "+string(p.ID)); err != nil {
+		if parent, err = liveGit(ctx, full, env, "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-m", "live fix "+string(p.ID)); err != nil {
 			return err
 		}
 	}
-	_, err = liveGit(full, env, "update-ref", LiveRef, parent)
+	_, err = liveGit(ctx, full, env, "update-ref", LiveRef, parent)
 	return err
 }

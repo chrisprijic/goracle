@@ -1,0 +1,1 @@
+- 2026-11-14: moved from test to train. It was used for oracle-kit development, so it is no longer held out.

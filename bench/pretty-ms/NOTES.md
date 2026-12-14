@@ -1,0 +1,1 @@
+Package: single-file library, `parse-ms` is the only dependency at the cutoff (later versions inline it, so the fix trees do not need it). Two classes dropped during verification (see key/SKIPPED.md) because the bugs were introduced by fixes after the cutoff.

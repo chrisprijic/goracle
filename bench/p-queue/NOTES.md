@@ -1,0 +1,7 @@
+# p-queue notes
+
+- **Older key.** This key was built before the current builder process. The header of `key/ANSWER-KEY.md` describes the original repros (`repro/P<n>.mts`, run with `repro/run.sh`, a shared `_lib.mts`, prints PASS or FAIL, always exits 0). It is kept as it was.
+- **Ported repros.** The repros in `key/repro/` were ported to the current convention: `node --import <snap>/node_modules/tsx/dist/esm/index.mjs --expose-gc P<n>.mjs <root>`. Each `.mts` file became a self-contained `.mjs` file: the helpers of `_lib.mts` are inlined, and the TypeScript type annotations are removed (with Node's `stripTypeScriptTypes`), so no code changes. A repro exits 1 and prints `BUG: ...` when the bug is present, exits 0 and prints `OK: ...` when it is absent, and exits 2 when `<root>/source/index.ts` does not load.
+- **Not ported.** The original `unverified_window_end_450356a.mts` was not a key class and is not included.
+- **Setup.** The repo has no lockfile (`.npmrc` sets `package-lock=false`), so the setup pins the resolution time with `npm install --before=2026-11-09T17:00:00Z`. The original install read an npm metadata cache that was a few days old, so this date (not the install date, 2026-11-13) reproduces its versions exactly. `tsx` is a devDependency of the repo.
+- **Rebuild check.** The rebuilt `node_modules` has the same 520 packages at the same versions as the original snapshot, plus the optional `fsevents`. The original snapshot also had a stray `probe1.mjs` at the root, which is not reproduced.

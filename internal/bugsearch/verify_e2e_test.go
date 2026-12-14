@@ -26,7 +26,7 @@ func libFixture(t *testing.T) (*fixture, SHA) {
 	if out := f.mustRun(0, "snapshot", "lib"); !strings.HasPrefix(out, "lib: created (") {
 		t.Fatalf("first snapshot: %q", out)
 	}
-	live := SHA(strings.TrimSpace(git(filepath.Join(f.cache, "repos", "lib", "full"), "rev-parse", LiveRef).Stdout))
+	live := liveSHA(t, filepath.Join(f.cache, "repos", "lib", "full"))
 	if len(live) != 40 {
 		t.Fatalf("no live chain: %q", live)
 	}
@@ -41,6 +41,16 @@ func libFixture(t *testing.T) (*fixture, SHA) {
 	f.repro("lib", "B2.go", goRepro("quota.Clamp(11)", "got != 10"))
 	f.repro("lib", "B3.go", goRepro("quota.Abs(-2)", "got != 2"))
 	return f, live
+}
+
+// liveSHA is the live ref of a clone, or "" when it has none.
+func liveSHA(t *testing.T, full string) SHA {
+	t.Helper()
+	sha, err := revParse(t.Context(), full, LiveRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sha
 }
 
 func TestVerifyFlipsHistoricalAndLiveFixes(t *testing.T) {
@@ -58,14 +68,14 @@ func TestVerifyFlipsHistoricalAndLiveFixes(t *testing.T) {
 	if out := f.mustRun(1, "verify", "lib"); out != want {
 		t.Fatalf("verify:\n%s\nwant:\n%s", out, want)
 	}
-	msg := git(filepath.Join(f.cache, "repos", "lib", "full"), "log", "-1", "--format=%an <%ae> %ad %s", "--date=raw", string(live)).Stdout
-	if strings.TrimSpace(msg) != "bug-search <bug-search@invalid> 1794614400 +0000 live fix B3" {
+	msg, err := output(t.Context(), "git log", "git", []string{"-C", filepath.Join(f.cache, "repos", "lib", "full"), "log", "-1", "--format=%an <%ae> %ad %s", "--date=raw", string(live)}, RunOptions{})
+	if err != nil || msg != "bug-search <bug-search@invalid> 1794614400 +0000 live fix B3" {
 		t.Fatalf("live commit: %q", msg)
 	}
 	if out := f.mustRun(0, "snapshot", "lib"); !strings.HasPrefix(out, "lib: up-to-date") {
 		t.Fatalf("second snapshot: %q", out)
 	}
-	if again := git(filepath.Join(f.cache, "repos", "lib", "full"), "rev-parse", LiveRef).Stdout; SHA(strings.TrimSpace(again)) != live {
+	if again := liveSHA(t, filepath.Join(f.cache, "repos", "lib", "full")); again != live {
 		t.Fatalf("live chain moved: %s, was %s", again, live)
 	}
 	trees, _ := filepath.Glob(filepath.Join(f.cache, "trees", "lib-*", string(f.shas["fix-allowed"])))
@@ -118,13 +128,13 @@ func TestSnapshotRefusesOtherInputsAndChangesNothing(t *testing.T) {
 	if code != 1 || !strings.Contains(errText, "was made from another url, cutoff or setup; rerun with --force to rebuild it") {
 		t.Fatalf("exit %d: %s", code, errText)
 	}
-	if got := SHA(strings.TrimSpace(git(full, "rev-parse", LiveRef).Stdout)); got != live {
+	if got := liveSHA(t, full); got != live {
 		t.Fatalf("a refused run changed the live chain: %q", got)
 	}
 	if out := f.mustRun(0, "snapshot", "lib", "--force"); !strings.HasPrefix(out, "lib: created") {
 		t.Fatalf("forced snapshot: %q", out)
 	}
-	if got := revParse(full, LiveRef); got != "" {
+	if got := liveSHA(t, full); got != "" {
 		t.Fatalf("a manifest without live fixes kept the chain: %s", got)
 	}
 }
@@ -146,7 +156,7 @@ func TestSnapshotRunsWaitForEachOther(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s, err := Snapshot(repo, SnapshotOptions{Cache: f.cache, Env: os.Getenv, Log: func(l string) { mu.Lock(); logs = append(logs, l); mu.Unlock() }})
+			s, err := Snapshot(t.Context(), repo, SnapshotOptions{Cache: f.cache, Env: os.Getenv, Log: func(l string) { mu.Lock(); logs = append(logs, l); mu.Unlock() }})
 			if err != nil {
 				t.Error(err)
 			}

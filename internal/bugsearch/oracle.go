@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -58,7 +59,8 @@ func couldNotRun(r RunRecord) string {
 		}
 		why := "failed with no law violation"
 		if t.Evidence != nil {
-			why = t.Evidence.Kind + ": " + firstLine(t.Evidence.Detail)
+			line, _, _ := strings.Cut(strings.TrimSpace(t.Evidence.Detail), "\n")
+			why = t.Evidence.Kind + ": " + line
 		}
 		return fmt.Sprintf("%s %s: %s", t.Package, t.Name, why)
 	}
@@ -73,11 +75,6 @@ func explained(r RunRecord, t TestRecord) bool {
 		}
 	}
 	return false
-}
-
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	return line
 }
 
 // exploration is what a run found: its distinct law violations, or why it couldn't run.
@@ -123,27 +120,26 @@ func cacheKey(job OracleJob, files [][2]string, testLimitSec float64, seal, fram
 	return hex.EncodeToString(h[:])
 }
 
-// frameworkID identifies what the runs load: the go version, and every
-// source file of the framework packages an oracle file imports.
-func frameworkID(dir string) (string, error) {
+// frameworkID identifies what the runs load: the go version, the
+// framework's go.mod, and every source and embedded file of the framework's
+// packages, as upstream hashes all its built files (run.ts:298-314).
+func frameworkID(ctx context.Context, dir string) (string, error) {
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
 		return "", err
 	}
-	m := moduleDirective.FindSubmatch(mod)
-	if m == nil {
-		return "", fmt.Errorf("%s/go.mod names no module", dir)
-	}
-	path := string(m[1])
-	r := runCapture("go", []string{"list", "-deps", "-f", `{{if and .Module (eq .Module.Path "` + path + `")}}{{.Dir}}{{range .GoFiles}}|{{.}}{{end}}{{end}}`, path},
+	list, err := output(ctx, "reading the framework at "+dir, "go", []string{"list", "-f", `{{.Dir}}{{range .GoFiles}}|{{.}}{{end}}{{range .EmbedFiles}}|{{.}}{{end}}`, "./..."},
 		RunOptions{Dir: dir, Env: environ(nil, "GOWORK=off")})
-	version := runCapture("go", []string{"env", "GOVERSION"}, RunOptions{Dir: dir})
-	if r.Code != 0 || version.Code != 0 {
-		return "", fmt.Errorf("reading the framework at %s failed: %s", dir, strings.TrimSpace(r.Stderr+version.Stderr))
+	if err != nil {
+		return "", err
+	}
+	version, err := output(ctx, "reading the go version at "+dir, "go", []string{"env", "GOVERSION"}, RunOptions{Dir: dir})
+	if err != nil {
+		return "", err
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00", strings.TrimSpace(version.Stdout), mod)
-	for _, line := range strings.Split(strings.TrimSpace(r.Stdout), "\n") {
+	fmt.Fprintf(h, "%s\x00%s\x00", version, mod)
+	for _, line := range strings.Split(list, "\n") {
 		parts := strings.Split(line, "|")
 		for _, f := range parts[1:] {
 			data, err := os.ReadFile(filepath.Join(parts[0], f))
