@@ -2,6 +2,8 @@ package goracle
 
 import (
 	"encoding/json"
+	"flag"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -186,16 +188,22 @@ func TestDriverReachesRunningLeaf(t *testing.T) {
 }
 
 func FuzzDriverReachesRunningLeaf(f *testing.F) {
-	l := leaves{}
+	l, target := leaves{}, f.Name()
 	p := l.property("fuzzed")
+	p.Driver = func(n int, r *Recorder[int]) error {
+		err := l.drive(n, r)
+		for name := range l {
+			// A fuzz worker names the test of each input after the target.
+			if name != target && !strings.HasPrefix(name, target+"/") {
+				return fmt.Errorf("driver ran under %q, want the running test of one %s input", name, target)
+			}
+		}
+		return err
+	}
 	p.Generate, p.Runs = func(tape *Tape) int { return tape.Intn(2) }, 1
 	p.Fuzz(f)
-	if len(l) == 0 {
+	// With -fuzz, the drivers run in worker processes.
+	if len(l) == 0 && flag.Lookup("test.fuzz").Value.String() == "" {
 		f.Error("no driver ran")
-	}
-	for name := range l {
-		if !strings.HasPrefix(name, f.Name()+"/") {
-			f.Errorf("driver ran under %q, want a running subtest of %s", name, f.Name())
-		}
 	}
 }
