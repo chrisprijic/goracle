@@ -31,6 +31,11 @@ func decodeLossy(b []byte) string {
 	var sb strings.Builder
 	for len(b) > 0 {
 		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			for n < len(b) && !utf8.FullRune(b[:n+1]) {
+				n++
+			}
+		}
 		sb.WriteRune(r)
 		b = b[n:]
 	}
