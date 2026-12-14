@@ -5,53 +5,53 @@ import (
 	"strings"
 )
 
-func (p Property[H, V]) candidates() []example[H] {
+func (p propertyRun[H, V]) candidates() []example[H] {
 	var candidates []example[H]
-	for _, c := range p.Cases {
+	for _, c := range p.Fixed {
 		candidates = append(candidates, example[H]{name: c.Name, history: c.History, enters: c.Enters})
 	}
-	if p.Generate != nil {
+	if p.Arbitrary != nil {
 		src := stream(p.firstSeed(), "")
 		for _, b := range p.Constructed {
 			candidates = append(candidates, p.draw(&Tape{source: stream(p.firstSeed(), b.Name)}, b))
 		}
 		for range 100 {
-			candidates = append(candidates, p.draw(&Tape{source: src}, Construction[H]{}))
+			candidates = append(candidates, p.draw(&Tape{source: src}, ConstructedHistory[H]{}))
 		}
 	}
 	return candidates
 }
 
-func (p Property[H, V]) calibrate(cal Calibration[H, V]) *Failure {
+func (p propertyRun[H, V]) calibrate(cal Calibration[H, V]) *Failure {
 	var histories []example[H]
-	if cal.Case != "" {
-		histories = []example[H]{p.calibrationCase(cal)}
+	if cal.History != "" {
+		histories = []example[H]{p.calibrationHistory(cal)}
 	} else {
 		histories = p.candidates()
 	}
 	return p.reject(cal, histories, true)
 }
 
-func (p Property[H, V]) reject(cal Calibration[H, V], histories []example[H], cleanRequired bool) *Failure {
+func (p propertyRun[H, V]) reject(cal Calibration[H, V], histories []example[H], cleanRequired bool) *Failure {
 	var reason error
 	for _, e := range histories {
 		if e.failure != nil {
 			return e.failure
 		}
 		if cleanRequired {
-			if clean := p.judge(e.history, e.enters, nil); clean.failure != nil {
-				return failure(CalibrationError, "clean case %q: %v", cal.Case, clean.failure)
+			if clean := p.runOne(e.history, e.enters, nil); clean.failure != nil {
+				return failure(CalibrationError, "clean history %q: %v", cal.History, clean.failure)
 			}
 		}
 		mutant := p
 		mutant.mutant = cal.Driver
-		f := mutant.judge(e.history, nil, cal.Corrupt).failure
+		f := mutant.runOne(e.history, nil, cal.Corrupt).failure
 		if f == nil {
-			reason = fmt.Errorf("case %q accepted the fault", cal.Case)
+			reason = fmt.Errorf("history %q accepted the fault", cal.History)
 			continue
 		}
 		if f.Kind != LawViolation {
-			return failure(CalibrationError, "case %q: %w", cal.Case, f)
+			return failure(CalibrationError, "history %q: %w", cal.History, f)
 		}
 		if f.Law != cal.Law {
 			reason = fmt.Errorf("expected law %q, got %v", cal.Law, f)

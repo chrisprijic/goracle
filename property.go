@@ -23,13 +23,14 @@ type Observation[V any] struct {
 
 type Trace[V any] []Observation[V]
 
-type Case[H any] struct {
+// FixedHistory is a named regression and the states it must enter.
+type FixedHistory[H any] struct {
 	Name    string
 	History H
 	Enters  []string
 }
 
-type Construction[H any] struct {
+type ConstructedHistory[H any] struct {
 	Name       string
 	DrawnBases *int
 	Build      func(H) H
@@ -38,13 +39,15 @@ type Construction[H any] struct {
 
 type Driver[H, V any] func(H, *Recorder[V]) error
 
-// Calibration checks that one named case exposes a specific fault.
+// Calibration checks that a law rejects a specific fault. History selects
+// an enumerated label, fixed history or construction by name. Leave it
+// empty to search for a witness.
 // Supply exactly one of Corrupt or Driver.
 type Calibration[H, V any] struct {
-	Name, Case, Law, Difference string
-	Corrupt                     func(Trace[V]) Trace[V]
-	Driver                      Driver[H, V]
-	Pattern                     *regexp.Regexp
+	Name, History, Law, Difference string
+	Corrupt                        func(Trace[V]) Trace[V]
+	Driver                         Driver[H, V]
+	Pattern                        *regexp.Regexp
 }
 
 // Plan binds the model and driver to one resolution of a history. Build a
@@ -55,42 +58,37 @@ type Plan[V any] struct {
 }
 
 // Property describes a law over histories H and observable values V.
-// Cases run in order. Generate adds one campaign per seed and one fresh campaign.
-// Histories replaces both with native pbt discovery and fixed cases.
+// Histories selects EnumeratedHistories, GeneratedHistories or DiscoveryHistories.
+// Label names enumerated inputs and can override discovery regression names.
 // Model predictions are compared in order by default. Alternatively, Relation
 // judges exactly two recorded outcomes from related histories.
 type Property[H, V any] struct {
-	ID                string
-	Label             func(H) string
-	recordOnly        bool
-	Law               Law
-	Owns              []string
-	Histories         Histories[H]
-	Cases             []Case[H]
-	Generate          func(*Tape) H
-	Runs              int
-	Seeds             []uint64
-	Constructed       []Construction[H]
-	States, Measured  []string
-	Model             func(H) Trace[V]
-	Driver            Driver[H, V]
-	Check             func(history H, got, want Trace[V]) *Violation
-	Relation          func(history H, original, transformed Observation[V]) *Violation
-	Calibrations      []Calibration[H, V]
-	Resolve           func(H) Plan[V]
-	ModelWithTrace    func(H, Trace[V]) Trace[V]
-	Reached           func(H, Trace[V], Trace[V]) []string
-	Probes            map[string]string
-	Predict           func(H) map[string]bool
-	ProbeHistories    map[string]ProbeCases
-	WorkRatio         float64
-	Bases, DrawnBases int
-	MaxTimers         int
-	Timeout           time.Duration
-	Shrink            func(H) []H
-	Accepts           func(H) bool
-	force             *forcedProbe
-	mutant            Driver[H, V]
+	ID             string
+	Law            Law
+	Owns           []string
+	Histories      Histories[H]
+	Label          func(H) string
+	Model          func(H) Trace[V]
+	Driver         Driver[H, V]
+	Check          func(history H, got, want Trace[V]) *Violation
+	Relation       func(history H, original, transformed Observation[V]) *Violation
+	Calibrations   []Calibration[H, V]
+	Resolve        func(H) Plan[V]
+	ModelWithTrace func(H, Trace[V]) Trace[V]
+	Reached        func(H, Trace[V], Trace[V]) []string
+	Predict        func(H) map[string]bool
+	ProbeHistories map[string]ProbeHistories
+	WorkRatio      float64
+	MaxTimers      int
+	Timeout        time.Duration
+}
+
+type propertyRun[H, V any] struct {
+	Property[H, V]
+	historyPlan[H]
+	recordOnly bool
+	force      *forcedProbe
+	mutant     Driver[H, V]
 }
 
 // Recorder belongs to one driver invocation. Record in order on one goroutine.
@@ -220,18 +218,19 @@ func drive[H, V any](driver Driver[H, V], h H, r *Recorder[V]) (err error) {
 	return driver(h, r)
 }
 
-// Evaluate checks one history without running a campaign or calibrations.
-func (p Property[H, V]) Evaluate(h H) error {
+// RunOne checks one history without running a campaign or calibrations.
+func (prop Property[H, V]) RunOne(h H) error {
+	p := prop.newRun()
 	if err := p.validateLaw(); err != nil {
 		return err
 	}
-	if f := p.judge(h, nil, nil).failure; f != nil {
+	if f := p.runOne(h, nil, nil).failure; f != nil {
 		return f
 	}
 	return nil
 }
 
-func (p Property[H, V]) judge(h H, enters []string, corrupt func(Trace[V]) Trace[V]) (o outcome[V]) {
+func (p propertyRun[H, V]) runOne(h H, enters []string, corrupt func(Trace[V]) Trace[V]) (o outcome[V]) {
 	phase := DataError
 	defer func() {
 		if v := recover(); v != nil {

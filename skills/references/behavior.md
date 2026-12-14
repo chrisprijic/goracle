@@ -9,7 +9,7 @@ mutation result or acting on a discrepancy. Apply ORC-001 and ORC-002 in the
 | Question | Experiment | Evidence |
 | --- | --- | --- |
 | Does the implementation honor the contract? | Predict the public result from a cited source. Run the unchanged code and compare at the promised checkpoint. | A contract mismatch or agreement for the histories tried. |
-| Should different histories agree? | Identify a legal transformation and its preconditions. Run both histories from equivalent fresh state. Check the approved relation at matching checkpoints. | A history divergence shows the relation failed. Either side could be wrong. Both sides could agree on a wrong value. |
+| Should different histories agree? | Identify a legal transformation and its preconditions. Run both histories from equivalent fresh state. Check the approved metamorphic relation at matching checkpoints. | If the relation fails, either side could be wrong. Both sides could agree on a wrong value. |
 | Would the suite notice a regression? | Run the same checks against one injected edit at a time. Compare ordinary test failures, oracle violations and crashes separately. | A detection or a coverage gap for that edit. A mutation alone says nothing about a defect on unchanged code. |
 
 For a broad audit, try all applicable questions. For a focused request,
@@ -44,7 +44,7 @@ answer that question first. Record what you did and what remains untested.
 
 ## Report separately
 
-- **Unchanged code.** Give the contract mismatches and history divergences,
+- **Unchanged code.** Give the contract mismatches and failed metamorphic relations,
   their authority, a reduced witness and replay, and what failed at which
   checkpoint. Label a confirmed implementation defect only after validating
   the law, inputs, observation and judge. Keep errors in the harness separate.

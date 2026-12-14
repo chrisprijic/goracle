@@ -12,11 +12,11 @@ var firstZero = goracle.Property[[]int, int]{
 	ID:   "first-zero",
 	Owns: []string{"schedule.go#ForwardCut"},
 	Law:  goracle.Law{Name: "first match", Statement: "Return the first zero's index or -1 if absent."},
-	Histories: goracle.Histories[[]int]{
+	Histories: goracle.DiscoveryHistories[[]int]{
 		Arbitrary:  pbt.SliceOfN(pbt.IntRange(-2, 2), 0, 20),
 		Runs:       20,
 		FixedSeeds: []uint64{1},
-		Fixed:      []goracle.Case[[]int]{{Name: "two matches", History: []int{1, 0, 0}}},
+		Fixed:      []goracle.FixedHistory[[]int]{{Name: "two matches", History: []int{1, 0, 0}}},
 	},
 	Model: func(h []int) goracle.Trace[int] {
 		return goracle.Trace[int]{{Checkpoint: "index", Value: slices.Index(h, 0)}}

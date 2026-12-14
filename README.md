@@ -6,7 +6,7 @@ Generate sequences of calls and compare your implementation with a reference mod
 
 The [port guide](docs/port.md) maps upstream features to their Go equivalents and explains where the runtimes differ.
 
-To reuse a [pbt](https://github.com/ymotongpoo/pbt) generator, set `Histories.Arbitrary` and `Histories.Runs` on your property and call `Run(t)`. The [first zero example](histories_example_test.go) checks a search against `slices.Index`. Run it with `go test -count=1 -v -run '^TestFirstZero$' .`. To keep a failure as a regression, add the reported history to [`Histories.Fixed`](docs/reference.md#pbt-discovery).
+To reuse a [pbt](https://github.com/ymotongpoo/pbt) generator, set `Property.Histories` to `goracle.DiscoveryHistories[H]` with `Arbitrary` and `Runs` and call `Run(t)`. The [first zero example](histories_example_test.go) checks a search against `slices.Index`. Run it with `go test -count=1 -v -run '^TestFirstZero$' .`. To keep a failure as a regression, add the reported history to [`DiscoveryHistories.Fixed`](docs/reference.md#pbt-discovery).
 
 ## Install the CLI
 
@@ -34,7 +34,7 @@ The toolchain preference applies when working in goracle itself. Consumers on Go
 | Question | Run from the module root |
 | --- | --- |
 | **Contract discovery.** Does the unchanged API return the promised empty JSON array? | `go test -count=1 ./examples/queryids -run '^TestContract$'` |
-| **History divergence.** Does reversing the inputs change the response? | `go test -count=1 ./examples/queryids -run '^TestHistoryRelation$'` |
+| **Metamorphic relation.** Does reversing the inputs change the response? | `go test -count=1 ./examples/queryids -run '^TestHistoryRelation$'` |
 | **Gap discovery.** Which injected changes do those checks miss? | `go run ./cmd/goracle gaps --package examples/queryids --source queryids.go` |
 
 The [two properties](examples/queryids/queryids_oracle_test.go) check different
@@ -94,9 +94,11 @@ var positive = goracle.Property[int, bool]{
 	ID: "positive",
 	Law: goracle.Law{Name: "admission", Statement: "Only positive counts are allowed."},
 	Owns: []string{"limit.go#Allowed"},
-	Cases: []goracle.Case[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
-	Generate: func(tape *goracle.Tape) int { return tape.Intn(201) - 100 },
-	Runs: 100,
+	Histories: goracle.GeneratedHistories[int]{
+		Fixed: []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
+		Arbitrary: func(tape *goracle.Tape) int { return tape.Intn(201) - 100 },
+		Runs: 100,
+	},
 	Model: func(n int) goracle.Trace[bool] {
 		return goracle.Trace[bool]{{Checkpoint: "allowed", Value: n >= 1}}
 	},
@@ -110,7 +112,9 @@ func TestAllowed(t *testing.T) { positive.Run(t) }
 func FuzzAllowed(f *testing.F) { positive.Fuzz(f) }
 ```
 
-Run `go test -count=1 .` in the package directory. If a law fails, run the printed replay command there. Keep the reduced input as a named case when you fix the bug. A fault caught only by a random draw remains a gap. Include fixed cases for positive and negative outcomes.
+Run `go test -count=1 .` in the package directory. If a law fails, run the printed replay command there. Keep the reduced input in `Fixed` when you fix the bug. A fault caught only by a random draw remains a gap.
+
+If zero and one cover the whole domain, use `Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0, 1}}` and omit the fuzz target. Here, `Fixed` checks both boundaries on every run and `Arbitrary` draws more inputs. The [query IDs example](examples/queryids/queryids_oracle_test.go) shows both forms.
 
 To check whether the property catches faults, run the gap command in the same directory.
 

@@ -33,7 +33,7 @@ func TestPBTFailure(t *testing.T) {
 
 	p := goracle.Property[[]int, bool]{
 		ID: "spend", Owns: []string{"quota.go"}, Law: goracle.Law{Name: "budget"},
-		Histories: goracle.Histories[[]int]{
+		Histories: goracle.DiscoveryHistories[[]int]{
 			Runs: 20,
 			Arbitrary: pbt.Custom("requests", func(pt *pbt.T) []int {
 				n := pbt.SampledFrom([]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}).Draw(pt, "extra")
@@ -73,8 +73,8 @@ func TestPBTFailure(t *testing.T) {
 func TestPBTDiscovery(t *testing.T) {
 	p := identity()
 	p.Owns = []string{"identity.go"}
-	p.Histories = goracle.Histories[int]{
-		Fixed:     []goracle.Case[int]{{Name: "zero"}},
+	p.Histories = goracle.DiscoveryHistories[int]{
+		Fixed:     []goracle.FixedHistory[int]{{Name: "zero"}},
 		Arbitrary: pbt.Just(1), Runs: 3, FixedSeeds: []uint64{42},
 	}
 	var checks []int

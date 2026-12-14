@@ -6,14 +6,8 @@ import (
 	"slices"
 )
 
-// pureModelRule: a property keeps its parts' jobs separate. The Driver
-// touches production and the environment; every other function of a
-// property (pureParts), a Plan's Model, each Construction's Build, and
-// each Calibration's Corrupt are functions of their inputs. One that reads
-// a clock, a timer, or ambient randomness (ambientPackages), directly or
-// through a function of the package or of a module package, gives a
-// different answer for the same input, so a failure stops replaying. Methods and imported functions outside the
-// module are not followed.
+// Reading the clock or ambient randomness can change the verdict on replay,
+// even when a helper several calls away performs the read.
 var pureModelRule = &rule{
 	name:  "pure-model",
 	scope: oracleFile,
@@ -33,13 +27,15 @@ var pureParts = map[string]map[string]string{
 		"Relation":       "the same pair of histories can get a different verdict",
 		"Reached":        "the same trace can reach a different set of states",
 		"Predict":        "the same history can get a different state prediction",
-		"Generate":       "the same seed can draw a different history",
-		"Accepts":        "the same history can be accepted or refused",
-		"Shrink":         "the same failure can shrink to a different history",
 	},
-	"Plan":         {"Model": "the same trace can get a different expectation"},
-	"Construction": {"Build": "the same history can be built into a different one"},
-	"Calibration":  {"Corrupt": "the same calibration can inject a different fault"},
+	"GeneratedHistories": {
+		"Arbitrary": "the same seed can draw a different history",
+		"Accepts":   "the same history can be accepted or refused",
+		"Shrink":    "the same failure can shrink to a different history",
+	},
+	"Plan":               {"Model": "the same trace can get a different expectation"},
+	"ConstructedHistory": {"Build": "the same history can be built into a different one"},
+	"Calibration":        {"Corrupt": "the same calibration can inject a different fault"},
 }
 
 func checkPureModel(p *pass) {
@@ -68,9 +64,7 @@ func checkPureModel(p *pass) {
 	})
 }
 
-// frameworkLiterals visits each Property, Construction, and Calibration
-// literal of the pass's file, including the elements of a slice literal
-// that leave their type out.
+// Slice elements can omit the type that identifies the framework literal.
 func (p *pass) frameworkLiterals(visit func(lit *ast.CompositeLit, typ string)) {
 	ast.Inspect(p.file.AST, func(n ast.Node) bool {
 		lit, ok := n.(*ast.CompositeLit)
@@ -102,12 +96,8 @@ func (p *pass) frameworkTypeName(typ ast.Expr) string {
 	return ""
 }
 
-// replayableSeedRule: a property's failure replays through the shared
-// variables. A Seeds entry or an goracle.FixedSeed argument computed from a
-// clock or ambient randomness, directly or through a function the rules can
-// read, differs on every run, so no replay selects it. Code that sets a
-// shared variable or the runs multiplier overrides what a command line
-// selects.
+// Replay relies on fixed seeds staying constant and on tests honoring
+// the seed, path and run count selected by the caller.
 var replayableSeedRule = &rule{
 	name:  "replayable-seed",
 	scope: oracleFile,
@@ -127,8 +117,11 @@ func checkReplayableSeed(p *pass) {
 		}
 		p.report(at.Pos(), "ambientSeed", read.call, through, p.env.seed)
 	}
-	p.properties(func(lit *ast.CompositeLit) {
-		kv := keyed(lit, "Seeds")
+	p.frameworkLiterals(func(lit *ast.CompositeLit, typ string) {
+		if typ != "GeneratedHistories" {
+			return
+		}
+		kv := keyed(lit, "FixedSeeds")
 		if kv == nil {
 			return
 		}

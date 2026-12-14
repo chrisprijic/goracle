@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,26 +65,14 @@ func registerProperty(t *testing.T, file, id string) {
 
 // Run registers one subtest per case, campaign stream, self-check and discovery seed.
 // Set GORACLE_MANIFEST to collect declarations without invoking drivers.
-func (p Property[H, V]) Run(t *testing.T) {
+func (prop Property[H, V]) Run(t *testing.T) {
 	t.Helper()
+	p := prop.newRun()
 	cfg, err := configFor(p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.prepareHistories(); err != nil {
-		t.Fatal(err)
-	}
-	if p.Label != nil || p.Generate == nil {
-		p.Cases = slices.Clone(p.Cases)
-		for i, h := range p.Cases {
-			if p.Label != nil {
-				p.Cases[i].Name = p.Label(h.History)
-			} else if h.Name == "" {
-				p.Cases[i].Name = display(h.History)
-			}
-		}
-	}
-	if err := p.validate(); err != nil {
+	if err := p.prepare(); err != nil {
 		t.Fatal(err)
 	}
 	if p.Timeout == 0 {
@@ -97,8 +84,8 @@ func (p Property[H, V]) Run(t *testing.T) {
 	}
 	registerProperty(t, file, p.ID)
 	if out := os.Getenv("GORACLE_MANIFEST"); out != "" {
-		var histories any = len(p.Cases)
-		if p.Generate != nil {
+		var histories any = len(p.Fixed)
+		if p.Arbitrary != nil {
 			histories = map[string]int{"runs": p.Runs}
 		}
 		err = appendJSON(out, map[string]any{"id": p.ID, "file": file, "test": t.Name(), "authority": p.Law.Authority, "histories": histories, "owns": p.Owns})
@@ -123,14 +110,14 @@ func (p Property[H, V]) Run(t *testing.T) {
 		cfg.Path, cfg.Unit, cfg.Calibration = "", "", ""
 	}
 	dir := os.Getenv(evidence.Dir)
-	discover := p.Histories.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
+	discover := p.discovery != nil && p.discovery.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
 	var units []unit[H, V]
-	if p.Generate != nil || len(p.Cases) > 0 {
+	if p.Arbitrary != nil || len(p.Fixed) > 0 {
 		if units, err = p.units(cfg); err != nil {
 			t.Fatal(err)
 		}
 	} else if !discover {
-		t.Fatalf("%s has no fixed histories for replay or evidence, add Histories.Fixed", p.ID)
+		t.Fatalf("%s has no fixed histories for replay or evidence, add DiscoveryHistories.Fixed", p.ID)
 	}
 	selected := selectedTests(t, dir)
 	t.Run(p.ID, func(t *testing.T) {
@@ -224,11 +211,12 @@ func (e example[H]) describe(r *evidence.Record, law Law) string {
 
 // Fuzz feeds the same generator with Go's native byte corpus. Go owns
 // minimization and persists failures under testdata/fuzz.
-func (p Property[H, V]) Fuzz(f *testing.F) {
+func (prop Property[H, V]) Fuzz(f *testing.F) {
 	f.Helper()
 	if os.Getenv("GORACLE_MANIFEST") != "" || os.Getenv(evidence.Replay) != "" {
 		f.Skip("collecting or replaying one property")
 	}
+	p := prop.newRun()
 	cfg, err := configFor(p.ID)
 	if err != nil {
 		f.Fatal(err)
@@ -236,28 +224,25 @@ func (p Property[H, V]) Fuzz(f *testing.F) {
 	if cfg.Path != "" {
 		f.Skip("path replay")
 	}
-	if err := p.prepareHistories(); err != nil {
+	if err := p.prepare(); err != nil {
 		f.Fatal(err)
 	}
-	if err := p.validate(); err != nil {
-		f.Fatal(err)
+	if p.Arbitrary == nil {
+		f.Fatal("Fuzz requires GeneratedHistories")
 	}
-	if p.Generate == nil {
-		f.Fatal("Fuzz requires Generate")
-	}
-	for _, s := range append([]uint64{0}, p.Seeds...) {
+	for _, s := range append([]uint64{0}, p.FixedSeeds...) {
 		tape := &Tape{source: stream(s, "")}
-		if e := p.draw(tape, Construction[H]{}); e.failure != nil {
+		if e := p.draw(tape, ConstructedHistory[H]{}); e.failure != nil {
 			f.Fatal(e.failure)
 		}
 		f.Add(tape.data)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		e := p.draw(&Tape{data: b}, Construction[H]{})
+		e := p.draw(&Tape{data: b}, ConstructedHistory[H]{})
 		if e.failure != nil {
 			t.Fatal(e.failure)
 		}
-		if err := p.Evaluate(e.history); err != nil {
+		if err := p.runOne(e.history, nil, nil).failure; err != nil {
 			t.Fatalf("%s: %v\nhistory: %#v", p.ID, err, e.history)
 		}
 	})

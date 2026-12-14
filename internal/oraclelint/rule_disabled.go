@@ -80,9 +80,12 @@ func checkNoDisabled(p *pass) {
 		}
 		return true
 	})
-	p.properties(func(lit *ast.CompositeLit) {
+	p.frameworkLiterals(func(lit *ast.CompositeLit, typ string) {
+		if typ != "GeneratedHistories" {
+			return
+		}
 		runs := keyed(lit, "Runs")
-		if runs == nil || keyed(lit, "Generate") == nil {
+		if runs == nil || keyed(lit, "Arbitrary") == nil {
 			return
 		}
 		if n, ok := intValue(f, runs.Value); ok && n <= 1 {
