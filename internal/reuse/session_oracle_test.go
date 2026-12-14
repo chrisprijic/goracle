@@ -105,3 +105,52 @@ func sessionDriver(t *testing.T) func(sessionRequest, *g.Recorder[sessionState])
 		return nil
 	}
 }
+
+func TestDaemonIdentity(t *testing.T) {
+	p := g.Property[[]string, []int]{
+		ID:   "daemon-identity",
+		Owns: []string{"client.go#state.dispatch", "client.go#state.connect"},
+		Law:  g.Law{Name: "replacement", Statement: "Consecutive clients of one package share a daemon until the CLI code changes. Returning to an older version also starts a new daemon.", Authority: "docs/reuse.md, Dispatch and TestDaemonOfOtherCodeIsReplaced", Limits: "Sequential requests to one package, with simulated CLI code identities."},
+		Cases: []g.Case[[]string]{
+			{Name: "upgrade and revert", History: []string{"one", "one", "two", "two", "one"}},
+			{Name: "same code", History: []string{"one", "one", "one"}},
+		},
+		Model: func(versions []string) g.Trace[[]int] {
+			var expected []int
+			version := 0
+			for i, v := range versions {
+				if i > 0 && v != versions[i-1] {
+					version++
+				}
+				expected = append(expected, version)
+			}
+			return g.Trace[[]int]{{Checkpoint: "clients", Value: expected}}
+		},
+		Driver: func(versions []string, r *g.Recorder[[]int]) error {
+			c := newCLI(t)
+			processes := map[int]int{}
+			var got []int
+			for _, version := range versions {
+				o := c.run("daemon", []string{"REUSE_TEST_CODE=" + version}, "--pid")
+				if o.code != 0 {
+					return fmt.Errorf("request failed: %s", o.stderr)
+				}
+				pid := daemonPID(t, o.stdout)
+				if pid == o.pid {
+					return fmt.Errorf("cold fallback: %s", o.stderr)
+				}
+				if _, ok := processes[pid]; !ok {
+					processes[pid] = len(processes)
+				}
+				got = append(got, processes[pid])
+			}
+			r.Observe("clients", got)
+			return nil
+		},
+		Calibrations: []g.Calibration[[]string, []int]{
+			{Name: "old code retained", Case: "upgrade and revert", Law: "replacement", Corrupt: func(t g.Trace[[]int]) g.Trace[[]int] { t[0].Value[2] = 0; return t }},
+			{Name: "extra process", Case: "same code", Law: "replacement", Corrupt: func(t g.Trace[[]int]) g.Trace[[]int] { t[0].Value[1] = 1; return t }},
+		},
+	}
+	p.Run(t)
+}

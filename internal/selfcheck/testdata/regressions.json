@@ -7,5 +7,8 @@
   {"file": "internal/reuse/client.go", "find": "startup != nil && !st.lockHeld()", "replace": "!st.lockHeld()", "test": "TestManyClientsStartOneDaemon", "reason": "six clients launched"},
   {"file": "route.go", "find": "p.fixed != nil && p.Seed == *p.fixed", "replace": "p.fixed != nil", "test": "TestRouteHistory", "reason": "violation law \"provenance\""},
   {"file": "config.go", "find": "r.Seed = &seed", "replace": "_ = seed", "test": "TestProcessConfig", "reason": "violation law \"snapshot\""},
-  {"file": "clock.go", "find": "if turns < 0 {", "replace": "if turns < 0 { return false;", "test": "TestTurnDeadline", "reason": "violation law \"completion\""}
+  {"file": "clock.go", "find": "if turns < 0 {", "replace": "if turns < 0 { return false;", "test": "TestTurnDeadline", "reason": "violation law \"completion\""},
+  {"file": "cmd/goracle/selection.go", "find": "if len(files) != 0 {", "replace": "if len(files) < 0 {", "test": "TestSelectionOracle", "reason": "violation law \"mutation selection\""},
+  {"file": "cmd/goracle/classify.go", "find": "row.Class, row.Test = \"not-judged\", row.Changed[0]", "replace": "row.Class, row.Test = \"not-distinguished\", row.Changed[0]", "test": "TestClassifySurvivorsOracle", "reason": "violation law \"survivor classes\""},
+  {"file": "validate.go", "find": "if (len(p.Probes) == 0) != (p.Predict == nil) {", "replace": "if false {", "test": "TestSelfRegistration", "reason": "violation law \"registration\""}
 ]
