@@ -50,6 +50,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/chrisprijic/goracle"
@@ -225,7 +226,8 @@ func driveScript(s script, r *goracle.Recorder[outcome]) error {
 		return err
 	}
 	child := exec.Command(exe)
-	child.Env = append(os.Environ(), scriptEnv+"=1", "ORACLE_MUTANT="+s.Active)
+	child.Env = append(os.Environ(), scriptEnv+"=1", "ORACLE_MUTANT="+s.Active,
+		"GORACE="+strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
 	child.Stdin = bytes.NewReader(input)
 	out, err := child.Output()
 	lines := bufio.NewScanner(bytes.NewReader(out))
