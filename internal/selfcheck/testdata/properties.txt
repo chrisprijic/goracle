@@ -7,4 +7,5 @@ TestReportLifecycle/report-lifecycle
 TestRouteHistory/route-history
 TestSavedCounterexample/saved-example
 TestStepResult/step-result
+TestStorePublication/store-publication
 TestTurnDeadline/turn-deadline

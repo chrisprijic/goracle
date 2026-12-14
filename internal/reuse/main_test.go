@@ -12,10 +12,16 @@ import (
 	"time"
 )
 
-// TestMain lets the test binary act as a CLI built on this package, the way
-// cmd/goracle is: REUSE_TEST_CLI=1 runs demoMain, and the daemon that
-// Dispatch starts re-executes the binary into ServeIfRequested.
-func TestMain(m *testing.M) {
+// Only a demo client or its no-argument daemon can take over the
+// executable. A go test invocation always reaches the test runner.
+func init() {
+	if os.Getenv("REUSE_TEST_CLI") != "1" {
+		return
+	}
+	daemon := len(os.Args) == 1 && os.Getenv(daemonEnv) != ""
+	if !daemon && (len(os.Args) < 3 || (os.Args[1] != "cold" && os.Args[1] != "daemon" && os.Args[1] != "stop")) {
+		return
+	}
 	for name, knob := range map[string]*time.Duration{
 		"REUSE_TEST_BEAT": &beatEvery, "REUSE_TEST_SILENCE": &silence, "REUSE_TEST_START": &startWait,
 		"REUSE_TEST_IDLE": &idleAfter, "REUSE_TEST_DRAIN": &drainWait,
@@ -35,13 +41,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "starting test daemon")
 		time.Sleep(100 * time.Millisecond)
 	}
-	if ServeIfRequested(demoRun) {
+	if daemon && ServeIfRequested(demoRun) {
 		os.Exit(0)
 	}
-	if os.Getenv("REUSE_TEST_CLI") == "1" {
-		os.Exit(demoMain(os.Args[1:]))
-	}
-	os.Exit(m.Run())
+	os.Exit(demoMain(os.Args[1:]))
 }
 
 // demoMain takes a mode (cold, daemon, or stop), an absolute package
