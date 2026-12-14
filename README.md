@@ -60,8 +60,8 @@ The first command checks 211 histories. The last command prints the report path.
 Replay the second generated history in the spending example with a chosen seed.
 
 ```sh
-ORACLE_PROPERTY=spending ORACLE_SEED=42 ORACLE_PATH=1 \
-  ORACLE_UNIT='random seed: generated' \
+GORACLE_PROPERTY=spending GORACLE_SEED=42 GORACLE_PATH=1 \
+  GORACLE_UNIT='random seed: generated' \
   go run ./cmd/goracle replay examples/quota/quota_test.go
 ```
 

@@ -27,7 +27,7 @@ func (e BudgetExceeded) Error() string { return fmt.Sprintf("work exceeded %d op
 
 var startup = Stats{Hits: map[string]bool{}, Infected: map[string]bool{}, Branches: map[string]uint8{}, Operands: map[string][]string{}}
 
-var active = os.Getenv("ORACLE_MUTANT")
+var active = os.Getenv("GORACLE_MUTANT")
 var window struct {
 	sync.Mutex
 	stats    *Stats

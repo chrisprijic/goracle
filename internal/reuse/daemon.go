@@ -20,7 +20,7 @@ import (
 
 // daemonEnv marks a process started to serve as a package's daemon. Its value
 // is the package directory.
-const daemonEnv = "ORACLE_GAPS_DAEMON"
+const daemonEnv = "GORACLE_GAPS_DAEMON"
 
 // Timing of the daemon and its clients. Tests shorten them.
 var (

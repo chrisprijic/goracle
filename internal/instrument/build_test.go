@@ -41,10 +41,10 @@ func TestSemantics(t *testing.T){
  if !ready||!bool(Compare(1,2))||bool(Compare(2,2))||Count(3)!=5||!bool(Ready(false))||!Empty(nil)||Literal(5)!=5{t.Fatal("changed evaluation")}
  if n,ok:=Forward();n!=1||!ok{t.Fatal("changed pair")}
  if Record()!=(Response{true,3}){t.Fatal("changed record")}
- if Once(false)!=(os.Getenv("ORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
- if steps!=0 && os.Getenv("ORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
+ if Once(false)!=(os.Getenv("GORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
+ if steps!=0 && os.Getenv("GORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
  Called()
- if os.Getenv("ORACLE_MUTANT")=="" && (steps!=1||!Once(true)||steps!=2){t.Fatal("repeated side effect")}
+ if os.Getenv("GORACLE_MUTANT")=="" && (steps!=1||!Once(true)||steps!=2){t.Fatal("repeated side effect")}
  st:=site.End()
  if len(st.Hits)==0||st.Work==0||st.Clocked{t.Fatalf("bad telemetry: %+v",st)}
  site.Begin(0);_ = Time(); if !site.End().Clocked{t.Fatal("wall clock not detected")}
@@ -118,7 +118,7 @@ func TestTypedOverlay(t *testing.T) {
 	for _, id := range []string{"", logical} {
 		cmd := exec.Command(filepath.Join(dir, "run.test"))
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "ORACLE_MUTANT="+id)
+		cmd.Env = append(os.Environ(), "GORACLE_MUTANT="+id)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s %v: %s", id, err, out)
 		}

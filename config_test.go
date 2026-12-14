@@ -30,8 +30,16 @@ func TestReplayConfiguration(t *testing.T) {
 	}
 }
 
+// Oracle Database tools own the ORACLE_ namespace. SQL*Plus reads ORACLE_PATH.
+func TestForeignOracleEnvironment(t *testing.T) {
+	run, err := (goracle.Config{}).Parse(map[string]string{"ORACLE_PATH": "/opt/oracle/sql", "ORACLE_HOME": "/opt/oracle", "ORACLE_SEED": "x"})
+	if err != nil || run.Path != "" || run.Seed != nil {
+		t.Fatalf("read another tool's variables: %+v %v", run, err)
+	}
+}
+
 func TestParameterProvenance(t *testing.T) {
-	run, err := (goracle.Config{}).Parse(map[string]string{"ORACLE_SEED": "31", "ORACLE_RUNS_MULTIPLIER": "3"})
+	run, err := (goracle.Config{}).Parse(map[string]string{"GORACLE_SEED": "31", "GORACLE_RUNS_MULTIPLIER": "3"})
 	if err != nil {
 		t.Fatal(err)
 	}

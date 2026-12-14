@@ -101,7 +101,7 @@ func Rules(name string) ([]string, error) {
 
 // Options select the config, the directory that relative patterns and
 // reported paths start from, and the environment prefix that
-// goracle.Configure sets (ORACLE when empty).
+// goracle.Configure sets (GORACLE when empty).
 type Options struct {
 	Config    string
 	Dir       string
@@ -128,7 +128,7 @@ func Lint(opts Options, patterns ...string) ([]Diagnostic, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := newLoader(frameworkOf(), cmp.Or(opts.EnvPrefix, "ORACLE"))
+	l := newLoader(frameworkOf(), cmp.Or(opts.EnvPrefix, "GORACLE"))
 	var out []Diagnostic
 	for _, t := range targets {
 		pkgs, err := l.packages(t.dir)

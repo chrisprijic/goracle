@@ -326,7 +326,7 @@ Techniques: [driver and check](references/techniques.md#the-driver-and-the-check
 | Work | Evidence |
 | --- | --- |
 | **Fix a defect** | The extended oracle fails on unchanged production (RED). The repaired production passes (GREEN). Neighboring laws still pass. The original defect, as a mutant, fails the oracle. |
-| **Refactor without changing behavior** | Oracle files unchanged or only strengthened, passing on old and new production with the same `ORACLE_SEED`. Every mutant ID killed in both gap runs stays killed; every new ID in a changed function is killed or its directive acted on. No RED is expected. |
+| **Refactor without changing behavior** | Oracle files unchanged or only strengthened, passing on old and new production with the same `GORACLE_SEED`. Every mutant ID killed in both gap runs stays killed; every new ID in a changed function is killed or its directive acted on. No RED is expected. |
 | **Add or strengthen an oracle** | Record the unchanged result first. On a pass, show a calibration and a mutant failing the intended law. Investigate a mismatch before attributing it to production. |
 
 A refactor that needs a changed law, check, or history is not a pure

@@ -25,7 +25,7 @@ import (
 
 // CacheEnv names the directory that holds every package's state. Unset, the
 // root is oracle-gaps under os.UserCacheDir.
-const CacheEnv = "ORACLE_GAPS_CACHE"
+const CacheEnv = "GORACLE_GAPS_CACHE"
 
 const (
 	// keepUnused is how long an entry no check has read or written survives.
