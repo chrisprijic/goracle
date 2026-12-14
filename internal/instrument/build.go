@@ -54,7 +54,7 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 			return nil, nil, fmt.Errorf("%s is not an active production file", name)
 		}
 		f := file{Source: source, name: name, text: string(sources[name]), alias: "__og", aliases: map[string]string{}, hoists: map[string]string{}, taken: &taken, ids: map[string]int{}, keys: map[string]int{}}
-		for strings.Contains(f.text, f.alias) || f.Package.Scope().Lookup(f.alias) != nil {
+		for strings.Contains(f.text, f.alias) {
 			f.alias += "_"
 		}
 		f.offsets = source.Positions.File(source.File.Pos())

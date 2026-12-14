@@ -33,10 +33,6 @@ func (f *file) binary(x *ast.BinaryExpr) {
 		return
 	}
 	t := f.Info.TypeOf(x)
-	// Only a shift count stays untyped, and the compiler makes it a uint.
-	if b, ok := t.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 && b.Info()&types.IsInteger != 0 {
-		t = types.Typ[types.Uint]
-	}
 	// A rewrite names the result type. Inference would give an untyped
 	// operand such as 1<<n its default type instead of the one the context set.
 	typ := f.typeName(t, x.Pos())
