@@ -60,6 +60,8 @@ type result struct {
 	Work       *work    `json:"work,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
 	Ordinary   []string `json:"ordinary,omitempty"`
+	// untracked keeps the row out of the store. A run behind it has unknown inputs.
+	untracked bool
 }
 
 func (m result) gap() bool { return m.Outcome != "killed" && m.Outcome != "unowned" }
