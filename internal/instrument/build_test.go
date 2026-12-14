@@ -187,41 +187,25 @@ func TestStdlibCorpus(t *testing.T) {
 					t.Skipf("imports %s, which only the standard library may", imp)
 				}
 			}
-			dir, out := t.TempDir(), t.TempDir()
-			write := func(path string, b []byte) {
-				if err := os.WriteFile(path, b, 0600); err != nil {
+			dir := t.TempDir()
+			write := func(name string, b []byte) {
+				if err := os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			write(filepath.Join(dir, "go.mod"), []byte("module example.org/corpus\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => "+root+"\n"))
-			files := map[string][]byte{}
+			write("go.mod", []byte("module example.org/corpus\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => "+root+"\n"))
 			for _, name := range pkg.GoFiles {
 				b, err := os.ReadFile(filepath.Join(src, name))
 				if err != nil {
 					t.Fatal(err)
 				}
-				write(filepath.Join(dir, name), b)
-				files[name] = b
+				write(name, b)
 			}
-			graph, err := ownership.Analyze(dir)
-			if err != nil {
-				t.Fatal(err)
+			spec, sites := instrumented(t, dir, pkg.GoFiles...)
+			if len(sites) == 0 {
+				t.Fatal("no sites")
 			}
-			overlay, sites, err := instrument.Build(graph, files)
-			if err != nil || len(sites) == 0 {
-				t.Fatalf("%d sites: %v", len(sites), err)
-			}
-			replace := map[string]string{}
-			for name, b := range overlay {
-				write(filepath.Join(out, name), b)
-				replace[filepath.Join(dir, name)] = filepath.Join(out, name)
-			}
-			spec, err := json.Marshal(map[string]any{"Replace": replace})
-			if err != nil {
-				t.Fatal(err)
-			}
-			write(filepath.Join(out, "overlay.json"), spec)
-			cmd := exec.Command("go", "build", "-overlay", filepath.Join(out, "overlay.json"), ".")
+			cmd := exec.Command("go", "build", "-overlay", spec, ".")
 			cmd.Dir = dir
 			if b, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%d sites, %v:\n%s", len(sites), err, b)
