@@ -34,6 +34,9 @@ type file struct {
 	offsets            *token.File
 	aliases            map[string]string
 	added              []string // packages the overlay imports so it can name their types
+	hoisted            []string // types the overlay aliases at file level, where no local shadows them
+	hoists             map[string]string
+	taken              *int // aliases declared so far in this package
 	edits              []change
 	sites              []Mutation
 	ids, keys          map[string]int
@@ -43,12 +46,13 @@ type file struct {
 func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte, []Mutation, error) {
 	overlay := map[string][]byte{}
 	var all []Mutation
+	var taken int
 	for _, name := range slices.Sorted(maps.Keys(sources)) {
 		source := ownership.SourceOf(graph, name)
 		if source.File == nil {
 			return nil, nil, fmt.Errorf("%s is not an active production file", name)
 		}
-		f := file{Source: source, name: name, text: string(sources[name]), alias: "__og", aliases: map[string]string{}, ids: map[string]int{}, keys: map[string]int{}}
+		f := file{Source: source, name: name, text: string(sources[name]), alias: "__og", aliases: map[string]string{}, hoists: map[string]string{}, taken: &taken, ids: map[string]int{}, keys: map[string]int{}}
 		for strings.Contains(f.text, f.alias) {
 			f.alias += "_"
 		}
@@ -100,7 +104,11 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 		}
 		at := f.offsets.Offset(source.File.Name.End())
 		imports := "\nimport " + f.alias + " \"github.com/chrisprijic/goracle/site\"\n"
-		body := f.render(at, len(f.text))
+		// The aliases go last: the file's own imports must stay first.
+		body := f.render(at, len(f.text)) + "\n"
+		for _, typ := range f.hoisted {
+			body += "type " + f.hoists[typ] + " = " + typ + "\n"
+		}
 		for _, path := range f.added {
 			// A name can be reserved for a site that was then left alone.
 			if strings.Contains(body, f.aliases[path]+".") {
@@ -196,9 +204,11 @@ func importable(from, path string) bool {
 }
 
 // typeName writes t as source that names it at pos. A package the file does
-// not import gets an import in the overlay. The result is "" when no source
-// can name t: a local declaration shadows a name, the type is unexported, or
-// its package cannot be imported from here.
+// not import gets an import in the overlay. A name that a local declaration
+// shadows at pos gets an alias at file level, where it still means the type.
+// The result is "" when no source can name t: the type is unexported from
+// another package, that package cannot be imported from here, or the shadowed
+// type is itself local to a function.
 func (f *file) typeName(t types.Type, pos token.Pos) string {
 	if t == nil {
 		return ""
@@ -230,10 +240,31 @@ func (f *file) typeName(t types.Type, pos token.Pos) string {
 		}
 		return name
 	})
-	if tv, err := types.Eval(f.Positions, f.Package, pos, s); err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
+	if f.names(s, t, pos) {
+		return s
+	}
+	if alias, ok := f.hoists[s]; ok {
+		return alias
+	}
+	if !f.names(s, t, f.File.Name.Pos()) {
 		return ""
 	}
-	return s
+	// Package-level names are shared by every file in the package.
+	alias := ""
+	for alias == "" || f.Package.Scope().Lookup(alias) != nil {
+		*f.taken++
+		alias = f.alias + "T" + strconv.Itoa(*f.taken)
+	}
+	f.hoists[s] = alias
+	f.hoisted = append(f.hoisted, s)
+	return alias
+}
+
+// names reports whether the source s means the type t at pos. The package
+// clause stands for the file scope.
+func (f *file) names(s string, t types.Type, pos token.Pos) bool {
+	tv, err := types.Eval(f.Positions, f.Package, pos, s)
+	return err == nil && tv.IsType() && types.Identical(tv.Type, t)
 }
 
 func (f *file) visit(root ast.Node) {

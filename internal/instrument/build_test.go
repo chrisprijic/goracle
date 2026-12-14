@@ -14,7 +14,7 @@ import (
 )
 
 const production = `package sample
-import ("strings";"time";"example.org/sample/dep")
+import ("strings";"time";"unicode";"example.org/sample/dep")
 type Flag bool
 type Num int
 type Response struct{ OK bool; Code Num }
@@ -38,6 +38,7 @@ type buf struct{ n int }
 type Holder struct{ buf buf }
 func Shadow() Holder { buf := buf{n: 2}; return Holder{buf: buf} }
 func Mask(bits uint) uint64 { var n uint64; n = 1<<bits - 1; return n }
+func Fold(r rune) rune { rune := []rune{r}; return unicode.SimpleFold(rune[0]) }
 func Lines(s string) int { n := 0; for range strings.SplitSeq(s, "\n") { n++ }; return n }
 func Hidden() int { h := dep.New(); return h.N }
 `
@@ -49,7 +50,7 @@ func TestSemantics(t *testing.T){
  if !ready||!bool(Compare(1,2))||bool(Compare(2,2))||Count(3)!=5||!bool(Ready(false))||!Empty(nil)||Literal(5)!=5{t.Fatal("changed evaluation")}
  if n,ok:=Forward();n!=1||!ok{t.Fatal("changed pair")}
  if Record()!=(Response{true,3}){t.Fatal("changed record")}
- if Shadow().buf.n!=2||Mask(40)!=1<<40-1{t.Fatal("changed shadowed or shifted value")}
+ if Shadow().buf.n!=2||Fold('a')!='A'||Mask(40)!=1<<40-1{t.Fatal("changed shadowed or shifted value")}
  if Lines("a\nb")!=2||Hidden()!=4{t.Fatal("changed a value of an unimported type")}
  if Once(false)!=(os.Getenv("GORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
  if steps!=0 && os.Getenv("GORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
@@ -99,6 +100,7 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	var logical string
 	var masked, imported bool
+	var shadowed int
 	ops := map[string]bool{}
 	for i, s := range sites {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
@@ -108,8 +110,8 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Function == "Fraction" && s.From == "<" && s.Outside == "" {
 			t.Error("missing evidence for integral input")
 		}
-		if s.Function == "Shadow" && s.Operator == "field-drop" && s.From == "buf" {
-			t.Error("named a type that a local variable shadows")
+		if s.Function == "Shadow" && s.Operator == "field-drop" && s.From == "buf" || s.Function == "Fold" && s.Operator == "value-zero" {
+			shadowed++
 		}
 		if s.Function == "Mask" && s.Operator == "arithmetic-swap" {
 			masked = true
@@ -137,6 +139,9 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	if !masked {
 		t.Error("no site for arithmetic on an untyped shift")
+	}
+	if shadowed != 2 {
+		t.Errorf("%d of 2 sites whose type a local variable shadows", shadowed)
 	}
 	if !imported {
 		t.Error("no site for a call whose type needs a new import")
