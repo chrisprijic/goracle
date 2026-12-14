@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -161,7 +162,11 @@ func runCapture(ctx context.Context, name string, args []string, o RunOptions) (
 			if cmd.ProcessState == nil {
 				return RunResult{}, err
 			}
-			return RunResult{Code: exitCode(cmd.ProcessState), Stdout: stdout.text(), Stderr: stderr.text()}, nil
+			code := cmd.ProcessState.ExitCode()
+			if sig, ok := signalOf(cmd.ProcessState); ok {
+				code = -sig
+			}
+			return RunResult{Code: code, Stdout: stdout.text(), Stderr: stderr.text()}, nil
 		case <-ctx.Done():
 			stop()
 			return RunResult{}, context.Cause(ctx)
@@ -181,14 +186,6 @@ func runCapture(ctx context.Context, name string, args []string, o RunOptions) (
 	}
 }
 
-// exitCode is a process's exit code, or minus the number of the signal that ended it.
-func exitCode(ps *os.ProcessState) int {
-	if sig, ok := signalOf(ps); ok {
-		return -sig
-	}
-	return ps.ExitCode()
-}
-
 // environ is the environment without the variables drop rejects, plus set.
 func environ(drop func(name string) bool, set ...string) []string {
 	var out []string
@@ -197,20 +194,11 @@ func environ(drop func(name string) bool, set ...string) []string {
 		if drop != nil && drop(name) {
 			continue
 		}
-		if !hasName(set, name) {
+		if !slices.ContainsFunc(set, func(s string) bool { return strings.HasPrefix(s, name+"=") }) {
 			out = append(out, kv)
 		}
 	}
 	return append(out, set...)
-}
-
-func hasName(kvs []string, name string) bool {
-	for _, kv := range kvs {
-		if strings.HasPrefix(kv, name+"=") {
-			return true
-		}
-	}
-	return false
 }
 
 // mapPool maps items with at most limit at once, results in input order.

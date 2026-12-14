@@ -86,7 +86,7 @@ func mtime(path string) *time.Time {
 func runSetupCommand(ctx context.Context, command, dir string, timeoutSec float64, env []string) (SetupResult, error) {
 	marker := filepath.Join(dir, "node_modules", ".modules.yaml")
 	before, start := mtime(marker), time.Now()
-	r, err := runCapture(ctx, "sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: seconds(timeoutSec)})
+	r, err := runCapture(ctx, "sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: time.Duration(timeoutSec * float64(time.Second))})
 	if err != nil {
 		return SetupResult{}, err
 	}
@@ -102,8 +102,6 @@ func setupResult(command string, r RunResult, wroteMarker bool) SetupResult {
 	out := []rune(r.Stdout + r.Stderr)
 	return SetupResult{Code: r.Code, Output: string(out[max(0, len(out)-4000):]), TimedOut: r.TimedOut}
 }
-
-func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
 
 func pnpmHangWarning(where, command string, timeoutSec float64) string {
 	return fmt.Sprintf("%s: warning: pnpm did not exit within %gs but node_modules/.modules.yaml was written after it started; counting the install as done (process group killed): %s", where, timeoutSec, command)

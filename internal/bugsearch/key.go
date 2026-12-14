@@ -48,12 +48,10 @@ var (
 	hexWord    = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
 
-func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' }
-
 // hexWords are the maximal word runs of the text made only of 7 to 40 lowercase hex digits.
 func hexWords(text string) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !isWordRune(r) }) {
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '_' }) {
 		if hexWord.MatchString(w) {
 			out = append(out, w)
 		}

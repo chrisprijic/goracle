@@ -59,7 +59,8 @@ func couldNotRun(r RunRecord) string {
 		}
 		why := "failed with no law violation"
 		if t.Evidence != nil {
-			why = t.Evidence.Kind + ": " + firstLine(t.Evidence.Detail)
+			line, _, _ := strings.Cut(strings.TrimSpace(t.Evidence.Detail), "\n")
+			why = t.Evidence.Kind + ": " + line
 		}
 		return fmt.Sprintf("%s %s: %s", t.Package, t.Name, why)
 	}
@@ -74,11 +75,6 @@ func explained(r RunRecord, t TestRecord) bool {
 		}
 	}
 	return false
-}
-
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	return line
 }
 
 // exploration is what a run found: its distinct law violations, or why it couldn't run.

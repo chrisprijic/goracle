@@ -44,13 +44,13 @@ func (e ExitStatus) repr() string {
 
 func (e ExitStatus) is(code int) bool { return !e.TimedOut && e.Code == code }
 
-// reproKinds lists repro extensions in lookup order.
-var reproKinds = []string{".go", ".mjs"}
+// reproKinds lists repro extensions, without the dot, in lookup order.
+var reproKinds = []string{"go", "mjs"}
 
 // reproFile is the bug's repro, or "" when there is none.
 func reproFile(dir string, id BugID) string {
 	for _, ext := range reproKinds {
-		if p := filepath.Join(dir, string(id)+ext); exists(p) {
+		if p := filepath.Join(dir, string(id)+"."+ext); exists(p) {
 			return p
 		}
 	}
@@ -58,15 +58,7 @@ func reproFile(dir string, id BugID) string {
 }
 
 func missingRepro(dir string, id BugID) string {
-	return filepath.Join(dir, string(id)) + ".{" + strings.Join(trimDots(reproKinds), ",") + "}"
-}
-
-func trimDots(exts []string) []string {
-	out := make([]string, len(exts))
-	for i, e := range exts {
-		out[i] = strings.TrimPrefix(e, ".")
-	}
-	return out
+	return filepath.Join(dir, string(id)) + ".{" + strings.Join(reproKinds, ",") + "}"
 }
 
 // classifyExit: an exit 1 with nothing on stdout and an Error on stderr is a crash (2).
