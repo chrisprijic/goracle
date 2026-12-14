@@ -257,7 +257,6 @@ func scratch(files map[string]string) (*ownership.Graph, error) {
 	}
 	g, err := ownership.Analyze(dir)
 	if err != nil {
-		// The scratch directory differs per run, the rest of the error does not.
 		return nil, errors.New(strings.ReplaceAll(err.Error(), dir, "$DIR"))
 	}
 	return g, nil

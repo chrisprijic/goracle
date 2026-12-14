@@ -186,7 +186,6 @@ func synthetic(s synthSpec) goracle.Property[[]int, any] {
 			noise++
 			goracle.Probe(r.Context(), "self#saw-0", noise%2 == 0)
 		case "late":
-			// A probe on the previous history's context comes after its end.
 			if lastCtx != nil {
 				goracle.Probe(lastCtx, "self#saw-0", true)
 			}
@@ -228,7 +227,6 @@ func synthetic(s synthSpec) goracle.Property[[]int, any] {
 		return want
 	}
 	if s.Strict {
-		// A strict model refuses a trace cut before the history's last item.
 		p.ModelWithTrace = func(h []int, tr goracle.Trace[any]) goracle.Trace[any] {
 			if len(slices.DeleteFunc(tr, func(o goracle.Observation[any]) bool { return o.Checkpoint == "noise" })) < len(h) {
 				panic("strict model: trace cut short")
@@ -269,7 +267,6 @@ func synthetic(s synthSpec) goracle.Property[[]int, any] {
 		p.Shrink = func([]int) [][]int { return nil }
 	}
 	if s.SlowShrink {
-		// Every candidate fails another law, slowly: a shrink that never ends.
 		p.Shrink = func([]int) [][]int { return slices.Repeat([][]int{{3, 4}}, 600) }
 	}
 	if s.Accepts {
@@ -464,7 +461,6 @@ func runChild(s childSuite) (childRun, error) {
 			current.Output = append(current.Output, line)
 		}
 	}
-	// An incomplete child is no observation: every test ends, and a failed exit names a failed test.
 	failed := false
 	for _, t := range run.Tests {
 		if t.Status == "" {

@@ -27,18 +27,12 @@ func expectClassify(h clsHistory) goracle.Trace[clsView] {
 	var rows []row
 	for i, u := range h.Units {
 		r := row{u: u, name: clsNames[i]}
-		// A failing first run is excluded by its kind. A second run that
-		// differs in presence, status, digest, route or owners is
-		// nondeterministic (docs/gaps.md: "A failing or unstable test cannot
-		// decide a mutation").
 		switch {
 		case u.Kind != "":
 			r.excluded = "failing " + u.Kind
 		case u.Second != "" && u.Second != "work":
 			r.excluded = "nondeterministic"
 		case u.Second == "" && !u.Clocked && u.Route != evidence.Calibration:
-			// "Work judgments require a repeatable route": equal counts on
-			// two unclocked, non-calibration runs.
 			base.Comparable = append(base.Comparable, r.name)
 		}
 		if r.excluded != "" {
@@ -70,8 +64,6 @@ func expectClassify(h clsHistory) goracle.Trace[clsView] {
 		want.Outcome = "does-not-apply"
 		return finish(want)
 	}
-	// Owners in name order. An operator mutant is judged only by owners that
-	// reached it. A broken owner always counts, so it blocks.
 	var eligible []row
 	unstable := false
 	for _, r := range rows {
@@ -124,16 +116,9 @@ func expectClassify(h clsHistory) goracle.Trace[clsView] {
 		}
 		kind, law, detail := u.MKind, u.MLaw, clsDetail(r.name)
 		comparable := slices.Contains(base.Comparable, r.name)
-		// A rise in site evaluations on a comparable test suggests the
-		// largest ratio, in hundredths, that would still reject it. A declared
-		// ratio that the new count passes is a "work bound" verdict.
 		if !authored && kind == "" && !u.MClocked && comparable && u.MWork > u.Work {
 			if rise == nil {
-				bound := uint64(100)
-				if u.Work > 0 {
-					bound = (100*u.MWork - 1) / u.Work
-				}
-				rise = &work{Test: r.name, Before: u.Work, After: u.MWork, Bound: hundredths(bound)}
+				rise = &work{Test: r.name, Before: u.Work, After: u.MWork, Bound: rejectingRatio(u.Work, u.MWork)}
 			}
 			if u.Ratio > 0 && 100*u.MWork > u.Work*u.Ratio {
 				kind, law, detail = "violation", "work bound", itoa(u.Work)+" operations became "+itoa(u.MWork)
@@ -142,8 +127,6 @@ func expectClassify(h clsHistory) goracle.Trace[clsView] {
 		if kind != "" {
 			v := verdict{r.name, law, cutReplay(detail)}
 			var outcome string
-			// Only a behavioral law on the route the baseline registered,
-			// replayable, and not the probe or clocked-work self-checks, kills.
 			switch {
 			case u.MRoute != u.Route:
 				outcome = "unregistered-kill"
@@ -210,10 +193,6 @@ func expectClassify(h clsHistory) goracle.Trace[clsView] {
 		want.Outcome, want.Detail = "crashed", "log"
 		return finish(want)
 	}
-	// A survivor gets the first class whose evidence it has, in the order of
-	// the directives: a changed observation, an authored edit, more work, the
-	// instrumenter's dead-code and type evidence, infection, a forced branch,
-	// a comparison, and otherwise no distinguishing history.
 	want.Outcome = "survived"
 	switch {
 	case len(want.Changed) > 0:
@@ -238,6 +217,13 @@ func expectClassify(h clsHistory) goracle.Trace[clsView] {
 		want.Class = "not-distinguished"
 	}
 	return finish(want)
+}
+
+func rejectingRatio(before, after uint64) string {
+	if before == 0 {
+		return "1.00"
+	}
+	return hundredths((100*after - 1) / before)
 }
 
 func hundredths(n uint64) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }

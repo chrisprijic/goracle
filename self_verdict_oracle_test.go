@@ -305,15 +305,12 @@ func expectAgreement(s synthSpec, tr goracle.Trace[agreeObs]) goracle.Trace[agre
 					if v.Law == "reach agreement" && s.Probe != "false" {
 						w.Diagnosis = "never reached"
 					}
-					// Agreement is judged only for a history without an earlier
-					// failure, so only a passing history earns the probe's entry.
 					if v.Kind == "" && reached(s, c.Items)["saw-0"] {
 						w.Reach = 1
 					}
 				}
 			}
 		} else {
-			// "forced false" controls a candidate that enters the state.
 			entered := strings.HasSuffix(w.Unit, "forced false")
 			w.Kind = "calibration"
 			for i := 0; i < len(w.Ran); i++ {

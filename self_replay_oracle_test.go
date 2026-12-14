@@ -151,7 +151,6 @@ func expectReplay(h replayHistory, tr goracle.Trace[replayObs]) goracle.Trace[re
 		} else {
 			w = failure
 			w.Command, w.Ran = "", []string{failure.Unit + " via fixed history"}
-			// A history counts when it was judged: it passed or violated a law.
 			if w.Kind == "violation" {
 				w.Histories = 1
 			}
@@ -291,10 +290,9 @@ func expectConfig(h configHistory) goracle.Trace[configObs] {
 	case len(errs) > 0:
 		units = nil
 	case s.NoOwns:
-		// A declaration error fails the load whatever the selection.
 		errs, units = []string{"owns"}, nil
 	case hasProp && prop != s.ID:
-		units = nil // another property is replayed; this one stands aside
+		units = nil
 	case hasProp && s.Generated && !hasUnit:
 		errs, units = []string{"unit-missing"}, nil
 	case hasProp && !s.Generated && hasUnit:

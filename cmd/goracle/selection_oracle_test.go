@@ -72,6 +72,10 @@ type selView struct {
 	Error    string   `json:",omitempty"`
 }
 
+func lineIndex(file, line int) int {
+	return file*6 + line - 1
+}
+
 func (h selHistory) mutation(i int) mutation {
 	m := h.Muts[i]
 	f := selFiles[m.File]
@@ -121,7 +125,7 @@ func wanted(h selHistory) ([]mutation, string) {
 		}
 		hit := !h.Diff || (h.Untracked && sm.File == 1)
 		for l := sm.Line; l <= sm.Line+sm.Span; l++ {
-			hit = hit || slices.Contains(h.Changed, sm.File*6+l-1)
+			hit = hit || slices.Contains(h.Changed, lineIndex(sm.File, l))
 		}
 		if hit {
 			out = append(out, m)
@@ -318,12 +322,12 @@ func reachedSelection(h selHistory, _, want goracle.Trace[selView]) []string {
 		sm := h.Muts[i]
 		miss := !h.Untracked || sm.File == 0
 		for l := sm.Line; l <= sm.Line+sm.Span; l++ {
-			miss = miss && !slices.Contains(h.Changed, sm.File*6+l-1)
+			miss = miss && !slices.Contains(h.Changed, lineIndex(sm.File, l))
 		}
 		add(h.Diff && !h.Unknown && miss, "wanted outside the diff")
 	}
 	for _, sm := range h.Muts {
-		add(sm.Span > 0 && h.Diff && (!h.Untracked || sm.File == 0) && !slices.Contains(h.Changed, sm.File*6+sm.Line-1) && slices.Contains(h.Changed, sm.File*6+sm.Line), "hit on a later line")
+		add(sm.Span > 0 && h.Diff && (!h.Untracked || sm.File == 0) && !slices.Contains(h.Changed, lineIndex(sm.File, sm.Line)) && slices.Contains(h.Changed, lineIndex(sm.File, sm.Line+1)), "hit on a later line")
 	}
 	return out
 }
@@ -358,7 +362,7 @@ var selection = goracle.Property[selHistory, selView]{
 	Constructed: []goracle.Construction[selHistory]{
 		{Name: "diff edges", Enters: []string{"changed line hit", "wanted outside the diff", "hit on a later line", "prior gaps"}, Build: func(h selHistory) selHistory {
 			h = selectionContract
-			h.Changed = []int{7} // b.go line 2 only: the second line of b.go:1
+			h.Changed = []int{lineIndex(1, 2)}
 			return h
 		}},
 		{Name: "refusals", Enters: []string{"unknown ID"}, Build: func(h selHistory) selHistory {

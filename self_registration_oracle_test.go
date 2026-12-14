@@ -320,7 +320,6 @@ func expectRoute(h routeHistory) goracle.Trace[routeObs] {
 		case strings.HasPrefix(u, "fixed seed "):
 			o.Route = "fixed seed"
 		case strings.HasPrefix(u, "random seed: ") && h.Seeded && !h.Drawn:
-			// A seed the caller chose makes the random stream reproducible.
 			o.Route = "fixed seed"
 		case strings.HasPrefix(u, "random seed: "):
 			o.Route = "random seed"

@@ -70,8 +70,6 @@ func driveSeedLog(h unitsHistory, r *goracle.Recorder[[]seedObs]) error {
 		}
 		var obs []seedObs
 		var seedless string
-		// A seedless process draws its own seed, so the driver renames each
-		// distinct seed by first appearance to keep the trace repeatable.
 		renamed := map[string]string{}
 		rename := func(seed string) string {
 			if lane.Name != "seedless" {
@@ -93,7 +91,6 @@ func driveSeedLog(h unitsHistory, r *goracle.Recorder[[]seedObs]) error {
 			for _, line := range t.Output {
 				if _, seed, ok := strings.Cut(line, "ORACLE_SEED="); ok {
 					o.Logged = append(o.Logged, rename(seed))
-					// The seed a random unit logs is the one its record names.
 					if t.Record != nil && seed != strconv.FormatUint(t.Record.Seed, 10) {
 						o.Logged = append(o.Logged, "record seed "+rename(strconv.FormatUint(t.Record.Seed, 10)))
 					}
