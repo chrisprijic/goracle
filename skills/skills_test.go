@@ -254,6 +254,7 @@ func TestGoBlocks(t *testing.T) {
 		src.WriteString(snippets.String())
 		write(fmt.Sprintf("snippets/doc%d/snippets.go", i), src.String())
 	}
+	goCmd(t, dir, "mod", "tidy")
 	if !t.Run("vet", func(t *testing.T) { goCmd(t, dir, "vet", "./...") }) {
 		return
 	}
