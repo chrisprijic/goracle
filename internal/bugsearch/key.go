@@ -172,11 +172,25 @@ type KeyClasses struct {
 	Classes  []KeyClass
 	Unusable []Unusable
 	Lines    map[BugID]string
+	// Flags are each flagged bug's key-line flags with the manifest's weak
+	// and contaminated lists merged in, sorted (key.ts:185-190).
+	Flags map[BugID][]KeyFlag
 }
 
 func keyClasses(ctx context.Context, repo *Repo, order []SHA, trees TreeSource, bugs []Bug, lines map[BugID]string) (KeyClasses, error) {
-	kc := KeyClasses{Lines: lines}
+	kc := KeyClasses{Lines: lines, Flags: map[BugID][]KeyFlag{}}
 	for _, b := range bugs {
+		flags := slices.Clone(b.Flags)
+		if slices.Contains(repo.Weak, b.ID) {
+			flags = append(flags, Weak)
+		}
+		if slices.Contains(repo.Contaminated, b.ID) {
+			flags = append(flags, Contaminated)
+		}
+		slices.Sort(flags)
+		if flags = slices.Compact(flags); len(flags) > 0 {
+			kc.Flags[b.ID] = flags
+		}
 		shas := fixShas(b, order)
 		if len(shas) == 0 {
 			kc.Unusable = append(kc.Unusable, Unusable{b.ID, "no fix sha found in the key line"})

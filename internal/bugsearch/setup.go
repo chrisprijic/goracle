@@ -90,11 +90,17 @@ func runSetupCommand(ctx context.Context, command, dir string, timeoutSec float6
 	if err != nil {
 		return SetupResult{}, err
 	}
-	if r.TimedOut && isPnpmInstall(command) && markerWritten(before, mtime(marker), start) {
-		return SetupResult{PnpmHang: true}, nil
+	return setupResult(command, r, markerWritten(before, mtime(marker), start)), nil
+}
+
+// setupResult is how a setup command ended. A lone pnpm install that ran
+// past its limit after it wrote its marker counts as done.
+func setupResult(command string, r RunResult, wroteMarker bool) SetupResult {
+	if r.TimedOut && wroteMarker && isPnpmInstall(command) {
+		return SetupResult{PnpmHang: true}
 	}
 	out := []rune(r.Stdout + r.Stderr)
-	return SetupResult{Code: r.Code, Output: string(out[max(0, len(out)-4000):]), TimedOut: r.TimedOut}, nil
+	return SetupResult{Code: r.Code, Output: string(out[max(0, len(out)-4000):]), TimedOut: r.TimedOut}
 }
 
 func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }

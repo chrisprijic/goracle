@@ -103,7 +103,7 @@ The keys stay outside the repository, at `<keys>/<name>/`:
 | `key/repro/<ID>.go` or `<ID>.mjs` | The repro for one bug. `.go` is tried first. |
 | `live/<ID>.patch` | One live fix, applied in `live.fixes` order on top of `live.base`. |
 
-A key line names its fixes as hex words of 7 to 40 characters. A word counts when it is the prefix of a commit in the clone. A column `weak` or `contaminated`, with an optional `(note)`, flags the bug. The key is read as UTF-8 with the BOM removed. Invalid bytes become U+FFFD, and `\r\n` and `\r` become `\n`.
+A key line names its fixes as hex words of 7 to 40 characters. A word counts when it is the prefix of a commit in the clone. A column `weak` or `contaminated`, with an optional `(note)`, flags the bug. The runner merges these flags with the manifest's `weak` and `contaminated` lists, but no command scores flagged bugs apart, as upstream's do not. The key is read as UTF-8 with the BOM removed. Each invalid UTF-8 sequence becomes one U+FFFD, as `TextDecoder` decodes it, and `\r\n` and `\r` become `\n`.
 
 A bug is unusable when no word names a commit, or when every fix is a root commit. `verify` fails it, and `prefix` reports it and does not score it.
 
@@ -115,7 +115,7 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 | `repos/<name>/snap/` | The sealed snapshot. |
 | `repos/<name>/snap.done.json` | The seal marker: url, cutoff, setup, content hash, file digests, seal id. |
 | `locks/<name>.snapshot.lock` | Held while a `snapshot` run works on the repo. |
-| `trees/<name>-<hash>/<sha>` | A built tree for one fix or parent, published as a symlink. |
+| `trees/<name>-<hash>/<sha>` | A built tree for one fix or parent, published as a symlink. The hash covers the snapshot path, the `treeSetup` as `JSON.stringify` writes it, and the seal, as upstream computes it. |
 | `prefix/<name>/runs/<key>.json` | Cached oracle runs. |
 | `prefix/judge/<name>/` | Judge requests, answers and run folders. |
 | `prefix/staged/`, `prefix/scratch/` | Temporary oracle copies and scratch modules. |
@@ -184,7 +184,7 @@ For each fix of each bug, the oracle explores `fix^`. Each failure it finds repl
 
 `--placebo` repeats this on (`fix^^`, `fix^`). A bug that flips there flips without its fix. A pair is skipped when `fix^` is another fix the key names, or when `fix^` is a root commit.
 
-A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the tree name, the environment, the package and the test. The framework id hashes `go env GOVERSION`, the framework `go.mod`, and the source of every framework package the oracle loads. Editing the oracle, the framework or the toolchain therefore reruns the jobs.
+A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the tree name, the environment, the package and the test. The framework id hashes `go env GOVERSION`, the framework `go.mod`, and every source and embedded file of every package in the framework module, as upstream hashes all of its built files. Editing the oracle, the framework or the toolchain therefore reruns the jobs.
 
 ## Judge
 

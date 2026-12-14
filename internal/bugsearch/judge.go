@@ -1,7 +1,6 @@
 package bugsearch
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -142,15 +141,6 @@ func relativeID(id string) string {
 		return strings.ReplaceAll(m[1], `\`, "/")
 	}
 	return id
-}
-
-// jsonText encodes without HTML escapes, as JSON.stringify does.
-func jsonText(v any) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
-	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // entryKey is the verdict cache key: the entry's inputs without the run folder.

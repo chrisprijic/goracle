@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -55,8 +54,7 @@ func finishedSeal(repo *Repo) (string, error) {
 // treeRepoDir is the folder of a repo's trees for one build of its snapshot.
 func treeRepoDir(root string, repo *Repo, seal string) string {
 	snap, _ := filepath.Abs(repo.Snap)
-	setup, _ := json.Marshal(repo.TreeSetup)
-	h := sha256.Sum256([]byte(snap + "\x00" + string(setup) + "\x00" + seal))
+	h := sha256.Sum256([]byte(snap + "\x00" + jsonText(repo.TreeSetup) + "\x00" + seal))
 	return filepath.Join(root, repo.Name+"-"+hex.EncodeToString(h[:])[:8])
 }
 

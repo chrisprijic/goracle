@@ -124,19 +124,15 @@ func cacheKey(job OracleJob, files [][2]string, testLimitSec float64, seal, fram
 	return hex.EncodeToString(h[:])
 }
 
-// frameworkID identifies what the runs load: the go version, and every
-// source file of the framework packages an oracle file imports.
+// frameworkID identifies what the runs load: the go version, the
+// framework's go.mod, and every source and embedded file of the framework's
+// packages, as upstream hashes all its built files (run.ts:298-314).
 func frameworkID(ctx context.Context, dir string) (string, error) {
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
 		return "", err
 	}
-	m := moduleDirective.FindSubmatch(mod)
-	if m == nil {
-		return "", fmt.Errorf("%s/go.mod names no module", dir)
-	}
-	path := string(m[1])
-	list, err := output(ctx, "reading the framework at "+dir, "go", []string{"list", "-deps", "-f", `{{if and .Module (eq .Module.Path "` + path + `")}}{{.Dir}}{{range .GoFiles}}|{{.}}{{end}}{{end}}`, path},
+	list, err := output(ctx, "reading the framework at "+dir, "go", []string{"list", "-f", `{{.Dir}}{{range .GoFiles}}|{{.}}{{end}}{{range .EmbedFiles}}|{{.}}{{end}}`, "./..."},
 		RunOptions{Dir: dir, Env: environ(nil, "GOWORK=off")})
 	if err != nil {
 		return "", err
