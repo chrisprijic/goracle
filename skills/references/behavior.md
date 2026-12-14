@@ -42,20 +42,6 @@ answer that question first. Record what you did and what remains untested.
    establish the intended behavior and that the developer wants the fix.
    Use existing authorization when it covers both.
 
-## Example decision
-
-> The schema requires an array of query IDs, empty for version ties. The
-> unchanged response contains `[]`. With one injected change it contains
-> `null`. Existing tests check only the length, so both pass. The client
-> validator rejects `null`. I recommend enforcing `[]` at the JSON boundary.
-> Should the oracle require an empty array for every version tie?
-
-If the schema permits both forms, ask whether callers rely on a stricter
-guarantee. If the schema already governs an adopted law, add the missing
-wire-level assertion directly. If unchanged production emits `null` against
-that law, replay it and check the serializer, driver and model before
-reporting an implementation defect.
-
 ## Report separately
 
 - **Unchanged code.** Give the contract mismatches and history divergences,
