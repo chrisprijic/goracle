@@ -41,6 +41,11 @@ func TestCacheInputs(t *testing.T) {
 			return g.Trace[digestRelation]{{Checkpoint: "digest", Value: digestRelation{Changed: name != "other/c.go", Restored: true}}}
 		},
 		Driver: func(name string, r *g.Recorder[digestRelation]) error {
+			switch name {
+			case "dep/b.go", "other/c.go", "pkg/notes.txt", "pkg/testdata/in", "../outside/data.txt":
+			default:
+				return fmt.Errorf("unknown fixture input %q", name)
+			}
 			f := newFixture(t)
 			path := filepath.Join(f.root, name)
 			before := f.fingerprint(t)
