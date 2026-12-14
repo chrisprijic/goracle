@@ -52,7 +52,7 @@ func load(side, source string, bootstrap bool) (snapshot, error) {
 		"schedule.go": {"queue-model", "cut-order", "step-result"},
 	}[source]
 	if source == "schedule.go" && !bootstrap {
-		properties = append(properties, "first-word")
+		properties = append(properties, "first-word", "identity", "route-history", "process-config", "turn-deadline", "saved-example")
 	}
 	s, err = validate(r, source, properties)
 	if err != nil {

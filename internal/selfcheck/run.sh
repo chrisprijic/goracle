@@ -14,25 +14,27 @@ git archive "$base" | tar -x -C "$out/previous"
 campaigns() (
   cd "$1"
   side=$out/$2
-  mkdir -p "$side/scheduler" "$side/faults"
+  mkdir "$side"
   go build -o "$side/goracle" ./cmd/goracle
-  for file in *.go; do
-    [[ $file == *_test.go ]] || cp "$file" "$side/scheduler/"
-  done
-  cp -R go.mod internal site schedule_test.go "$side/scheduler/"
+  pkg=.
+  faults=internal/selfcheck/testdata/faults
   if [[ $2 == base && $base == a4356539d5eacb2802cabfc7c5ec5d70a855648f ]]; then
     echo "First comparison. Apply the new FIFO, Step and cut tests to the pre-fix base."
-    cp "$root"/{schedule,cut}_oracle_test.go "$side/scheduler/"
-    cp "$root/internal/selfcheck/testdata/faults/schedule.json" "$side/faults/"
-  else
-    cp schedule_oracle_test.go schedule_word_oracle_test.go cut_oracle_test.go "$side/scheduler/"
-    cp internal/selfcheck/testdata/faults/*.json "$side/faults/"
+    pkg=$side/scheduler
+    faults=$side/faults
+    mkdir "$pkg" "$faults"
+    for file in *.go; do
+      [[ $file == *_test.go ]] || cp "$file" "$pkg/"
+    done
+    cp -R go.mod internal site schedule_test.go "$pkg/"
+    cp "$root"/{schedule,cut}_oracle_test.go "$pkg/"
+    cp "$root/internal/selfcheck/testdata/faults/schedule.json" "$faults/"
   fi
 
   gaps() {
     "$side/goracle" gaps --seed 42 --no-store --contexts 3 --out "$side/$1" --package "$2" --source "$3" "${@:4}"
   }
-  gaps schedule.go "$side/scheduler" schedule.go --mutants "$side/faults"
+  gaps schedule.go "$pkg" schedule.go --mutants "$faults"
   gaps quota.go examples/quota quota.go
   gaps find.go examples/search find.go
   gaps queryids.go examples/queryids queryids.go

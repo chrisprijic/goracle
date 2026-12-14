@@ -14,7 +14,7 @@ The [runner](../internal/selfcheck/run.sh) builds a separate CLI in each tree. E
 - Each tree also runs the threshold fixture against explicit expected results. At zero, changing `>` to `>=` must fail the strict law. A deliberately weak check must report `not-judged`. A failing sibling must make the baseline provisional with one finding, while the passing case still kills the edit. Two sites in a separate function stay unowned. These controls exercise the judge itself.
 - The [overlay checks](../internal/selfcheck/regressions.go) require the named tests to pass clean and fail for the intended reason with the edit. They drop SIGTERM handling from replay, remove startup serialization, retain false fixed-seed credit, leak a seed pointer, accept a negative turn count, miss a one-run campaign, or replace a cache entry in place. A build failure or a missing test earns no credit.
 
-The scheduler campaign copies production code, the original scheduler tests, and the scheduler and cut properties into a fresh module directory. This keeps the synthetic `example.go` owner and deliberately failing nested integration fixtures out of its evidence. All ordinary tests still run in `make check`. This is a bounded campaign. It does not mutate every file in the module.
+The scheduler campaign runs the root package. `TestProbeControls` owns the actual `Probe` function. `TestReplayWithInterfaceHistory` checks that even a deliberately failing child leaves the parent's evidence directory untouched. The ordinary tests still run in `make check`. Mutation selection is limited to the four sources above.
 
 ## Replaying a termination
 
