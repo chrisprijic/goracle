@@ -1,8 +1,8 @@
 {
   "id": "space-only",
   "source": "schedule.go",
-  "find": "for word := range strings.FieldsSeq(label) {\n\t\t\tqueue = word\n\t\t\tbreak\n\t\t}",
-  "replace": "queue, _, _ = strings.Cut(label, \" \")",
+  "find": "strings.IndexFunc(label, unicode.IsSpace)",
+  "replace": "strings.IndexFunc(label, func(r rune) bool { return r == ' ' && unicode.IsSpace(r) })",
   "intent": "Restore the literal space split that separates tab and newline labels",
   "author": "scheduler regression"
 }

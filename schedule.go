@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // ForwardCut finds the first allowed state at or after from, or returns -1.
@@ -38,9 +39,9 @@ func ScheduleFrom(choices []uint) *Scheduler {
 
 func (s *Scheduler) Schedule(queue, label string, run func()) {
 	if queue == "" {
-		for word := range strings.FieldsSeq(label) {
-			queue = word
-			break
+		queue = label
+		if end := strings.IndexFunc(label, unicode.IsSpace); end >= 0 {
+			queue = label[:end]
 		}
 	}
 	s.pending = append(s.pending, task{queue, label, run})
