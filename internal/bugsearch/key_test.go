@@ -75,3 +75,16 @@ func TestPythonTextHelpers(t *testing.T) {
 		t.Fatal("repr")
 	}
 }
+
+// A bug's flags are its key line's with the manifest's lists merged in,
+// sorted, as upstream gives them (key.ts:185-190). A bug with no fix keeps
+// its flags.
+func TestKeyClassesMergeFlags(t *testing.T) {
+	repo := &Repo{Manifest: Manifest{Weak: []BugID{"B1", "B2"}, Contaminated: []BugID{"B2"}}}
+	bugs := []Bug{{ID: "B1", Flags: []KeyFlag{Weak}}, {ID: "B2"}, {ID: "B3", Flags: []KeyFlag{Weak, Contaminated}}, {ID: "B4"}}
+	kc, err := keyClasses(t.Context(), repo, nil, nil, bugs, nil)
+	want := map[BugID][]KeyFlag{"B1": {Weak}, "B2": {Contaminated, Weak}, "B3": {Contaminated, Weak}}
+	if err != nil || !reflect.DeepEqual(kc.Flags, want) {
+		t.Fatalf("flags %v %v", kc.Flags, err)
+	}
+}

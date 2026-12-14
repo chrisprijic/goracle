@@ -1,0 +1,5 @@
+# rou3 notes
+
+- **Older key.** This key was built before the current builder process. The header of `key/ANSWER-KEY.md` describes the original repros (run with `repro/run.sh` and a tsx loader from a scratch directory). It is kept as it was. `run.sh` is not included.
+- **Ported repros.** The original repros already took the tree root and exited 1 on failure and 0 on success. The port imports `<root>/src/index.ts` and `<root>/src/compiler.ts` through `pathToFileURL`, makes a load error exit 2, and prints `BUG: ...` and `OK: ...` instead of FAIL and PASS. The checks are not changed.
+- **Setup.** The original snapshot was installed with npm, not pnpm: `npm install` (which wrote a `package-lock.json` into the snapshot) and then `npm install -D tsx`. The npm resolution is not locked, so the setup sets `--before=2026-11-10T00:00:00Z` (the original install read a metadata cache that was a few days old) and `--omit=peer` (the original has no peer dependencies, such as `eslint`, on disk). With these flags the rebuilt `node_modules` has the same 559 packages, at the same paths and versions, as the original snapshot.

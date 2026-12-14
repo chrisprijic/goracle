@@ -1,0 +1,1 @@
+Repros import `<root>/source/index.ts` through tsx and use a loopback node:http server or a custom `fetch`. Dependencies: only tsx is installed (the package's other devDependencies are removed by the setup).

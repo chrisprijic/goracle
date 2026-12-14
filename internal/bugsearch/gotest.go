@@ -1,8 +1,10 @@
 package bugsearch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"go/version"
 	"os"
 	"path"
 	"path/filepath"
@@ -119,8 +121,9 @@ func oraclePackages(files []string) []string {
 	return pkgs
 }
 
-// Run runs every job, at most one per CPU at once, and returns their records by id.
-func (o OracleRun) Run(jobs []OracleJob) (map[string]RunRecord, error) {
+// Run runs every job, at most one per CPU at once, and returns their records
+// by id. It stops when ctx ends, with ctx's cause.
+func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRecord, error) {
 	if err := os.MkdirAll(o.ScratchDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -133,12 +136,16 @@ func (o OracleRun) Run(jobs []OracleJob) (map[string]RunRecord, error) {
 	if batch, err = filepath.EvalSymlinks(batch); err != nil {
 		return nil, err
 	}
+	toolchain, err := toolchainGo(ctx, batch)
+	if err != nil {
+		return nil, err
+	}
 	at := make([]int, len(jobs))
 	for i := range at {
 		at[i] = i
 	}
-	records, err := mapPool(at, runtime.NumCPU(), func(i int) (RunRecord, error) {
-		return o.runJob(jobs[i], filepath.Join(batch, strconv.Itoa(i)))
+	records, err := mapPool(ctx, at, runtime.NumCPU(), func(ctx context.Context, i int) (RunRecord, error) {
+		return o.runJob(ctx, jobs[i], filepath.Join(batch, strconv.Itoa(i)), toolchain)
 	})
 	if err != nil {
 		return nil, err
@@ -150,7 +157,7 @@ func (o OracleRun) Run(jobs []OracleJob) (map[string]RunRecord, error) {
 	return out, nil
 }
 
-func (o OracleRun) runJob(job OracleJob, dir string) (RunRecord, error) {
+func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir, toolchain string) (RunRecord, error) {
 	mod := filepath.Join(dir, "mod")
 	dirs, links, copies := layoutPlan(o.StagedFiles, func(d string) []string {
 		entries, _ := os.ReadDir(filepath.Join(job.Tree, d))
@@ -179,7 +186,7 @@ func (o OracleRun) runJob(job OracleJob, dir string) (RunRecord, error) {
 			return RunRecord{}, err
 		}
 	}
-	work, err := o.workspace(dir, mod)
+	work, err := o.workspace(dir, mod, toolchain)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -193,7 +200,10 @@ func (o OracleRun) runJob(job OracleJob, dir string) (RunRecord, error) {
 		if err := os.MkdirAll(ev, 0o755); err != nil {
 			return rec, err
 		}
-		p := o.runPackage(job, mod, pkg, work, ev)
+		p, err := o.runPackage(ctx, job, mod, pkg, work, ev)
+		if err != nil {
+			return rec, err
+		}
 		rec.TimedOut = rec.TimedOut || p.TimedOut
 		rec.Reported = rec.Reported && p.Reported
 		rec.LoadErrors = append(rec.LoadErrors, p.LoadErrors...)
@@ -203,15 +213,30 @@ func (o OracleRun) runJob(job OracleJob, dir string) (RunRecord, error) {
 	return rec, nil
 }
 
-var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9][0-9.]*)\s*$`)
+var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9]\S*)\s*$`)
 var moduleDirective = regexp.MustCompile(`(?m)^module\s+(\S+)\s*$`)
 
-// workspace writes the job's go.work: the scratch module (given a go.mod
-// when the tree has none) and the framework, at the newer go version of the two.
-func (o OracleRun) workspace(dir, mod string) (string, error) {
+// toolchainGo is the go version `go mod init` writes: the go command's own,
+// as it runs in dir.
+func toolchainGo(ctx context.Context, dir string) (string, error) {
+	out, err := output(ctx, "go env GOVERSION", "go", []string{"env", "GOVERSION"}, RunOptions{Dir: dir, Env: environ(nil, "GOWORK=off")})
+	if err != nil {
+		return "", err
+	}
+	v, _, _ := strings.Cut(out, " ")
+	if !version.IsValid(v) {
+		return "", fmt.Errorf("the go command's version %q is no release a go.mod can name", out)
+	}
+	return strings.TrimPrefix(v, "go"), nil
+}
+
+// workspace writes the job's go.work: the scratch module (given a go.mod at
+// the toolchain's version when the tree has none) and the framework, at the
+// newer go version of the two.
+func (o OracleRun) workspace(dir, mod, toolchain string) (string, error) {
 	treeMod, err := os.ReadFile(filepath.Join(mod, "go.mod"))
 	if err != nil {
-		treeMod = []byte("module bugsearch.invalid/oracle\n\ngo 1.26.0\n")
+		treeMod = []byte("module bugsearch.invalid/oracle\n\ngo " + toolchain + "\n")
 		if err := os.WriteFile(filepath.Join(mod, "go.mod"), treeMod, 0o644); err != nil {
 			return "", err
 		}
@@ -220,41 +245,25 @@ func (o OracleRun) workspace(dir, mod string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	version := func(b []byte) string {
+	// A go.mod without a go line adds no constraint.
+	goOf := func(b []byte) string {
 		if m := goDirective.FindSubmatch(b); m != nil {
-			return string(m[1])
+			return "go" + string(m[1])
 		}
-		return "1.26.0"
+		return ""
 	}
 	// A tree that is the framework's own module needs no second copy of it.
 	uses := []string{mod}
 	if name, fw := moduleDirective.FindSubmatch(treeMod), moduleDirective.FindSubmatch(fwMod); name == nil || fw == nil || string(name[1]) != string(fw[1]) {
 		uses = append(uses, o.Framework)
 	}
-	goVersion := version(treeMod)
-	if versionLess(goVersion, version(fwMod)) {
-		goVersion = version(fwMod)
+	goVersion := goOf(treeMod)
+	if fw := goOf(fwMod); version.Compare(goVersion, fw) < 0 {
+		goVersion = fw
 	}
-	text := fmt.Sprintf("go %s\n\nuse (\n\t%s\n)\n", goVersion, strings.Join(uses, "\n\t"))
+	text := fmt.Sprintf("go %s\n\nuse (\n\t%s\n)\n", strings.TrimPrefix(goVersion, "go"), strings.Join(uses, "\n\t"))
 	work := filepath.Join(dir, "go.work")
 	return work, os.WriteFile(work, []byte(text), 0o644)
-}
-
-func versionLess(a, b string) bool {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(as), len(bs)) {
-		var x, y int
-		if i < len(as) {
-			x, _ = strconv.Atoi(as[i])
-		}
-		if i < len(bs) {
-			y, _ = strconv.Atoi(bs[i])
-		}
-		if x != y {
-			return x < y
-		}
-	}
-	return false
 }
 
 // testEvent is one line of `go test -json`.
@@ -304,7 +313,7 @@ func oracleEnv(set ...string) []string {
 	return environ(func(name string) bool { return strings.HasPrefix(name, "GORACLE_") }, set...)
 }
 
-func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRecord {
+func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work, evDir string) (RunRecord, error) {
 	args := []string{"test", "-json", "-count=1", "-timeout=0"}
 	if job.Test != "" {
 		args = append(args, "-run", job.Test)
@@ -317,7 +326,7 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 	clock := &testClock{active: map[string]time.Time{}}
 	var events []testEvent
 	var mu sync.Mutex
-	r := runCapture("go", append(args, pkg), RunOptions{
+	r, err := runCapture(ctx, "go", append(args, pkg), RunOptions{
 		Dir: mod, Env: env, Idle: o.TestLimit + StallMargin,
 		Progress: func(line string) bool {
 			var e testEvent
@@ -332,6 +341,9 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 		},
 		Watch: func(now time.Time) bool { return clock.over(now, o.TestLimit) },
 	})
+	if err != nil {
+		return RunRecord{}, err
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	ev, err := evidence.Read(evDir)
@@ -339,7 +351,7 @@ func (o OracleRun) runPackage(job OracleJob, mod, pkg, work, evDir string) RunRe
 	if err != nil {
 		rec.Unhandled = append(rec.Unhandled, fmt.Sprintf("%s: unreadable evidence: %v", pkg, err))
 	}
-	return rec
+	return rec, nil
 }
 
 var buildFailed = regexp.MustCompile(`\[(build|setup) failed\]`)

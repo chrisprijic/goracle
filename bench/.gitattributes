@@ -1,0 +1,2 @@
+# Live fix patches are applied byte for byte: their shas depend on it.
+*.patch -text

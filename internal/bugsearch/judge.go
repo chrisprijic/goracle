@@ -1,7 +1,7 @@
 package bugsearch
 
 import (
-	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -37,9 +37,10 @@ type JudgeRequest struct {
 	Entries         []JudgeEntry
 }
 
-// Judge answers a batch with entry id -> class or "none"; it may answer only some.
+// Judge answers a batch with entry id -> class or "none"; it may answer only
+// some. It stops when ctx ends.
 type Judge interface {
-	Decide(JudgeRequest) (map[string]any, error)
+	Decide(ctx context.Context, req JudgeRequest) (map[string]any, error)
 }
 
 func judgePrompt(inPath, outPath string) string {
@@ -56,11 +57,15 @@ type ClaudeJudge struct {
 	Timeout time.Duration
 }
 
-func (j ClaudeJudge) Decide(req JudgeRequest) (map[string]any, error) {
+// Decide asks claude about req's batch.
+func (j ClaudeJudge) Decide(ctx context.Context, req JudgeRequest) (map[string]any, error) {
 	_ = os.Remove(req.OutPath)
-	r := runCapture(j.Bin, []string{"-p", judgePrompt(req.InPath, req.OutPath), "--model", "haiku", "--output-format", "json",
+	r, err := runCapture(ctx, j.Bin, []string{"-p", judgePrompt(req.InPath, req.OutPath), "--model", "haiku", "--output-format", "json",
 		"--tools", "Read,Write", "--allowedTools", "Read", "Write", "--add-dir", filepath.Dir(req.InPath), "--max-budget-usd", "0.50"},
 		RunOptions{Timeout: j.Timeout})
+	if err != nil {
+		return nil, err
+	}
 	if r.TimedOut {
 		return nil, fmt.Errorf("the judge passed its %s limit", j.Timeout)
 	}
@@ -78,7 +83,8 @@ func (j ClaudeJudge) Decide(req JudgeRequest) (map[string]any, error) {
 // CacheOnlyJudge answers nothing: with the cache, a rescore never calls a model.
 type CacheOnlyJudge struct{}
 
-func (CacheOnlyJudge) Decide(JudgeRequest) (map[string]any, error) {
+// Decide answers nothing.
+func (CacheOnlyJudge) Decide(context.Context, JudgeRequest) (map[string]any, error) {
 	return nil, errors.New("cache-only judge: no verdict for this entry")
 }
 
@@ -135,15 +141,6 @@ func relativeID(id string) string {
 		return strings.ReplaceAll(m[1], `\`, "/")
 	}
 	return id
-}
-
-// jsonText encodes without HTML escapes, as JSON.stringify does.
-func jsonText(v any) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
-	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // entryKey is the verdict cache key: the entry's inputs without the run folder.
@@ -231,7 +228,7 @@ func writeJSON(path string, v any) error {
 
 // judgeItems asks the judge about items and returns the answered verdicts by
 // repro and how many no attempt answered.
-func judgeItems(repo, dir string, items []PendingItem, lines map[BugID]string, judge Judge, o JudgeOptions) (map[string]any, int, error) {
+func judgeItems(ctx context.Context, repo, dir string, items []PendingItem, lines map[BugID]string, judge Judge, o JudgeOptions) (map[string]any, int, error) {
 	if o.BatchSize < 1 {
 		return nil, 0, fmt.Errorf("judgeItems: batch size must be at least 1, got %d", o.BatchSize)
 	}
@@ -243,8 +240,8 @@ func judgeItems(repo, dir string, items []PendingItem, lines map[BugID]string, j
 	for i := 0; i < len(items); i += o.BatchSize {
 		chunks = append(chunks, items[i:min(i+o.BatchSize, len(items))])
 	}
-	parts, err := mapPool(chunks, o.Parallel, func(chunk []PendingItem) (map[string]any, error) {
-		return judgeBatch(repo, dir, chunk, lines, judge, o.Attempts, cache)
+	parts, err := mapPool(ctx, chunks, o.Parallel, func(ctx context.Context, chunk []PendingItem) (map[string]any, error) {
+		return judgeBatch(ctx, repo, dir, chunk, lines, judge, o.Attempts, cache)
 	})
 	if err != nil {
 		return nil, 0, err
@@ -264,7 +261,7 @@ func judgeItems(repo, dir string, items []PendingItem, lines map[BugID]string, j
 	return verdict, missing, nil
 }
 
-func judgeBatch(repo, dir string, chunk []PendingItem, lines map[BugID]string, judge Judge, attempts int, cache map[string]any) (map[string]any, error) {
+func judgeBatch(ctx context.Context, repo, dir string, chunk []PendingItem, lines map[BugID]string, judge Judge, attempts int, cache map[string]any) (map[string]any, error) {
 	payload := make([]JudgeEntry, len(chunk))
 	got := map[string]any{}
 	for i, it := range chunk {
@@ -304,8 +301,11 @@ func judgeBatch(repo, dir string, chunk []PendingItem, lines map[BugID]string, j
 		if err := writeJSON(inPath, todo); err != nil {
 			return nil, err
 		}
-		answer, err := judge.Decide(JudgeRequest{Repo: repo, Batch: k, Attempt: attempt, InPath: inPath, OutPath: answerPath, Entries: todo})
+		answer, err := judge.Decide(ctx, JudgeRequest{Repo: repo, Batch: k, Attempt: attempt, InPath: inPath, OutPath: answerPath, Entries: todo})
 		_ = os.Remove(answerPath)
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
 		if err != nil {
 			continue
 		}

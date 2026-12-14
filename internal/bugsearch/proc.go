@@ -1,22 +1,20 @@
 package bugsearch
 
 import (
-	"bufio"
 	"bytes"
-	"errors"
+	"context"
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
+	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
-// A child runs in its own process group, so a limit stops the child and
-// everything it started, by the group of the pid recorded here. Nothing is
-// ever stopped by name.
+// A child runs in its own process group, so a limit or an interrupt stops
+// the child and everything it started, by the group of the pid recorded
+// here. Nothing is ever stopped by name.
 
 // RunResult is a finished command: its code (minus the signal number when
 // signalled), its decoded output, and whether a limit stopped it.
@@ -40,64 +38,57 @@ type RunOptions struct {
 	Watch func(now time.Time) bool
 }
 
-var groups = struct {
-	sync.Mutex
-	live    map[int]bool
-	guarded bool
-}{live: map[int]bool{}}
+// capture keeps one output stream and reports its activity to touch, when
+// set: every write, or with progress, each line progress accepts.
+type capture struct {
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	partial  []byte
+	progress func(line string) bool
+	touch    func()
+}
 
-func killGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) }
-
-// guardExit stops every live group when the runner is interrupted.
-func guardExit() {
-	if groups.guarded {
-		return
-	}
-	groups.guarded = true
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		sig := <-ch
-		groups.Lock()
-		for pid := range groups.live {
-			killGroup(pid)
+func (c *capture) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	c.buf.Write(p)
+	c.mu.Unlock()
+	if c.progress == nil {
+		if c.touch != nil {
+			c.touch()
 		}
-		groups.Unlock()
-		if sig == syscall.SIGINT {
-			os.Exit(130)
-		}
-		os.Exit(143)
-	}()
-}
-
-type activityWriter struct {
-	mu    *sync.Mutex
-	buf   bytes.Buffer
-	touch func()
-}
-
-func (w *activityWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	w.buf.Write(p)
-	w.mu.Unlock()
-	if w.touch != nil {
-		w.touch()
+		return len(p), nil
 	}
-	return len(p), nil
+	c.partial = append(c.partial, p...)
+	for {
+		line, rest, ok := bytes.Cut(c.partial, []byte("\n"))
+		if !ok {
+			return len(p), nil
+		}
+		if c.progress(string(line)) {
+			c.touch()
+		}
+		c.partial = rest
+	}
 }
 
-func (w *activityWriter) text() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return universalNewlines(decodeLossy(w.buf.Bytes()))
+func (c *capture) text() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return universalNewlines(decodeLossy(c.buf.Bytes()))
 }
 
-// runCapture runs a command to its end or its limit and captures its output.
-func runCapture(name string, args []string, o RunOptions) RunResult {
+// runCapture runs a command until it exits and both of its output pipes
+// close, which a process it started may hold open after it exits. A limit
+// kills its process group and marks the result timed out. When ctx ends
+// first, the group is killed too and the error is ctx's cause. A command
+// that cannot start is a result with code 127.
+func runCapture(ctx context.Context, name string, args []string, o RunOptions) (RunResult, error) {
+	if ctx.Err() != nil {
+		return RunResult{}, context.Cause(ctx)
+	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = 2 * time.Second
+	ownGroup(cmd)
 	active := make(chan struct{}, 1)
 	touch := func() {
 		select {
@@ -105,97 +96,94 @@ func runCapture(name string, args []string, o RunOptions) RunResult {
 		default:
 		}
 	}
-	var mu sync.Mutex
-	stdout := &activityWriter{mu: &mu, touch: touch}
-	stderr := &activityWriter{mu: &mu, touch: touch}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	var lines sync.WaitGroup
+	stdout := &capture{touch: touch, progress: o.Progress}
+	stderr := &capture{touch: touch}
 	if o.Progress != nil {
-		stdout.touch, stderr.touch = nil, nil
-		pr, pw := io.Pipe()
-		cmd.Stdout = io.MultiWriter(stdout, pw)
-		lines.Add(1)
-		go func() {
-			defer lines.Done()
-			sc := bufio.NewScanner(pr)
-			sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
-			for sc.Scan() {
-				if o.Progress(sc.Text()) {
-					touch()
-				}
-			}
-			_, _ = io.Copy(io.Discard, pr)
-		}()
-		defer func() { _ = pw.Close(); lines.Wait() }()
+		stderr.touch = nil
 	}
-	groups.Lock()
-	guardExit()
-	err := cmd.Start()
+	// The pipes are this process's own, so a limit can close their read ends
+	// even when a process outside the group still holds the write ends.
+	outR, outW, err := os.Pipe()
 	if err != nil {
-		groups.Unlock()
-		return RunResult{Code: 127, Stderr: err.Error()}
+		return RunResult{}, err
 	}
-	pid := cmd.Process.Pid
-	groups.live[pid] = true
-	groups.Unlock()
-	defer func() { groups.Lock(); delete(groups.live, pid); groups.Unlock() }()
-
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var deadline, idle <-chan time.Time
+	defer outR.Close()
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		_ = outW.Close()
+		return RunResult{}, err
+	}
+	defer errR.Close()
+	cmd.Stdout, cmd.Stderr = outW, errW
+	err = cmd.Start()
+	_ = outW.Close()
+	_ = errW.Close()
+	if err != nil {
+		return RunResult{Code: 127, Stderr: err.Error()}, nil
+	}
+	var copying sync.WaitGroup
+	copying.Go(func() { _, _ = io.Copy(stdout, outR) })
+	copying.Go(func() { _, _ = io.Copy(stderr, errR) })
+	ended := make(chan error, 1)
+	go func() {
+		copying.Wait()
+		ended <- cmd.Wait()
+	}()
+	stop := func() {
+		killGroup(cmd.Process.Pid)
+		_ = outR.Close()
+		_ = errR.Close()
+		<-ended
+	}
+	timedOut := func() (RunResult, error) {
+		stop()
+		return RunResult{Code: -9, Stdout: stdout.text(), Stderr: stderr.text(), TimedOut: true}, nil
+	}
+	var deadline, idle, tick <-chan time.Time
 	if o.Timeout > 0 {
 		t := time.NewTimer(o.Timeout)
 		defer t.Stop()
 		deadline = t.C
 	}
-	idleTimer := time.NewTimer(o.Idle)
-	defer idleTimer.Stop()
+	var idleTimer *time.Timer
 	if o.Idle > 0 {
+		idleTimer = time.NewTimer(o.Idle)
+		defer idleTimer.Stop()
 		idle = idleTimer.C
 	}
-	var tick <-chan time.Time
 	if o.Watch != nil {
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
 		tick = t.C
 	}
-	stop := func() RunResult {
-		killGroup(pid)
-		<-done
-		return RunResult{Code: -9, Stdout: stdout.text(), Stderr: stderr.text(), TimedOut: true}
-	}
 	for {
 		select {
-		case err := <-done:
-			return RunResult{Code: exitCode(cmd, err), Stdout: stdout.text(), Stderr: stderr.text()}
+		case err := <-ended:
+			if cmd.ProcessState == nil {
+				return RunResult{}, err
+			}
+			code := cmd.ProcessState.ExitCode()
+			if sig, ok := signalOf(cmd.ProcessState); ok {
+				code = -sig
+			}
+			return RunResult{Code: code, Stdout: stdout.text(), Stderr: stderr.text()}, nil
+		case <-ctx.Done():
+			stop()
+			return RunResult{}, context.Cause(ctx)
 		case <-deadline:
-			return stop()
+			return timedOut()
 		case <-idle:
-			return stop()
+			return timedOut()
 		case now := <-tick:
 			if o.Watch(now) {
-				return stop()
+				return timedOut()
 			}
 		case <-active:
-			if o.Idle > 0 {
+			if idleTimer != nil {
 				idleTimer.Reset(o.Idle)
 			}
 		}
 	}
-}
-
-func exitCode(cmd *exec.Cmd, err error) int {
-	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return -int(ws.Signal())
-	}
-	if code := cmd.ProcessState.ExitCode(); code >= 0 {
-		return code
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return 1
-	}
-	return 0
 }
 
 // environ is the environment without the variables drop rejects, plus set.
@@ -206,25 +194,20 @@ func environ(drop func(name string) bool, set ...string) []string {
 		if drop != nil && drop(name) {
 			continue
 		}
-		if !hasName(set, name) {
+		if !slices.ContainsFunc(set, func(s string) bool { return strings.HasPrefix(s, name+"=") }) {
 			out = append(out, kv)
 		}
 	}
 	return append(out, set...)
 }
 
-func hasName(kvs []string, name string) bool {
-	for _, kv := range kvs {
-		if strings.HasPrefix(kv, name+"=") {
-			return true
-		}
-	}
-	return false
-}
-
-// mapPool maps items with at most limit at once, results in input order. It
-// stops taking items after the first error and returns that error.
-func mapPool[T, R any](items []T, limit int, fn func(T) (R, error)) ([]R, error) {
+// mapPool maps items with at most limit at once, results in input order.
+// The first error stops it: no item starts after it, and the context of
+// every fn still running ends, which stops their commands. It returns that
+// error.
+func mapPool[T, R any](ctx context.Context, items []T, limit int, fn func(context.Context, T) (R, error)) ([]R, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	out := make([]R, len(items))
 	lanes := max(1, min(limit, len(items)))
 	var (
@@ -234,9 +217,7 @@ func mapPool[T, R any](items []T, limit int, fn func(T) (R, error)) ([]R, error)
 		wg    sync.WaitGroup
 	)
 	for range lanes {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				mu.Lock()
 				i := next
@@ -246,15 +227,16 @@ func mapPool[T, R any](items []T, limit int, fn func(T) (R, error)) ([]R, error)
 				if stop {
 					return
 				}
-				r, err := fn(items[i])
+				r, err := fn(ctx, items[i])
 				mu.Lock()
 				out[i] = r
 				if err != nil && first == nil {
 					first = err
+					cancel(err)
 				}
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return out, first
