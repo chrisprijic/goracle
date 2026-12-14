@@ -1,0 +1,4 @@
+# intent notes
+
+- **Setup.** The original snapshot added `tsx` with `pnpm add -w -D tsx --config.node-linker=hoisted --ignore-scripts`. In the rebuild environment, `pnpm add` finished its work but then did not exit. The setup therefore sets the devDependency with `npm pkg set devDependencies.tsx=4.23.15` and runs `pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts`. The resulting `pnpm-lock.yaml` is identical to the original one, except that the `tsx` specifier is `4.23.15` (pinned) instead of `^4.23.15`.
+- **Rebuild check.** The rebuilt `node_modules` has the same set of packages and versions as the original snapshot, but pnpm hoisted `esbuild` differently: the root `node_modules/esbuild` is 0.28.2 (the copy for `tsx`), and 0.27.2 is nested under `node_modules/vite/`. In the original, 0.27.2 was at the root and 0.28.2 under `node_modules/tsx/`. The `@tanstack/intent` source does not import `esbuild`.
