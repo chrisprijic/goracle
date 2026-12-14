@@ -25,9 +25,9 @@
 //
 // The model filters the drawn mutations by the drawn options and lines. A
 // sample is judged by its size per source and by being an ordered subset,
-// since docs/gaps.md promises no particular draw. The driver commits two
-// sources to a scratch Git repository, rewrites the drawn lines, writes the
-// prior report, and calls selectMutations.
+// since docs/gaps.md promises no particular draw. For diff cases the driver
+// commits the tracked sources to a scratch Git repository and writes the
+// changes. It supplies any prior report and calls selectMutations.
 //
 // Limits: two sources of six lines, line replacements and an untracked source, up to six
 // mutations of at most two lines.
@@ -160,17 +160,7 @@ func git(dir string, args ...string) error {
 	return nil
 }
 
-func driveSelection(h selHistory, r *goracle.Recorder[selView]) error {
-	tmp, err := os.MkdirTemp("", "selection-oracle-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	dir, err := filepath.EvalSymlinks(tmp)
-	if err != nil {
-		return err
-	}
-	pkg, prior := filepath.Join(dir, "pkg"), filepath.Join(dir, "prior")
+func prepareDiff(h selHistory, pkg string) error {
 	write := func(rewritten bool) error {
 		for f, name := range selFiles {
 			if !rewritten && h.Untracked && f == 1 {
@@ -191,8 +181,6 @@ func driveSelection(h selHistory, r *goracle.Recorder[selView]) error {
 		return nil
 	}
 	for _, step := range []func() error{
-		func() error { return os.MkdirAll(pkg, 0o700) },
-		func() error { return os.MkdirAll(prior, 0o700) },
 		func() error { return write(false) },
 		func() error { return git(pkg, "init", "-q") },
 		func() error { return git(pkg, "add", ".") },
@@ -200,6 +188,30 @@ func driveSelection(h selHistory, r *goracle.Recorder[selView]) error {
 		func() error { return write(true) },
 	} {
 		if err := step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func driveSelection(h selHistory, r *goracle.Recorder[selView]) error {
+	tmp, err := os.MkdirTemp("", "selection-oracle-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	dir, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return err
+	}
+	pkg, prior := filepath.Join(dir, "pkg"), filepath.Join(dir, "prior")
+	for _, path := range []string{pkg, prior} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			return err
+		}
+	}
+	if h.Diff {
+		if err := prepareDiff(h, pkg); err != nil {
 			return err
 		}
 	}
@@ -297,17 +309,21 @@ func reachedSelection(h selHistory, _, want goracle.Trace[selView]) []string {
 	add(h.GapsOf && !h.OtherPkg && slices.ContainsFunc(h.Prior, func(p string) bool { return p == "not-observed" || p == "timeout" }), "prior gaps")
 	add(h.GapsOf && h.OtherPkg, "foreign report")
 	add(h.Diff && len(ms) > 0, "changed line hit")
-	add(h.Sample > 0 && len(ms) > h.Sample, "sample cut")
+	perFile := map[string]int{}
+	for _, m := range ms {
+		perFile[m.File]++
+		add(h.Sample > 0 && perFile[m.File] > h.Sample, "sample cut")
+	}
 	for _, i := range h.Only {
 		sm := h.Muts[i]
-		miss := true
+		miss := !h.Untracked || sm.File == 0
 		for l := sm.Line; l <= sm.Line+sm.Span; l++ {
 			miss = miss && !slices.Contains(h.Changed, sm.File*6+l-1)
 		}
 		add(h.Diff && !h.Unknown && miss, "wanted outside the diff")
 	}
 	for _, sm := range h.Muts {
-		add(sm.Span > 0 && h.Diff && !slices.Contains(h.Changed, sm.File*6+sm.Line-1) && slices.Contains(h.Changed, sm.File*6+sm.Line), "hit on a later line")
+		add(sm.Span > 0 && h.Diff && (!h.Untracked || sm.File == 0) && !slices.Contains(h.Changed, sm.File*6+sm.Line-1) && slices.Contains(h.Changed, sm.File*6+sm.Line), "hit on a later line")
 	}
 	return out
 }
