@@ -16,7 +16,7 @@ Each requirement says what **the framework enforces** and what is left for
 the author and the reviewer. A workaround of an enforced part is a finding,
 even when the tests pass.
 
-An **important generated property** is a property with `Generate` that
+An **important generated property** is a property with `GeneratedHistories.Arbitrary` that
 protects a reusable law, claims coverage beyond named examples, or
 demonstrates a bug-class repair.
 
@@ -93,7 +93,7 @@ Score the stated obligation, not the presence of a heading or comment.
   - **Range:** the bounded domains and marginal cases are stated.
   - **Exclusion:** a nearby invalid history is named, and the grammar rejects
     it.
-- **Contract changes:** Narrowing `Generate`, a construction, or a validity
+- **Contract changes:** Narrowing `GeneratedHistories.Arbitrary`, a construction, or a validity
   rule removes histories from the claim. It MUST say which previously legal
   histories it removes and why.
 - **Not required:** One test per control, or a product of unrelated axes.
@@ -131,7 +131,7 @@ Score the stated obligation, not the presence of a heading or comment.
 - **Obligation:** The same property, generator, driver, check, and budget
   MUST run with fixed seeds and a fresh seed, and a failure MUST be
   replayable directly.
-- **Framework:** Enforced. `Run` runs each seed in `Seeds` and a fresh seed,
+- **Framework:** Enforced. `Run` runs each seed in `GeneratedHistories.FixedSeeds` and a fresh seed,
   shrinks a failure, and prints a `goracle replay` command.
 - **Author:** Do not work around this with `testing/quick`, a third-party
   property library, a hand-written loop over random inputs, or a fuzz target

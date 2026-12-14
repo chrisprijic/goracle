@@ -25,9 +25,7 @@ func TestAllowed(t *testing.T) {
 	}
 	switch os.Getenv("ORACLES_FIXTURE") {
 	case "generated", "fixed":
-		p.Histories = nil
-		p.Generate = func(tape *goracle.Tape) int { return tape.Intn(100) }
-		p.Runs = 20
+		p.Histories = goracle.GeneratedHistories[int]{Arbitrary: func(tape *goracle.Tape) int { return tape.Intn(100) }, Runs: 20}
 		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
 			if n < 5 {
 				return errors.New("different failure")
@@ -65,9 +63,7 @@ func TestAllowed(t *testing.T) {
 			return nil
 		}
 	case "random":
-		p.Histories = nil
-		p.Generate = func(*goracle.Tape) int { return 0 }
-		p.Runs = 1
+		p.Histories = goracle.GeneratedHistories[int]{Arbitrary: func(*goracle.Tape) int { return 0 }, Runs: 1}
 	case "broken":
 		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
 			r.Observe("answer", Allowed(n))

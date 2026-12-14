@@ -114,9 +114,9 @@ func (p *propertyRun[H, V]) prepare() error {
 			return fmt.Errorf("unknown probe history for %q", state)
 		}
 	}
-	if p.Generate != nil {
+	if p.Arbitrary != nil {
 		for _, s := range p.States {
-			if !slices.ContainsFunc(p.Constructed, func(c Construction[H]) bool { return slices.Contains(c.Enters, s) }) {
+			if !slices.ContainsFunc(p.Constructed, func(c ConstructedHistory[H]) bool { return slices.Contains(c.Enters, s) }) {
 				return fmt.Errorf("no construction declares required state %q", s)
 			}
 		}

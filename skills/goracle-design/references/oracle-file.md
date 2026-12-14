@@ -147,34 +147,36 @@ var recent = goracle.Property[history, window]{
 		Limits:    "Negative capacity is undecided. Values 0-9 only; the law does not depend on the values.",
 	},
 	Owns: []string{"ring.go#Buffer.Push", "ring.go#Buffer.Items"},
-	Fixed: []goracle.FixedHistory[history]{
-		{Name: "slide", History: history{Capacity: 2, Pushes: []int{1, 2, 3}}},
-	},
-	// Capacity and values are drawn independently, so equal values and every
-	// wrap position occur. The bounds are the law's stated domain.
-	Generate: func(t *goracle.Tape) history {
-		h := history{Capacity: t.Intn(5), Pushes: make([]int, t.Intn(13))}
-		for i := range h.Pushes {
-			h.Pushes[i] = t.Intn(10)
-		}
-		return h
-	},
-	Runs:   100,
-	Seeds:  []uint64{1},
-	States: []string{"evicting", "zero capacity"},
-	Constructed: []goracle.Construction[history]{
-		// Keep the generated values and capacity in 1-4, then push past it.
-		{Name: "overflow", Enters: []string{"evicting"}, Build: func(h history) history {
-			h.Capacity = 1 + h.Capacity%4
-			for len(h.Pushes) <= h.Capacity {
-				h.Pushes = append(h.Pushes, len(h.Pushes))
+	Histories: goracle.GeneratedHistories[history]{
+		Fixed: []goracle.FixedHistory[history]{
+			{Name: "slide", History: history{Capacity: 2, Pushes: []int{1, 2, 3}}},
+		},
+		// Capacity and values are drawn independently, so equal values and every
+		// wrap position occur. The bounds are the law's stated domain.
+		Arbitrary: func(t *goracle.Tape) history {
+			h := history{Capacity: t.Intn(5), Pushes: make([]int, t.Intn(13))}
+			for i := range h.Pushes {
+				h.Pushes[i] = t.Intn(10)
 			}
 			return h
-		}},
-		{Name: "empty", Enters: []string{"zero capacity"}, Build: func(h history) history {
-			h.Capacity = 0
-			return h
-		}},
+		},
+		Runs:       100,
+		FixedSeeds: []uint64{1},
+		States:     []string{"evicting", "zero capacity"},
+		Constructed: []goracle.ConstructedHistory[history]{
+			// Keep the generated values and capacity in 1-4, then push past it.
+			{Name: "overflow", Enters: []string{"evicting"}, Build: func(h history) history {
+				h.Capacity = 1 + h.Capacity%4
+				for len(h.Pushes) <= h.Capacity {
+					h.Pushes = append(h.Pushes, len(h.Pushes))
+				}
+				return h
+			}},
+			{Name: "empty", Enters: []string{"zero capacity"}, Build: func(h history) history {
+				h.Capacity = 0
+				return h
+			}},
+		},
 	},
 	Model:  expect,
 	Driver: drive,
@@ -193,7 +195,7 @@ func TestRecentWindow(t *testing.T) { recent.Run(t) }
 What to notice:
 
 - One property for one law. A second law (say, a `Len` method) would be a
-  second property sharing `history`, `Generate`, and the driver.
+  second property sharing `history`, `GeneratedHistories.Arbitrary`, and the driver.
 - The model shares nothing with `Buffer`: no slots, no start index, no
   modulo. A mutant in the modulo arithmetic cannot fool it.
 - The driver recovers panics into the observation. A mutant that indexes

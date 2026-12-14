@@ -29,21 +29,23 @@ var spending = goracle.Property[history, result]{
 	ID:   "spending",
 	Law:  goracle.Law{Name: "budget", Statement: "The balance is ten minus the accepted requests."},
 	Owns: []string{"quota.go#Quota.Spend", "quota.go#New", "quota.go"},
-	Fixed: []goracle.FixedHistory[history]{
-		{Name: "boundaries", History: boundaries, Enters: []string{"empty"}},
-	},
-	Generate: func(tape *goracle.Tape) history {
-		h := make(history, tape.Intn(8))
-		for i := range h {
-			h[i] = tape.Intn(14) - 2
-		}
-		return h
-	},
-	Runs:   100,
-	Seeds:  seeds,
-	States: []string{"empty"},
-	Constructed: []goracle.Construction[history]{
-		{Name: "exhaust", Enters: []string{"empty"}, Build: func(h history) history { return append(history{10}, h...) }},
+	Histories: goracle.GeneratedHistories[history]{
+		Fixed: []goracle.FixedHistory[history]{
+			{Name: "boundaries", History: boundaries, Enters: []string{"empty"}},
+		},
+		Arbitrary: func(tape *goracle.Tape) history {
+			h := make(history, tape.Intn(8))
+			for i := range h {
+				h[i] = tape.Intn(14) - 2
+			}
+			return h
+		},
+		Runs:       100,
+		FixedSeeds: seeds,
+		States:     []string{"empty"},
+		Constructed: []goracle.ConstructedHistory[history]{
+			{Name: "exhaust", Enters: []string{"empty"}, Build: func(h history) history { return append(history{10}, h...) }},
+		},
 	},
 	Model:  predict,
 	Driver: drive,

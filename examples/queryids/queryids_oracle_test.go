@@ -49,16 +49,18 @@ var order = goracle.Property[[]string, string]{
 	ID: "reverse-order",
 	Law: goracle.Law{Name: "order independence", Statement: "Reversing the IDs preserves the response.",
 		Authority: "queryids.Encode documentation", Limits: "Reversals of up to eight IDs from a, b and c."},
-	Owns:  []string{"queryids.go#Encode"},
-	Fixed: []goracle.FixedHistory[[]string]{{Name: "repeated", History: []string{"a", "a", "b"}}},
-	Generate: func(t *goracle.Tape) []string {
-		ids := make([]string, t.Intn(9))
-		for i := range ids {
-			ids[i] = string(rune('a' + t.Intn(3)))
-		}
-		return ids
+	Owns: []string{"queryids.go#Encode"},
+	Histories: goracle.GeneratedHistories[[]string]{
+		Fixed: []goracle.FixedHistory[[]string]{{Name: "repeated", History: []string{"a", "a", "b"}}},
+		Arbitrary: func(t *goracle.Tape) []string {
+			ids := make([]string, t.Intn(9))
+			for i := range ids {
+				ids[i] = string(rune('a' + t.Intn(3)))
+			}
+			return ids
+		},
+		FixedSeeds: []uint64{42}, Runs: 100,
 	},
-	Seeds: []uint64{42}, Runs: 100,
 	Driver: func(ids []string, r *goracle.Recorder[string]) error {
 		reversed := slices.Clone(ids)
 		slices.Reverse(reversed)

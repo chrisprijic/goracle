@@ -85,7 +85,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 	registerProperty(t, file, p.ID)
 	if out := os.Getenv("GORACLE_MANIFEST"); out != "" {
 		var histories any = len(p.Fixed)
-		if p.Generate != nil {
+		if p.Arbitrary != nil {
 			histories = map[string]int{"runs": p.Runs}
 		}
 		err = appendJSON(out, map[string]any{"id": p.ID, "file": file, "test": t.Name(), "authority": p.Law.Authority, "histories": histories, "owns": p.Owns})
@@ -112,7 +112,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 	dir := os.Getenv(evidence.Dir)
 	discover := p.discovery != nil && p.discovery.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
 	var units []unit[H, V]
-	if p.Generate != nil || len(p.Fixed) > 0 {
+	if p.Arbitrary != nil || len(p.Fixed) > 0 {
 		if units, err = p.units(cfg); err != nil {
 			t.Fatal(err)
 		}
@@ -227,18 +227,18 @@ func (prop Property[H, V]) Fuzz(f *testing.F) {
 	if err := p.prepare(); err != nil {
 		f.Fatal(err)
 	}
-	if p.Generate == nil {
-		f.Fatal("Fuzz requires Generate")
+	if p.Arbitrary == nil {
+		f.Fatal("Fuzz requires GeneratedHistories")
 	}
-	for _, s := range append([]uint64{0}, p.Seeds...) {
+	for _, s := range append([]uint64{0}, p.FixedSeeds...) {
 		tape := &Tape{source: stream(s, "")}
-		if e := p.draw(tape, Construction[H]{}); e.failure != nil {
+		if e := p.draw(tape, ConstructedHistory[H]{}); e.failure != nil {
 			f.Fatal(e.failure)
 		}
 		f.Add(tape.data)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		e := p.draw(&Tape{data: b}, Construction[H]{})
+		e := p.draw(&Tape{data: b}, ConstructedHistory[H]{})
 		if e.failure != nil {
 			t.Fatal(e.failure)
 		}

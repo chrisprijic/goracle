@@ -94,9 +94,11 @@ var positive = goracle.Property[int, bool]{
 	ID: "positive",
 	Law: goracle.Law{Name: "admission", Statement: "Only positive counts are allowed."},
 	Owns: []string{"limit.go#Allowed"},
-	Fixed: []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
-	Generate: func(tape *goracle.Tape) int { return tape.Intn(201) - 100 },
-	Runs: 100,
+	Histories: goracle.GeneratedHistories[int]{
+		Fixed: []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
+		Arbitrary: func(tape *goracle.Tape) int { return tape.Intn(201) - 100 },
+		Runs: 100,
+	},
 	Model: func(n int) goracle.Trace[bool] {
 		return goracle.Trace[bool]{{Checkpoint: "allowed", Value: n >= 1}}
 	},
@@ -112,7 +114,7 @@ func FuzzAllowed(f *testing.F) { positive.Fuzz(f) }
 
 Run `go test -count=1 .` in the package directory. If a law fails, run the printed replay command there. Keep the reduced input in `Fixed` when you fix the bug. A fault caught only by a random draw remains a gap.
 
-If zero and one cover the whole domain, use `Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0, 1}}` and omit the fuzz target. Here, `Fixed` checks both boundaries on every run and `Generate` draws more inputs. The [query IDs example](examples/queryids/queryids_oracle_test.go) shows both forms.
+If zero and one cover the whole domain, use `Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0, 1}}` and omit the fuzz target. Here, `Fixed` checks both boundaries on every run and `Arbitrary` draws more inputs. The [query IDs example](examples/queryids/queryids_oracle_test.go) shows both forms.
 
 To check whether the property catches faults, run the gap command in the same directory.
 
