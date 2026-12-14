@@ -35,7 +35,7 @@ testing. Ask for an audit to get findings without a production change.
 Before adopting a new or changed law the agent shows the predicted and
 observed results and asks which behavior you intend. An already approved
 promise can get stronger tests directly. See the
-[decision steps and example](../skills/references/behavior.md).
+[decision steps](../skills/references/behavior.md#confirm-with-the-developer).
 Nothing is committed unless you ask.
 
 ## Install the skills in a module
