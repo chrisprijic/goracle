@@ -102,11 +102,13 @@ func TestFixedAndCalibrationReplay(t *testing.T) {
 }
 
 func TestReplayWithInterfaceHistory(t *testing.T) {
+	outer := t.TempDir()
+	t.Setenv("ORACLE_EVIDENCE_DIR", outer)
 	run := func(env string, pass bool, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("go", args...)
 		cmd.Dir = "testdata/variants"
-		cmd.Env = append(os.Environ(), env)
+		cmd.Env = append(os.Environ(), env, "ORACLE_EVIDENCE_DIR=", "ORACLE_REPLAY=")
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != pass {
 			t.Fatalf("%v %s", err, out)
@@ -124,4 +126,7 @@ func TestReplayWithInterfaceHistory(t *testing.T) {
 		t.Fatal(out)
 	}
 	run("BROKEN_TRANSFER=", true, args...)
+	if files, err := os.ReadDir(outer); err != nil || len(files) != 0 {
+		t.Fatalf("nested transfer polluted outer evidence: %v %v", files, err)
+	}
 }

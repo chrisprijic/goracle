@@ -89,7 +89,7 @@ func TestProbeLifetime(t *testing.T) {
 
 func TestProbeControls(t *testing.T) {
 	p := identity()
-	p.Owns = []string{"example.go"}
+	p.Owns = []string{"probe.go#Probe"}
 	p.States = []string{"positive"}
 	p.Probes = map[string]string{"positive": "counter#positive"}
 	p.ProbeHistories = map[string]goracle.ProbeCases{"positive": {NotEntered: "zero"}}
