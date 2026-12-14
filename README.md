@@ -25,7 +25,7 @@ The [port guide](docs/port.md) maps the upstream components to their Go equivale
 
 goracle supports both [Go release lines maintained by the Go team](https://go.dev/doc/devel/release#policy). Go has no separate LTS channel. The minimum is Go 1.26.0. The preferred toolchain for this checkout is Go 1.27.5.
 
-Run `make check-supported` to check both Go 1.26.12 and 1.27.5. The toolchain preference applies when working in goracle itself. Consumers on Go 1.26 can import the module without switching to 1.27.
+The toolchain preference applies when working in goracle itself. Consumers on Go 1.26 can import the module without switching to 1.27.
 
 ## Choose the question
 
@@ -120,7 +120,22 @@ go run github.com/chrisprijic/goracle/cmd/goracle gaps --source limit.go --fail-
 
 Give the agent [the Go oracle workflow](docs/agent-guide.md) and the package you want to check. The guide links the setup, exploration, design, review and evaluation skills.
 
-[The reference](docs/reference.md) covers replay, configuration, Go-specific limits, and report statuses. Run `make check` to check formatting, vet, lint the examples, run race tests, check package documentation and build all packages. The integration tests use temporary Go modules and local Git fixtures.
+[The reference](docs/reference.md) covers replay, configuration, Go-specific limits, and report statuses.
+
+## Check a change
+
+Run `make check` before opening a PR. [GitHub Actions](.github/workflows/go.yml) runs the same checks on pull requests and pushes to main with the latest Go 1.26 and 1.27 patches. Use `make check-supported` locally to run both pinned toolchains (1.26.12 and 1.27.5).
+
+| Target | What it does |
+| --- | --- |
+| `make fmt` | Rewrite Go formatting and imports. |
+| `make fmt-check`, `make goimports` | Report formatting or import changes without writing them. |
+| `make tidy`, `make vet` | Check module metadata and run Go vet. |
+| `make lint` | Run Staticcheck and goracle lint across the module. |
+| `make test`, `make race` | Run uncached tests. The full check uses the race detector. |
+| `make docs`, `make build` | Read package documentation and compile every package. |
+
+The first run downloads pinned versions of goimports and Staticcheck. These tools stay outside the library's dependencies. The integration tests use temporary Go modules and local Git repositories.
 
 ## License
 

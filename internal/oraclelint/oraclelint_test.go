@@ -207,9 +207,7 @@ func TestTree(t *testing.T) {
 	tree := lint(t, Options{Dir: src}, "./...")
 	var want []Diagnostic
 	for _, r := range rules {
-		for _, d := range lint(t, Options{Dir: src}, "./"+r.name) {
-			want = append(want, d)
-		}
+		want = append(want, lint(t, Options{Dir: src}, "./"+r.name)...)
 	}
 	for _, d := range tree {
 		if !slices.Contains(want, d) {

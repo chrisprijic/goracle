@@ -67,7 +67,7 @@ func TestPointersResolveToInstalledSkills(t *testing.T) {
 	if len(sources) != 5 {
 		t.Fatalf("want 5 skills, found %d", len(sources))
 	}
-	lookup := regexp.MustCompile("(?m)^go list -m -f '\\{\\{\\.Dir\\}\\}' (\\S+)$")
+	lookup := regexp.MustCompile(`(?m)^go list -m -f '\{\{\.Dir\}\}' (\S+)$`)
 	for _, into := range []string{".claude/skills", ".agents/skills"} {
 		for _, src := range sources {
 			text := readFile(t, filepath.Join(repo, into, src.name, "SKILL.md"))

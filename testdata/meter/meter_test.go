@@ -1,9 +1,10 @@
 package meter
 
 import (
-	"github.com/chrisprijic/goracle"
 	"os"
 	"testing"
+
+	"github.com/chrisprijic/goracle"
 )
 
 func TestWork(t *testing.T) {

@@ -17,7 +17,7 @@ func (p Property[H, V]) validateLaw() error {
 		}
 	} else if p.Resolve != nil {
 		if p.Driver != nil || p.Model != nil || p.ModelWithTrace != nil {
-			return fmt.Errorf("Resolve replaces Model and Driver")
+			return fmt.Errorf("%s: Resolve replaces Model and Driver", p.ID)
 		}
 	} else if (p.Model == nil) == (p.ModelWithTrace == nil) || p.Driver == nil {
 		return fmt.Errorf("%s requires one model and a driver", p.ID)

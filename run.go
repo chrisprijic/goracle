@@ -6,19 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/chrisprijic/goracle/internal/data"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
-
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
