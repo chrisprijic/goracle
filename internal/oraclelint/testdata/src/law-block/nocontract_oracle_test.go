@@ -1,0 +1,14 @@
+// This oracle owns owned.go#Do, which returns one. It states no contract.
+package owned_test
+
+import (
+	"fixture/law-block"
+	"github.com/chrisprijic/goracle"
+)
+
+var p = goracle.Property[int, int]{
+	ID: "p", Law: goracle.Law{Name: "one"}, Owns: []string{"owned.go#Do"},
+	Cases:  []goracle.Case[int]{{Name: "zero", History: 0}},
+	Model:  func(int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "do", Value: 1}} },
+	Driver: func(_ int, r *goracle.Recorder[int]) error { r.Observe("do", owned.Do()); return nil },
+}

@@ -1,0 +1,31 @@
+{
+  "name": "nanostores",
+  "url": "https://github.com/nanostores/nanostores.git",
+  "cutoff": "d703421c90965909b19165d7c5bcdf62db0c5b48",
+  "split": "train",
+  "kind": "reactive-store",
+  "area": "these modules, each a separate part: atom, map, computed (and batched), deep-map, map-creator, effect, listen-keys (listenKeys/subscribeKeys), task (task/allTasks/cleanTasks), clean-stores, keep-mount, and lifecycle (onMount/onStart/onStop/onSet/onNotify)",
+  "hint": " (import each module from `<root>/<module>/index.js`)",
+  "tsx": false,
+  "setup": ["pnpm install --frozen-lockfile --ignore-scripts"],
+  "weak": [],
+  "contaminated": ["N3", "N5", "N6", "N7"],
+  "live": {
+    "base": "7b86b32bcff00bf5d08895854765a9076740478a",
+    "fixes": [
+      "N14",
+      "N15",
+      "N16",
+      "N17",
+      "N18",
+      "N19",
+      "N20",
+      "N21",
+      "N22",
+      "N23",
+      "N24",
+      "N25",
+      "N26"
+    ]
+  }
+}

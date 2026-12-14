@@ -1,0 +1,238 @@
+// Package instrument turns the active production source into build overlays.
+// Each overlay contains all the choices for that file.
+package instrument
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/token"
+	"go/types"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/chrisprijic/goracle/internal/ownership"
+)
+
+type Mutation struct {
+	ID, Key, File, Function, Operator, From, To, Evidence, Outside string
+	Line, Column, EndLine                                          int
+}
+
+type change struct {
+	lo, hi int
+	text   string
+}
+type file struct {
+	ownership.Source
+	name, alias, owner string
+	text               string
+	offsets            *token.File
+	aliases            map[string]string
+	edits              []change
+	sites              []Mutation
+	ids, keys          map[string]int
+	stack              []ast.Node
+}
+
+func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte, []Mutation, error) {
+	overlay := map[string][]byte{}
+	var all []Mutation
+	for _, name := range slices.Sorted(maps.Keys(sources)) {
+		source := ownership.SourceOf(graph, name)
+		if source.File == nil {
+			return nil, nil, fmt.Errorf("%s is not an active production file", name)
+		}
+		f := file{Source: source, name: name, text: string(sources[name]), alias: "__og", aliases: map[string]string{}, ids: map[string]int{}, keys: map[string]int{}}
+		for strings.Contains(f.text, f.alias) {
+			f.alias += "_"
+		}
+		f.offsets = source.Positions.File(source.File.Pos())
+		if f.offsets.Size() != len(f.text) {
+			return nil, nil, fmt.Errorf("%s changed during analysis", name)
+		}
+		for _, imp := range source.File.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			if path == "github.com/chrisprijic/goracle/site" {
+				return nil, nil, fmt.Errorf("%s already imports the generated site runtime", name)
+			}
+			if imp.Name != nil {
+				f.aliases[path] = imp.Name.Name
+			} else {
+				for _, pkg := range source.Package.Imports() {
+					if pkg.Path() == path {
+						f.aliases[path] = pkg.Name()
+					}
+				}
+			}
+		}
+		for _, d := range source.File.Decls {
+			switch n := d.(type) {
+			case *ast.FuncDecl:
+				if n.Body == nil {
+					continue
+				}
+				f.owner = n.Name.Name
+				if n.Recv != nil {
+					f.owner = ownership.Receiver(n.Recv.List[0].Type) + "." + f.owner
+				}
+				f.visit(n.Body)
+			case *ast.GenDecl:
+				if n.Tok != token.VAR {
+					continue
+				}
+				for _, spec := range n.Specs {
+					v := spec.(*ast.ValueSpec)
+					for i, value := range v.Values {
+						f.owner = v.Names[min(i, len(v.Names)-1)].Name
+						f.visit(value)
+					}
+				}
+			}
+		}
+		if len(f.edits) == 0 {
+			continue
+		}
+		at := f.offsets.Offset(source.File.Name.End())
+		prefix := f.text[:at] + "\nimport " + f.alias + " \"github.com/chrisprijic/goracle/site\"\n"
+		src := prefix + f.render(at, len(f.text))
+		pretty, err := format.Source([]byte(src))
+		if err != nil {
+			return nil, nil, fmt.Errorf("instrumenting %s: %w", name, err)
+		}
+		overlay[name] = pretty
+		all = append(all, f.sites...)
+	}
+	return overlay, all, nil
+}
+
+func (f *file) original(n ast.Node) string {
+	return f.text[f.offsets.Offset(n.Pos()):f.offsets.Offset(n.End())]
+}
+func (f *file) code(n ast.Node) string {
+	return f.render(f.offsets.Offset(n.Pos()), f.offsets.Offset(n.End()))
+}
+
+func (f *file) render(lo, hi int) string {
+	var b strings.Builder
+	first := len(f.edits)
+	for first > 0 && f.edits[first-1].lo >= lo {
+		first--
+	}
+	for _, e := range f.edits[first:] {
+		if e.hi > hi || e.lo >= hi {
+			break
+		}
+		b.WriteString(f.text[lo:e.lo])
+		b.WriteString(e.text)
+		lo = e.hi
+	}
+	b.WriteString(f.text[lo:hi])
+	return b.String()
+}
+func (f *file) replace(n ast.Node, s string) {
+	lo, hi := f.offsets.Offset(n.Pos()), f.offsets.Offset(n.End())
+	i := len(f.edits)
+	for i > 0 && f.edits[i-1].lo >= lo {
+		i--
+	}
+	j := i
+	for j < len(f.edits) && f.edits[j].hi <= hi {
+		j++
+	}
+	f.edits = slices.Replace(f.edits, i, j, change{lo, hi, s})
+}
+
+func (f *file) add(n ast.Node, pos token.Pos, op, from, to string) string {
+	p := f.offsets.PositionFor(pos, false)
+	base := fmt.Sprintf("%s:%d:%d", f.name, p.Line, p.Column)
+	id := base
+	if f.ids[base] > 0 {
+		id += ":" + op
+	}
+	f.ids[base]++
+	var anchor ast.Node = n
+	for _, x := range slices.Backward(f.stack) {
+		if _, ok := x.(ast.Stmt); ok {
+			anchor = x
+			break
+		}
+	}
+	var buf bytes.Buffer
+	_ = format.Node(&buf, token.NewFileSet(), anchor)
+	hash := sha256.Sum256(buf.Bytes())
+	key := fmt.Sprintf("%s#%s:%s:%x", f.name, f.owner, op, hash[:10])
+	f.keys[key]++
+	m := Mutation{ID: id, Key: fmt.Sprintf("%s:%d", key, f.keys[key]), File: f.name, Function: f.owner, Line: p.Line, Column: p.Column, EndLine: f.offsets.PositionFor(n.End(), false).Line, Operator: op, From: from, To: to}
+	f.sites = append(f.sites, m)
+	return strconv.Quote(id)
+}
+
+func (f *file) typeName(t types.Type) string {
+	if t == nil {
+		return ""
+	}
+	if b, ok := t.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
+		if b.Kind() == types.UntypedNil {
+			return ""
+		}
+		t = types.Default(t)
+	}
+	if _, ok := t.(*types.Tuple); ok {
+		return ""
+	}
+	visible := true
+	s := types.TypeString(t, func(p *types.Package) string {
+		if p == f.Package {
+			return ""
+		}
+		name, ok := f.aliases[p.Path()]
+		if !ok || name == "_" {
+			visible = false
+		}
+		if name == "." {
+			return ""
+		}
+		return name
+	})
+	if !visible || strings.Contains(s, "invalid type") {
+		return ""
+	}
+	return s
+}
+
+func (f *file) visit(root ast.Node) {
+	ast.Inspect(root, func(n ast.Node) bool {
+		if n == nil {
+			i := len(f.stack) - 1
+			var parent ast.Node
+			if i > 0 {
+				parent = f.stack[i-1]
+			}
+			f.rewriteAfterChildren(f.stack[i], parent)
+			f.stack = f.stack[:i]
+			return true
+		}
+		switch x := n.(type) {
+		case *ast.TypeSpec, *ast.FuncType, *ast.ArrayType, *ast.StructType, *ast.InterfaceType:
+			return false
+		case *ast.GenDecl:
+			if x.Tok == token.CONST {
+				return false
+			}
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Probe" {
+				return false
+			}
+			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "Probe" {
+				return false
+			}
+		}
+		f.stack = append(f.stack, n)
+		return true
+	})
+}

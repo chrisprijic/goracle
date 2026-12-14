@@ -1,0 +1,15 @@
+{
+  "name": "machina",
+  "url": "https://github.com/ifandelse/machina.js.git",
+  "cutoff": "35946940a78b77f58968904ca248eae02ab1327b",
+  "split": "test",
+  "kind": "state-machine",
+  "area": "the machina package (packages/machina/src only; ignore the sibling packages): `createFsm`/`Fsm` (fsm.ts) and `createBehavioralFsm`/`BehavioralFsm` (behavioral-fsm.ts): handle/canHandle/transition/reset/currentState/compositeState/dehydrate/rehydrate/dispose, the `on`/`emit` event API and built-in events (transitioning/transitioned/handling/handled/nohandler/invalidstate/deferred), state handlers and `_onEnter`/`_onExit`, hierarchical `_child` mounting and event relay/bubbling, and the options `preserveChildren` and `initialState`",
+  "hint": " (the source is TypeScript in a package without \"type\":\"module\": copy packages/machina/src without tests into a scratch dir containing a package.json {\"type\":\"module\"} and import its index.ts from there with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`; exports include createFsm and createBehavioralFsm)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": ["M11"],
+  "contaminated": []
+}

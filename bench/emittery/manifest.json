@@ -1,0 +1,19 @@
+{
+  "name": "emittery",
+  "url": "https://github.com/sindresorhus/emittery.git",
+  "cutoff": "cfde903357ccfa6fb4d7e1888da17aa84dc2c009",
+  "split": "train",
+  "kind": "async-emitter",
+  "area": "the `Emittery` class (index.js): on/off/once/emit/emitSerial, onAny/offAny, the events()/anyEvent() async iterators, clearListeners, listenerCount, bindMethods, mixin, the meta events listenerAdded/listenerRemoved, and the debug options",
+  "hint": " (import `<root>/index.js`)",
+  "tsx": false,
+  "setup": [
+    "npm install --ignore-scripts --no-audit --no-fund --before=2026-11-09T17:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": ["E1", "E2", "E3", "E4", "E5", "E17"],
+  "live": {
+    "base": "01326449864d598fa13e94f14d106516332326cc",
+    "fixes": ["E18", "E19"]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "doska",
+  "url": "https://github.com/romenkova/doska.git",
+  "cutoff": "1187e05e76a4765c3a43769f1799bcbaf53167d1",
+  "split": "train",
+  "kind": "local-first sync server",
+  "area": "the local-first kanban sync backend: `apps/server` (the board/column/card sync tables under `src/db/sync` -- `boardSync.applyPush`/`readSince`, `boardsListSync`, the oRPC router, the MCP `DbStore` in `src/mcp/store.ts`), `packages/sync` (the `SyncEngine` and `DirtyStore`: mark/reconcile/setActiveScope, push/pull cycle, error state), `packages/mcp` (`createBoardServer` and its board/column/card tools), and `packages/file-storage` (`S3FileStorage` client adapter in `src/adapters/s3.ts`)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`. Workspace packages (`@doska/*`) are not linked into node_modules; import source files by path, e.g. `<root>/packages/sync/src/index.ts`, `<root>/apps/server/src/db/sync/index.ts`; the server database is in-memory PGlite when DATABASE_URL and DB_FILE are unset, migrated by `runMigrations()` from `apps/server/src/db/utils/run-migrations.ts`; packages/sync expects a `localStorage` global)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

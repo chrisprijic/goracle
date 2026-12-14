@@ -1,0 +1,13 @@
+{
+  "name": "devalue",
+  "url": "https://github.com/Rich-Harris/devalue.git",
+  "cutoff": "48cc81f70b5e8cb9950bac246f47135b5163b8f1",
+  "split": "train",
+  "kind": "serializer",
+  "area": "the `devalue` library, plain JavaScript in `src/` (repo root, no workspace packages): `uneval(value, replacer?)` (src/uneval.js), `stringify(value, reducers?)` and `stringifyAsync(value, reducers?)` (src/stringify.js), `parse(serialized, revivers?)` and `unflatten(parsed, revivers?)` (src/parse.js), `DevalueError` and the string and array helpers in src/utils.js, and src/base64.js; the custom `reducers`/`revivers` maps and the uneval `replacer`; value kinds Map/Set, sparse arrays, typed arrays/ArrayBuffer/DataView, Node Buffer, Temporal values, boxed primitives, null-prototype objects, cycles and repeated references, promises in stringifyAsync",
+  "hint": " (plain ES modules, no build step: run scripts with `node`, importing `<root>/src/uneval.js`, `<root>/src/stringify.js` and `<root>/src/parse.js` by absolute path; the library has no runtime dependencies)",
+  "tsx": false,
+  "setup": [],
+  "weak": [],
+  "contaminated": []
+}

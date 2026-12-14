@@ -1,0 +1,16 @@
+{
+  "name": "rou3",
+  "url": "https://github.com/h3js/rou3.git",
+  "cutoff": "835332aca0c00d228f80a9611732d6cb95f34a38",
+  "split": "test",
+  "kind": "router",
+  "area": "the rou3 router core (src/): createRouter, addRoute, removeRoute, findRoute, findAllRoutes, params, wildcards (* and **), named and regex segments, method handling, and compileRouter (the compiled matcher must agree with the interpreter)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts` and `<root>/src/compiler.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm install --omit=peer --ignore-scripts --no-audit --no-fund --before=2026-11-10T00:00:00Z",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --omit=peer --before=2026-11-10T00:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

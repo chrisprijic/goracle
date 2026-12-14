@@ -1,0 +1,185 @@
+package oraclelint
+
+import (
+	"fmt"
+	"go/ast"
+	"go/types"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+)
+
+// noDisabledRule reports the edits that stop an oracle's laws from
+// running while every test still passes:
+//
+//   - t.Skip, t.Skipf, or t.SkipNow on a test's T, F, or B, written in the
+//     oracle file or reached through a helper in another file or package.
+//   - A registration (p.Run(t), p.Fuzz(f), t.Run, or a helper that
+//     registers) that runs only under a condition: in a branch of an if,
+//     switch, or select, or after an earlier statement that can return.
+//     Property.Run selects a replay through ORACLE_REPLAY on its own, so no
+//     condition is needed for one.
+//   - p.Run, p.Fuzz, t.Run, or t.Skip passed around as a method value.
+//   - A generated property whose literal Runs is at most 1.
+//   - A read of a private replay variable: an environment name that ends
+//     in _SEED, _PATH, _PROPERTY, _UNIT, _RUNS, or _REPLAY, other than the
+//     shared ones the framework reads: PREFIX_SEED, PREFIX_PATH,
+//     PREFIX_PROPERTY, PREFIX_UNIT, and ORACLE_REPLAY, where PREFIX is the
+//     prefix that goracle.Configure sets.
+//   - A //go:build or // +build constraint on an oracle file.
+//   - A TestMain in the package's test files that calls m.Run only under
+//     a condition, or never.
+var noDisabledRule = &rule{
+	name:  "no-disabled",
+	scope: oracleFile,
+	messages: map[string]string{
+		"skip":            "`%s` stops this test from enforcing its law%s. Remove it. Keep a known counterexample as a named case that fails until the fix lands.",
+		"guarded":         "This registration runs only under a condition%s, so its laws can stop running in ordinary runs. Register it unconditionally: Property.Run selects a replay through %s on its own.",
+		"alias":           "`%s` is passed around as a value, so the rule cannot see what it registers or switches off. Call it directly.",
+		"singleRun":       "A generated property with Runs of %d checks at most one random history per campaign. Raise Runs, and keep a known history as a named case.",
+		"replayVariable":  "`%s` selects a replay or a run count outside the shared variables (%s), so the printed replay command cannot reach it. Take the seed, path, and run count from goracle.ReadRunConfig, or let Property.Run read them.",
+		"buildConstraint": "This oracle file builds only under `%s`, so go test skips its laws in other builds. Remove the constraint.",
+		"testMain":        "`TestMain`%s calls m.Run only under a condition, or never, so this file's laws can stop running. Call m.Run unconditionally.",
+	},
+	check: checkNoDisabled,
+}
+
+var replayVariable = regexp.MustCompile(`_(PATH|PROPERTY|REPLAY|RUNS|SEED|UNIT)$`)
+
+// env holds the environment variables the framework reads: the ones code
+// may read, and the ones only a command line may set.
+type env struct {
+	seed           string
+	shared, writes []string
+}
+
+func envFor(prefix string) env {
+	p := prefix + "_"
+	shared := []string{p + "SEED", p + "PATH", p + "PROPERTY", p + "UNIT", evidence.Replay}
+	return env{seed: p + "SEED", shared: shared, writes: append(slices.Clone(shared), p+"RUNS_MULTIPLIER")}
+}
+
+func checkNoDisabled(p *pass) {
+	f := p.file
+	if c := buildConstraint(f.AST); c != nil {
+		p.report(c.Pos(), "buildConstraint", c.Text)
+	}
+	walk(f.AST, func(n ast.Node, stack []ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			p.disabledCall(x, stack)
+		case *ast.SelectorExpr:
+			if p.methodValue(x) {
+				if parent, ok := stack[len(stack)-1].(*ast.CallExpr); !ok || parent.Fun != x {
+					p.report(x.Pos(), "alias", types.ExprString(x))
+				}
+			}
+		}
+		return true
+	})
+	p.properties(func(lit *ast.CompositeLit) {
+		runs := keyed(lit, "Runs")
+		if runs == nil || keyed(lit, "Generate") == nil {
+			return
+		}
+		if n, ok := intValue(f, runs.Value); ok && n <= 1 {
+			p.report(runs.Value.Pos(), "singleRun", n)
+		}
+	})
+	p.testMain()
+}
+
+func (p *pass) disabledCall(ce *ast.CallExpr, stack []ast.Node) {
+	f := p.file
+	if p.readsEnvironment(ce) {
+		if v, ok := stringValue(f, ce.Args[0]); ok && replayVariable.MatchString(v) && !slices.Contains(p.env.shared, v) {
+			p.report(ce.Pos(), "replayVariable", v, strings.Join(p.env.shared, ", "))
+		}
+		return
+	}
+	switch c := p.classify(f, ce); c.kind {
+	case callSkip:
+		p.report(ce.Pos(), "skip", c.name, "")
+	case callProperty, callSubtest:
+		if guarded(stack, ce) {
+			p.report(ce.Pos(), "guarded", "", evidence.Replay)
+		}
+	case callHelper:
+		h := p.summarize(c.helper)
+		elsewhere := c.helper.file != f
+		switch {
+		case h.registers && guarded(stack, ce):
+			p.report(ce.Pos(), "guarded", "", evidence.Replay)
+		case h.guarded && elsewhere:
+			p.report(ce.Pos(), "guarded", " inside `"+c.helper.name+"`", evidence.Replay)
+		}
+		if h.skip != "" && elsewhere && p.passesTesting(f, ce) {
+			p.report(ce.Pos(), "skip", h.skip, " through `"+h.skipper+"`")
+		}
+	}
+}
+
+// readsEnvironment reports whether a call reads one environment variable:
+// os.Getenv, os.LookupEnv, or syscall.Getenv.
+func (p *pass) readsEnvironment(ce *ast.CallExpr) bool {
+	_, osRead := p.member(p.file, ce.Fun, "os", "Getenv", "LookupEnv")
+	_, sysRead := p.member(p.file, ce.Fun, "syscall", "Getenv")
+	return (osRead || sysRead) && len(ce.Args) == 1
+}
+
+// methodValue reports whether a selector names a registration or a skip
+// that the rule follows only when it is called.
+func (p *pass) methodValue(sel *ast.SelectorExpr) bool {
+	switch sel.Sel.Name {
+	case "Run", "Fuzz":
+		if _, ok := p.property(p.file, sel.X); ok {
+			return true
+		}
+		return sel.Sel.Name == "Run" && p.testingParam(p.file, sel.X) != ""
+	case "Skip", "Skipf", "SkipNow":
+		return p.testingParam(p.file, sel.X) != ""
+	}
+	return false
+}
+
+// testMain reports a TestMain of the package's test binary that calls
+// m.Run only under a condition. Internal and external test files share
+// one binary, so every test file of the directory counts.
+func (p *pass) testMain() {
+	pkgs, _ := p.packages(p.file.Pkg.Dir)
+	for _, pkg := range pkgs {
+		for _, f := range pkg.Files {
+			if !f.Test {
+				continue
+			}
+			for _, decl := range f.AST.Decls {
+				d, ok := decl.(*ast.FuncDecl)
+				if !ok || d.Recv != nil || d.Name.Name != "TestMain" || d.Body == nil || p.runsAlways(f, d) {
+					continue
+				}
+				if f == p.file {
+					p.report(d.Name.Pos(), "testMain", "")
+				} else {
+					at := p.fset.Position(d.Name.Pos())
+					p.report(p.file.AST.Name.Pos(), "testMain", fmt.Sprintf(" in %s:%d", filepath.Base(at.Filename), at.Line))
+				}
+			}
+		}
+	}
+}
+
+func (p *pass) runsAlways(f *File, d *ast.FuncDecl) bool {
+	runs := false
+	walk(d.Body, func(n ast.Node, stack []ast.Node) bool {
+		if ce, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := ce.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" && p.testingParam(f, sel.X) == "M" && !guarded(stack, ce) {
+				runs = true
+			}
+		}
+		return !runs
+	})
+	return runs
+}

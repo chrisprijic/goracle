@@ -1,0 +1,15 @@
+{
+  "name": "await-for-it",
+  "url": "https://github.com/toolbuilder/await-for-it.git",
+  "cutoff": "5733203b495e6232f58aa782bf671bcaf59b3b11",
+  "split": "test",
+  "kind": "async-iterators",
+  "area": "the `@toolbuilder/await-for-it` package (src/, entry src/await-for-it.js): the generators (merge, zip, zipAll, range), the transforms (chunk, flattenUnordered, filter, reject, take, pool, throttle), the reducers (reduce, run, runAwait, publish, toArray, forEach), the `Queue` class (push/reject/done, QueueDone, QueueFull), the `Poll` class (done, async iteration), iteratorFrom, callWithTimeout/wait/waitToCall, the predicates isFunction/isString/isSyncIterable/isAsyncIterable/shouldIterate, and the `chainable` factory and its methods",
+  "hint": " (plain ESM JavaScript, no build step: run scripts with `node`, importing `<root>/src/await-for-it.js` (namespaces `generators`, `transforms`, `reducers`) or the individual `<root>/src/*.js` modules; dependencies resolve from `<root>/node_modules`)",
+  "tsx": false,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

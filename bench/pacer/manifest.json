@@ -1,0 +1,17 @@
+{
+  "name": "pacer",
+  "url": "https://github.com/TanStack/pacer.git",
+  "cutoff": "bd9621752367c1446430af9146b72e04ed991798",
+  "split": "train",
+  "kind": "scheduler",
+  "area": "the `@tanstack/pacer` package (packages/pacer/src): the `Queuer` (queuer.ts) and `AsyncQueuer` (async-queuer.ts) classes: addItem/execute/flush/flushAsBatch/start/stop, store state (items, activeItems, counts, isExecuting, pendingTick), and the options wait/concurrency/started/getPriority/maxSize/onReject/onError/throwOnError; the `AsyncDebouncer`, `AsyncThrottler`, `AsyncRateLimiter`, `AsyncBatcher` and `AsyncRetryer` classes (their maybeExecute/execute, state and event-client registration), and the `pacerEventClient` (event-client.ts)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/packages/pacer/src/<module>.ts` e.g. async-queuer.ts, queuer.ts)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": ["P13"],
+  "contaminated": []
+}

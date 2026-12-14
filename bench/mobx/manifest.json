@@ -1,0 +1,16 @@
+{
+  "name": "mobx",
+  "url": "https://github.com/mobxjs/mobx.git",
+  "cutoff": "53bb83fdf455a4e606bb721ea10040ded7c57796",
+  "split": "test",
+  "kind": "reactive-store",
+  "area": "the `mobx` package only (packages/mobx/src, entry src/mobx.ts): observable boxes/objects/arrays/maps/sets (observable, observable.box/set/map, extendObservable, makeObservable, makeAutoObservable, stage-3 decorators observable/computed/action with accessor and private members), computed, autorun/reaction/when (incl. the signal option and disposers), actions/runInAction/transaction, onBecomeObserved/onBecomeUnobserved, observe/intercept/spy, toJS, has/set/remove/keys, and configure (enforceActions)",
+  "hint": " (the source is TypeScript and uses the global __DEV__ (set `globalThis.__DEV__ = true` first); Node 24 loads .ts natively so load it through tsx: `createRequire(import.meta.url)(<root>+'/node_modules/tsx/dist/cjs/api/index.cjs').require(<root>+'/packages/mobx/src/mobx.ts', import.meta.url)`, run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`; decorators can be exercised by writing a small .ts file to a temp dir and loading it the same way)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:51:01Z"
+  ],
+  "weak": ["M10"],
+  "contaminated": []
+}

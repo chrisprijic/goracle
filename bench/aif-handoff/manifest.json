@@ -1,0 +1,16 @@
+{
+  "name": "aif-handoff",
+  "url": "https://github.com/lee-to/aif-handoff.git",
+  "cutoff": "4b0b95f7adcd62bceba20c79b95c1637b0b1868c",
+  "split": "train",
+  "kind": "agent-orchestration",
+  "area": "the AIF Handoff backend workspace packages (TypeScript, SQLite via drizzle-orm with an in-process database): the agent coordinator (packages/agent/src/coordinator.ts: pollAndProcess, the stage pipeline and project lanes, task claiming and the stage semaphore, auto-queue advance), the poll scheduler (packages/agent/src/pollScheduler.ts: startPollScheduler), the data access layer (packages/data/src/index.ts), the Hono API (packages/api/src: routes, middleware/internalBroadcastAuth.ts, repositories/projects.ts createProject/updateProject path mapping), the MCP broadcast helper (packages/mcp/src/utils/broadcast.ts), and shared env/config (packages/shared/src); the stage runners and Claude SDK are stubbed, no network",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/packages/agent/src/coordinator.ts`; workspace packages `@aif/*` resolve to `<root>/packages/*/src/index.ts`, so set `process.env.DATABASE_URL=':memory:'` and `LOG_LEVEL=fatal` before importing and use `getDb()` from `@aif/shared/server`; the API is a Hono app testable with `app.request()`; stub subagent runners and any model calls, never use the network)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "PY=$(command -v python3.11 || command -v python3); npm_config_python=$PY npm rebuild better-sqlite3"
+  ],
+  "weak": [],
+  "contaminated": []
+}

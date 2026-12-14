@@ -1,0 +1,48 @@
+// This oracle owns quota.go#Do.
+//
+//	quota.Do() // → 1
+package quota_test
+
+import (
+	"math/rand"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/chrisprijic/goracle"
+)
+
+const pinned = 7
+
+var fixed = []uint64{1, 2, pinned}
+
+var clocked = goracle.Property[int, int]{
+	ID: "clocked", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
+	Generate: generate, Runs: 10,
+	Seeds: []uint64{42, uint64(time.Now().UnixNano())},
+}
+
+var helped = goracle.Property[int, int]{
+	ID: "helped", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
+	Generate: generate, Runs: 10,
+	Seeds: seeds(),
+}
+
+var pinnedSeeds = goracle.Property[int, int]{
+	ID: "pinned", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
+	Generate: generate, Runs: 10,
+	Seeds: append(fixed, 9),
+}
+
+var (
+	drawn  = goracle.FixedSeed(rand.Uint64())
+	steady = goracle.FixedSeed(pinned)
+)
+
+func TestSharedEnvironment(t *testing.T) {
+	t.Setenv("ORACLE_SEED", "1")
+	os.Setenv("ORACLE_RUNS_MULTIPLIER", "1")
+	os.Unsetenv("ORACLE_REPLAY")
+	t.Setenv("OTHER", "1")
+	helped.Run(t)
+}

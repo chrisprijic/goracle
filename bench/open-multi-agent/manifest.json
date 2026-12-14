@@ -1,0 +1,13 @@
+{
+  "name": "open-multi-agent",
+  "url": "https://github.com/open-multi-agent/open-multi-agent.git",
+  "cutoff": "801c398379d912ce21abaa7105e24bcdf8a554a2",
+  "split": "train",
+  "kind": "agent-orchestrator",
+  "area": "the multi-agent orchestration layer of `@open-multi-agent/core` (packages/core/src): the `OpenMultiAgent` class (orchestrator/orchestrator.ts): createTeam/runTeam/runTasks/runConsensus, the simple-goal short-circuit, coordinator plan decomposition and task-spec loading (orchestrator/coordinator.ts), governance options (governanceIntent/requiredRoles/requiredOrder) and planOnly/verify options, and the config option strictAssignees; the `Scheduler` class (orchestrator/scheduler.ts) with its round-robin/least-busy/capability-match/dependency-first strategies and `selectBestAgent` (orchestrator/short-circuit.ts); keyword extraction (utils/keywords.ts); the `Team` class (team/team.ts): addTask/getTasks/updateTask; the task queue and task helpers (task/queue.ts, task/task.ts); and the `MessageBus` class (team/messaging.ts): send/broadcast/getUnread/markRead/subscribe/snapshot/restore. Agents take a fake `adapter` object (LLMAdapter) in their AgentConfig, so no network or real model is needed.",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/packages/core/src/orchestrator/orchestrator.ts`, `<root>/packages/core/src/orchestrator/scheduler.ts`, `<root>/packages/core/src/team/team.ts`, `<root>/packages/core/src/team/messaging.ts`; give each agent config an `adapter: { name, chat(messages, options), stream() }` fake that returns canned LLMResponse objects)",
+  "tsx": true,
+  "setup": ["npm ci --ignore-scripts"],
+  "weak": [],
+  "contaminated": []
+}

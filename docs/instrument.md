@@ -1,0 +1,35 @@
+# Go mutation instrumentation
+
+Read when adding an operator or diagnosing an unexpected gap.
+
+`goracle gaps` reads the active files and their Go types from the same analysis as [ownership](ownership.md). It prepares replacements in a temporary directory. A `go test -c -overlay` build produces one test executable for all operator edits in a package. Each execution selects a site with `ORACLE_MUTANT`. The original files remain untouched. The build sets `-cover=false` because coverage rewriting can bypass overlays. A compiled regression runs with `GOFLAGS=-cover=true` in the caller's environment.
+
+Each ID gives a file, line and column, with an operator suffix when more than one edit starts there. A stable key combines the file, owning symbol, operator, normalized statement hash and occurrence. New lines before that statement preserve the key. Identical repeated statements can change ordinal after insertion.
+
+## Operators
+
+The operator names below come from [upstream mutation switches](https://github.com/TanStack/oracles/blob/ef99779e3cee77c93fa87e4792f38e0084d294ac/packages/oracles/oracle-gaps/schemata.mjs). Go reports use the same names except where indicated.
+
+| Upstream operator | Go behavior |
+| --- | --- |
+| `binary-swap` | Swap equality with inequality, strict with inclusive ordering, or AND with OR. Preserve short circuit evaluation for the selected operator. Go has no `??`. |
+| `drop-not`, `bool-flip` | Remove negation or flip a boolean literal. |
+| `arithmetic-swap` | Swap numeric addition and subtraction. Go also covers nonliteral operands, addressable increments and decrements and standalone compound assignments. |
+| `if-true`, `if-false`, `loop-false` | Force either outcome of an if, or prevent a conditional for loop from entering. |
+| `field-drop` | Leave a keyed struct field at its zero value and skip computing the value. |
+| `delete-call` | Skip a standalone call and its arguments. |
+| `value-undefined` | Go reports `value-zero`. Skip a single-result call and return the Go zero value. |
+| `return-undefined` | Go reports `return-zero`. Evaluate the expression, then return the zero value. Skip expressions already known to be zero. |
+| `optional-chain` | Go has no optional chaining. Use an authored fault to remove a nil guard. |
+
+Go requires a defined type in place of JavaScript's undefined value. A returned call can have two distinct sites because skipping a call removes its effects. A struct field retains its place and type. For conditions, the instrumentation records branch outcomes and whether a forced result could change one. Ordering sites record up to three operand pairs without calling user formatting methods. A tie distinguishes the operators. The report can also identify redundant logical expressions and fractional ties outside an integer input domain.
+
+The Go compiler requires constant expressions in some positions. The instrumenter skips constant declarations, type expressions and folded arithmetic. It preserves deferred and goroutine call statements, direct recover calls, multiple-result expressions, unnameable types and probe statements. For a semantic fault outside the operator set, use an [authored replacement](gaps.md#authored-faults). The checker refuses overlays that fail to build or change the stable unmutated trace.
+
+## Work
+
+Each function entry and loop iteration in an instrumented file consumes one unit. `site.Begin` opens one test's measurement window and `site.End` returns its counters. The command runs tests serially within a process and uses separate processes for concurrent mutants. Package-initialization hits are visible to each test. Work during initialization is outside the test's count.
+
+Calls beyond the safety budget fail the bounded work law. A runtime deadlock can identify a test with no progress. A parent process enforces the wall limit independently. It never infers a law violation from wall time alone. A bounded clock failure in a driver uses the separate controlled-clock counter.
+
+Counts are compared only when the two baseline runs agree. Direct references to clock, OS, network, runtime, unsafe or cryptographic packages, and goroutine launches, conservatively mark the enclosing function as opaque. Counts cannot see work in uninstrumented dependencies, arbitrary native calls or remote processes. Use a controlled dependency in a driver when the bound matters. Join every goroutine before the driver returns.

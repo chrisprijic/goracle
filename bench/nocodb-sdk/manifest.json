@@ -1,0 +1,17 @@
+{
+  "name": "nocodb-sdk",
+  "url": "https://github.com/nocodb/nocodb.git",
+  "cutoff": "02e75775a907a4c6f451e5efd48e83f623968a7e",
+  "split": "train",
+  "kind": "formula-filter-utils",
+  "area": "the `nocodb-sdk` package (packages/nocodb-sdk/src/lib), pure data-layer helpers: row-filter evaluation (`validateRowFilters` / `RowFilterValidator` in filter/validate-row-filters.ts, `buildFilterTree` and `extractFilterFromXwhere` in filterHelpers*.ts, `getPlaceholderNewRow` in filter/filterUtils.ts); formula validation (`validateFormulaAndExtractTreeWithType` in formula/validate-extract-tree.ts and formula/formulas.ts); column clipboard and value helpers (columnHelper/columns/*, columnHelper/utils/serializer.ts, columnHelper/utils/date-time.ts: parse/serialize/copy/paste/fill-handle behavior of Date, Currency, Decimal, Links and LTAR cells); date, timezone and Jalali helpers (dateTimeHelper.ts, timezoneUtils.ts, jalali.ts); v3 API field/filter conversion (v3/api-v3-data-transformation.builder.ts); aggregation and rollup helpers (aggregationHelper.ts, helperFunctions.ts)",
+  "hint": " (the source is TypeScript and uses the `~/lib/...` path alias, which tsx resolves only from a tsconfig at the working directory: copy `<root>/packages/nocodb-sdk/src` to a scratch directory that has a package.json with {\"type\":\"module\"}, a tsconfig.json with baseUrl ./src and paths {\"~/*\":[\"./*\"]}, and a node_modules symlink to `<root>/node_modules`, then run scripts from that directory with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing the modules by file URL; import leaf modules (for example `src/lib/filter/validate-row-filters.ts`), not `src/lib/index.ts`; load `src/lib/columnHelper/index.ts` first before any columnHelper module to avoid a circular-import error; dayjs plugins (utc, timezone, customParseFormat, isBetween, isSameOrBefore, isSameOrAfter) must be extended by the caller before filter evaluation)",
+  "tsx": true,
+  "setup": [
+    "node -e \"const p=require('./packages/nocodb-sdk/package.json');require('fs').writeFileSync('package.json',JSON.stringify({name:'snap-root',private:true,dependencies:p.dependencies}))\"",
+    "npm install --ignore-scripts --no-package-lock --legacy-peer-deps --before=2026-11-14T20:00:00Z",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-package-lock --legacy-peer-deps --before=2026-11-14T20:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

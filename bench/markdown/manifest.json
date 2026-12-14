@@ -1,0 +1,15 @@
+{
+  "name": "markdown",
+  "url": "https://github.com/TanStack/markdown.git",
+  "cutoff": "ee0803f62769f908bcc321d22bbe8d6ac8764397",
+  "split": "train",
+  "kind": "parser",
+  "area": "the `@tanstack/markdown` package (single package at the repo root, source in src/): `parseMarkdown` / `parseInline` (src/parser.ts, src/inline.ts) and `renderHtml` (src/html.ts, re-exported from src/index.ts) covering block parsing (paragraphs, ATX headings, fenced code with info strings and highlight ranges, blockquotes, ordered/unordered/task lists, tables, HTML blocks, link reference definitions, footnotes, heading ids), inline parsing (emphasis, strong, strike, code spans, links, images, reference links, escapes, inline HTML, hard breaks), AST input to `renderHtml`, and the `docsMarkdownExtensions` set (src/extensions/docs.ts: callouts, comment components, tabs variants, framework panels, heading collection); options allowHtml, headingIds, extensions",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts` and `<root>/src/extensions/docs.ts`; no browser or framework is needed for the HTML renderer)",
+  "tsx": true,
+  "setup": [
+    "T=\"$(mktemp -d)\" && npm install --prefix \"$T\" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --before=2026-11-13T19:31:18Z tsx@4.23.15 && mv \"$T/node_modules\" node_modules"
+  ],
+  "weak": [],
+  "contaminated": []
+}

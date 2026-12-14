@@ -1,0 +1,194 @@
+package bugsearch
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+)
+
+func ev(action, test, output string) testEvent {
+	return testEvent{Action: action, Package: "example.com/lib/q", Test: test, Output: output}
+}
+
+const violationDetail = "seed 1, draw 3: violation law \"admission\" at \"allowed\": observation 0: got true, want false\nOnly positive counts are allowed.\ncounterexample: 0\nreplay: go run github.com/chrisprijic/goracle/cmd/goracle replay -case TOKEN"
+
+func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
+	events := []testEvent{
+		ev("start", "", ""), ev("run", "TestQ", ""), ev("run", "TestQ/allowed", ""),
+		ev("output", "TestQ/allowed", "violation\n"), ev("fail", "TestQ/allowed", ""),
+		ev("run", "TestQ/clamp", ""), ev("pass", "TestQ/clamp", ""), ev("fail", "TestQ", ""),
+		ev("output", "", "FAIL\n"), ev("fail", "", ""),
+	}
+	records := map[string]evidence.Record{
+		"TestQ/allowed": {Test: "TestQ/allowed", Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0", Token: "TOKEN"},
+		"TestQ/clamp":   {Test: "TestQ/clamp", Property: "clamp"},
+	}
+	rec := packageRecord("q", events, RunResult{Code: 1}, records)
+	if !rec.Reported || rec.TimedOut || len(rec.Unhandled)+len(rec.LoadErrors) != 0 || len(rec.Tests) != 3 {
+		t.Fatalf("%+v", rec)
+	}
+	e := exploration(rec)
+	want := []Failure{{Property: "allowed", Law: "admission", History: "0",
+		Difference: `seed 1, draw 3: violation law "admission" at "allowed": observation 0: got true, want false`,
+		Replay:     Replay{Package: "./q", Test: "TestQ/allowed", Env: map[string]string{"ORACLE_REPLAY": "TOKEN"}}}}
+	if e.CouldNotRun != "" || !reflect.DeepEqual(e.Failures, want) {
+		t.Fatalf("%+v", e)
+	}
+	if r := replayResult(rec, want[0]); !r.fail() {
+		t.Fatalf("replay %+v", r)
+	}
+	other := want[0]
+	other.Replay.Test = "TestQ/gone"
+	if r := replayResult(rec, other); r.CouldNotRun != "the replay selected no test" {
+		t.Fatalf("replay %+v", r)
+	}
+}
+
+func TestCouldNotRunReasons(t *testing.T) {
+	driver := evidence.Record{Test: "TestQ/p", Kind: "driver", Detail: "seed 1: driver: boom\nmore"}
+	for _, c := range []struct {
+		rec  RunRecord
+		want string
+	}{
+		{RunRecord{TimedOut: true}, "time limit"},
+		{RunRecord{LoadErrors: []string{"q: undefined: Allowed"}}, "load failed: q: undefined: Allowed"},
+		{RunRecord{Unhandled: []string{"q: panic in TestMain"}}, "unhandled: q: panic in TestMain"},
+		{RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ", State: Failed}}}, "q TestQ: failed with no law violation"},
+		{RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ/p", State: Failed, Evidence: &driver}}}, "q TestQ/p: driver: seed 1: driver: boom"},
+	} {
+		if got := exploration(c.rec).CouldNotRun; got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+	noToken := evidence.Record{Test: "TestQ/p", Kind: "violation", Detail: "violation", History: "1"}
+	e := exploration(RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ/p", State: Failed, Evidence: &noToken}}})
+	if len(e.Failures) != 1 || !reflect.DeepEqual(e.Failures[0].Replay.Lacks, []string{"ORACLE_REPLAY"}) || e.Failures[0].Property != "TestQ/p" {
+		t.Fatalf("%+v", e)
+	}
+}
+
+func TestPackageRecordBuildFailureAndUnfinishedRuns(t *testing.T) {
+	built := []testEvent{
+		{Action: "build-output", ImportPath: "example.com/lib/q [example.com/lib/q.test]", Output: "q/q_oracle_test.go:3: undefined: Clamp\n"},
+		{Action: "build-fail", ImportPath: "example.com/lib/q [example.com/lib/q.test]"},
+		ev("output", "", "FAIL\texample.com/lib/q [build failed]\n"), {Action: "fail", Package: "example.com/lib/q", FailedBuild: "x"},
+	}
+	rec := packageRecord("q", built, RunResult{Code: 1}, nil)
+	if len(rec.LoadErrors) != 1 || !strings.Contains(rec.LoadErrors[0], "undefined: Clamp") || !rec.Reported {
+		t.Fatalf("%+v", rec)
+	}
+	old := []testEvent{ev("output", "", "FAIL\texample.com/lib/q [setup failed]\n"), ev("fail", "", "")}
+	if rec := packageRecord("q", old, RunResult{Code: 1, Stderr: "go: no go.mod"}, nil); !strings.Contains(strings.Join(rec.LoadErrors, ""), "no go.mod") {
+		t.Fatalf("%+v", rec)
+	}
+	killed := []testEvent{ev("run", "TestQ", "")}
+	if rec := packageRecord("q", killed, RunResult{Code: -9, TimedOut: true}, nil); !rec.TimedOut || rec.Reported || rec.cacheable() {
+		t.Fatalf("%+v", rec)
+	}
+	exited := []testEvent{ev("output", "", "panic: init\n"), ev("fail", "", "")}
+	if rec := packageRecord("q", exited, RunResult{Code: 1}, nil); len(rec.Unhandled) != 1 || rec.cacheable() {
+		t.Fatalf("%+v", rec)
+	}
+}
+
+func TestTestClockRestartsOnSubtestEnds(t *testing.T) {
+	c := &testClock{active: map[string]time.Time{}}
+	t0 := time.Unix(0, 0)
+	c.event(ev("run", "TestQ", ""), t0)
+	c.event(ev("run", "TestQ/a", ""), t0)
+	c.event(ev("pass", "TestQ/a", ""), t0.Add(50*time.Second))
+	c.event(ev("run", "TestQ/b", ""), t0.Add(50*time.Second))
+	if c.over(t0.Add(100*time.Second), 60*time.Second) {
+		t.Fatal("a parent whose subtests keep ending timed out")
+	}
+	if !c.over(t0.Add(111*time.Second), 60*time.Second) {
+		t.Fatal("a test running past its limit did not time out")
+	}
+}
+
+func TestLayoutPlanCopiesStagedFilesAndLinksTheRest(t *testing.T) {
+	tree := map[string][]string{"": {"go.mod", "q", "r", "README.md"}, "q": {"q.go", "q_oracle_test.go"}}
+	dirs, links, copies := layoutPlan([]string{"q/q_oracle_test.go", "q/helpers_test.go", "NOTES.md"}, func(d string) []string { return tree[d] })
+	if !reflect.DeepEqual(dirs, []string{"q"}) || !reflect.DeepEqual(links, []string{"README.md", "go.mod", "q/q.go", "r"}) ||
+		!reflect.DeepEqual(copies, []string{"NOTES.md", "q/helpers_test.go", "q/q_oracle_test.go"}) {
+		t.Fatalf("%v %v %v", dirs, links, copies)
+	}
+	if got := oraclePackages([]string{"q/a_oracle_test.go", "q/b_oracle_test.go", "a_oracle_test.go"}); !reflect.DeepEqual(got, []string{"./.", "./q"}) {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
+	job := OracleJob{ID: "explore 0", Tree: "/c/trees/lib-1234/sha", Env: map[string]string{"ORACLE_SEED": "1"}}
+	files := [][2]string{{"q/a_oracle_test.go", "x"}}
+	base := cacheKey(job, files, 60, "seal", "fw")
+	renamed := job
+	renamed.ID = "explore 7"
+	if cacheKey(renamed, files, 60, "seal", "fw") != base {
+		t.Fatal("the job id changed the key")
+	}
+	seed := job
+	seed.Env = map[string]string{"ORACLE_SEED": "2"}
+	for name, k := range map[string]string{
+		"file":      cacheKey(job, [][2]string{{"q/a_oracle_test.go", "y"}}, 60, "seal", "fw"),
+		"limit":     cacheKey(job, files, 30, "seal", "fw"),
+		"seal":      cacheKey(job, files, 60, "other", "fw"),
+		"framework": cacheKey(job, files, 60, "seal", "fw2"),
+		"seed":      cacheKey(seed, files, 60, "seal", "fw"),
+		"test":      cacheKey(OracleJob{Tree: job.Tree, Env: job.Env, Test: "^T$"}, files, 60, "seal", "fw"),
+	} {
+		if k == base {
+			t.Errorf("a changed %s kept the key", name)
+		}
+	}
+}
+
+// Evidence the runner cannot trust (here two records for one test) makes the
+// run unusable rather than quietly dropping a record.
+func TestDuplicateEvidenceCannotRun(t *testing.T) {
+	tree := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.com/lib\n\ngo 1.23\n",
+		"q/q_oracle_test.go": `package q
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestTwice(t *testing.T) {
+	for _, name := range []string{"a.json", "b.json"} {
+		if err := os.WriteFile(filepath.Join(os.Getenv("ORACLE_EVIDENCE_DIR"), name), []byte(` + "`" + `{"Test":"TestTwice","Kind":""}` + "`" + `), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(tree, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tree, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fw, err := FrameworkDir(OSEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, ScratchDir: t.TempDir()}
+	recs, err := o.Run([]OracleJob{{ID: "x", Tree: tree}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := couldNotRun(recs["x"]); !strings.Contains(why, `unreadable evidence: duplicate evidence for "TestTwice"`) {
+		t.Fatalf("couldNotRun = %q, record %+v", why, recs["x"])
+	}
+}

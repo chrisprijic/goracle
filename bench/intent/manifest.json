@@ -1,0 +1,17 @@
+{
+  "name": "intent",
+  "url": "https://github.com/TanStack/intent.git",
+  "cutoff": "79902eeee548872cbc6bc85a32deb461a38a8483",
+  "split": "train",
+  "kind": "cli",
+  "area": "the `@tanstack/intent` package only (packages/intent/src): the core API (core/index.ts: listIntentSkills, loadIntentSkill, source policy, intent.skills allowlists and excludes, project context and workspace discovery in core/project-context.ts and setup/workspace-patterns.ts), the dependency scanner (discovery/scanner.ts: scanForIntents), staleness (staleness/index.ts: checkStaleness), the agent hook runner generator (hooks/install.ts: buildHookRunnerScript, hooks/policy.ts), CLI output helpers (shared/cli-output.ts: printNotices), and the CLI entry point (cli.ts: main with the list, load, validate and stale commands)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/packages/intent/src/core/index.ts`; the package builds temp-directory fixtures with node_modules/<pkg>/skills/<name>/SKILL.md)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

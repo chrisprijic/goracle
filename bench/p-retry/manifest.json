@@ -1,0 +1,15 @@
+{
+  "name": "p-retry",
+  "url": "https://github.com/sindresorhus/p-retry.git",
+  "cutoff": "3c220355c7a60e563947049ea4f5fd38e113172f",
+  "split": "train",
+  "kind": "retry-backoff",
+  "area": "the p-retry package (index.js): the default export `pRetry(input, options)` and `makeRetriable(fn, options)`, the `AbortError` class, and the options retries/factor/minTimeout/maxTimeout/maxRetryTime/randomize/unref/signal and the callbacks onFailedAttempt/shouldRetry/shouldConsumeRetry (their context: error, attemptNumber, retriesLeft, retriesConsumed, retryDelay)",
+  "hint": " (plain ESM JavaScript with one dependency, is-network-error, installed in node_modules: run scripts with `node`, importing `<root>/index.js`; use fake timers or a stubbed `setTimeout`, never real waits)",
+  "tsx": false,
+  "setup": [
+    "npm install --omit=dev --ignore-scripts --no-package-lock --before=2026-11-14T12:00:00Z"
+  ],
+  "weak": ["R16"],
+  "contaminated": []
+}

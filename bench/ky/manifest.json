@@ -1,0 +1,17 @@
+{
+  "name": "ky",
+  "url": "https://github.com/sindresorhus/ky.git",
+  "cutoff": "6edddd986f2f6a9c7d91e851d9b9a48df439d328",
+  "split": "train",
+  "kind": "http-client",
+  "area": "the `ky` HTTP client (source/index.ts, a fetch wrapper): the default `ky` function and its method shortcuts (get/post/put/patch/delete/head/query) with the body shortcuts on the returned promise (json/text/arrayBuffer/blob/bytes/formData), `ky.create`, `ky.extend` (including the callback form), `ky.retry`, `ky.stop` and `replaceOption`; the options json, searchParams, headers, context, signal, timeout, totalTimeout, retry (limit/methods/statusCodes/afterStatusCodes/maxRetryAfter/backoffLimit/delay/jitter/shouldRetry/retryOnTimeout), hooks (init/beforeRequest/afterResponse/beforeRetry/beforeError), parseJson, stringifyJson, throwHttpErrors, baseUrl/prefix, fetch, onDownloadProgress and onUploadProgress; the option merging in source/utils/merge.ts, retry normalization in source/utils/normalize.ts, progress streams in source/utils/body.ts, and the HTTPError, NetworkError, TimeoutError, SchemaValidationError and ForceRetryError classes with their type guards",
+  "hint": " (the source is TypeScript with no runtime dependencies: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/source/index.ts`; start a loopback node:http server on 127.0.0.1 for requests, or pass a custom `fetch` option)",
+  "tsx": true,
+  "setup": [
+    "npm pkg delete devDependencies",
+    "npm pkg set devDependencies.tsx=4.21.0",
+    "npm install --ignore-scripts --no-audit --no-fund --before=2026-11-14T20:38:04Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

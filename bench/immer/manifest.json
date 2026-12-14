@@ -1,0 +1,15 @@
+{
+  "name": "immer",
+  "url": "https://github.com/immerjs/immer.git",
+  "cutoff": "48fc3788609ce46dd789c313768bae4f48b00ec5",
+  "split": "train",
+  "kind": "immutable-state",
+  "area": "the immer package at the repo root (src/immer.ts, which exports produce, produceWithPatches, applyPatches, current, original, isDraft, freeze, the Immer class and its options, and the plugin switches enablePatches, enableMapSet, enableArrayMethods): drafting of plain objects, arrays, classes, Map and Set values; patch and inverse-patch generation and application; the array-methods plugin (src/plugins/arrayMethods.ts); the Map/Set plugin (src/plugins/mapset.ts); the patches plugin (src/plugins/patches.ts); and the Immer constructor options autoFreeze, useStrictShallowCopy and useStrictIteration",
+  "hint": " (the source is TypeScript in a CommonJS-typed package with import cycles and type re-exports, so importing `<root>/src/immer.ts` directly fails: bundle it first with the esbuild that tsx installs, resolved with `createRequire('<root>/node_modules/tsx/package.json').resolve('esbuild')`, using `esbuild.build({entryPoints: ['<root>/src/immer.ts'], bundle: true, format: 'esm', platform: 'node', outfile: <a temp .mjs file>})`, and import the bundle; call enablePatches(), enableMapSet() or enableArrayMethods() before using the matching feature)",
+  "tsx": true,
+  "setup": [
+    "npm install --no-save --no-package-lock --ignore-scripts --omit=dev --before=2026-11-14T21:09:00Z tsx@4.23.15"
+  ],
+  "weak": [],
+  "contaminated": []
+}

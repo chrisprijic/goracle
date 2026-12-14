@@ -1,0 +1,92 @@
+# Testing an oracle against production changes
+
+Read when running mutation checks or investigating a result.
+
+```sh
+go build -o /tmp/goracle ./cmd/goracle
+/tmp/goracle gaps --package ./examples/quota --source quota.go --fail-on-gaps
+```
+
+Use a fresh path with `--out`, or read the path on the final `goracle gaps: done` line. The directory holds `summary.md`, `results.json`, `stream.log` and `test-output.log`. Each gap line gives the mutation ID, category, key and edit. A complete report covers the selected source files, operators and tests. It cannot prove correctness.
+
+## Separate implementation findings from mutation results
+
+Read **Unchanged code** first. The `findings` array in `results.json` lists
+behavioral violations from the plain run. Each property record identifies
+its `Comparison` (`contract` or `history-relation`), the law, checkpoint,
+and supplied authority and limits. Hand-written campaigns use `custom`.
+The CLI prints `goracle gaps: finding` for each such record. Several units
+may witness the same discrepancy. Inspect the replay, including the
+driver and expected result, before attributing a defect to production.
+Self-check failures, unstable runs and setup errors require separate
+attention under **Baseline**. A provisional report can have zero findings.
+
+**Mutation testing** describes injected changes only. For example, if
+unchanged code returns the required `[]` and a mutation returns `null`,
+a kill shows protection against that regression. A surviving change calls
+for checking the contract and the test. If the unchanged API itself returns
+`null`, reproduce that discrepancy without the mutation. Confirm the
+intended behavior with the developer when adopting or revising the law.
+
+## Scope
+
+`--package` names one Go package directory. `--source` accepts comma-separated active production Go files relative to that directory. Use `--config file.json` for shared settings. Paths in this file resolve from the package.
+
+```json
+{"sources":["quota.go"],"envPrefix":"ORACLE","inputs":["fixtures"]}
+```
+
+Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A symbol owns its static dependency tree within the package. A whole-file entry covers just that file. See [ownership](ownership.md) and [instrumentation](instrument.md).
+
+- `--only ID,ID` selects mutations by report ID. A stable key containing `#` is taken as one argument. Repeat the flag to add more.
+- `--gaps-of DIR` adds the remaining gaps from a completed report for this package, by stable key.
+- `--diff-base REV` restricts the selection to new or changed lines since a Git commit.
+- `--sample N` takes a deterministic sample per source. `--seed N` sets the selection seed and declares the campaign seed fixed. Without that flag the checker supplies a consistent draw across copies and treats the random route as random.
+- `--ordinary` reruns ordinary Go tests on surviving faults. A repeat failure appears alongside the gap. It earns no oracle credit.
+- `--contexts N` limits concurrent checks. Go runs each mutated copy in its own test process. The Go runner accepts both upstream pool names. Both use process isolation.
+- `--test-timeout N` sets a wall limit in milliseconds, or pass `--timeout 10s`. `--hang-limit N` controls the base of the backstop. The earlier limit ends a copy. `--first-limit` and `--mutant-limit` are retired.
+
+## Authored faults
+
+Put one object or an array of objects in each JSON file under `--mutants DIR`. Each ID must be unique. The checker replaces exactly one match of the literal text in a temporary build overlay. Use the report ID `authored:accept-zero` to select this change alone.
+
+```json
+{
+  "id":"accept-zero",
+  "source":"quota.go",
+  "find":"amount <= 0",
+  "replace":"amount < 0",
+  "intent":"Allow a zero request",
+  "author":"reviewer"
+}
+```
+
+## How a result is decided
+
+The checker compares original tests with two runs of the instrumented package. It refuses a stable change to the baseline from instrumentation. A failing or unstable test cannot decide a mutation. The report is provisional while such tests exist. Passing owners stay eligible. The runner records the active route when a test runs. A test name cannot turn a random seed into a fixed one.
+
+| Outcome or class | What to do |
+| --- | --- |
+| `killed` | A behavioral law rejected the fault twice on a case, fixed seed or fixed history. Read the law and test name. |
+| `unowned` | Check whether the declaration belongs to this suite. The report counts it separately. |
+| `unreached`, `branch-never-taken` | Add a history reaching the site or missing outcome. |
+| `not-infected` | Try values where the expressions differ. Inspect the recorded operands. |
+| `not-observed`, `not-distinguished` | Check whether a public consequence can be observed. |
+| `not-judged` | An observation changed without a violation. Strengthen the check or explain why the difference is allowed. |
+| `extra-work` | Operations rose with the same observation. Review the suggested `WorkRatio`. |
+| `outside-annotation`, `dead-code` | Review the type or reachability evidence before adding cases. |
+| `random-only-kill` | Save the witness as a fixed history. |
+| `agreement-only-kill` | Only probe agreement failed. Look for an observable behavior. |
+| `unregistered-kill`, `framework-error` | Register a route, or separate the behavioral judgment from the self-check. |
+| `blocked`, `indeterminate` | Repair the baseline or investigate an unstable verdict. |
+| `does-not-apply`, `setup-error` | Check the authored replacement, build or missing record. |
+| `crashed`, `timeout` | Check driver errors and stalled work. A wall timeout cannot prove a violation. |
+| `survived` | An authored fault passed. Review the law and the edit. |
+
+`results.json` records `outcome` and a finer `class` for survivors. `status` is the earlier Go summary. A positive `WorkRatio` of at least one limits measured work to that multiple of a stable baseline. The check compares integer hundredths. The bounded work and no progress laws cover count cuts and a Go runtime deadlock. Work judgments require a repeatable route. Code that depends on wall time can make counts unreliable.
+
+## Repeating a check
+
+`--no-store` runs fresh. `--audit-reuse 1` reruns every hit and reports discrepancies. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated.
+
+The compiled command exits 0 on completion, 1 with `--fail-on-gaps` for a gap or provisional result, 2 on refusal and 3 for an internal error. Interrupt and termination use 130 and 143. The Go launcher can map a nonzero status to 1.

@@ -1,0 +1,16 @@
+{
+  "name": "json-schema-library",
+  "url": "https://github.com/sagold/json-schema-library.git",
+  "cutoff": "65578c185fc324ebf8fcc8f6e654e85cbfab4da8",
+  "split": "test",
+  "kind": "schema-validator",
+  "area": "the `compileSchema` function (src/compileSchema.ts) and the SchemaNode it returns (src/SchemaNode.ts): validate, reduceNode, getNode, getNodeChild, getNodeRef, getData, createSchema, toSchemaNodes/toDataNodes, addRemoteSchema, schemaErrors/schemaAnnotations, and the options draft/drafts/remotes/formatAssertion/throwOnInvalidSchema; the drafts (src/draft04.ts .. src/draft2020.ts, src/draftEditor.ts, extendDraft in src/Draft.ts) and their keyword implementations in src/keywords, src/draft2019-09, src/draft06, src/formats, src/methods and the evaluated items/properties helpers (src/isItemEvaluated.ts, src/isPropertyEvaluated.ts)",
+  "hint": " (the source is TypeScript with `src/...` imports resolved through tsconfig baseUrl: run scripts from the tree root with `node --import <root>/node_modules/tsx/dist/loader.mjs`, importing `<root>/src/compileSchema.ts` and `<root>/src/draft2020.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm pkg set dependencies.fast-uri=4.2.3",
+    "pnpm install --no-frozen-lockfile --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

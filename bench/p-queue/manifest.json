@@ -1,0 +1,15 @@
+{
+  "name": "p-queue",
+  "url": "https://github.com/sindresorhus/p-queue.git",
+  "cutoff": "de565c42a271bd3c2f8c69d3b6bce33f49f9d344",
+  "split": "train",
+  "kind": "async-queue",
+  "area": "the `PQueue` class (source/index.ts and source/priority-queue.ts): add/addAll, concurrency, priority and setPriority, interval/intervalCap, timeout, pause/start/clear, abort signals, onEmpty/onIdle/onSizeLessThan, its events, sizeBy, and custom queueClass",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/source/index.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm install --ignore-scripts --no-audit --no-fund --before=2026-11-09T17:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

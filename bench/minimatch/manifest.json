@@ -1,0 +1,16 @@
+{
+  "name": "minimatch",
+  "url": "https://github.com/isaacs/minimatch.git",
+  "cutoff": "5e4bb5bcda388615b563014e3ca68ef59bbb6e0b",
+  "split": "train",
+  "kind": "glob-matcher",
+  "area": "the `Minimatch` class and the `minimatch`, `minimatch.match`, `minimatch.filter`, `minimatch.makeRe`-style functions and `braceExpand` (src/index.ts), plus `escape` (src/escape.ts) and `unescape` (src/unescape.ts): pattern parsing and compiling (`globParts`, `set`, `globSet`), matching of file paths (including Windows drive and UNC paths), partial matching, and brace and extglob handling; the options platform, optimizationLevel, braceExpandMax, partial, dot, nocase, windowsPathsNoEscape, magicalBraces, preserveMultipleSlashes, noext",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts` and `<root>/src/escape.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:51:07Z"
+  ],
+  "weak": ["M10", "M11"],
+  "contaminated": []
+}

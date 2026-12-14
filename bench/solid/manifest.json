@@ -1,0 +1,17 @@
+{
+  "name": "solid",
+  "url": "https://github.com/solidjs/solid.git",
+  "cutoff": "c257b9eedc24ba1d5861ae789806a4baa59812c2",
+  "split": "train",
+  "kind": "reactive-store",
+  "area": "the Solid signals core and stores (package `solid-js`, packages/solid): `src/reactive/signal.ts` (createRoot, createSignal, createMemo, createComputed, createEffect, createSelector, createReaction, createDeferred, batch, untrack, on, onCleanup, getOwner, runWithOwner, startTransition, useTransition, enableExternalSource, enableScheduling, createResource), `src/reactive/array.ts` (mapArray, indexArray), and the stores in `store/src` (createStore, setStore paths, produce, reconcile, unwrap, createMutable, modifyMutable) including the server variant `store/src/server.ts`; non-DOM only",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs --expose-gc`. Importing `solid-js` from the store sources needs a resolver: register a hook with `module.registerHooks` that maps the bare specifier `solid-js` to `<root>/packages/solid/src/index.ts`, then import `<root>/packages/solid/src/index.ts`, `<root>/packages/solid/src/reactive/signal.ts`, `<root>/packages/solid/store/src/index.ts` or `<root>/packages/solid/store/src/server.ts`; `Transition` and `getSuspenseContext` are exported from signal.ts)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

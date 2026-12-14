@@ -1,0 +1,15 @@
+{
+  "name": "query-string",
+  "url": "https://github.com/sindresorhus/query-string.git",
+  "cutoff": "aae373a54526c7b297f60e4d7b77eb0709d2ae9c",
+  "split": "test",
+  "kind": "parser",
+  "area": "the `query-string` module (index.js / base.js): parse, stringify, extract, parseUrl, stringifyUrl, pick, exclude, and every option (sort, arrayFormat, arrayFormatSeparator, encode, strict, decode, parseNumbers, parseBooleans, skipNull, skipEmptyString, parseFragmentIdentifier, types)",
+  "hint": " (import `<root>/index.js`)",
+  "tsx": false,
+  "setup": [
+    "npm install --omit=dev --ignore-scripts --no-audit --no-fund --before=2026-11-13T18:34:02Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

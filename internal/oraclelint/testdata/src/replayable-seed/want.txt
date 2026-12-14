@@ -1,0 +1,7 @@
+quota_oracle_test.go:22:22 ambientSeed `time.Now()`
+# seeds lives in model_test.go.
+quota_oracle_test.go:28:9 ambientSeed `rand.Uint64()` `seeds`
+quota_oracle_test.go:38:29 ambientSeed `rand.Uint64()`
+quota_oracle_test.go:43:2 sharedWrite `t.Setenv`
+quota_oracle_test.go:44:2 sharedWrite `os.Setenv`
+quota_oracle_test.go:45:2 sharedWrite `os.Unsetenv`

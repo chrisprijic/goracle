@@ -1,0 +1,9 @@
+plain_test.go:3:17 oracleDisable
+quota.go:7:10 oracleDisable
+quota.go:9:10 oracleDisable
+quota.go:10:10 oracleDisable
+quota.go:11:10 oracleDisable
+quota.go:12:10 oracleDisable
+quota.go:15:2 oracleDisable
+quota.go:19:2 oracleDisable
+quota_oracle_test.go:6:1 oracleDisable

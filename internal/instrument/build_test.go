@@ -1,0 +1,129 @@
+package instrument_test
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/chrisprijic/goracle/internal/instrument"
+	"github.com/chrisprijic/goracle/internal/ownership"
+)
+
+const production = `package sample
+import "time"
+type Flag bool
+type Num int
+type Response struct{ OK bool; Code Num }
+var ready=true
+var steps int
+func effect() bool {steps++;return true}
+func Once(x bool) bool {return x && effect()}
+func Record() Response{ return Response{OK:true,Code:Num(3)} }
+func Compare[T ~int](a,b T)Flag{return a<b}
+func Count(n Num)Num{ for i:=0;i<2;i++{ n+=1 };return n }
+func Ready(x Flag)Flag{if !x{return true};return x}
+func Empty(x *int)bool{return x==nil}
+func Time()int64{return time.Now().Unix()}
+func Called(){effect()}
+func Both(x bool)bool{return x && x}
+func Fraction(n int)bool{return float64(n)<0.5}
+func Literal(x int)int{const n=3;var a [n+1]int;a[0]=x;return a[0]}
+func Pair()(int,bool){return 1,true}
+func Forward()(int,bool){return Pair()}
+`
+
+const tester = `package sample
+import ("testing";"os";"github.com/chrisprijic/goracle/site")
+func TestSemantics(t *testing.T){
+ site.Begin(0)
+ if !ready||!bool(Compare(1,2))||bool(Compare(2,2))||Count(3)!=5||!bool(Ready(false))||!Empty(nil)||Literal(5)!=5{t.Fatal("changed evaluation")}
+ if n,ok:=Forward();n!=1||!ok{t.Fatal("changed pair")}
+ if Record()!=(Response{true,3}){t.Fatal("changed record")}
+ if Once(false)!=(os.Getenv("ORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
+ if steps!=0 && os.Getenv("ORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
+ Called()
+ if os.Getenv("ORACLE_MUTANT")=="" && (steps!=1||!Once(true)||steps!=2){t.Fatal("repeated side effect")}
+ st:=site.End()
+ if len(st.Hits)==0||st.Work==0||st.Clocked{t.Fatalf("bad telemetry: %+v",st)}
+ site.Begin(0);_ = Time(); if !site.End().Clocked{t.Fatal("wall clock not detected")}
+}
+`
+
+func TestTypedOverlay(t *testing.T) {
+	dir := t.TempDir()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, s string) {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.org/sample\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => "+root+"\n")
+	write("sample_test.go", tester)
+	build := func(src string) ([]byte, []instrument.Mutation) {
+		write("sample.go", src)
+		graph, err := ownership.Analyze(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, ms, err := instrument.Build(graph, map[string][]byte{"sample.go": []byte(src)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files["sample.go"], ms
+	}
+	code, sites := build(production)
+	_, moved := build("\n" + production)
+	build(production)
+	if len(moved) != len(sites) {
+		t.Fatal("site count changed")
+	}
+	var logical string
+	ops := map[string]bool{}
+	for i, s := range sites {
+		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
+			t.Fatalf("unstable key %v", s)
+		}
+		ops[s.Operator] = true
+		if s.Function == "Fraction" && s.From == "<" && s.Outside == "" {
+			t.Error("missing evidence for integral input")
+		}
+		if s.Function == "Once" && s.From == "&&" {
+			logical = s.ID
+		}
+		if s.Function == "Both" && s.From == "&&" && s.Evidence != "dead code" {
+			t.Error("no redundant expression evidence")
+		}
+	}
+	for _, op := range []string{"arithmetic-swap", "field-drop", "value-zero", "return-zero", "delete-call", "drop-not", "bool-flip", "binary-swap", "if-true", "if-false", "loop-false"} {
+		if !ops[op] {
+			t.Errorf("missing %s", op)
+		}
+	}
+	if logical == "" {
+		t.Fatal("no logical site")
+	}
+	write("generated.txt", string(code))
+	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "sample.go"): filepath.Join(dir, "generated.txt")}})
+	write("overlay.json", string(overlay))
+	cmd := exec.Command("go", "test", "-vet=off", "-c", "-cover=false", "-overlay=overlay.json", "-o", "run.test", ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s\n%s", err, out, code)
+	}
+	for _, id := range []string{"", logical} {
+		cmd := exec.Command(filepath.Join(dir, "run.test"))
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "ORACLE_MUTANT="+id)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %s", id, err, out)
+		}
+	}
+	if s, err := os.ReadFile(filepath.Join(dir, "sample.go")); err != nil || string(s) != production {
+		t.Fatal("source changed")
+	}
+}

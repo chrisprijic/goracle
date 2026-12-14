@@ -1,0 +1,17 @@
+{
+  "name": "mutative",
+  "url": "https://github.com/unadlib/mutative.git",
+  "cutoff": "cb8811cf5cec69d2e3c3bb545e55d990f93c8007",
+  "split": "train",
+  "kind": "immutable-state",
+  "area": "the `create` function and `makeCreator` (src/create.ts, src/makeCreator.ts): drafting plain objects, arrays, Maps, Sets and marked class instances, finalization and auto-freeze, the options enablePatches/enableAutoFreeze/strict/mark, `current`, `original`, `unsafe`, `rawReturn`, `isDraft`; the array draft methods (src/array.ts); the Map and Set draft handlers (src/map.ts, src/set.ts); patch generation (src/patch.ts) and `apply` (src/apply.ts) with the patch options pathAsArray/arrayLengthAssignment and the mutable option of apply",
+  "hint": " (the source is TypeScript and the package is not built: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`; `<root>/src/index.ts` has circular imports that fail under a plain import, so load it with tsx's `tsImport` from `<root>/node_modules/tsx/dist/esm/api/index.mjs` after setting `globalThis.__DEV__ = true`)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": ["M40", "M41"],
+  "contaminated": []
+}

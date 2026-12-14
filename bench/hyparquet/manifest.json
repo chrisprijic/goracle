@@ -1,0 +1,13 @@
+{
+  "name": "hyparquet",
+  "url": "https://github.com/hyparam/hyparquet.git",
+  "cutoff": "9b1931ecbc37b64ad99ac646cdb784e525a3ade0",
+  "split": "train",
+  "kind": "parser",
+  "area": "the hyparquet Parquet reader (src/): the read entry points `parquetRead`/`parquetReadObjects`/`parquetReadColumn`/`parquetQuery` (src/index.js, src/read.js, src/query.js) with the options `columns`, `rowStart`/`rowEnd`, `filter`, `parsers`, `compressors`, `useOffsetIndex`; metadata and index decoding (src/metadata.js `parquetMetadata`/`convertMetadata`, src/indexes.js); row-group planning and filtering (src/plan.js, src/filter.js `matchFilter`/`canSkipRowGroup`); page and column decoding (src/column.js `readPage`, src/datapage.js, src/delta.js, src/encoding.js, src/plain.js, src/convert.js `convert`); nested assembly (src/assemble.js, src/rowgroup.js); the thrift reader (src/thrift.js); and the node file helper `asyncBufferFromFile` (src/node.js)",
+  "hint": " (plain JavaScript ES modules with no dependencies: run scripts with `node`, importing `<root>/src/index.js` (or `<root>/src/node.js` for `asyncBufferFromFile`); sample .parquet files are in `<root>/test/files`)",
+  "tsx": false,
+  "setup": [],
+  "weak": [],
+  "contaminated": []
+}

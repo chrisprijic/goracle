@@ -1,0 +1,17 @@
+{
+  "name": "seroval",
+  "url": "https://github.com/lxsmnsyc/seroval.git",
+  "cutoff": "7aaafaadf0621bda2719de23b64b4d360e194495",
+  "split": "train",
+  "kind": "serializer",
+  "area": "the `seroval` package (packages/seroval/src): value serialization to JavaScript source and to JSON (`serialize`, `serializeAsync`, `deserialize`, `toJSON`, `toJSONAsync`, `fromJSON`, `compileJSON`), the cross-reference modes (`crossSerialize`, `crossSerializeAsync`, `crossSerializeStream`, `toCrossJSON`, `toCrossJSONAsync`, `toCrossJSONStream`, `fromCrossJSON`), the `Serializer` class, `createStream`, `createPlugin`/`createReference`, and the options plugins, disabledFeatures, refs, scopeId, depthLimit and compactArrayBufferViews",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/packages/seroval/src/index.ts`; the library reads the bundler define `import.meta.env.PROD` when it builds error messages, so a script that wants real Seroval error classes must replace it, for example with a module `load` hook)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": ["S3", "S29", "S31"],
+  "contaminated": []
+}

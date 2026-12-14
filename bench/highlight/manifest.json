@@ -1,0 +1,17 @@
+{
+  "name": "highlight",
+  "url": "https://github.com/TanStack/highlight.git",
+  "cutoff": "169d620d135b07737347ab923aa33fa323119bd4",
+  "split": "train",
+  "kind": "syntax-highlighter",
+  "area": "The `@tanstack/highlight` package source (src/): the highlighter in src/core.ts (`createHighlighter`, `defineLanguage`, `tokenize`, `renderTokens`, `renderNodesToHtml`, `escapeHtml`, token ranges and `decorations` with `range`/`lines`/`data`, the `lineNumbers` option, custom language `tokenize` functions); the language definitions in src/languages/* (js/ts/jsx/tsx, html, markdown, shell, python, scheme, env, json and others) with their helpers in src/internal/ (script, markup, patterns); the fence helpers and adapters in src/markdown.ts (`parseCodeDiffNotation`, `parseCodeFenceMeta`, `getCodeFenceTitle`, `renderCodeFence`, `codeFenceToHast`, `tokensToHast`), src/rehype.ts (`rehypePreCodeToHast`), src/remark.ts and src/theme.ts",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/src/core.ts`, `<root>/src/languages/js.ts`, `<root>/src/markdown.ts`; build a highlighter with `createHighlighter({ languages: [...] })` from the language modules you need)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

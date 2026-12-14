@@ -1,0 +1,16 @@
+{
+  "name": "htmlparser2",
+  "url": "https://github.com/fb55/htmlparser2.git",
+  "cutoff": "3954c555faa989f144a287757e0bf4df473e4753",
+  "split": "train",
+  "kind": "parser",
+  "area": "the `Parser` class (src/Parser.ts): write/end/pause/resume/reset, the open/close/text/comment/CDATA/attribute callbacks, implied tag closing in HTML mode, foreign (SVG/MathML) content, and the options xmlMode/decodeEntities/recognizeSelfClosing; the `Tokenizer` it drives (src/Tokenizer.ts); and the stream wrappers `WritableStream` (src/WritableStream.ts) and `WebWritableStream` (src/WebWritableStream.ts)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/Parser.ts`, `<root>/src/WritableStream.ts`, `<root>/src/WebWritableStream.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "npm install -D tsx@4.23.15 --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

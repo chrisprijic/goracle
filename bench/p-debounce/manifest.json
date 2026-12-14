@@ -1,0 +1,13 @@
+{
+  "name": "p-debounce",
+  "url": "https://github.com/sindresorhus/p-debounce.git",
+  "cutoff": "792115ea04019c720ddc8753010c758c55796f77",
+  "split": "test",
+  "kind": "scheduler",
+  "area": "the default export `pDebounce` (index.js): the debounced function it returns, its `wait` argument, and the options `before` and `signal`; and `pDebounce.promise` (index.js): the function it returns and the option `after`",
+  "hint": " (plain ESM JavaScript, no build step: run scripts with `node --expose-gc`, importing `<root>/index.js`; timers can be controlled with `node:test` `mock.timers`)",
+  "tsx": false,
+  "setup": ["mkdir -p node_modules"],
+  "weak": ["D2"],
+  "contaminated": []
+}

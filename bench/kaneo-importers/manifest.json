@@ -1,0 +1,18 @@
+{
+  "name": "kaneo-importers",
+  "url": "https://github.com/usekaneo/kaneo.git",
+  "cutoff": "0e16a492c36c7eec2e74cecff7332526eec8eb6b",
+  "split": "train",
+  "kind": "cli",
+  "area": "the `kaneo` command-line client (packages/cli/src; entry src/bin.ts and src/main.ts, commands under src/commands): the commands whoami, login, unlink, profile remove, api (with --jq), member role, and task create/attach, and the shared pieces they use (the API client in src/api, output and error rendering in src/render and src/output, device sign-in in src/services/device-auth.ts and src/auth, the desktop opener in src/services/desktop.ts, repository config in src/config, image rendering in src/images/image-art.ts, recovery hints and prompts), and the global flags --json/--human/--jq/--token/--api-url/--workspace",
+  "hint": " (the source is TypeScript: run the CLI with `node --import <root>/node_modules/tsx/dist/esm/index.mjs <root>/packages/cli/src/bin.ts <args>`, pointing it at a stub HTTP server of your own on 127.0.0.1 with KANEO_API_URL and KANEO_API_KEY, and a temporary HOME; output is JSON when stdout is not a terminal, and --human prints styled text; modules can also be imported directly from `<root>/packages/cli/src/...`, with `effect` from `<root>/node_modules/effect/dist/index.js`)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "mkdir -p node_modules/@kaneo/mcp && cp packages/mcp/src/auth/device-flow.ts packages/mcp/src/utils/normalize-base-url.ts node_modules/@kaneo/mcp/",
+    "printf '{\"name\":\"@kaneo/mcp\",\"type\":\"module\",\"exports\":{\"./device-flow\":\"./device-flow.ts\",\"./normalize-base-url\":\"./normalize-base-url.ts\"}}\\n' > node_modules/@kaneo/mcp/package.json",
+    "rm -f packages/cli/node_modules/@kaneo/mcp"
+  ],
+  "weak": ["K12", "K13"],
+  "contaminated": []
+}

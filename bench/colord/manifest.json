@@ -1,0 +1,15 @@
+{
+  "name": "colord",
+  "url": "https://github.com/omgovich/colord.git",
+  "cutoff": "87018089515ed66a85b1a95c3c7c3fd69a25bac2",
+  "split": "test",
+  "kind": "color-math",
+  "area": "the `colord` function and `Colord` class (src/colord.ts): parsing of color inputs and CSS strings (hex, rgb, hsl, hwb, lch, names) in src/parse.ts and src/colorModels/*, conversions (toHex/toRgb/toHsl/toHsv/toHwb/toLab/toLch), hue()/alpha()/rotate()/lighten()/darken()/saturate()/invert(), src/helpers.ts (hue and alpha rounding), src/get/getPerceivedDifference.ts (getDeltaE00), and the plugins in src/plugins: hwb, lab (delta), lch, minify, mix (mix/tints/shades/tones), names, harmonies",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts` and plugins as `<root>/src/plugins/<name>.ts` default exports passed to `extend([...])`)",
+  "tsx": true,
+  "setup": [
+    "npm install --no-save --no-package-lock --omit=dev --ignore-scripts --no-audit --no-fund tsx@4.23.15 --before=2026-11-14T18:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

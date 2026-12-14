@@ -1,0 +1,118 @@
+package bugsearch
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+const (
+	// JudgeBatch is the number of entries per judge call.
+	JudgeBatch = 12
+	// JudgeTimeout bounds one judge call.
+	JudgeTimeout = 600 * time.Second
+	// JudgeAttempts is the first try and one retry.
+	JudgeAttempts = 2
+	// ReproTimeout bounds one repro run.
+	ReproTimeout = 20 * time.Second
+	// ReproBuildTimeout bounds compiling one Go repro against one tree.
+	ReproBuildTimeout = 300 * time.Second
+)
+
+// Env reads one environment variable; "" means unset.
+type Env func(string) string
+
+// Knobs are the environment's tuning values.
+type Knobs struct {
+	// ReproProcs caps repro processes (BUG_SEARCH_REPRO_PROCS); no cap when unset.
+	ReproProcs int
+	// JudgeParallel is the judge batches at once (AR_JUDGE_PARALLEL, 6).
+	JudgeParallel int
+}
+
+var digits = regexp.MustCompile(`^[0-9]+$`)
+
+func positiveInt(env Env, name string, fallback int) (int, error) {
+	v := env(name)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(v)
+	if !digits.MatchString(v) || err != nil || n < 1 {
+		return 0, fmt.Errorf("%s must be a positive integer written in digits, at most %d, got %q", name, math.MaxInt, v)
+	}
+	return n, nil
+}
+
+// KnobsFromEnv parses the knobs at the environment boundary.
+func KnobsFromEnv(env Env) (Knobs, error) {
+	procs, err := positiveInt(env, "BUG_SEARCH_REPRO_PROCS", math.MaxInt)
+	if err != nil {
+		return Knobs{}, err
+	}
+	judges, err := positiveInt(env, "AR_JUDGE_PARALLEL", 6)
+	return Knobs{ReproProcs: procs, JudgeParallel: judges}, err
+}
+
+func home(env Env) string {
+	if h := env("HOME"); h != "" {
+		return h
+	}
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+func firstSet(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// CacheDir is --cache, else BUG_SEARCH_CACHE, else $XDG_CACHE_HOME/bug-search, else ~/.cache/bug-search.
+func CacheDir(explicit string, env Env) (string, error) {
+	fallback := filepath.Join(home(env), ".cache", "bug-search")
+	if x := env("XDG_CACHE_HOME"); x != "" {
+		fallback = filepath.Join(x, "bug-search")
+	}
+	return filepath.Abs(firstSet(explicit, env("BUG_SEARCH_CACHE"), fallback))
+}
+
+// KeysDir is --keys, else BUG_SEARCH_KEYS, else ~/.local/share/bug-search/keys.
+func KeysDir(explicit string, env Env) (string, error) {
+	return filepath.Abs(firstSet(explicit, env("BUG_SEARCH_KEYS"), filepath.Join(home(env), ".local", "share", "bug-search", "keys")))
+}
+
+// BenchDir is --bench, else ./bench.
+func BenchDir(explicit string) (string, error) {
+	return filepath.Abs(firstSet(explicit, "bench"))
+}
+
+// FrameworkDir is the goracle module that oracle files load:
+// BUG_SEARCH_FRAMEWORK, else the module this binary was built from.
+func FrameworkDir(env Env) (string, error) {
+	dir := env("BUG_SEARCH_FRAMEWORK")
+	if dir == "" {
+		_, file, _, ok := runtime.Caller(0)
+		if !ok || !filepath.IsAbs(file) {
+			return "", errors.New("cannot locate the goracle module (built with -trimpath?); set BUG_SEARCH_FRAMEWORK")
+		}
+		dir = filepath.Join(filepath.Dir(file), "..", "..")
+	}
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(abs)
+	}
+	if err != nil || !exists(filepath.Join(dir, "go.mod")) {
+		return "", fmt.Errorf("BUG_SEARCH_FRAMEWORK: %s has no go.mod", abs)
+	}
+	return dir, nil
+}

@@ -1,0 +1,16 @@
+{
+  "name": "js-yaml",
+  "url": "https://github.com/nodeca/js-yaml.git",
+  "cutoff": "ac16b42c46c11c5c7f66062bfc78b168b5f07ecd",
+  "split": "train",
+  "kind": "parser",
+  "area": "the YAML library at the repository root (src/): `load`/`loadAll` (src/load.ts) and `dump` (src/dump.ts) with their options (schema, maxTotalMergeKeys, flowLevel, sortKeys, forceQuotes, quoteFlowKeys, flowSkipColonSpace, flowSkipCommaSpace, noRefs, lineWidth, indent), the event parser `parseEvents` and `constructFromEvents` (src/parser), the AST layer `eventsToAst`/`jsToAst`/`present` (src/ast), the schemas and tags (src/schema.ts, src/tag/*: merge, timestamp, map, set, custom tag names in src/common/tagname.ts), and `YAMLException` error marks",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:51:09Z"
+  ],
+  "weak": ["Y18", "Y23"],
+  "contaminated": []
+}

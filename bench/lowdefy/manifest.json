@@ -1,0 +1,17 @@
+{
+  "name": "lowdefy",
+  "url": "https://github.com/lowdefy/lowdefy.git",
+  "cutoff": "9020e0d8db94b5134109d628a34c3884222f7e9a",
+  "split": "train",
+  "kind": "config-build",
+  "area": "the Lowdefy config build in `packages/build/src` (plain functions, no browser): the ref walker `resolve`/`WalkContext` (build/buildRefs/walker.js) with _var and _module.var resolution; `buildPage` (build/buildPages/buildPage.js); the auth validators `buildAuthStrategies` (build/buildAuth/buildAuthStrategies.js) and `validateAuthConfig` (build/buildAuth/validateAuthConfig.js); `isVolatileJsSource` (build/buildJs/isVolatileJsSource.js); `writePageJit` and the other JIT page builders (build/jit/); and the operator parsers in `packages/operators/src`",
+  "hint": " (plain ES modules, no TypeScript: run scripts with `node`, importing the source files under `<root>/packages/build/src/...` and `<root>/packages/operators/src/...` by absolute path; sibling @lowdefy workspace packages resolve from `<root>/node_modules/@lowdefy/*`, which are prebuilt; build operators come from `<root>/node_modules/@lowdefy/operators-js/dist/operatorsBuild.js`)",
+  "tsx": false,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts --filter @lowdefy/build --filter @lowdefy/operators --filter '@lowdefy/build^...'",
+    "pnpm --filter '@lowdefy/build^...' build",
+    "node -e \"const fs=require('fs'),path=require('path'); const out=[]; function walk(d,depth){ if(depth>4)return; for(const e of fs.readdirSync(d,{withFileTypes:true})){ if(!e.isDirectory()||e.name==='node_modules'||e.name.startsWith('.'))continue; const p=path.join(d,e.name); const pj=path.join(p,'package.json'); if(fs.existsSync(pj)){ try{const n=JSON.parse(fs.readFileSync(pj,'utf8')).name; if(n&&n.startsWith('@lowdefy/')&&fs.existsSync(path.join(p,'dist')))out.push([n,p]);}catch{} } walk(p,depth+1);} } walk('packages',0); for(const [n,p] of out){ const l=path.join('node_modules',n); if(fs.existsSync(l))continue; fs.mkdirSync(path.dirname(l),{recursive:true}); fs.symlinkSync(path.relative(path.dirname(l),p),l); console.log('linked',n);}\""
+  ],
+  "weak": [],
+  "contaminated": []
+}

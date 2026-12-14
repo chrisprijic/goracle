@@ -1,0 +1,15 @@
+{
+  "name": "jsdiff",
+  "url": "https://github.com/kpdecker/jsdiff.git",
+  "cutoff": "c207c49728038d385f11a61b7c120785074088a1",
+  "split": "train",
+  "kind": "text-diff",
+  "area": "the `diff` library (src/): the diff functions `diffChars`, `diffWords`, `diffLines`, `diffJson` (and `canonicalize`) with their options such as `oneChangePerToken` and `stringifyReplacer`, and the patch functions `structuredPatch`, `createPatch`, `createTwoFilesPatch`, `formatPatch`, `parsePatch` and `applyPatch` (src/patch/), including line-ending handling",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm install --no-save --no-package-lock --ignore-scripts --omit=dev --before=2026-11-15T10:22:09Z tsx@4.21.0"
+  ],
+  "weak": [],
+  "contaminated": []
+}

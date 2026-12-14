@@ -1,0 +1,19 @@
+{
+  "name": "n8n-workflow",
+  "url": "https://github.com/n8n-io/n8n.git",
+  "cutoff": "3bc2292c7800e590f550055a8ef0b92191f8c326",
+  "split": "train",
+  "kind": "expression-evaluator",
+  "area": "the `n8n-workflow` package (packages/workflow/src): the expression engine and extensions (src/expression.ts `Expression.getParameterValue`/`convertObjectValueToString`, src/workflow.ts `Workflow`, src/extensions/*: array-extensions, expression-parser `splitExpression`/`joinExpression`, expression-extension `extendTransform`), node parameter resolution and helpers (src/node-helpers.ts `getNodeParameters`, src/node-parameters/filter-parameter.ts `executeFilter`), `$fromAI` parsing (src/from-ai-parse-utils.ts), workflow and connection diffing (src/workflow-diff.ts `compareNodes`, src/connections-diff.ts `compareConnections`), execution errors (src/errors/*), VersionedNodeType (src/versioned-node-type.ts), credential domain restrictions (src/credential-domain-restrictions.ts), tool naming (src/tool-helpers.ts), execution-context hook parsing (src/execution-context-establishment-hooks.ts), and token-usage metadata (src/metadata-utils.ts)",
+  "hint": " (the source is TypeScript in a package without \"type\": \"module\". Run scripts with `node --import <root>/node_modules/tsx/dist/loader.mjs` and import the files directly, for example `<root>/packages/workflow/src/workflow.ts`; do not import `<root>/packages/workflow/src/index.ts`. Workspace packages (`@n8n/errors`, `@n8n/utils`, `@n8n/tournament`, `@n8n/expression-runtime`) resolve from <root>/node_modules and are prebuilt)",
+  "tsx": true,
+  "setup": [
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --filter 'n8n-workflow...' --filter . --config.node-linker=hoisted --ignore-scripts --no-frozen-lockfile",
+    "D=$(mktemp -d) && git clone -q --filter=blob:none --no-checkout https://github.com/n8n-io/n8n.git \"$D/r\" && git -C \"$D/r\" archive 251c44bc5e072afcc3daab3c3d1baf525afd8d41 packages/@n8n/utils packages/@n8n/errors packages/@n8n/constants | tar -x -C .",
+    "for p in errors utils constants tournament expression-runtime; do (cd packages/@n8n/$p && pnpm run build) || exit 1; done",
+    "mkdir -p node_modules/@n8n && for p in errors utils constants tournament expression-runtime; do ln -sfn ../../packages/@n8n/$p node_modules/@n8n/$p; done"
+  ],
+  "weak": ["N21"],
+  "contaminated": []
+}

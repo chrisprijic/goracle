@@ -1,0 +1,16 @@
+{
+  "name": "tududi",
+  "url": "https://github.com/chrisvel/tududi.git",
+  "cutoff": "9e448f588168c74cae1e044f70300d8abe1a051f",
+  "split": "train",
+  "kind": "task-manager-backend",
+  "area": "the server-side code under `backend/` (Express + Sequelize on SQLite, CommonJS), called in-process: the MCP tool handlers (`backend/modules/mcp/tools/*.js`, registered by `registerAllTools` in `backend/modules/mcp/toolRegistry.js`: list_tasks, create_task, update_task, complete_task, create_project, update_project and the other task/project/inbox tools); the CalDAV iCalendar mapping and sync (`backend/modules/caldav/icalendar/vtodo-parser.js` `parseVTODOToTask`, `vtodo-serializer.js` `serializeTaskToVTODO`, `field-mappings.js`, `backend/modules/caldav/sync/push-phase.js`); the inbox text parsers (`backend/modules/inbox/inboxProcessingService.js` `processInboxItem`, `nlpParsers.js`); recurring tasks (`backend/modules/tasks/recurringTaskService.js`, `operations/recurring.js`) and task queries (`backend/modules/tasks/queries/query-builders.js` `filterTasksByParams`); calendar feeds (`backend/modules/calendar-feeds/icsEvents.js`: `parseCalendar`, `eventsForDate`, `eventsForRange`); the areas, comments, daily-plan, everyone, shares and people services (`backend/modules/<name>/service.js`) and `backend/services/permissionsService.js`",
+  "hint": " (plain Node, no TypeScript: set `NODE_ENV=test` and `DB_FILE=:memory:` before loading anything, then `createRequire('<root>/backend/x.js')` and require `./models`; `await models.sequelize.sync({ force: true })` builds the schema, then `PRAGMA foreign_keys = OFF`. Create users with `models.User.create({ email, password_digest: 'x' })`. Run scripts with `node`; dependencies resolve from `<root>/node_modules`)",
+  "tsx": false,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "cd node_modules/sqlite3 && npm_config_python=$(command -v python3.11 || command -v python3) npx node-gyp rebuild --nodedir=$(dirname $(dirname $(command -v node)))"
+  ],
+  "weak": [],
+  "contaminated": []
+}

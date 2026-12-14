@@ -1,0 +1,17 @@
+{
+  "name": "ocache",
+  "url": "https://github.com/unjs/ocache.git",
+  "cutoff": "83f80912b536e383c8aa252390524d934913dfde",
+  "split": "train",
+  "kind": "cache",
+  "area": "the ocache package (src/): `defineCachedFunction`/`cachedFunction` (src/cache.ts): TTL, swr, staleMaxAge, validate, serialize, transform, getMaxAge, getKey, shouldInvalidateCache/shouldBypassCache, in-flight dedup, storage keys, and `resolveCacheKeys`/`invalidateCache`/`expireCache`; `defineCachedHandler` (src/http.ts): HTTP response caching of Request/Response handlers with cache keys, varies, allowCookies, allowQuery, etag/last-modified and 304 handling, cache-control and Vary headers, and headersOnly mode; the in-memory storage (src/storage.ts)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts`; storage defaults to an in-memory store, pass `createMemoryStorage()` when you want an explicit one)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

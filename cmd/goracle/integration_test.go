@@ -1,0 +1,195 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestCompiledCommand(t *testing.T) {
+	temp := t.TempDir()
+	bin := filepath.Join(temp, "goracle")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	pkg := "../../testdata/threshold"
+	source := filepath.Join(pkg, "threshold.go")
+	read := func() string {
+		data, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	original := read()
+	for mode, want := range map[string]string{
+		"strong": "killed", "weak": "survived", "blind": "unobserved",
+		"crash": "crashed", "once": "indeterminate", "file": "killed",
+		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			dir := filepath.Join(temp, mode)
+			cmd := exec.Command(bin, "gaps", "--package", pkg, "--source", "threshold.go", "--out", dir)
+			if mode == "weak" {
+				cmd.Args = append(cmd.Args, "--ordinary")
+			}
+			cmd.Env = append(os.Environ(), "ORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, "marker"))
+			if mode == "strong" {
+				cmd.Env = append(cmd.Env, "GOFLAGS=-cover=true")
+			}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if read() != original {
+				t.Fatal("altered source")
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "results.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got report
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			other := "unowned"
+			if mode == "file" {
+				other = "uncovered"
+			}
+			var found []result
+			for _, v := range got.Results {
+				if v.From == ">" && v.To == ">=" {
+					found = append(found, v)
+				}
+			}
+			if len(found) != 2 || found[0].Status != want || found[1].Status != other {
+				t.Fatalf("want %s and %s, got %s", want, other, data)
+			}
+			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
+				t.Fatalf("no ordinary catches: %+v", found[0])
+			}
+			if (mode == "sibling" || mode == "broken") != got.Provisional {
+				t.Errorf("provisional=%t", got.Provisional)
+			}
+			if want == "killed" && found[0].Law != "strict" {
+				t.Fatalf("wrong law: %s", data)
+			}
+		})
+	}
+}
+
+func TestPersistentReports(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("ORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
+	t.Setenv("ORACLES_FIXTURE", "strong")
+	bin := filepath.Join(temp, "goracle")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	pkg := "../../testdata/threshold"
+	check := func(name string, flags ...string) report {
+		t.Helper()
+		dir := filepath.Join(temp, name)
+		args := append([]string{"gaps", "--package", pkg, "--source", "threshold.go", "--out", dir}, flags...)
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %v: %s", args, err, out)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got report
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	cold := check("cold")
+	if cold.Killed == 0 || cold.Evidence.Ran == 0 {
+		t.Fatalf("expected judgments: %+v", cold)
+	}
+	t.Cleanup(func() {
+		if out, err := exec.Command(bin, "gaps", "--package", pkg, "--stop-daemon").CombinedOutput(); err != nil {
+			t.Errorf("stop %v: %s", err, out)
+		}
+	})
+	warm := check("warm", "--daemon")
+	if warm.Evidence.Reused == 0 || digest(cold.Results) != digest(warm.Results) {
+		t.Errorf("daemon %v vs cold %v", warm.Evidence, cold.Evidence)
+	}
+	audit := check("audit", "--audit-reuse", "1")
+	if audit.Evidence.Audited == 0 || len(audit.Evidence.Mismatches) > 0 {
+		t.Fatalf("audit: %+v", audit.Evidence)
+	}
+	fresh := check("fresh", "--no-store", "--pool", "forks")
+	if fresh.Evidence.Reused != 0 || digest(fresh.Results) != digest(cold.Results) {
+		t.Error("fresh and stored results differ")
+	}
+	dir := filepath.Join(temp, "faults")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	body := `[
+ {"id":"ties","find":"n > 0","replace":"n >= 0","source":"threshold.go","author":"test","intent":"accept zero"},
+ {"id":"stale","find":"no such code","replace":"true","source":"threshold.go","author":"test","intent":"stale"},
+ {"id":"mistyped","find":"n > 0","replace":"3","source":"threshold.go","author":"test","intent":"invalid"},
+ {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"}
+ ]`
+	if err := os.WriteFile(filepath.Join(dir, "changes.json"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall", "--timeout", "3s")
+	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed"}
+	for _, row := range authored.Results {
+		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" {
+			t.Errorf("authored: %+v", row)
+		}
+		delete(want, row.ID)
+	}
+	if len(want) > 0 {
+		t.Errorf("missing %v", want)
+	}
+	repeat := check("again", "--mutants", dir, "--gaps-of", filepath.Join(temp, "authored"))
+	if len(repeat.Results) != 2 || !repeat.Partial {
+		t.Fatalf("gap selection: %+v", repeat.Results)
+	}
+}
+
+func TestDeterministicWork(t *testing.T) {
+	for _, bound := range []string{"", "1"} {
+		t.Setenv("METER_BOUND", bound)
+		dir := filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--out", dir}, &output); code != 0 {
+			t.Fatalf("%d: %s", code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		var shortcut, spin, branch bool
+		for _, v := range r.Results {
+			switch {
+			case v.From == "==":
+				shortcut = v.Class == "extra-work" && v.Work != nil && v.Work.After > v.Work.Before
+				if bound != "" {
+					shortcut = v.Outcome == "killed" && v.Law == "work bound"
+				}
+			case v.From == "--":
+				spin = v.Outcome == "killed" && v.Law == "bounded work"
+			case v.Operator == "if-true":
+				branch = v.Class == "branch-never-taken" && v.Wanted == "false"
+			}
+		}
+		if !shortcut || !spin || !branch {
+			t.Fatalf("bound=%q shortcut=%v spin=%v branch=%v\n%s", bound, shortcut, spin, branch, output.String())
+		}
+	}
+}

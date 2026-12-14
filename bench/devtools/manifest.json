@@ -1,0 +1,15 @@
+{
+  "name": "devtools",
+  "url": "https://github.com/TanStack/devtools.git",
+  "cutoff": "f9553f5a88a9b883ff6f48afeea0dbb4cadbbd8d",
+  "split": "train",
+  "kind": "dev-server tooling",
+  "area": "the `@tanstack/devtools-bundler-core` package (packages/devtools-bundler-core/src): removeDevtools, transformAndInject/injectPluginIntoFile, addSourceToJsx, walk/forEachChild (ast-utils), generateConsolePipeCode (virtual-console), handleDevToolsRequest and parseOpenSourceParam (utils), installPackage (package-manager); the `devtools()` Vite plugin array (packages/devtools-vite/src/plugin.ts) and its transform hooks; and the `ClientEventBus` class (packages/event-bus/src/client/client.ts): constructor options port/host/protocol/connectToServerBus, start/stop",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/packages/devtools-bundler-core/src/utils.ts`; sibling workspace packages have no build, so stub `@tanstack/devtools-client` with a node:module resolve hook or import source files directly)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

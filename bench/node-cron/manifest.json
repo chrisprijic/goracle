@@ -1,0 +1,16 @@
+{
+  "name": "node-cron",
+  "url": "https://github.com/node-cron/node-cron.git",
+  "cutoff": "3d63702b6f7aa665acb314758f487e607189aa2f",
+  "split": "test",
+  "kind": "scheduler",
+  "area": "the `node-cron` package (src/node-cron.ts): schedule/createTask/validate/validateDetailed/parse/shutdown/getTasks/getTask/setLogger, and the returned ScheduledTask (inline tasks in src/tasks/inline-scheduled-task.ts and background tasks in src/tasks/background-scheduled-task/): start/stop/destroy/execute/getStatus/runsLeft/lastRun/match/getNextRun/msToNext/unref/ref, the events (execution:started/finished/failed/missed/maxReached, task:started/stopped/destroyed), the options timezone/maxExecutions/noOverlap/unref/logger/distributed; cron expression parsing and conversion (src/pattern); the heartbeat runner (src/scheduler/runner.ts); IpcRunCoordinator (src/coordinator/ipc-run-coordinator.ts)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/node-cron.ts` (default export); there is no build, so background tasks cannot fork a real daemon: stub `child_process.fork` before importing, or test the parent-side task object)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:50:50Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

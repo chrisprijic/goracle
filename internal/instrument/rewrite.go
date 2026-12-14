@@ -1,0 +1,268 @@
+package instrument
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+var swap = map[string]string{"==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">", "&&": "||", "||": "&&", "+": "-", "-": "+", "+=": "-=", "-=": "+=", "++": "--", "--": "++", "true": "false", "false": "true"}
+
+func (f *file) binary(x *ast.BinaryExpr) {
+	op := x.Op.String()
+	to, ok := swap[op]
+	if !ok {
+		return
+	}
+	left, right := f.code(x.X), f.code(x.Y)
+	if op == "+" || op == "-" {
+		b, ok := f.Info.TypeOf(x).Underlying().(*types.Basic)
+		if !ok || b.Info()&types.IsNumeric == 0 || f.Info.Types[x].Value != nil {
+			return
+		}
+		id := f.add(x, x.OpPos, "arithmetic-swap", op, to)
+		f.replace(x, fmt.Sprintf("%s.Arithmetic(%s,%t,%s,%s)", f.alias, id, op == "+", left, right))
+		return
+	}
+	if f.Info.Types[x].Value != nil {
+		return
+	}
+	id := f.add(x, x.OpPos, "binary-swap", op, to)
+	m := &f.sites[len(f.sites)-1]
+	var expr string
+	switch op {
+	case "==", "!=":
+		expr = fmt.Sprintf("%s.Flip(%s,%s)", f.alias, id, f.code(x))
+	case "&&", "||":
+		typ := f.typeName(f.Info.TypeOf(x))
+		if a, ok := x.X.(*ast.Ident); ok {
+			if b, ok := x.Y.(*ast.Ident); ok && a.Name == b.Name {
+				m.Evidence = "dead code"
+			}
+		}
+		expr = fmt.Sprintf("%s.Logic[%s](%s,%t,%s,func()%s{return %s})", f.alias, typ, id, op == "&&", left, typ, right)
+	default:
+		expr = fmt.Sprintf("%s.Order(%s,%q,%s,%s)", f.alias, id, op, left, right)
+		m.Outside = f.outside(x.X, x.Y)
+		if m.Outside == "" {
+			m.Outside = f.outside(x.Y, x.X)
+		}
+		if f.original(x.X) == f.original(x.Y) && (op == "<" || op == ">") {
+			m.Evidence = "boundary: tie"
+		}
+		for _, side := range []ast.Expr{x.X, x.Y} {
+			if v := f.Info.Types[side].Value; v != nil && v.Kind() == constant.Float && constant.Sign(v) == 0 {
+				m.Evidence = "boundary: -0"
+			}
+		}
+	}
+	if op != "&&" && op != "||" {
+		if t := f.typeName(f.Info.TypeOf(x)); t != "" && t != "bool" {
+			expr = t + "(" + expr + ")"
+		}
+	}
+	f.replace(x, expr)
+}
+
+func (f *file) rewriteAfterChildren(node, parent ast.Node) {
+	a := f.alias
+	switch x := node.(type) {
+	case *ast.BlockStmt:
+		switch parent.(type) {
+		case nil, *ast.FuncLit, *ast.ForStmt, *ast.RangeStmt:
+			opaque := f.opaque(x)
+			body := f.code(x)
+			f.replace(x, fmt.Sprintf("{%s.Tick(%t);%s", a, opaque, body[1:]))
+		}
+	case *ast.BinaryExpr:
+		f.binary(x)
+	case *ast.UnaryExpr:
+		if x.Op == token.NOT {
+			id := f.add(x, x.OpPos, "drop-not", "!", "")
+			f.replace(x, fmt.Sprintf("%s.Flip(%s,%s)", a, id, f.code(x)))
+		}
+	case *ast.Ident:
+		if x.Name != "true" && x.Name != "false" || f.Info.Uses[x] != types.Universe.Lookup(x.Name) {
+			return
+		}
+		if kv, ok := parent.(*ast.KeyValueExpr); ok && kv.Key == x {
+			return
+		}
+		typ := f.typeName(f.Info.TypeOf(x))
+		if typ == "" {
+			return
+		}
+		id := f.add(x, x.Pos(), "bool-flip", x.Name, swap[x.Name])
+		f.replace(x, fmt.Sprintf("%s.Flip[%s](%s,%s)", a, typ, id, x.Name))
+	case *ast.IfStmt:
+		c := x.Cond
+		yes := f.add(c, c.Pos(), "if-true", f.original(c), "true")
+		no := f.add(c, c.Pos(), "if-false", f.original(c), "false")
+		f.replace(c, fmt.Sprintf("%s.Branch(%s,%s,%s)", a, yes, no, f.code(c)))
+	case *ast.ForStmt:
+		if c := x.Cond; c != nil {
+			id := f.add(c, c.Pos(), "loop-false", f.original(c), "false")
+			f.replace(c, fmt.Sprintf("!%s.Active(%s) && (%s)", a, id, f.code(c)))
+		}
+	case *ast.IncDecStmt:
+		if !f.Info.Types[x.X].Addressable() {
+			return
+		}
+		op := x.Tok.String()
+		id := f.add(x, x.TokPos, "arithmetic-swap", op, swap[op])
+		f.replace(x, fmt.Sprintf("%s.Step(%s,%t,&(%s))", a, id, x.Tok == token.INC, f.code(x.X)))
+	case *ast.AssignStmt:
+		if x.Tok != token.ADD_ASSIGN && x.Tok != token.SUB_ASSIGN {
+			return
+		}
+		if !inList(parent) {
+			return
+		}
+		b, ok := f.Info.TypeOf(x.Lhs[0]).Underlying().(*types.Basic)
+		if !ok || b.Info()&types.IsNumeric == 0 {
+			return
+		}
+		op := x.Tok.String()
+		id := f.add(x, x.TokPos, "arithmetic-swap", op, swap[op])
+		f.replace(x, fmt.Sprintf("if %s.Active(%s){%s %s %s}else{%s}", a, id, f.original(x.Lhs[0]), swap[op], f.original(x.Rhs[0]), f.code(x)))
+	case *ast.CallExpr:
+		f.call(x, parent)
+	case *ast.KeyValueExpr:
+		lit, ok := parent.(*ast.CompositeLit)
+		if !ok {
+			return
+		}
+		if _, ok := f.Info.TypeOf(lit).Underlying().(*types.Struct); !ok {
+			return
+		}
+		if nested, ok := x.Value.(*ast.CompositeLit); ok && nested.Type == nil {
+			return
+		}
+		f.lazy(x.Value, x.Key.Pos(), "field-drop", f.Info.TypeOf(x.Key))
+	case *ast.ReturnStmt:
+		for _, e := range x.Results {
+			typ := f.typeName(f.Info.TypeOf(e))
+			if typ == "" || f.zero(e) {
+				continue
+			}
+			id := f.add(e, e.Pos(), "return-zero", f.original(e), "zero")
+			f.replace(e, fmt.Sprintf("%s.Return[%s](%s,%s)", a, typ, id, f.code(e)))
+		}
+	}
+}
+
+func inList(n ast.Node) bool {
+	switch n.(type) {
+	case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+		return true
+	}
+	return false
+}
+
+func (f *file) lazy(e ast.Expr, pos token.Pos, op string, t types.Type) {
+	typ := f.typeName(t)
+	if typ == "" {
+		return
+	}
+	id := f.add(e, pos, op, f.original(e), "zero")
+	f.replace(e, fmt.Sprintf("%s.Value(%s,func() %s{return %s})", f.alias, id, typ, f.code(e)))
+}
+
+func (f *file) call(x *ast.CallExpr, parent ast.Node) {
+	if f.Info.Types[x.Fun].IsType() || f.Info.Types[x].Value != nil {
+		return
+	}
+	if id, ok := x.Fun.(*ast.Ident); ok && (id.Name == "recover" || id.Name == "panic") {
+		return
+	}
+	switch p := parent.(type) {
+	case *ast.ExprStmt:
+		if len(f.stack) < 3 || !inList(f.stack[len(f.stack)-3]) {
+			return
+		}
+		id := f.add(x, x.Pos(), "delete-call", f.original(x), "skip")
+		f.replace(x, fmt.Sprintf("if !%s.Active(%s){%s}", f.alias, id, f.code(x)))
+		return
+	case *ast.GoStmt, *ast.DeferStmt, *ast.IndexExpr, *ast.SelectorExpr, *ast.SliceExpr:
+		return
+	case *ast.CallExpr:
+		if p.Fun == x {
+			return
+		}
+	}
+	f.lazy(x, x.Pos(), "value-zero", f.Info.TypeOf(x))
+}
+
+func (f *file) opaque(block *ast.BlockStmt) bool {
+	opaque := false
+	ast.Inspect(block, func(n ast.Node) bool {
+		if opaque {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.GoStmt:
+			opaque = true
+		case *ast.Ident:
+			if pkg, ok := f.Info.Uses[x].(*types.PkgName); ok {
+				path := pkg.Imported().Path()
+				switch strings.Split(path, "/")[0] {
+				case "time", "os", "net", "syscall", "unsafe", "runtime", "crypto":
+					opaque = true
+				}
+			}
+		}
+		return true
+	})
+	return opaque
+}
+
+func (f *file) zero(e ast.Expr) bool {
+	if f.original(e) == "nil" {
+		return true
+	}
+	v := f.Info.Types[e].Value
+	if v == nil {
+		return false
+	}
+	switch v.Kind() {
+	case constant.Bool:
+		return !constant.BoolVal(v)
+	case constant.String:
+		return constant.StringVal(v) == ""
+	case constant.Float, constant.Int:
+		return constant.Sign(v) == 0
+	}
+	return false
+}
+
+func (f *file) outside(operand, bound ast.Expr) string {
+	cast, ok := operand.(*ast.CallExpr)
+	if !ok || len(cast.Args) != 1 || !f.Info.Types[cast.Fun].IsType() {
+		return ""
+	}
+	to, ok := f.Info.TypeOf(cast).Underlying().(*types.Basic)
+	if !ok || to.Info()&types.IsFloat == 0 {
+		return ""
+	}
+	from, ok := f.Info.TypeOf(cast.Args[0]).Underlying().(*types.Basic)
+	if !ok || from.Info()&types.IsInteger == 0 {
+		return ""
+	}
+	v := f.Info.Types[bound].Value
+	if v == nil {
+		return ""
+	}
+	n, exact := constant.Float64Val(v)
+	if !exact || float64(int64(n)) == n || n > 1<<52 || n < -(1<<52) {
+		return ""
+	}
+	if to.Kind() == types.Float32 && float64(float32(n)) != n {
+		return ""
+	}
+	return fmt.Sprintf("tie at %g requires a fractional %s", n, from)
+}

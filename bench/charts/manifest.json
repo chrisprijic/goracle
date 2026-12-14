@@ -1,0 +1,17 @@
+{
+  "name": "charts",
+  "url": "https://github.com/TanStack/charts.git",
+  "cutoff": "d45444098e02939e6df3656488c204f61e98cd8c",
+  "split": "train",
+  "kind": "renderer",
+  "area": "the `@tanstack/charts` package (packages/charts-core/src): chart scene building (`defineChart`, `createChartScene`, `lineY`, `barY`, `dot`, `treemap`), configured scales, focus strategies (`focusGroupY`, `focusNearestY`: resolve/navigation), the DOM host (`mountChartRenderer`: onFocusChange/onFocusGroupChange, tooltip extension, `interaction.setControlledFocus`), the SVG reconciler (`reconcileChartSvg`), the motion renderer (`motion()`: render, subscribePresentationPoints, tooltip motion controller hide/show/destroy), and the Canvas renderer (`createCanvasChartRenderer`: gradients)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/packages/charts-core/src/<module>.ts` such as scene.ts, motion.ts, reconcile.ts, renderer.ts; for DOM code install jsdom from `<root>/node_modules/jsdom` as the global window/document and stub requestAnimationFrame and performance.now for motion)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

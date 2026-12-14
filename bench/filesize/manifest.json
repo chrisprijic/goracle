@@ -1,0 +1,13 @@
+{
+  "name": "filesize",
+  "url": "https://github.com/avoidwork/filesize.js.git",
+  "cutoff": "c08c64c27d71f11f4ac8a391ccf27759e2d1bed0",
+  "split": "train",
+  "kind": "number-formatter",
+  "area": "the `filesize` function and `partial` factory (src/filesize.js) and the helpers in src/helpers.js and src/constants.js: converting a byte count (number, numeric string or bigint) to a human-readable string, array, object or exponent, with the options bits, pad, base, round, locale, localeOptions, separator, spacer, symbols, standard, output, fullform, fullforms, exponent, roundingMethod and precision",
+  "hint": " (plain ES modules with no dependencies: run scripts with `node`, importing `<root>/src/filesize.js`)",
+  "tsx": false,
+  "setup": [],
+  "weak": [],
+  "contaminated": []
+}

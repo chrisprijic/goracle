@@ -1,0 +1,85 @@
+# Static ownership
+
+Read this when you write an `Owns` entry, when a gap report lists a site as `unowned`, or when you change `internal/ownership`.
+
+Package `internal/ownership` decides from source alone which properties own a site in one Go package. It ports `owners.mjs` and `declarations.mjs` of the upstream `oracle-gaps` command. It reads the package with `go list`, `go/parser`, and `go/types`, and it needs only the standard library.
+
+## Entry forms
+
+An `Owns` entry names a production file of the package by its base name. A `#` and a unit name may follow.
+
+| Entry | Owns |
+| --- | --- |
+| `quota.go` | Every site in `quota.go`, and nothing outside it. |
+| `quota.go#New` | The function `New` and its reference tree. |
+| `quota.go#Quota.Spend` | The method `Spend` and its reference tree. |
+| `quota.go#limit` | The package variable or constant `limit` and its reference tree. |
+| `quota.go#init` | Every `init` function of `quota.go` and their reference trees. |
+
+A unit is a top-level declaration: a function, a method, or a package-level variable or constant. A method's unit name uses the receiver's base type, as the gap command names mutation sites. `func (s *Stack[T]) Push(v T)` is `Stack.Push`. A method declared on an alias receiver uses the alias name as written. A blank name `_` is not a unit. A type is not a unit, so `quota.go#Quota` names nothing.
+
+`Validate` refuses an entry when any of these holds:
+
+- The file part is not a production Go file of the package, such as a missing file or a path with a directory.
+- The file is a test file of the package.
+- The file is excluded from the build by its name or build constraints.
+- The entry has a `#` and the file declares no unit of that name, including an empty name.
+
+`Validate` reports every refused entry, each prefixed with `owns entry "<entry>"`.
+
+## What a unit entry owns
+
+A unit entry owns the unit's text, every function literal inside that text, and every unit that the text reaches through references, transitively. The tree stops at the package boundary. A whole-file entry is not followed. It owns the sites of its file only.
+
+The unit's text is a function's body or a variable's initializer. A unit's references are:
+
+- Every package function, method, variable, or constant that an identifier in the text uses. The use can be a call, a read, a write, a method value, a method expression, or a function passed as a value. Generic instantiations, promoted methods of embedded types, and type aliases resolve to the declared unit.
+- For a method call or method value through an interface or a type parameter's constraint, the method of that name on every package-level type whose pointer method set implements the interface. A generic type is a candidate whenever its method set has the name.
+- For a value of a package type that the text converts to an interface, every method in that type's method set. The conversion can be explicit, or an assignment, a variable declaration, a call argument, a return value, a composite literal element, an `append` element, or a channel send. This covers callers outside the package, such as `sort.Sort` calling `Less` or `fmt` calling `String`.
+
+A package variable whose initializer is a table of functions owns what the table holds. So does any function that reads the variable. For example, `var ops = map[string]func(int) int{"inc": Inc}` brings `Inc` into the tree of any function that reads `ops`.
+
+`Owns(entries, file, symbol)` answers for one site. `file` is the site's base name. `symbol` is the unit that holds the site, named as above. A site outside any unit has the empty symbol, and only a whole-file entry owns it.
+
+## Declarations from tests
+
+`Declarations` maps each top-level test to the entries it declares. A top-level test is a function `TestXxx` with one `*testing.T` parameter, where `Xxx` does not start with a lowercase letter. The map has a key only for tests that write an `Owns` field.
+
+A test declares every value that its reference tree writes to a struct field named `Owns` whose type is a string slice. The tree is the test's text and the test-file units it reaches, by the reference rules above, across the internal and external test packages. Production files are not read. A write is a keyed or positional composite literal element, such as `goracle.Property{Owns: ...}` or a wrapper's options struct, or an assignment such as `p.Owns = ...`.
+
+The reader resolves a value flow-insensitively over the test's tree. A variable or parameter holds every value that the tree assigns or passes to it. A field read holds every value that the tree writes to a field of that name. The reader resolves these forms:
+
+- A slice literal whose elements are constant strings, such as `[]string{file + "#Run"}`.
+- A variable, including a package variable, a local, a range variable, and a named result.
+- A parameter of a test-file function or function literal, bound at each direct call, through function variables, and as a method receiver. A variadic parameter receives its trailing arguments.
+- A field read, such as `tc.owns` in a table-driven test or `s.Owns` in a wrapper.
+- `append`, `slices.Concat`, `slices.Clone`, a conversion, an index into a list of lists, and the returned value of a test-file function.
+
+Any other form adds no entries and records a `Problem`. Examples are a call to another package, such as `strings.Fields(...)`, and a wrapper called through a map of functions.
+
+`Problems` also lists each test file that does not parse, and the first type error of each test package that does not type-check. Errors for unused variables and imports are left out. A test file that does not parse contributes no tests. A test package that does not type-check is still read. An `Owns` key in a literal of unknown type counts as a declaration, so a property whose import fails still declares its entries.
+
+## Loading
+
+`Analyze(dir)` takes an absolute package directory. It runs `go list -e -export -deps -test -json .` in `dir`. Imports come from export data, through each package's import map. When the package has internal test files, the dependencies that `go test` recompiles for them are type-checked from source against the test build of the package. Without internal test files, the external tests import the package from export data. Either way, the external tests and their helpers see one copy of the package under test.
+
+`Analyze` refuses these packages:
+
+- The directory is relative.
+- `go list` fails or reports an error for the package.
+- The package has cgo files.
+- A production file does not parse or type-check.
+
+Broken test files never cause a refusal.
+
+A `Graph` is safe for concurrent use. It memoizes each unit's reference tree on first use.
+
+## Limits
+
+- Ownership is static. Code reached only through reflection, `go:linkname`, or a function value that enters the package from outside is not followed.
+- Interface dispatch considers package-level types only. Promoted methods of types declared inside functions are not candidates.
+- Declarations read only test-file code in the package. A wrapper in another package, or a method chain that builds the list, is a problem.
+- Writes in `init` or `TestMain` belong to no test unless the test's tree reaches them.
+- Every struct field named `Owns` with a string-slice type is a declaration, including a type that only holds data, such as an evidence record that a test compares.
+- `f(g())` with a multi-valued `g` binds no parameters.
+- Export data comes from the `go` command on `PATH`. A toolchain newer than the one that built the analysis can write export data that the analysis cannot read.

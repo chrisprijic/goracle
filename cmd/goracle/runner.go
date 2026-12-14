@@ -1,0 +1,284 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+)
+
+type runner struct {
+	options
+	ctx          context.Context
+	work         string
+	output, logs io.Writer
+	mu           sync.Mutex
+	backstop     time.Duration
+	omitted      []string
+	untracked    atomic.Bool
+}
+
+func (r *runner) say(kind, format string, args ...any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	msg := fmt.Sprintf(format, args...)
+	msg = strings.ReplaceAll(strings.ReplaceAll(msg, "\n", "\\n"), "\r", "\\r")
+	fmt.Fprintf(r.output, "goracle gaps: %s %s\n", kind, msg)
+}
+
+func (r *runner) compile(changed map[string][]byte) (string, error) {
+	dir, err := os.MkdirTemp(r.work, "build-")
+	if err != nil {
+		return "", err
+	}
+	binary := filepath.Join(dir, "check.test")
+	args := []string{"test", "-c", "-o", binary, "-cover=false"}
+	if len(changed)+len(r.omitted) > 0 {
+		replace := map[string]string{}
+		for _, name := range r.omitted {
+			replace[filepath.Join(r.pkg, name)] = ""
+		}
+		for name, b := range changed {
+			if name != filepath.Base(name) {
+				return "", fmt.Errorf("invalid overlay file %q", name)
+			}
+			tmp := filepath.Join(dir, name)
+			if err := os.WriteFile(tmp, b, 0600); err != nil {
+				return "", err
+			}
+			replace[filepath.Join(r.pkg, name)] = tmp
+		}
+		spec, err := json.Marshal(map[string]any{"Replace": replace})
+		if err != nil {
+			return "", err
+		}
+		path := filepath.Join(dir, "overlay.json")
+		if err := os.WriteFile(path, spec, 0600); err != nil {
+			return "", err
+		}
+		args = append(args, "-overlay", path)
+	}
+	cmd := exec.CommandContext(r.ctx, "go", append(args, ".")...)
+	cmd.Dir = r.pkg
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("compile: %w\n%s", err, out)
+	}
+	if _, err := os.Stat(binary); err != nil {
+		return "", fmt.Errorf("package has no test binary: %w", err)
+	}
+	return binary, nil
+}
+
+func (r *runner) env(dir, mutant string, limit uint64) []string {
+	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
+		key, _, _ := strings.Cut(item, "=")
+		switch key {
+		case r.prefix + "_PATH", r.prefix + "_PROPERTY", r.prefix + "_UNIT", r.prefix + "_CALIBRATION", r.prefix + "_REPLAY_WITNESS", "ORACLE_TARGET_FILE":
+			return true
+		}
+		return false
+	})
+	return append(env, "ORACLE_DRAWN_SEED="+strconv.FormatBool(!r.explicitSeed), evidence.Dir+"="+dir, "ORACLE_MANIFEST=", evidence.Replay+"=", "ORACLE_RUNNING_PREFIX="+r.prefix, r.prefix+"_SEED="+strconv.FormatUint(r.seed, 10), "ORACLE_MUTANT="+mutant, "ORACLE_WORK_LIMIT="+strconv.FormatUint(limit, 10))
+}
+
+func rootsOf(tests []string) string {
+	roots := map[string]bool{}
+	for _, name := range tests {
+		root, _, _ := strings.Cut(name, "/")
+		roots[regexp.QuoteMeta(root)] = true
+	}
+	return "^(" + strings.Join(names(roots), "|") + ")$"
+}
+
+var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
+
+func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible ...string) (execution, error) {
+	dir, err := os.MkdirTemp(r.work, "run-")
+	if err != nil {
+		return execution{}, err
+	}
+	defer os.RemoveAll(dir)
+	backstop := r.backstop
+	if backstop == 0 {
+		backstop = r.hang + r.timeout
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, min(backstop, r.timeout))
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.run="+filter)
+	actions := filepath.Join(dir, "inputs")
+	if !r.noStore {
+		cmd.Args = append(cmd.Args, "-test.testlogfile="+actions)
+	}
+	cmd.Dir = r.pkg
+	cmd.Env = r.env(dir, mutant, limit)
+	if len(eligible) > 0 {
+		buf, _ := json.Marshal(eligible)
+		if err := os.WriteFile(filepath.Join(dir, "selected"), buf, 0600); err != nil {
+			return execution{}, err
+		}
+	}
+	cmd.WaitDelay = 2 * time.Second
+	supervise(cmd)
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				r.say("busy", "%s for %ds", mutant, int(time.Since(start).Seconds()))
+			}
+		}
+	}()
+	out, runErr := cmd.CombinedOutput()
+	close(done)
+	if !r.noStore && !r.tracked(actions, dir) {
+		r.untracked.Store(true)
+	}
+	r.mu.Lock()
+	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
+	r.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return execution{}, r.ctx.Err()
+	}
+	records, err := evidence.Read(dir)
+	if err != nil {
+		return execution{}, err
+	}
+	x := execution{Records: records}
+	if runErr == nil {
+		return x, nil
+	}
+	if _, ok := runErr.(*exec.ExitError); !ok {
+		return x, runErr
+	}
+	for _, match := range testFailed.FindAllSubmatch(out, -1) {
+		x.Failed = append(x.Failed, string(match[1]))
+	}
+	x.Log = string(out[:min(len(out), 16384)])
+	switch {
+	case ctx.Err() != nil || bytes.Contains(out, []byte("panic: test timed out after")):
+		x.Status = "timeout"
+	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
+		var r evidence.Record
+		b, err := os.ReadFile(filepath.Join(dir, "active"))
+		if err == nil && json.Unmarshal(b, &r) == nil && r.Test != "" {
+			r.Kind, r.Law, r.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
+			x.Records[r.Test] = r
+		} else {
+			x.Status = "crashed"
+		}
+	default:
+		x.Status = "crashed"
+	}
+	return x, nil
+}
+
+func (r *runner) baseline(plain, instrumented string, graph interface{ Declarations() map[string][]string }) (baseline, []string, error) {
+	decl := graph.Declarations()
+	all, err := r.execute(plain, "", "^Test", 0)
+	if err != nil {
+		return baseline{}, nil, err
+	}
+	tests := map[string]bool{}
+	for name := range all.Records {
+		root, _, _ := strings.Cut(name, "/")
+		tests[root] = true
+	}
+	for root := range decl {
+		tests[root] = true
+	}
+	if len(tests) == 0 {
+		return baseline{}, nil, fmt.Errorf("no owning Go tests registered")
+	}
+	var ordinary []string
+	if r.ordinary {
+		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
+		cmd.Dir = r.pkg
+		list, err := cmd.Output()
+		if err != nil {
+			return baseline{}, nil, err
+		}
+		for _, name := range strings.Fields(string(list)) {
+			if strings.HasPrefix(name, "Test") && !tests[name] && !slices.Contains(all.Failed, name) {
+				ordinary = append(ordinary, name)
+			}
+		}
+	}
+	var passes [2]execution
+	start := time.Now()
+	for i := range passes {
+		x, err := r.execute(instrumented, "", rootsOf(names(tests)), 0)
+		if err != nil {
+			return baseline{}, nil, err
+		}
+		passes[i] = x
+	}
+	r.backstop = r.hang + 150*time.Since(start)
+	for _, pass := range passes {
+		if pass.Status == "timeout" || pass.Status != "" && len(pass.Failed) == 0 {
+			return baseline{}, nil, fmt.Errorf("incomplete baseline (%s): %s", pass.Status, pass.Log)
+		}
+	}
+	b, err := compareRuns(passes[0], passes[1])
+	if err != nil {
+		return b, nil, err
+	}
+	for name := range b.rows {
+		if _, ok := all.Records[name]; !ok {
+			b.excluded[name] = "missing from plain baseline"
+		}
+	}
+	b.findings = []evidence.Record{}
+	for _, name := range names(all.Records) {
+		clean := all.Records[name]
+		if clean.Kind == "violation" && clean.Route != evidence.Calibration && clean.Law != "reach agreement" {
+			b.findings = append(b.findings, clean)
+		}
+		got, ok := b.rows[name]
+		if !ok {
+			b.rows[name] = clean
+			b.excluded[name] = "broken instrumented test"
+			continue
+		}
+		if (b.excluded[name] == "" || got.Kind != "" && passes[1].Records[name].Kind == got.Kind) && (clean.Digest != got.Digest || clean.Kind != got.Kind) {
+			return b, nil, fmt.Errorf("instrumentation changed the baseline for %s", name)
+		}
+	}
+	for root, entries := range decl {
+		if len(entries) == 0 {
+			continue
+		}
+		reached := false
+		for name := range b.rows {
+			if name == root || strings.HasPrefix(name, root+"/") {
+				reached = true
+				break
+			}
+		}
+		if !reached {
+			b.rows[root] = evidence.Record{Test: root, Kind: "broken", Owns: entries, Detail: passes[0].Log}
+			b.excluded[root] = "broken test"
+		}
+	}
+	if len(b.rows) == 0 {
+		return b, nil, fmt.Errorf("no completed property: %s", passes[0].Log)
+	}
+	return b, ordinary, nil
+}

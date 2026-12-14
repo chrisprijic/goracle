@@ -1,0 +1,13 @@
+{
+  "name": "fast-uri",
+  "url": "https://github.com/fastify/fast-uri.git",
+  "cutoff": "c7511c044bcf690fcce21fcacca9a8ce073a922d",
+  "split": "train",
+  "kind": "parser",
+  "area": "the `fast-uri` package (index.js, lib/utils.js, lib/schemes.js), a dependency-free RFC 3986 URI toolbox: `parse`, `serialize`, `normalize`, `resolve`, `equal` and the scheme handlers for http/https, ws/wss, urn, urn:uuid and mailto; options `scheme`, `reference` (suffix), `domainHost`, `unicodeSupport`, `skipEscape`; string and URIComponent-object inputs",
+  "hint": " (the source is plain CommonJS JavaScript with no dependencies: run scripts with `node`, loading the package with `createRequire` from `<root>/index.js`)",
+  "tsx": false,
+  "setup": ["mkdir -p node_modules"],
+  "weak": ["F9", "F13", "F16", "F26", "F27"],
+  "contaminated": []
+}

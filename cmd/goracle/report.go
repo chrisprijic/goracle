@@ -1,0 +1,223 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+)
+
+type report struct {
+	Omitted     []string          `json:"omitted,omitempty"`
+	Package     string            `json:"package"`
+	Seed        uint64            `json:"seed"`
+	Partial     bool              `json:"partial"`
+	Provisional bool              `json:"provisional"`
+	Findings    []evidence.Record `json:"findings"`
+	Baseline    []evidence.Record `json:"baseline"`
+	Excluded    map[string]string `json:"excluded"`
+	Results     []result          `json:"results"`
+	Gaps        int               `json:"gaps"`
+	Killed      int               `json:"killed"`
+	Unowned     int               `json:"unowned"`
+	Evidence    totals            `json:"evidence"`
+}
+
+type totals struct {
+	Ran        int      `json:"ran"`
+	Reused     int      `json:"reused"`
+	Audited    int      `json:"audited"`
+	Mismatches []string `json:"mismatches,omitempty"`
+}
+
+type work struct {
+	Test   string `json:"test"`
+	Before uint64 `json:"before"`
+	After  uint64 `json:"after"`
+	Bound  string `json:"bound"`
+}
+
+type result struct {
+	mutation
+	Status     string   `json:"status"`
+	Outcome    string   `json:"outcome"`
+	Class      string   `json:"class,omitempty"`
+	Owners     []string `json:"owners"`
+	Test       string   `json:"test,omitempty"`
+	Law        string   `json:"law,omitempty"`
+	By         []string `json:"by,omitempty"`
+	Laws       []string `json:"laws,omitempty"`
+	RandomAlso bool     `json:"randomAlso,omitempty"`
+	BlockedBy  []string `json:"blockedBy,omitempty"`
+	Changed    []string `json:"changedTests,omitempty"`
+	Operands   []string `json:"operands,omitempty"`
+	InfectedBy string   `json:"infectedBy,omitempty"`
+	Wanted     string   `json:"wanted,omitempty"`
+	Work       *work    `json:"work,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Ordinary   []string `json:"ordinary,omitempty"`
+}
+
+func (m result) gap() bool { return m.Outcome != "killed" && m.Outcome != "unowned" }
+
+func (m result) category() string {
+	if m.Class != "" {
+		return m.Class
+	}
+	return m.Outcome
+}
+
+func (m *result) finish() {
+	m.Status = m.Outcome
+	switch m.Outcome {
+	case "unreached":
+		m.Status = "uncovered"
+	case "survived":
+		switch m.Class {
+		case "indeterminate":
+			m.Status = "indeterminate"
+		case "not-judged":
+			m.Status = "survived"
+		default:
+			m.Status = "unobserved"
+		}
+	}
+}
+
+var explanations = map[string]string{
+	"killed":              "A reproducible behavioral law rejected this fault.",
+	"unowned":             "No property owns this code. Declare the source or an entry function.",
+	"unreached":           "Add a history that executes this site.",
+	"blocked":             "Fix the failing baseline before judging the change.",
+	"not-judged":          "An observation changed. Compare it with the model.",
+	"not-infected":        "The operands never distinguished the operators. Try the boundary.",
+	"not-observed":        "The decision changed. Record its public consequence.",
+	"not-distinguished":   "Add a history or observation that distinguishes this edit.",
+	"branch-never-taken":  "Exercise the missing branch.",
+	"indeterminate":       "A stable verdict could not be established. Check determinism.",
+	"outside-annotation":  "Only inputs outside the type contract distinguish the edit.",
+	"dead-code":           "Check whether this code can be removed.",
+	"extra-work":          "The same result required more operations. Review the suggested WorkRatio.",
+	"framework-error":     "Only a self-check failed. Add a behavioral law.",
+	"agreement-only-kill": "A probe prediction changed. Check the public outcome.",
+	"random-only-kill":    "Preserve this counterexample as a fixed case.",
+	"unregistered-kill":   "Register a reproducible route.",
+	"timeout":             "The wall-clock backstop expired. No verdict was inferred.",
+	"setup-error":         "Inspect setup or compilation errors.",
+	"crashed":             "Record the production error and decide it in the check.",
+	"does-not-apply":      "The authored text must match exactly once.",
+	"survived":            "No law rejected the authored edit.",
+}
+
+func codeSpan(s string) string {
+	fence := "`"
+	for strings.Contains(s, fence) {
+		fence += "`"
+	}
+	return fence + " " + s + " " + fence
+}
+func (r report) write(dir string) error {
+	var md strings.Builder
+	md.WriteString("# Oracle gaps\n\n## Unchanged code\n")
+	if len(r.Findings) == 0 {
+		md.WriteString("\nNo behavioral violation recorded on the plain run. Check baseline exclusions and the scope of the laws.\n")
+	} else {
+		md.WriteString("\nReplay these observations and verify the expected behavior with the maintainer before diagnosing a production bug.\n")
+		for _, f := range r.Findings {
+			authority := f.Authority
+			if authority == "" {
+				authority = "Unspecified. Confirm the intended result."
+			}
+			fmt.Fprintf(&md, "\n- %s %s failed %s at %s. %s\n  Authority: %s\n", f.Comparison, codeSpan(f.Test), codeSpan(f.Law), codeSpan(f.Checkpoint), f.Statement, authority)
+			if f.Limits != "" {
+				fmt.Fprintf(&md, "  Limits: %s\n", f.Limits)
+			}
+			if f.Detail != "" {
+				fmt.Fprintf(&md, "\n```text\n%s\n```\n", f.Detail)
+			}
+		}
+	}
+	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d unowned. Seed %d.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), r.Killed, r.Gaps, r.Unowned, r.Seed)
+	if r.Provisional {
+		md.WriteString("\nProvisional. Some baseline tests cannot judge changes.\n")
+	}
+	if r.Partial {
+		md.WriteString("\nThis run covers a selection of mutations.\n")
+	}
+	md.WriteString("\n## Baseline\n")
+	for _, name := range r.Omitted {
+		fmt.Fprintf(&md, "\n- Could not compile %s.\n", codeSpan(name))
+	}
+	for _, record := range r.Baseline {
+		state := "pass"
+		if why := r.Excluded[record.Test]; why != "" {
+			state = why
+		}
+		fmt.Fprintf(&md, "\n- `%s` (%s) %s\n", record.Test, record.Route, state)
+		if record.Detail != "" {
+			fmt.Fprintf(&md, "\n```text\n%s\n```\n", record.Detail)
+		}
+	}
+	for _, m := range r.Results {
+		fmt.Fprintf(&md, "\n## %s at %s in %s\n\nChanged %s to %s. %s\n\nKey %s\n", m.category(), codeSpan(m.ID), codeSpan(m.Function), codeSpan(m.From), codeSpan(m.To), explanations[m.category()], codeSpan(m.Key))
+		if m.Intent != "" {
+			fmt.Fprintf(&md, "\n%s (%s)\n", m.Intent, m.Author)
+		}
+		if m.Law != "" {
+			fmt.Fprintf(&md, "\nTest `%s`, law `%s`.\n", m.Test, m.Law)
+		}
+		if len(m.BlockedBy) > 0 {
+			fmt.Fprintf(&md, "\nWaiting for %s.\n", strings.Join(m.BlockedBy, ", "))
+		}
+		if m.Work != nil {
+			fmt.Fprintf(&md, "\n%s used %d operations before and %d after. Suggested WorkRatio %s.\n", m.Work.Test, m.Work.Before, m.Work.After, m.Work.Bound)
+		}
+		if len(m.Operands) > 0 {
+			fmt.Fprintf(&md, "\nObserved %s.\n", strings.Join(m.Operands, ", "))
+		}
+		if m.Wanted != "" {
+			fmt.Fprintf(&md, "\nMissing condition result `%s`.\n", m.Wanted)
+		}
+		if len(m.Ordinary) > 0 {
+			fmt.Fprintf(&md, "\nOrdinary tests caught the change in %s.\n", strings.Join(m.Ordinary, ", "))
+		}
+		if m.Detail != "" {
+			fmt.Fprintf(&md, "\n```text\n%s\n```\n", m.Detail)
+		}
+	}
+	counts := map[string]int{}
+	for _, m := range r.Results {
+		if m.Outcome == "killed" {
+			for _, law := range m.Laws {
+				counts[law]++
+			}
+		}
+	}
+	if len(counts) > 0 {
+		md.WriteString("\n## Kills by law\n")
+		for _, law := range names(counts) {
+			fmt.Fprintf(&md, "\n- %s caught %d changes.\n", law, counts[law])
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "summary.md"), []byte(md.String()), 0600); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "results.json"), append(b, '\n'), 0600)
+}
+
+func names[T any](m map[string]T) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

@@ -1,0 +1,17 @@
+{
+  "name": "jsonpathly",
+  "url": "https://github.com/atamano/jsonpathly.git",
+  "cutoff": "2879324afa3a0fe69c1b627842bd4665f247e714",
+  "split": "train",
+  "kind": "jsonpath-parser",
+  "area": "the `query` and `paths` functions (src/handler/query.ts, src/handler/paths.ts), the `parse` and `stringify` functions (src/parser), and the `JSONPathSyntaxError` / `JSONPathLimitError` errors, all exported from `src/index.ts`: JSONPath (RFC 9535) queries over JSON documents: segments, selectors (names, indices, slices, wildcards, filters, unions, descendants), filter expressions and comparison operators, the built-in functions length/count/match/search/value, I-Regexp patterns (RFC 9485), the extension operators (in, nin, subsetof, anyof, noneof, =~), and the options `hideExceptions`, `returnArray`",
+  "hint": " (the source is TypeScript and the generated parser is an ES module inside a CommonJS package: load it with tsx's CommonJS API from a script run with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`: `createRequire(root + '/package.json')('tsx/cjs/api').require(root + '/src/index.ts', root + '/package.json')` returns the exports `query`, `paths`, `parse`, `stringify`)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "npm install --ignore-scripts --before=2026-11-14T12:00:00Z"
+  ],
+  "weak": ["J4", "J5", "J6", "J7", "J8", "J9", "J10", "J29", "J31", "J32"],
+  "contaminated": []
+}

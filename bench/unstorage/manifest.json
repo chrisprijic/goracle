@@ -1,0 +1,17 @@
+{
+  "name": "unstorage",
+  "url": "https://github.com/unjs/unstorage.git",
+  "cutoff": "fef4d731221ff5df3f17fb1600c860cdf951e58b",
+  "split": "train",
+  "kind": "kv-storage",
+  "area": "the `unstorage` core (src/storage.ts, src/utils.ts, src/server.ts, src/index.ts): `createStorage` (getItem/setItem/removeItem/hasItem/getKeys/clear/mount/dispose), `prefixStorage`, `normalizeKey`/`normalizeBaseKey`, and `createStorageHandler` (the fetch handler with `authorize` and `resolvePath`); and the drivers that run in-process (src/drivers/): memory (with `ttl`), fs-lite, db0, overlay, http, s3 (with `fetch` mocked), mongodb, redis, upstash, netlify-blobs and vercel-runtime-cache and vercel-blob (with the `lib` option), and cloudflare-cache-binding, cloudflare-kv-binding, cloudflare-r2-binding and cloudflare-kv-http (with fake bindings or `fetch`)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts` and `<root>/src/drivers/<name>.ts` with absolute paths. Drivers that need an SDK take it through the `lib` option, so pass a small fake object; bindings and `globalThis.fetch` can be faked the same way)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.21.0",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": ["U15", "U25", "U26"],
+  "contaminated": []
+}

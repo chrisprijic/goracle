@@ -1,0 +1,13 @@
+{
+  "name": "csv-stringify",
+  "url": "https://github.com/adaltas/node-csv.git",
+  "cutoff": "288c9c6877b405c530181f6fb4967c63e0d8ffa1",
+  "split": "train",
+  "kind": "serializer",
+  "area": "the `csv-stringify` package (packages/csv-stringify/lib): the `stringify` function and `Stringifier` stream (lib/index.js), the sync `stringify` (lib/sync.js), and the record/field formatting in lib/api: columns and header, the options quote/quoted/quoted_empty/quoted_string/quoted_match, escape, delimiter, record_delimiter, eof, bom, escape_formulas, on_record, and the `cast` option (per-type functions that return a string or an object of per-field options)",
+  "hint": " (plain ESM JavaScript with no dependencies: run scripts with `node`, importing `<root>/packages/csv-stringify/lib/sync.js` or `<root>/packages/csv-stringify/lib/index.js`)",
+  "tsx": false,
+  "setup": [],
+  "weak": [],
+  "contaminated": []
+}

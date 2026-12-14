@@ -1,0 +1,16 @@
+{
+  "name": "marked",
+  "url": "https://github.com/markedjs/marked.git",
+  "cutoff": "39bd884c5f17a8370cf957b8d46a15751868ab4d",
+  "split": "train",
+  "kind": "parser",
+  "area": "the markdown-to-HTML/token library in src/ (single package): the `Marked` class (src/Instance.ts) and module functions (src/marked.ts): parse/parseInline/lexer/parser/walkTokens/use, the block and inline tokenizers (src/Tokenizer.ts, src/Lexer.ts, src/rules.ts), the `Parser`, `Renderer` and `TextRenderer` (src/Parser.ts, src/Renderer.ts, src/TextRenderer.ts), options gfm/pedantic/breaks/async, extensions (renderers, tokenizers, childTokens, walkTokens) and hooks (preprocess/postprocess/provideParser), CommonMark and GFM semantics, and the CLI in bin/main.js (--string, --config, --tokens, --output, --no-clobber)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/marked.ts`; there is no build, so bin/main.js imports ../lib/marked.esm.js which does not exist: copy bin/main.js and bin/marked.js (the entry point: main.js only exports `main`, marked.js calls it) to a temp dir's bin/, with a lib/marked.esm.js that re-exports <root>/src/marked.ts, and run bin/marked.js)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:50:51Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

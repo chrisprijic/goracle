@@ -1,0 +1,36 @@
+# Go port map
+
+Read when moving an oracle suite from [TanStack Oracles at ef99779](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac) or checking coverage of the three upstream packages.
+
+| Upstream capability | Go entry | Verification |
+| --- | --- | --- |
+| Law, history grammar, model, driver, check | [Property](reference.md) and [examples](../examples) | `go test -count=1 . ./examples/...` |
+| Fixed and generated units, shrinking, native generation | `Run`, `Tape`, `Fuzz`, `FailureReport` | `TestShrunkReplay`, `FuzzSpend` |
+| Data, trace isolation and error fidelity | [Data](data.md), `Exact`, `Differs`, `AtCheckpoint` | `go test ./internal/data .` |
+| Registration, routes, configuration and replay evidence | `Configure`, `ReadRunConfig`, `Parameters`, `RunCampaign`, `goracle replay` | `TestParameterProvenance`, `TestGuardedPath`, `TestFixedAndCalibrationReplay` |
+| Reach, calibration, probe controls, logical time | `Probe`, `Clock`, `ScheduleFrom`, `WithinTurns` | [Control tests](../controls_test.go) and [search](../examples/search/find_oracle_test.go) |
+| Declarations, call trees and test discovery | [declarations.Analyze](../declarations/declarations.go) | `go test ./internal/ownership` |
+| Mutation switches, site evidence and authored edits | [goracle gaps](gaps.md), [site](instrument.md) | `TestTypedOverlay`, `TestCompiledCommand` |
+| Baseline exclusions, classification, work budgets, ordinary tests and report filtering | `goracle gaps` | `TestJudgingEligibility`, `TestDeterministicWork`, `TestPersistentReports` |
+| Cache, reuse audits and per-package daemon | [Reuse](reuse.md) | `go test -race ./internal/reuse ./cmd/goracle` |
+| All nine ESLint rules and three configurations | [goracle lint](lint.md) and [lint.Check](../lint/lint.go) | `go test ./cmd/goracle ./internal/oraclelint` |
+| Snapshot, verify, prefix, private keys, judge modes and scoring | [goracle bug-search](bug-search.md), [public manifests](../bench) | `go test ./cmd/goracle ./internal/bugsearch` |
+| Exploration, design, review, evaluation and setup workflows | [Five agent skills and installer](agent-guide.md) | `go test ./skills/...` |
+
+## Where the runtimes differ
+
+Go subtests and native fuzz inputs replace Vitest tasks and fast-check. Replay tokens, shrink paths and mutation keys belong to the Go suite. A JavaScript path or corpus cannot be loaded into a Go generator. A Go driver receives an explicit probe context and controlled clock. It must arrange for the code under test to use them. A Go scheduler yield does not guarantee another goroutine has run.
+
+The gap checker targets one pure Go package per invocation. It uses Go build constraints and type information in place of a TypeScript config, Vite plugins and JavaScript loaders. Both pool names isolate test binaries in processes. The [operators and measurement boundaries](instrument.md) cover Go syntax. A gap report concerns the chosen code and inputs only. The [linter](lint.md) reads Go syntax, with Go-specific checks for test registration and build constraints.
+
+The benchmark accepts upstream manifests and Node reproduction scripts. Oracles run as Go tests. The public manifests point at upstream projects and may require their own toolchains. Private answers and live patches are external inputs. The automation tests use isolated local Git histories and a fixture judge. They do not contact a live judge.
+
+## Cross-checking upstream
+
+With Node installed and a checkout of the reference revision, run the following command from this module.
+
+```sh
+ORACLES_REFERENCE=/path/to/oracles go test -count=1 -v ./cmd/goracle -run TestUpstreamVerdicts
+```
+
+This compares outcomes and credited laws on 32,768 ordered triples, including multiple laws and excluded tests. The reference must be clean at the pinned revision. Without Node or a reference checkout the regular gate verifies the same matrix against a digest of the upstream results. Separate compiled Go tests exercise site reach, work limits, replay and caching. The optional comparison does not prove equivalence for arbitrary programs.

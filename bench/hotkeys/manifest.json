@@ -1,0 +1,17 @@
+{
+  "name": "hotkeys",
+  "url": "https://github.com/TanStack/hotkeys.git",
+  "cutoff": "8c595007fa918a2f17b99479777760d186de9987",
+  "split": "train",
+  "kind": "keyboard-input",
+  "area": "the core package `@tanstack/hotkeys` (packages/hotkeys/src): the `HotkeyManager` class (hotkey-manager.ts): register/unregister of chords and sequences, the handle's setOptions, `registrations` store, and the options eventType/requireReset/preventDefault/stopPropagation/enabled/ignoreInputs/target/conflictBehavior/platform; `matchesKeyboardEvent` and `createSequenceMatcher` (match.ts); `parseHotkey`/`normalizeKeyName`/`isModifierKey` (parse.ts, constants.ts); `formatForDisplay` (format.ts); `validateHotkey` (validate.ts); the `KeyStateTracker` class (key-state-tracker.ts): held keys; the `HotkeyRecorder` class (hotkey-recorder.ts); and `AppHotkeysStore`/`defineAppHotkeys` (app-hotkeys.ts). Framework adapter packages are out of scope.",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/packages/hotkeys/src/hotkey-manager.ts`; DOM code needs a DOM: `happy-dom` is installed in `<root>/node_modules`, import `<root>/node_modules/happy-dom/lib/index.js`, create a `Window` and assign its `document`, `window`, `KeyboardEvent` etc. to globalThis before importing the source; note happy-dom reports AltGraph whenever Alt is held, so override `getModifierState` on events if you need a plain Alt)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

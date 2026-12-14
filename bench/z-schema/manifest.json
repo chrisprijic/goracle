@@ -1,0 +1,27 @@
+{
+  "name": "z-schema",
+  "url": "https://github.com/zaggino/z-schema.git",
+  "cutoff": "774270676a8921e9570822696dc524ba77e45d63",
+  "split": "train",
+  "kind": "validator",
+  "area": "the `ZSchema` JSON Schema validator (src/z-schema.ts, src/z-schema-base.ts, src/index.ts): `ZSchema.create(options)` and its sync, `safe`, `async` and `async`+`safe` variants, `validate`/`validateSafe`/`validateSchema`/`compile`, `registerFormat`/`setRemoteReference`, per-call `ValidateOptions` (includeErrors/excludeErrors/schemaPath), and the options breakOnFirstError, formatAssertions, ignoreUnknownFormats, customValidator, asyncTimeout, reportPathAsArray, version; the keyword validators under src/validation (type, numeric, string/format, array, object, combinators, unevaluated*), the built-in format validators (src/format-validators.ts and src/utils: uri, uri-reference, iri, uri-template, email, hostname, idn-hostname), schema id and $ref/$dynamicRef resolution (src/json-schema.ts, src/schema-cache.ts, src/schema-compiler.ts), and the error reports (src/report.ts, src/errors.ts: ValidateError, schemaPath, schemaId, path)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts`; the generated metaschema JSON files under `<root>/src/schemas/` are gitignored upstream and are staged in `<root>/node_modules/.zs-schemas/`: copy any missing ones into `<root>/src/schemas/` before importing)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install -D tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:50:43Z",
+    "git init -q json-schema-spec/draft-04 && git -C json-schema-spec/draft-04 fetch -q --depth 1 https://github.com/json-schema-org/json-schema-spec.git 955d185db846cfca84269d9d711b10f4f3353d38 && git -C json-schema-spec/draft-04 checkout -q FETCH_HEAD",
+    "git init -q json-schema-spec/draft-06 && git -C json-schema-spec/draft-06 fetch -q --depth 1 https://github.com/json-schema-org/json-schema-spec.git 59ed5f6fc6f6386e23ca51d7f31d7fe9cf696713 && git -C json-schema-spec/draft-06 checkout -q FETCH_HEAD",
+    "git init -q json-schema-spec/draft-07 && git -C json-schema-spec/draft-07 fetch -q --depth 1 https://github.com/json-schema-org/json-schema-spec.git 20a3fee852db88519dcb3bb329b7a872ebad8953 && git -C json-schema-spec/draft-07 checkout -q FETCH_HEAD",
+    "git init -q json-schema-spec/draft/2019-09 && git -C json-schema-spec/draft/2019-09 fetch -q --depth 1 https://github.com/json-schema-org/json-schema-spec.git c8eb3d320f60eca7cfb18da25337a426ceb40eaa && git -C json-schema-spec/draft/2019-09 checkout -q FETCH_HEAD",
+    "git init -q json-schema-spec/draft/2020-12 && git -C json-schema-spec/draft/2020-12 fetch -q --depth 1 https://github.com/json-schema-org/json-schema-spec.git 601a66c8b0f25246bf0e1fb488c5b5f030a79b72 && git -C json-schema-spec/draft/2020-12 checkout -q FETCH_HEAD",
+    "node scripts/copy-schemas.mts",
+    "mkdir -p node_modules/.zs-schemas && cp src/schemas/*.json node_modules/.zs-schemas/",
+    "rm -rf json-schema-spec test/public"
+  ],
+  "weak": [],
+  "contaminated": [],
+  "treeSetup": [
+    "mkdir -p src/schemas && cp -n \"$SNAP\"/node_modules/.zs-schemas/*.json src/schemas/ 2>/dev/null || true"
+  ]
+}

@@ -1,0 +1,105 @@
+# Data in histories and observations
+
+Read this when a history or an observed value fails as data, when a replay token will not decode, or when you change `internal/data`.
+
+Package `internal/data` decides what a history or an observation may hold. It follows the data rules of upstream `oracle-property.ts` (`encodeData`, `snapshotOf`, and `reportText`) and maps them to Go types. One canonical JSON encoding defines the domain. `Encode` accepts exactly the values that are data. Two values of one type are equal when their encodings are the same bytes.
+
+| Function | Result |
+| --- | --- |
+| `Clone[T](v T) (T, error)` | A deep copy of `v`, or a `*data.Error` when `v` is not data. |
+| `Equal(a, b any) bool` | True when `a` and `b` have the same dynamic type and the same encoding. |
+| `Encode(v any) ([]byte, error)` | The canonical encoding of `v` under its dynamic type. |
+| `Decode(b []byte, dst any) error` | Replaces `*dst` with the value that `b` encodes. |
+| `Display(v any) string` | The encoding for a report, at most 2,000 bytes. A value that is not data shows as `<type: path: reason>`. |
+
+None of these functions calls a method on the value it reads. `MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `String`, `GoString`, `Error`, and `IsZero` never run.
+
+## What counts as data
+
+| Go value | Data when |
+| --- | --- |
+| `bool`, integers, `uintptr`, strings | Always. A string may hold invalid UTF-8. |
+| `float32`, `float64` | Always, including NaN, the infinities, and -0. |
+| Pointers | The pointee is data. Nil is data. |
+| Slices, arrays | Every element is data. A nil slice and an empty slice are different data. |
+| Maps | Every key and value is data. |
+| Interfaces | The dynamic value is data. Nil is data. |
+| Structs | Every field in the `encoding/json` form is data, and every other field holds its zero value. |
+| Complex numbers, channels, funcs, `unsafe.Pointer` | Never. |
+
+A struct's JSON form follows `encoding/json`: exported fields, `json` tag names, promoted fields of embedded structs, and its rules for conflicting names. A field outside that form must be zero, because leaving it out of the encoding would lose it. Such fields include unexported fields, fields tagged `json:"-"`, fields that another field hides, and unexported embedded pointers. A zero `sync.Mutex` is data. A `time.Time` from `time.Now()` is not:
+
+```text
+At.wall: a nonzero unexported field is not data
+```
+
+A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error, because a Go stack overflow cannot be recovered.
+
+## Encoding
+
+Ordinary data encodes exactly as `json.Marshal` encodes it, so replay tokens written by `json.Marshal` still decode and re-encode to the same bytes. The differential test in `internal/data/wire_test.go` checks this. Other data uses the smallest form JSON can hold:
+
+| Value | Form | Example |
+| --- | --- | --- |
+| NaN, +Inf, -Inf | A JSON string where a float is expected | `{"F":"NaN","G":"+Inf"}` |
+| -0 | The number `-0`, as `json.Marshal` writes it | `-0` |
+| A string with invalid UTF-8 | An array of its bytes | `[97,255,98]` |
+| A map whose keys are not strings or integers, or whose string keys hold invalid UTF-8 | An array of `[key, value]` pairs, sorted by their encodings | `[["NaN","y"],[1.5,"x"]]` |
+| An interface value that JSON would lose | `{"$type": name, "$value": encoding}` | `{"$type":"int","$value":1}` |
+
+Map keys sort as `encoding/json` sorts them, so encoding the same data always gives the same bytes in any process. `omitempty` and `omitzero` leave out only a zero value, so an empty non-nil slice and -0 stay in the encoding.
+
+### Interface values
+
+An empty interface such as `any` holds `bool`, `float64`, `string`, `[]any`, and `map[string]any` as plain JSON, because `json.Unmarshal` rebuilds those types. Every other dynamic value is tagged with its type name. Tags also cover the values of those five types that plain JSON would read back as something else: a nil `[]any`, a NaN or infinite `float64`, a string with invalid UTF-8, and a `map[string]any` that is nil, has a `"$type"` key, or has a key with invalid UTF-8. An interface with methods, such as `error` or a history's `Op` interface, tags every non-nil value.
+
+```text
+[{"$type":"int","$value":1},1.5,"s",null,{"$type":"[]int","$value":[3]}]
+```
+
+Type names use full package paths, such as `example.com/quota.Spend`. `Encode` takes `any`, so it sees an interface type only when the interface sits inside another value. To keep the type of a variable that is itself an interface, encode a pointer to it with `Encode(&op)` and decode with `Decode(b, &op)`.
+
+### Errors
+
+The standard library builds `errors.New`, `fmt.Errorf` with `%w`, and `errors.Join` errors from unexported fields. `internal/data` reads those fields without calling `Error`, encodes them by field name, and rebuilds each error with the constructor that made it.
+
+```text
+{"$type":"*fmt.wrapError","$value":{"msg":"spend 5: over budget","err":{"$type":"*errors.errorString","$value":{"s":"over budget"}}}}
+```
+
+Other error types are data under the struct rules. `*fs.PathError` and an error struct with exported fields qualify. `*json.SyntaxError` keeps its message in an unexported field and does not qualify. Record such an error as its message or code.
+
+Two errors are equal when their types and data match. The type plays the part of an upstream error's `name`, so `fmt.Errorf("a: %w", io.EOF)` does not equal `errors.New("a: EOF")`.
+
+## Clone
+
+`Clone` checks `v` with the encoder, then copies it. Pointers and maps that appear twice in `v` appear twice in the copy as one new pointer or map. Slices are copied separately.
+
+`Clone` shares error values that sit in interfaces instead of copying them. Go errors are immutable by convention, and sharing keeps `errors.Is` and `errors.As` working against sentinel errors in a cloned trace. If production code changes an error after returning it, a clone sees the change.
+
+## Decode
+
+`Decode` reads what `Encode` writes and what `json.Marshal` writes for ordinary data. It replaces the destination instead of merging into it. These inputs fail with a `*data.Error` that names the path:
+
+- An object key that matches no field. Field names match exactly, not case-insensitively as in `encoding/json`.
+- Bytes after the JSON value.
+- An integer that does not fit its type.
+- An untagged value where an interface with methods is expected.
+- A tag that names a type this process cannot build.
+
+Go cannot look up a type by name at run time. `Decode` builds the predeclared boolean, string, integer, and float types, `error`, the three standard library error constructors above, and pointers, slices, arrays, and maps of those types. A named type in an interface, such as `Spend` in a `[]Op` history, needs explicit registration for replay. An unregistered type produces this diagnostic.
+
+```text
+[0]: type example.com/quota.Spend cannot be built from its name in this process
+```
+
+Concrete histories need no registration. For an interface history, call `goracle.RegisterReplayType[Spend]()` before the property runs. Register each concrete variant, including any in nested interfaces. Registration is process-wide and idempotent for the same type.
+
+## Limits
+
+- NaN payload bits are not data. Every NaN encodes as `"NaN"` and decodes as `math.NaN()`.
+- Types whose JSON comes from their methods, such as `time.Time`, `json.Number`, and `json.RawMessage`, encode by their Go structure instead. A replay token that `json.Marshal` wrote for them does not round trip.
+- A nil embedded pointer and a non-nil one whose promoted fields are all omitted encode the same, so `Equal` treats them as equal.
+- An interior pointer into another value, such as `&s.X` beside `&s`, is copied separately from that value.
+- Shared subtrees are encoded once per path. Data with many shared references can encode slowly.
+- Register the precise type of any anonymous struct used through an interface. This also applies to named types such as `*fs.PathError` and `syscall.Errno`.

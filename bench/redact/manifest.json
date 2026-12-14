@@ -1,0 +1,15 @@
+{
+  "name": "redact",
+  "url": "https://github.com/TanStack/redact.git",
+  "cutoff": "e1620a13aab8935c806238f117ba58559b7cd002",
+  "split": "train",
+  "kind": "ui-renderer",
+  "area": "the `@tanstack/redact` package (packages/redact/src), a React-compatible DOM runtime: the client renderer (src/dom: createRoot/hydrateRoot in client.ts, flushSync/unstable_batchedUpdates/createPortal in index.ts, act in test-utils.ts) covering rendering, reconciliation, hooks, class components, context, Suspense, error boundaries, transitions, effects, refs, events and hydration (including document hydration and mismatch recovery); the React API surface (src/react: createElement/cloneElement/jsx-runtime, createContext, Component/PureComponent, hooks, memo, Suspense); the server renderer (src/server: renderToString, renderToReadableStream, renderToPipeableStream, attribute/style serialization); and the Vite plugin `redact()` (src/vite/index.ts) import resolution",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing e.g. `<root>/packages/redact/src/react/index.ts`, `<root>/packages/redact/src/dom/client.ts`, `<root>/packages/redact/src/dom/index.ts`, `<root>/packages/redact/src/server/index.ts`; the DOM is not global, so create one with jsdom, which resolves from `<root>/node_modules` via createRequire(<root>/package.json), and copy its window globals onto globalThis before importing the runtime; vite is also in <root>/node_modules)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

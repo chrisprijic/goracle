@@ -1,0 +1,21 @@
+quota_oracle_test.go:23:15 missingOwns
+# Owns lists from owners_test.go, append, slices.Concat, and a call resolve
+# or stay opaque; none of them is reported.
+quota_oracle_test.go:25:67 emptyOwns
+quota_oracle_test.go:27:65 emptyOwns
+quota_oracle_test.go:42:3 unknownOwner `quota.go#Missing`
+quota_oracle_test.go:43:3 unknownOwner `other.go`
+quota_oracle_test.go:44:3 unknownOwner `owners_test.go`
+quota_oracle_test.go:45:3 unknownOwner `dir/quota.go`
+# Spend is a method and Quota a type, so neither is a function owner.
+quota_oracle_test.go:46:3 unknownOwner `quota.go#Spend`
+quota_oracle_test.go:48:3 unknownOwner `quota.go#Quota`
+# A property behind &.
+quota_oracle_test.go:52:16 missingOwns
+# limit, spent, and init are units; the blank name is not. The gap check
+# refuses files that this platform does not build.
+quota_oracle_test.go:66:3 unknownOwner `quota.go#_`
+quota_oracle_test.go:67:3 unknownOwner `quota_ignored.go#Ignored`
+quota_oracle_test.go:68:3 unknownOwner `quota_plan9.go`
+# slices.Clone keeps its entries readable.
+quota_oracle_test.go:74:30 unknownOwner `quota.go#Gone`

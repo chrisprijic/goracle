@@ -1,0 +1,16 @@
+{
+  "name": "chrono",
+  "url": "https://github.com/wanasit/chrono.git",
+  "cutoff": "875c4e253791f0547acf028d0753bb9760a27604",
+  "split": "train",
+  "kind": "parser",
+  "area": "the `chrono` natural-language date parser, core plus the English locale only (src/chrono.ts, src/index.ts, src/results.ts, src/calculation/*, src/common/**, src/locales/en/**): `parse`/`parseDate` on `chrono` (casual), `chrono.strict`, `chrono.casual` and `chrono.en` (casual/strict/GB), the English parsers and refiners (month names, slash dates, weekdays, time expressions and ranges, relative and within durations, ISO 8601), the shared merge refiners, `addDuration`, and the option `forwardDate`",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`; load it with `createRequire` and `require(<root>/node_modules/tsx/dist/cjs/api/index.cjs).require(<root>/src/index.ts, import.meta.url)`, because a plain ESM import of `<root>/src/index.ts` cannot resolve directory imports; set TZ and a fixed reference date)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "npm install -D tsx@4.23.15 --save-exact --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

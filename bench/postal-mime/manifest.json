@@ -1,0 +1,16 @@
+{
+  "name": "postal-mime",
+  "url": "https://github.com/postalsys/postal-mime.git",
+  "cutoff": "4d52365e38851c510249ec6d07d80841bd170164",
+  "split": "test",
+  "kind": "parser",
+  "area": "the `PostalMime` class and `PostalMime.parse` (src/postal-mime.js): parsing a raw RFC 5322/MIME message into headers, address fields, text/html bodies, attachments, MIME parts, charsets and transfer encodings, and the limit options maxNestingDepth/maxHeadersSize and any other size or count limit options; the exported `addressParser` and `decodeWords` (src/postal-mime.js); and the `decodeHTMLEntities`, `htmlToText`, `formatHtmlHeader` functions (src/text-format.js)",
+  "hint": " (the source is plain JavaScript ESM: run scripts with `node <root>/...`; a later tree may be TypeScript, so run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs` and import `<root>/src/postal-mime.js` (tsx resolves .js to .ts); pass the message as a string or Buffer to `PostalMime.parse`)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm install --no-save tsx@4.23.15 --ignore-scripts --no-audit --no-fund --before=2026-11-14T18:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

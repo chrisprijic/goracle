@@ -1,0 +1,13 @@
+{
+  "name": "p-timeout",
+  "url": "https://github.com/sindresorhus/p-timeout.git",
+  "cutoff": "8bbf53936a8e2fc5e1566cf399afbcbf53ddefb5",
+  "split": "train",
+  "kind": "promise-timeout",
+  "area": "the default export `pTimeout(input, options)` and the `TimeoutError` class (index.js): timing out a promise or thenable, the options milliseconds/message/fallback/customTimers/signal, the `.clear()` method of the returned promise, and calling `.cancel()` of a cancelable input",
+  "hint": " (plain ESM JavaScript, no dependencies: run scripts with `node`, importing `<root>/index.js`; pass `customTimers` or a controlled clock for deterministic timing)",
+  "tsx": false,
+  "setup": [],
+  "weak": ["C1"],
+  "contaminated": []
+}

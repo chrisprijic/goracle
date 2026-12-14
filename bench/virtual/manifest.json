@@ -1,0 +1,17 @@
+{
+  "name": "virtual",
+  "url": "https://github.com/TanStack/virtual.git",
+  "cutoff": "f592b0951d6bf7be12d37c602922eec48efc4686",
+  "split": "train",
+  "kind": "scroll-virtualizer",
+  "area": "the `Virtualizer` class and helpers in `packages/virtual-core/src/index.ts` (with `lazy-measurements.ts` and `utils.ts`): item measurement and layout (`measureElement`, `resizeItem`, `getMeasurements`, `getVirtualItems`, `getVirtualIndexes`, `getTotalSize`, `getVirtualItemForOffset`), scroll position tracking and anchoring (`getScrollOffset`, `getDistanceFromEnd`, `isAtEnd`, `scrollToIndex`, `scrollToOffset`, `scrollToEnd`, `getOffsetForIndex`, `_willUpdate`, `_didMount`, `setOptions`), the built-in observers (`observeElementRect`, `observeElementOffset`) and `defaultRangeExtractor`, and the options count, gap, lanes, overscan, paddingStart/paddingEnd, scrollMargin, getItemKey, anchorTo, followOnAppend, scrollEndThreshold, useAnimationFrameWithResizeObserver, onChange, scrollToFn, observeElementRect and observeElementOffset",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/packages/virtual-core/src/index.ts`; no DOM is needed: pass plain objects as the scroll element and supply `getScrollElement`, `scrollToFn`, `observeElementRect` and `observeElementOffset` options)",
+  "tsx": true,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "pnpm install --no-frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

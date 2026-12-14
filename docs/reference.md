@@ -1,0 +1,78 @@
+# Go oracle reference
+
+Read when writing a property, replaying a failure or adapting a test runner.
+
+## What gets judged
+
+A history is an input or sequence of operations. A trace is an ordered list of checkpoints and values. `Property[H,V].Run(t)` registers the named property and one Go subtest per case, stream and self-check. `Evaluate(h)` judges a single history without the campaign. `Law` records the name, statement, authority and limits of the promise. `Owns` lists the [production declarations](ownership.md) it covers.
+
+The driver and model receive separate copies of the history. Each `Observe` snapshots its value immediately. Use `ModelWithTrace` when the expected result depends on what the driver saw. The model gets a copy of the trace. Alternatively, `Resolve` creates a fresh `Plan` for each run. Its driver and model closures can refer to the same resolved inputs. Keep those inputs immutable.
+
+The default `Exact` checks each checkpoint and value in order and detects missing or unexpected observations. A custom `Check` returns nil for a pass or a `Violation` with a checkpoint and difference. Omitting the law name selects `Law.Name`. `Differs` compares two data values. `ForwardCut` finds the next allowed observation in an ordered set of possible states. See [the data domain](data.md) for special floats, errors and interface values.
+
+A driver error cuts the expected trace to the recorded length. A violation at a recorded checkpoint takes precedence and retains that error as its cause. Otherwise a driver error fails the test as a driver error. Model, check, generator and data errors have their own failure kinds. A `FailureReport` keeps the original witness, the reduced witness and reductions rejected for changing the failure. `AtCheckpoint` gives custom comparisons a stable name.
+
+## History divergence
+
+Use `Property.Relation` with `Driver` when the promise relates two runs.
+It replaces `Model`, `ModelWithTrace`, `Resolve` and `Check`. The runner
+does not compare unrelated draws. Generate one replayable input containing
+the choices for both histories. Build both before the first call, reset
+state between runs, then record the original and transformed results in
+order. For multiple checkpoints, make each result a trace.
+
+The relation receives a copy of the input and both observations. Return
+nil if the relation holds or a `Violation` at the differing checkpoint.
+A completed driver must record exactly two observations. Any other count
+is a check error. With an incomplete pair a driver failure stays a driver
+failure. A completed pair can still expose a violation before a later
+driver error. The expected trace passed to `Reached` is nil for relations.
+
+The [query IDs example](../examples/queryids/queryids_oracle_test.go)
+checks reversal against fresh inputs and corrupts one side to calibrate
+the comparison. Its separate contract check distinguishes `[]` from `null`.
+Two matching results alone cannot establish that either is correct.
+
+## Histories and reach
+
+- `Cases` run in order. With no generator they enumerate the domain. Give each case a unique `Name` or supply `Label`. Unnamed enumerated cases use the displayed history.
+- `Generate` draws from a `Tape`. Set positive `Runs` per campaign. Each entry in `Seeds` adds a fixed campaign alongside a fresh seed. Fixed cases run in addition to the generated draws.
+- A `Construction` transforms `Bases` generated histories per seed, five by default. Streams depend on the seed and construction name. `DrawnBases` adds draws from the fresh seed, with an optional per-construction override. The constructed cases must enter every state in `Enters`.
+- `Recorder.Reach` counts a state once per history. The default also reads observations named `reach` with string values. Use `Reached` to derive entries from the history, trace and expected trace. `States` are required. An enumerated suite must enter each, and a generated suite needs a construction for each. `Measured` states can have zero entries. Undeclared states fail.
+- `Probes` maps state names to production calls such as `goracle.Probe(ctx, "search#found", present)`. Pass `r.Context()` to production, and join every goroutine before returning. A call after the driver returns panics. A call outside an oracle context does nothing. `Predict` states independently whether each probe should enter. A disagreement fails the law `reach agreement`. Only an agreed entry earns reach.
+- A calibration tries a named case or construction, or searches fixed cases, constructions and up to 100 generated candidates. The clean history must pass. Change its trace with `Corrupt` or substitute a faulty `Driver`. The violation must match `Law` and any `Difference` substring or `Pattern`. For each probe the framework forces entry and non-entry on clean histories. `ProbeHistories` binds those controls to specific cases.
+- The determinism checks repeat a sample of up to eight enumerated histories or each fixed and constructed history plus three generated histories. They compare the recorded trace, probe outcomes and reached states. Calibrations and determinism checks have their own route and add nothing to the campaign count.
+
+## Logical time
+
+`ScheduleFrom` orders callbacks by the choices in a history. `Step` picks a pending queue modulo the queue count and releases that queue's oldest task. An empty queue name defaults to the first word of the label. After the choices run out, the oldest pending task wins. `Drain(limit)` bounds the number of releases. `Released()` returns a copy of the release order.
+
+Use `r.Clock()` in drivers or inject a `NewClock` into production. Each history starts at the Unix epoch. `AfterFunc` and `Every` schedule callbacks. `Advance` moves forward by a duration and `Drain` runs until idle. Equal deadlines fire in insertion order. Exceeding `MaxTimers` (default 1,000) fails the bounded clock law even if the driver discards the error. `WithinTurns` checks a completion channel before and after each Go scheduler yield. A yield cannot guarantee that another goroutine ran.
+
+## Replay and fuzzing
+
+Run tests with `-count=1` to avoid Go's test result cache. `Configure` sets an environment prefix, optional registry and retired variables. Call it before any oracle reads its settings. `Config.Parse` validates an environment without installing it. `ReadRunConfig` returns a copy of the active settings.
+
+| Default variable | Meaning |
+| --- | --- |
+| `ORACLE_SEED` | Integer seed for the fresh campaign. A seed alone runs every test. |
+| `ORACLE_RUNS_MULTIPLIER` | Positive multiplier on generated draws. |
+| `ORACLE_PROPERTY`, `ORACLE_PATH` | Property and zero-based draw or case index. Requires a seed. Successive colon-separated numbers replay accepted shrink steps. |
+| `ORACLE_UNIT` | Generated path replays take a random unit such as `random seed: exhaust`, or a declared fixed unit with a matching seed. Omit for enumerated histories. |
+| `ORACLE_CALIBRATION` | Select a named calibration during a path replay. |
+| `ORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
+| `ORACLE_MANIFEST` | Append declarations as JSON lines without starting any drivers. |
+
+A generated failure triggers up to 512 shrink attempts. The runner deletes or lowers bytes, keeping the same failure fingerprint. Supply `Shrink` to give smaller histories directly and `Accepts` to declare a domain. Shrinking stops accepting changes at half the unit's `Timeout` (default two minutes). The runner checks elapsed time between draws and after callbacks. Use the Go test timeout to interrupt a blocked callback.
+
+Run the printed `goracle replay -case` command from the tested package. It reruns the encoded history through the current driver and checker without drawing or shrinking. The base64 token contains the original input. For an independent replay by path, supply the variables above and the test file to `goracle replay`. A passing invocation needs exactly one matching completed history. A missing test, mismatched file or stale path cannot produce a successful witness.
+
+`Property.Fuzz(f)` uses the same generator and evaluator. Go handles the fuzz corpus, minimization and replay. The tape reads zeros past the supplied bytes. Bound generator loops explicitly. A draw can consume at most 65,536 bytes. `Intn` uses modulo reduction, so draws can be biased.
+
+## Custom runners
+
+`RunCampaign` wraps one Go test. Register its actual route and seed on the supplied `Campaign`, then call `Record` once for each completed history. Return a `*Failure` of kind `LawViolation` for a behavioral failure. Use `RunConfig.Parameters`, `FixedSeed`, `Parameters.Route`, `WithFixedHistories`, `Skips` and `SkipsCalibration` to share the selection rules. The last registration wins. Assigning a different seed loses fixed status.
+
+## Gap reports
+
+See [goracle gaps](gaps.md) for source selection, authored mutations, work limits, caching, daemon operation and exit codes.

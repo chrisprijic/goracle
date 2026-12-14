@@ -1,0 +1,13 @@
+{
+  "name": "agent-monitor",
+  "url": "https://github.com/hoangsonww/Claude-Code-Agent-Monitor.git",
+  "cutoff": "3a7630bfd16045bd99e85d41cc572363cb2eaf24",
+  "split": "train",
+  "kind": "backend-service",
+  "area": "the Agent Dashboard server (`server/`, CommonJS): the Express app (`createApp`/`startServer` in server/index.js) with its SQLite store (`stmts`, `db` in server/db.js); hook ingestion `POST /api/hooks/event` (server/routes/hooks.js: SessionStart/UserPromptSubmit/Notification/Stop events, session and agent status and awaiting-input state, session naming from transcript titles and first prompts, live token usage from the main and subagent transcripts via server/lib/transcript-cache.js), `GET /api/stats` (server/routes/stats.js, tz_offset/day_start), the pricing tables and cost endpoints `GET /api/pricing/cost/:sessionId` (server/db.js, server/routes/pricing.js), Codex rollout ingestion (`ingestCodexTranscript` in server/lib/codex-ingest.js) and the Codex process overlay (`refreshCodexProcessOverlay` in server/lib/codex-process-overlay.js), and history import (`importFromDirectory`/`importSession` in scripts/import-history.js)",
+  "hint": " (plain CommonJS JavaScript, no TypeScript loader: run scripts with `node`, set `DASHBOARD_DB_PATH`, `DASHBOARD_DATA_DIR`, `HOME` and `CLAUDE_CONFIG_DIR` to a temp directory and `DASHBOARD_LIVENESS_PROBE=0` before requiring anything, then `require(\"<root>/server/index.js\")` and call `createApp()` and `await startServer(app, 0)` to listen on loopback port 0 and drive it over HTTP with `http.request`; `require(\"<root>/server/db.js\")` gives `db` and `stmts` for the same process; the built-in node:sqlite driver is used, there is no native build)",
+  "tsx": false,
+  "setup": ["npm ci --ignore-scripts"],
+  "weak": ["P2", "P3"],
+  "contaminated": []
+}

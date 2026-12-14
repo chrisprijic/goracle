@@ -1,0 +1,116 @@
+# Evidence reuse and the daemon
+
+Read this when you change `internal/reuse`, when a check reuses evidence it should not, or when `goracle gaps --daemon` falls back to a cold run.
+
+Package `internal/reuse` keeps the evidence of mutant runs between checks of one Go package, and runs checks in an optional per-package daemon. It ports the store of upstream `evidence.mjs`, the daemon of `daemon.mjs`, and the input rule of `inputs.mjs`. It uses only the standard library.
+
+## API
+
+| Call | Does |
+| --- | --- |
+| `Fingerprint(pkg string, extra []string) (string, error)` | Returns a SHA-256 digest of every input listed in [What a fingerprint covers](#what-a-fingerprint-covers). `pkg` is an absolute directory. Each `extra` path is a file or directory tree that the tests read, absolute or relative to `pkg`. |
+| `Open(pkg string) (*Store, error)` | Opens the package's store. Once a day it also removes entries no check has used for 14 days. |
+| `(*Store).Get(key string) ([]byte, bool)` | Returns the data stored under `key`. A missing or damaged entry is a miss. |
+| `(*Store).Put(key string, data []byte) error` | Stores `data` under `key`, replacing any earlier entry. |
+| `Dispatch(pkg string, args []string, stop bool, run func([]string, io.Writer) int) (int, error)` | Runs `run(args)` in the package's daemon, starting a daemon when none runs. With `stop`, stops the daemon instead. |
+| `ServeIfRequested(run func([]string, io.Writer) int) bool` | Serves as a daemon when `Dispatch` started this process for that, and reports whether it did. |
+
+A key is any string. The caller builds it from the fingerprint and everything else that decides a run, such as the mutation, the seed, and the test timeout. The store names the entry by the SHA-256 of the key.
+
+`cmd/goracle` uses the API this way:
+
+1. `main` calls `ServeIfRequested(run)` before it parses flags, and returns when it reports true.
+2. For `--daemon` or `--stop-daemon`, `main` makes the package path and every path flag absolute, removes the daemon flags, and calls `Dispatch`.
+3. `run` parses its flags with its own `flag.FlagSet`, writes its report to the writer it gets, and returns the exit code. It must not call `os.Exit`, since the daemon calls it again for the next request.
+4. `run` calls `Fingerprint` once per check, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` reruns a sample of hits fresh and compares the outcomes.
+
+`Dispatch` returns an error only for a stop that did not complete. Its exit code is then 2.
+
+## What a fingerprint covers
+
+A fingerprint changes when any of these inputs changes:
+
+- The bytes of the running executable, so new CLI code never reads evidence written by old code.
+- `go env -json`, except `GOGCCFLAGS`, which names a new temporary directory on every call. It covers `GOVERSION`, `GOROOT`, `GOFLAGS`, `GOOS`, `GOARCH`, the `CGO_` settings, and the module settings.
+- Every process environment variable, except `_`, `OLDPWD`, `PWD`, and `SHLVL`.
+- Every file at the top level of the package directory, whatever its kind, and the whole `testdata` tree.
+- The source files of each local package that the package or its tests import, as `go list -deps -test` lists them, and the files those packages embed. A local package is one outside `GOROOT` and the module cache: the main module, workspace modules, local `replace` targets, and `vendor`.
+- The module path and version of each dependency in the module cache.
+- `go.mod`, `go.sum`, and `vendor/modules.txt` of each local module, and `go.work` and `go.work.sum`.
+- Each `extra` path.
+
+A missing file is an input, so creating `go.sum` or a declared file changes the fingerprint. A symbolic link counts by its target text and by what it reaches. Files count by their bytes, never by their times, so `touch` or a checkout that rewrites the same text keeps the fingerprint.
+
+`Fingerprint` reads every file each time and keeps no memo. On `net/http` from GOROOT it took about 120 ms on a darwin/arm64 machine, most of it in `go list` and `go env`.
+
+## Store
+
+Each package has a state directory, `<root>/<key>`. The key is the first 24 hex digits of the SHA-256 of the package directory's real path. `<root>` is `$ORACLE_GAPS_CACHE` when set, else `oracle-gaps` under `os.UserCacheDir`.
+
+| Path in the state directory | Holds |
+| --- | --- |
+| `package` | The package directory, for a person who reads the cache. |
+| `entries/<2 hex>/<64 hex>` | One entry per key. |
+| `daemon.lock` | The daemon's lock, and its process id. |
+| `daemon.addr` | The socket path of the live daemon. |
+| `daemon.log` | The daemon's log. A client truncates it before starting a daemon once it passes 1 MiB. |
+
+`<root>/pruned` records when `Open` last removed unused entries.
+
+An entry is a header and the data. The header names the format, the SHA-256 of the key, the SHA-256 of the data, and the data length. `Get` checks all three. A truncated, extended, or altered entry, or another key's entry copied over, is a miss. The caller then computes the run again and `Put` replaces the entry.
+
+`Put` writes a temporary file in the entry's directory and renames it over the entry. A reader sees the old entry or the new one, never part of either. Processes need no lock to share a store. Two writers of one key each write a whole entry, and the last rename wins. `Get` updates an entry's modification time at most once a day, and that time is its last use.
+
+## Daemon
+
+One daemon serves one package, through a Unix socket. Packages never share a daemon, a lock, or a store.
+
+### Start
+
+`Dispatch` reads `daemon.addr` and connects to that socket. When no daemon answers and no process holds `daemon.lock`, it starts the running executable again with `ORACLE_GAPS_DAEMON=<package>` and the client's environment. The new process runs in its own session, with standard output and standard error appended to `daemon.log`. `ServeIfRequested` sees the variable and serves.
+
+The daemon takes an exclusive `flock` on `daemon.lock` (`LockFileEx` on Windows). The kernel releases the lock when the daemon dies, so a lock is never stale. Clients that start daemons at the same time start one serving daemon. The others find the lock held, see the first daemon answer, and exit. The lock holder removes a dead daemon's socket, listens, and then writes `daemon.addr`.
+
+Sockets live in `$TMPDIR/oracle-gaps-<uid>`, a directory the daemon creates with mode 0700. The daemon refuses that directory when another user owns it or when others can enter it. On Unix, a client connects only to a socket this user owns, because a request carries the client's environment.
+
+### Requests
+
+A request carries the client's code identity, package, arguments, environment, and working directory. The daemon runs one request at a time and queues the rest. For each request it:
+
+1. Changes to the client's working directory.
+2. Replaces its whole environment with the client's.
+3. Points `os.Stdout` and `os.Stderr` at pipes that stream to that client only.
+4. Calls `run`, passing the stdout pipe as the writer.
+5. Restores its streams and sends the exit code.
+
+Variables that one run sets do not reach the next request. A child process that a run leaves running holds the pipe open for at most 2 seconds after `run` returns. Then the daemon closes the pipe, so the child's later output reaches no client. A panic in `run` reaches the client's standard error with exit code 2, and the daemon closes after the reply. A queued request whose client has left is skipped.
+
+### Heartbeat and fallback
+
+The daemon sends a beat every second to each client that waits, whether its request is queued or running. The beat comes from its own goroutine, so a long check keeps its client. A client falls back to a cold run, `run(args, os.Stdout)`, after a note on standard error, in these cases:
+
+- No daemon answers within 10 seconds.
+- The daemon refuses the request, for example when it cannot enter the working directory.
+- The daemon dies during the check. Output it sent before it died stays, and the cold run's output follows.
+- The daemon sends nothing for 30 seconds. The client first kills the daemon and its process group, so the frozen run writes nothing more.
+
+A daemon whose code differs from the client's answers "other code" and closes. A daemon that is closing answers "closing". In both cases the client waits for the daemon to release its lock, starts a new one, and asks again, at most three times in all.
+
+### Stop and idle exit
+
+`Dispatch` with `stop` asks the daemon to stop. The daemon finishes its running check, refuses its queue, closes its socket, removes `daemon.addr`, and releases its lock. `Dispatch` returns once the lock is free and prints `stopped the daemon for <package>`. With no daemon, it prints `no daemon runs for <package>` and returns 0.
+
+A daemon also closes after 30 minutes with no request, and when its socket or `daemon.addr` is gone.
+
+## Limits
+
+- The daemon saves little time in Go. `go test` startup is cheap, and the store, which cold runs share, holds the reuse. The daemon mainly queues checks of one package so they run one at a time.
+- A fingerprint misses inputs outside its list. A test that reads files outside its package directory and `testdata`, a dependency's data files read at run time, or tools such as the C compiler must be declared through `extra`. A changed GOROOT source file, or an edited module cache with `-modcacherw`, is missed.
+- Any change to an environment variable invalidates every entry. A variable that changes on every run, such as a CI build number, stops reuse.
+- A write to the package directory by its own tests changes the fingerprint and loses reuse, never correctness.
+- The daemon applies the client's environment and working directory. Other process settings, such as the umask and resource limits, come from the client that started it. Go's default `log` logger keeps the stream it had at startup, so a run's `log` output goes to `daemon.log`.
+- `run` must not keep state between calls, such as a global `flag.CommandLine`.
+- On Windows the daemon can kill only itself when its client gives up on it, not the processes it started. A rename over an entry that another process has open can fail there, which loses that write only.
+- Platforms without `flock` or `LockFileEx`, such as Solaris and Plan 9, have no daemon. `Dispatch` runs the check cold.
+- A daemon killed with SIGKILL leaves its socket file. The next daemon for that package removes it, and so does a client that killed the daemon.
+- The store keeps entries for 14 days after last use. A sweep runs at most once a day, from `Open`.

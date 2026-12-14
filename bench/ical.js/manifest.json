@@ -1,0 +1,13 @@
+{
+  "name": "ical.js",
+  "url": "https://github.com/kewisch/ical.js.git",
+  "cutoff": "6dbc5f22630efd1e08226df1f42b915809d3ac1d",
+  "split": "train",
+  "kind": "parser",
+  "area": "the ICAL module (lib/ical/module.js, plain ES modules, no dependencies): parse/stringify of iCalendar and vCard (ICAL.parse, ICAL.stringify, Component, Property, design sets for vcard3/vcard4 value types, helpers.foldline), the Time class (clone, addDuration, convertToZone), Duration, Timezone (VTIMEZONE changes expansion, utcOffset, convert_time), Recur and RecurIterator (RRULE expansion with BY* parts, BYSETPOS, COUNT/UNTIL), and RecurExpansion (RRULE with RDATE/EXDATE)",
+  "hint": " (plain JavaScript ES modules: run scripts with `node`, importing `<root>/lib/ical/module.js` and using its default export `ICAL`)",
+  "tsx": false,
+  "setup": [],
+  "weak": [],
+  "contaminated": []
+}

@@ -1,0 +1,13 @@
+{
+  "name": "mnemonist",
+  "url": "https://github.com/Yomguithereal/mnemonist.git",
+  "cutoff": "b92dfa0e61e0032cdcb3718b5a05f46ab41c71d7",
+  "split": "train",
+  "kind": "data-structures",
+  "area": "the mnemonist library's data structure modules (one CommonJS file per structure at the repo root): the LRU caches (lru-cache.js, lru-map.js, lru-cache-with-delete.js, lru-map-with-delete.js: set/setpop/get/delete/remove/keys), the sparse structures (sparse-map.js, sparse-queue-set.js, sparse-set.js), multi-set.js (add/set/delete/remove/edit/top), bit-set.js and bit-vector.js (set/reset/flip/push/pop/forEach/values/entries/rank/select), bi-map.js, fixed-deque.js, circular-buffer.js, vector.js, heap.js, trie.js, trie-map.js and the other structures exported by index.js",
+  "hint": " (plain CommonJS, no build step: run scripts with `node`, loading modules with `require('<root>/multi-set.js')`)",
+  "tsx": false,
+  "setup": ["npm ci --ignore-scripts"],
+  "weak": [],
+  "contaminated": []
+}

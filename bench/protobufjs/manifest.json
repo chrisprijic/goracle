@@ -1,0 +1,13 @@
+{
+  "name": "protobufjs",
+  "url": "https://github.com/protobufjs/protobuf.js.git",
+  "cutoff": "55e4c8f8eadfc21c848f6a1eedd1b383a3720099",
+  "split": "train",
+  "kind": "protobuf-runtime",
+  "area": "the runtime sources under `src/` (exported through `index.js`, `light.js` and `minimal.js`): the .proto parser (`protobuf.parse`, `src/parse.js`, and `protobuf.tokenize` in `src/tokenize.js`) and its handling of options, enums, groups, maps and editions; reflection objects (`Root`, `Namespace`, `Type`, `Field`, `MapField`, `OneOf`, `Enum`, `Service`, `Method`) including `resolveAll`, `toJSON`/`fromJSON` and `lookup*`; the message converters (`Type#fromObject`, `Type#toObject`, `src/converter.js`) and wrappers (`src/wrappers.js`, `google.protobuf.Any`); the generated `Type#encode`/`decode`/`decodeDelimited`/`verify` (`src/encoder.js`, `src/decoder.js`), `Reader`/`BufferReader` and `Writer`/`BufferWriter`; and the utilities `util.codegen`, `util.utf8`, `util.LongBits` and the bundled `protobuf.common` definitions. The `ext/` and `cli/` directories are out of scope.",
+  "hint": " (plain CommonJS JavaScript, no build step and no tsx: run scripts with `node`, loading the library with `require(\"<root>/index.js\")`; the only runtime dependency, `long`, resolves from `<root>/node_modules`. Build message types from a .proto string with `protobuf.parse(source).root.lookupType(\"Name\")` or from reflection objects, and exercise them through `encode`, `decode`, `fromObject`, `toObject` and `toJSON`)",
+  "tsx": false,
+  "setup": ["npm ci --omit=dev --ignore-scripts"],
+  "weak": ["R6"],
+  "contaminated": []
+}

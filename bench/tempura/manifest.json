@@ -1,0 +1,15 @@
+{
+  "name": "tempura",
+  "url": "https://github.com/lukeed/tempura.git",
+  "cutoff": "0ade96f4f0f658695851b499c78d066c04d9bca4",
+  "split": "train",
+  "kind": "template-compiler",
+  "area": "the `tempura` template compiler (src/$index.js and src/$utils.js): `compile(template, options)` and the function it returns (called as `render(data, blocks)`), `esc(value)`, `transform(template, options)`, and the internal `gen(template, options)`; the template syntax ({{ value }}, {{{ raw }}}, {{! comment }}, #if/#elif/#else, #each, #var, #expect, custom blocks with arguments) and the options `loose`, `props`, `blocks`, `async`, `escape`",
+  "hint": " (the source is ESM JavaScript without a \"type\": \"module\" package field, with extensionless relative imports: copy `<root>/src` into a scratch directory holding a `package.json` of `{\"type\":\"module\"}` and run scripts there with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `src/$index.js` (`src/index.ts` in later trees))",
+  "tsx": true,
+  "setup": [
+    "npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:50:46Z tsx@4.23.15"
+  ],
+  "weak": [],
+  "contaminated": []
+}

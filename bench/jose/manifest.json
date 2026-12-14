@@ -1,0 +1,16 @@
+{
+  "name": "jose",
+  "url": "https://github.com/panva/jose.git",
+  "cutoff": "fc51bf56f9f752aaed7d31c60a45e89f24e30d00",
+  "split": "train",
+  "kind": "jose-library",
+  "area": "the `jose` package (src/index.ts, all modules under src/): JWS signing and verification (CompactSign/compactVerify, FlattenedSign/flattenedVerify, GeneralSign/generalVerify, including the unencoded payload option and crit handling), JWE encryption and decryption (CompactEncrypt/compactDecrypt, FlattenedEncrypt/flattenedDecrypt, GeneralEncrypt/generalDecrypt, key management algorithms, content encryption, zip), JWT (SignJWT, EncryptJWT, UnsecuredJWT, jwtVerify, jwtDecrypt, decodeJwt, claim and time validation options), JWK and JWKS (importJWK/exportJWK, importSPKI/importPKCS8/importX509, generateKeyPair/generateSecret, calculateJwkThumbprint, EmbeddedJWK, createLocalJWKSet, createRemoteJWKSet with the customFetch option), base64url, decodeProtectedHeader, and the error classes in jose.errors",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/index.ts`; it needs only Node's built-in WebCrypto, no network)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "npm install -D tsx@4.23.15 --ignore-scripts --save-exact"
+  ],
+  "weak": [],
+  "contaminated": []
+}

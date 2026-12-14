@@ -1,0 +1,22 @@
+quota_oracle_test.go:4:9 testMain
+# Runs: 1 and Runs: 0 with Generate draw at most one history.
+quota_oracle_test.go:25:12 singleRun
+quota_oracle_test.go:31:12 singleRun
+quota_oracle_test.go:39:2 skip `t.Skip`
+# Registrations under if, switch, select, and after an early return.
+quota_oracle_test.go:47:2 guarded
+quota_oracle_test.go:52:3 guarded
+quota_oracle_test.go:59:3 guarded
+quota_oracle_test.go:68:3 guarded
+# Cross-file helpers that skip or guard.
+quota_oracle_test.go:73:2 skip `t.Skip` `skipUnlessLong`
+quota_oracle_test.go:77:39 guarded `runWhenEnabled`
+quota_oracle_test.go:81:3 guarded
+quota_oracle_test.go:86:9 alias `p.Run`
+quota_oracle_test.go:88:10 alias `t.Skip`
+quota_oracle_test.go:93:6 replayVariable `MY_SEED`
+quota_oracle_test.go:94:9 replayVariable `ORACLE_RUNS`
+quota_oracle_test.go:98:6 replayVariable `QUOTA_UNIT`
+tagged_oracle_test.go:1:1 buildConstraint `//go:build integration`
+# The TestMain in main_test.go never calls m.Run without a guard.
+tagged_oracle_test.go:6:9 testMain

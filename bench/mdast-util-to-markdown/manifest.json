@@ -1,0 +1,17 @@
+{
+  "name": "mdast-util-to-markdown",
+  "url": "https://github.com/syntax-tree/mdast-util-to-markdown.git",
+  "cutoff": "5bd1940a1ef2cdb04b57ec3f74251b286f2b4549",
+  "split": "train",
+  "kind": "serializer",
+  "area": "the `toMarkdown(tree, options)` function (index.js, lib/index.js) that serializes an mdast tree to a markdown string: the node handlers in lib/handle/ (text, paragraph, emphasis, strong, link, linkReference, imageReference, code, definition, heading, list, listItem, html, break, blockquote, root), the escaping and encoding logic (lib/util/safe.js, lib/util/container-phrasing.js, lib/unsafe.js, lib/util/compile-pattern.js), the joining of flow siblings (lib/join.js, lib/util/container-flow.js), and the options emphasis, strong, rule, fences, setext, bullet, listItemIndent, quote, unsafe, join and handlers",
+  "hint": " (plain ESM JavaScript, no loader needed: run scripts with `node`, importing `{toMarkdown}` from `<root>/index.js`; `mdast-util-from-markdown` is installed in `<root>/node_modules` and can be imported from `<root>/node_modules/mdast-util-from-markdown/index.js` to read the markdown back)",
+  "tsx": false,
+  "setup": [
+    "npm pkg delete devDependencies",
+    "npm pkg set dependencies.mdast-util-from-markdown=2.1.0",
+    "npm install --omit=dev --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

@@ -1,0 +1,15 @@
+{
+  "name": "pretty-ms",
+  "url": "https://github.com/sindresorhus/pretty-ms.git",
+  "cutoff": "93666b389e1ed07912b6c2466468da21d9f834ce",
+  "split": "train",
+  "kind": "string-formatter",
+  "area": "the default export `prettyMilliseconds(milliseconds, options)` (index.js), which formats a duration in milliseconds (a finite number or a bigint, possibly negative or fractional) as text, and its options: compact, verbose, colonNotation, unitCount, hideYear, hideYearAndDays, hideSeconds, separateMilliseconds, formatSubMilliseconds, subSecondsAsDecimals, secondsDecimalDigits, millisecondsDecimalDigits, keepDecimalsOnWholeSeconds",
+  "hint": " (plain ES module with a `parse-ms` dependency installed in `<root>/node_modules`: import `<root>/index.js` from a node script, no loader needed)",
+  "tsx": false,
+  "setup": [
+    "npm install --omit=dev --ignore-scripts --before=2026-11-14T00:00:00Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

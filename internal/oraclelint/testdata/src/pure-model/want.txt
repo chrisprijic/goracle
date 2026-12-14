@@ -1,0 +1,10 @@
+quota_oracle_test.go:27:2 impure `Model` `time.Now()`
+# predict and jitter live in model_test.go.
+quota_oracle_test.go:35:2 impure `Model` `rand.Intn()` `jitter`
+quota_oracle_test.go:36:2 impure `Check` `crand.Read()`
+quota_oracle_test.go:46:2 impure `Generate` `rand.IntN()`
+quota_oracle_test.go:52:46 impure `Build` `time.Since()`
+# Stamp lives in the module package fixture/clock.
+quota_oracle_test.go:56:46 impure `Corrupt` `time.Now()` `Stamp`
+quota_oracle_test.go:58:2 impure `Predict` `rand.N()`
+quota_oracle_test.go:77:2 impure `Relation` `time.Now()`

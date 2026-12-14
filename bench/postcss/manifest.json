@@ -1,0 +1,15 @@
+{
+  "name": "postcss",
+  "url": "https://github.com/postcss/postcss.git",
+  "cutoff": "93440abcca92793b31c5d1fdf5f2da7b58b27599",
+  "split": "train",
+  "kind": "parser",
+  "area": "the `postcss` package, plain CommonJS in `lib/` (entry `lib/postcss.js`): `postcss.parse` and the `Parser`/tokenizer, `fromJSON`, the node classes (`Node`, `Container`, `Root`, `Rule`, `AtRule`, `Declaration`, `Comment`, `Document`) with their mutation, `walk`, `error`/`warn`, `positionBy`/`rangeBy` and `toString`, the `Stringifier` and `postcss.stringify`, `postcss.list` (`comma`, `space`, `split`), the `Processor` with `LazyResult`/`NoWorkResult` and `Result`, `Warning`, `CssSyntaxError`, `Input` (including `origin()`) and `PreviousMap`/`MapGenerator` source maps, and the options `from`, `map` and `unsafeMap`",
+  "hint": " (plain JavaScript, no build step: run scripts with `node`, e.g. `require('<root>/lib/postcss.js')`; the dependencies are in `<root>/node_modules`)",
+  "tsx": false,
+  "setup": [
+    "pnpm install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts"
+  ],
+  "weak": ["P12"],
+  "contaminated": []
+}

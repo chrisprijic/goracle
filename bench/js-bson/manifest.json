@@ -1,0 +1,17 @@
+{
+  "name": "js-bson",
+  "url": "https://github.com/mongodb/js-bson.git",
+  "cutoff": "1fc57e4c3cbee3481247d743c6e2e86c82f83d15",
+  "split": "train",
+  "kind": "serializer",
+  "area": "the `bson` library source in src/ (TypeScript, entry src/bson.ts): serialize/deserialize, calculateObjectSize, the EJSON object (stringify/parse, relaxed and canonical modes), the ObjectId class (src/objectid.ts), the Code class, and the onDemand parser (src/parser/on_demand/, parseToElements)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/bson.ts`)",
+  "tsx": true,
+  "setup": [
+    "npm ci --ignore-scripts",
+    "npm pkg set devDependencies.tsx=4.23.15",
+    "npm install --no-audit --ignore-scripts"
+  ],
+  "weak": [],
+  "contaminated": []
+}

@@ -1,0 +1,13 @@
+{
+  "name": "p-map",
+  "url": "https://github.com/sindresorhus/p-map.git",
+  "cutoff": "bc26cf03f81292325236a1188063dac8e7a4de0f",
+  "split": "train",
+  "kind": "async-concurrency",
+  "area": "the p-map package (index.js): the default export `pMap(iterable, mapper, {concurrency, stopOnError, signal})`, the `pMapIterable(iterable, mapper, {concurrency, backpressure})` async iterable, and the `pMapSkip` symbol; inputs are sync or async iterables, possibly of promises, and the mapper may be async",
+  "hint": " (plain ESM JavaScript, no dependencies or build: run scripts with `node`, importing `<root>/index.js`)",
+  "tsx": false,
+  "setup": ["mkdir -p node_modules"],
+  "weak": [],
+  "contaminated": []
+}

@@ -1,0 +1,16 @@
+{
+  "name": "tldraw-state",
+  "url": "https://github.com/tldraw/tldraw.git",
+  "cutoff": "de4175d0f2640ee839d035f36d8ab399595cbab6",
+  "split": "train",
+  "kind": "reactive-store",
+  "area": "the `@tldraw/state` signals package (packages/state/src, entry packages/state/src/index.ts): `atom` (get/set/update, `computeDiff`, `historyLength`, `getDiffSince`, `lastChangedEpoch`), `computed` (function form, `@computed` method decorator, `getComputedInstance`, `withDiff`, `isEqual`), `react`/`reactor`/`EffectScheduler` (start/stop, attach/detach, execute, `scheduleEffect`, `maybeScheduleEffect`, `scheduleCount`), `transact`/`transaction` (rollback, nesting), `deferAsyncEffects`, `unsafe__withoutCapture`, `localStorageAtom`, and the internal `HistoryBuffer` and `ArraySet` (packages/state/src/lib)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/packages/state/src/index.ts`; `@tldraw/utils` resolves from `<root>/node_modules/@tldraw/utils`; decorators can be applied by calling `computed(fn, {kind:'method', name})`)",
+  "tsx": true,
+  "setup": [
+    "mkdir -p node_modules/@tldraw && ln -s ../../packages/utils node_modules/@tldraw/utils",
+    "R=$PWD; d=$(mktemp -d) && cd \"$d\" && npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund --before=2026-11-14T21:10:00Z tsx@4.21.0 lodash.isequal lodash.isequalwith lodash.throttle lodash.uniq && cp -R node_modules/. \"$R/node_modules/\""
+  ],
+  "weak": [],
+  "contaminated": []
+}

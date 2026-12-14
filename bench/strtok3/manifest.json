@@ -1,0 +1,15 @@
+{
+  "name": "strtok3",
+  "url": "https://github.com/Borewit/strtok3.git",
+  "cutoff": "99872f9e03a44e4929ffc306827f344fa567f967",
+  "split": "train",
+  "kind": "stream tokenizer",
+  "area": "the `strtok3` tokenizer library (lib/): the factories `fromBuffer`, `fromBlob`, `fromStream`, `fromWebStream` (lib/core.ts, and the Node entry lib/index.ts with `fromStream` and `fromFile`), and the tokenizer classes `BufferTokenizer`, `BlobTokenizer`, `ReadStreamTokenizer`, `FileTokenizer` (AbstractTokenizer.ts): readBuffer/peekBuffer/readToken/peekToken/readNumber/peekNumber/ignore/close/abort/setPosition/position, and the options mayBeLess, length, position, abortSignal, onClose, fileInfo, maxBufferSize; plus the stream readers in lib/stream (StreamReader for Node Readable, WebStreamDefaultReader, WebStreamByobReader)",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/lib/core.ts` (any runtime) or `<root>/lib/index.ts` (Node, includes fromFile); the test suite lives in `<root>/test`)",
+  "tsx": true,
+  "setup": [
+    "npm install --no-package-lock --ignore-scripts --no-audit --no-fund --before=2026-11-14T00:51:33Z"
+  ],
+  "weak": [],
+  "contaminated": []
+}

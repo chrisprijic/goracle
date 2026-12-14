@@ -1,0 +1,13 @@
+{
+  "name": "msgpackr",
+  "url": "https://github.com/kriszyp/msgpackr",
+  "cutoff": "e3c852df383059b9ea8a8d3e5517d6e5527bf756",
+  "split": "train",
+  "kind": "serializer",
+  "area": "the msgpackr MessagePack encoder/decoder at the repo root (plain JavaScript ES modules): the `Packr` and `Unpackr` classes and the `pack`/`unpack`/`unpackMultiple` functions (pack.js, unpack.js, re-exported by index.js) with their options (useRecords, structures, getStructures, saveStructures, sequential, mapsAsObjects, moreTypes, structuredClone, bundleStrings, start/end offsets), `addExtension` and custom extensions, the `UnpackrStream`/`PackrStream` Node streams (stream.js), and `decodeIter`/`encodeIter` (iterators.js), including chunked decoding of values split across buffers and re-entrant calls from extensions",
+  "hint": " (the source is plain JavaScript ES modules, no build step and no dependencies: import `<root>/index.js` for `Packr`, `Unpackr`, `pack`, `unpack`, `unpackMultiple`, `addExtension`; `<root>/stream.js` for `UnpackrStream`; `<root>/iterators.js` for `decodeIter`; run scripts with plain `node`)",
+  "tsx": false,
+  "setup": [],
+  "weak": ["M14", "M21"],
+  "contaminated": []
+}

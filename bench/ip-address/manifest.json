@@ -1,0 +1,13 @@
+{
+  "name": "ip-address",
+  "url": "https://github.com/beaugunderson/ip-address.git",
+  "cutoff": "9ed7949438f3f522ad95daebc0bccc8c20c07d6d",
+  "split": "train",
+  "kind": "ip-parser",
+  "area": "the `Address4` class (src/ipv4.ts) and the `Address6` class (src/ipv6.ts), with `AddressError` (src/address-error.ts): constructors and parsing (including subnet suffixes, zones and parse-error messages), fromURL, fromArpa/reverseForm, byte-array conversion (fromByteArray/fromUnsignedByteArray/toByteArray), subnet containment (isInSubnet/isHostInSubnet), address classification (isPrivate/isLinkLocal/isTeredo/getType) and inspectTeredo; shared helpers in src/common.ts",
+  "hint": " (the source is TypeScript: run scripts with `node --import <root>/node_modules/tsx/dist/esm/index.mjs`, importing `<root>/src/ipv4.ts` and `<root>/src/ipv6.ts`)",
+  "tsx": true,
+  "setup": ["npm ci --ignore-scripts"],
+  "weak": [],
+  "contaminated": []
+}

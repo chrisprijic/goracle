@@ -1,0 +1,13 @@
+{
+  "name": "cborg",
+  "url": "https://github.com/rvagg/cborg.git",
+  "cutoff": "c45845d48492281f352af5cd7932cfae521e9caf",
+  "split": "train",
+  "kind": "binary-codec",
+  "area": "the `cborg` package (repo root, plain JavaScript): the entry `cborg.js` (encode, decode, decodeFirst, encodeInto, objectToTokens, tokensToObject, Token, Type, Tagged, Tokenizer) with the encode options (typeEncoders, mapSorter, float64, addBreakTokens, quickEncodeToken) and the decode options (tags, useMaps, rejectDuplicateMapKeys, allowInfinity, allowBigInt, retainStringBytes), the JSON mode (`lib/json/json.js`: encode/decode), the extended-types mode and tag library (`lib/extended/extended.js`, `lib/taglib.js`: Date, RegExp, Set, Map, BigInt, typed arrays, Error tags), `encodedLength` (`lib/length.js`), and the command line (`lib/bin.js` with `lib/diagnostic.js`: bin2diag, hex2diag, json2diag, bin2json, hex2json, diag2json, diag2bin, diag2hex, hex2bin, json2bin, json2hex, the --width and --pretty flags)",
+  "hint": " (plain ESM JavaScript with no dependencies and no build step: run scripts with `node`, importing `<root>/cborg.js`, `<root>/lib/json/json.js`, `<root>/lib/extended/extended.js`, `<root>/lib/length.js`; run the command line as `node <root>/lib/bin.js <command> <args>` and always pass the input as an argument, never wait on standard input)",
+  "tsx": false,
+  "setup": [],
+  "weak": [],
+  "contaminated": []
+}
