@@ -243,11 +243,11 @@ func (f *file) typeName(t types.Type, pos token.Pos) string {
 	if f.names(s, t, pos) {
 		return s
 	}
-	if alias, ok := f.hoists[s]; ok {
-		return alias
-	}
 	if !f.names(s, t, f.File.Name.Pos()) {
 		return ""
+	}
+	if alias, ok := f.hoists[s]; ok {
+		return alias
 	}
 	// Package-level names are shared by every file in the package.
 	alias := ""
