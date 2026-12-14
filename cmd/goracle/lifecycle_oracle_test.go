@@ -25,6 +25,7 @@ import (
 type termination struct {
 	Code                 int
 	Endings              []string
+	First                string
 	Published, Partial   bool
 	Sites, Gaps, Unowned int
 }
@@ -35,20 +36,20 @@ func TestReportLifecycle(t *testing.T) {
 		Owns: []string{"gaps.go#runGaps", "selection.go#options.selectMutations"},
 		Law: g.Law{
 			Name:      "terminal status",
-			Statement: "Each run ends once. Only completed runs publish results. A diff covering one unowned comparison has two unowned sites and no gaps.",
+			Statement: "The baseline precedes mutation progress. Each run ends once. Only completed runs publish results. A diff covering one unowned comparison has two unowned sites and no gaps.",
 			Authority: "docs/gaps.md and docs/instrument.md",
-			Limits:    "One changed return expression. SIGINT and SIGTERM during a fresh baseline on Unix.",
+			Limits:    "One changed or untracked return expression. SIGINT and SIGTERM during a fresh baseline on Unix.",
 		},
-		Cases: []g.Case[string]{{History: "interrupt"}, {History: "terminate"}, {History: "refuse"}, {Name: "diff", History: "diff"}},
+		Cases: []g.Case[string]{{History: "interrupt"}, {History: "terminate"}, {History: "refuse"}, {Name: "diff", History: "diff"}, {Name: "untracked", History: "untracked"}},
 		Model: func(action string) g.Trace[termination] {
 			want := termination{Code: 2, Endings: []string{"refused"}}
 			switch action {
 			case "interrupt":
-				want = termination{Code: 130, Endings: []string{"stopped"}}
+				want = termination{First: "baseline", Code: 130, Endings: []string{"stopped"}}
 			case "terminate":
-				want = termination{Code: 143, Endings: []string{"stopped"}}
-			case "diff":
-				want = termination{Endings: []string{"completed"}, Published: true, Partial: true, Sites: 2, Unowned: 2}
+				want = termination{First: "baseline", Code: 143, Endings: []string{"stopped"}}
+			case "diff", "untracked":
+				want = termination{First: "baseline", Endings: []string{"completed"}, Published: true, Partial: true, Sites: 2, Unowned: 2}
 			}
 			return g.Trace[termination]{{Checkpoint: "finish", Value: want}}
 		},
@@ -105,11 +106,14 @@ func finishGapRun(bin, pkg, action string) (termination, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	source := "threshold.go"
+	if action == "untracked" {
+		source = "new.go"
+	}
 	if action == "refuse" {
 		source = "missing.go"
 	}
 	cmd := exec.CommandContext(ctx, bin, "gaps", "--package", pkg, "--source", source, "--seed", "42", "--fail-on-gaps", "--no-store", "--out", out)
-	if action == "diff" {
+	if action == "diff" || action == "untracked" {
 		cmd.Args = append(cmd.Args, "--diff-base", "HEAD")
 	}
 	cmd.Env = append(os.Environ(), "GOWORK=off", "ORACLES_FIXTURE=strong")
@@ -123,6 +127,14 @@ func finishGapRun(bin, pkg, action string) (termination, error) {
 	scan := bufio.NewScanner(reader)
 	for scan.Scan() {
 		line := scan.Text()
+		if got.First == "" {
+			switch {
+			case strings.HasPrefix(line, "goracle gaps: baseline "):
+				got.First = "baseline"
+			case strings.HasPrefix(line, "goracle gaps: progress "), strings.HasPrefix(line, "goracle gaps: gap "):
+				got.First = "mutation"
+			}
+		}
 		if strings.HasPrefix(line, "goracle gaps: baseline ") {
 			if action == "terminate" {
 				err = cmd.Process.Signal(syscall.SIGTERM)
@@ -175,6 +187,9 @@ func gapLifecycleDriver(t *testing.T) func(string, *g.Recorder[termination]) err
 		t.Fatalf("%v: %s", err, out)
 	}
 	pkg := thresholdChange(t)
+	if err := os.WriteFile(filepath.Join(pkg, "new.go"), []byte("package threshold\nfunc Fresh(n int) bool { return n > 7 }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	return func(action string, r *g.Recorder[termination]) error {
 		result, err := finishGapRun(bin, pkg, action)
 		if err != nil {

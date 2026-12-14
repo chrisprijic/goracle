@@ -32,7 +32,7 @@ TestRegistrationOnly/lint.registration-only 260 3
 TestReplayCleanup/replay-cleanup 2 2
 TestReplayObservation/lint.replay-observation 230 2
 TestReplayVariables/lint.replay-variables 230 2
-TestReportLifecycle/report-lifecycle 4 1
+TestReportLifecycle/report-lifecycle 5 1
 TestRouteHistory/route-history 103 1
 TestSavedCounterexample/saved-example 1 1
 TestSelectionOracle/gaps-selection 70 4
