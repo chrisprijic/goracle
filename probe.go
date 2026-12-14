@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -37,9 +38,9 @@ func Probe(ctx context.Context, name string, entered bool) {
 	w.calls[name] = w.calls[name] || entered
 }
 
-func (p Property[H, V]) recorder() *Recorder[V] {
+func (p Property[H, V]) recorder(t *testing.T) *Recorder[V] {
 	w := &probeWindow{calls: make(map[string]bool)}
-	r := &Recorder[V]{states: map[string]bool{}, ctx: context.WithValue(context.Background(), probeKey{}, w),
+	r := &Recorder[V]{t: t, states: map[string]bool{}, ctx: context.WithValue(context.Background(), probeKey{}, w),
 		clock: NewClock(time.Unix(0, 0).UTC(), p.MaxTimers)}
 	r.clock.onLimit = func() { r.cut = len(r.trace) }
 	return r
@@ -122,7 +123,7 @@ func (p Property[H, V]) controls(state string) (ProbeCases, error) {
 	return c, nil
 }
 
-func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
+func (p Property[H, V]) probeControl(t *testing.T, state string, entered bool) *Failure {
 	bound, err := p.controls(state)
 	if err != nil {
 		return failure(CalibrationError, "%w", err)
@@ -141,7 +142,7 @@ func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
 		if e.failure != nil {
 			return e.failure
 		}
-		clean := p.judge(e.history, e.enters, nil)
+		clean := p.judge(t, e.history, e.enters, nil)
 		if clean.failure != nil {
 			return failure(CalibrationError, "%s clean control: %v", state, clean.failure)
 		}
@@ -149,7 +150,7 @@ func (p Property[H, V]) probeControl(state string, entered bool) *Failure {
 			continue
 		}
 		p.force = &forcedProbe{p.Probes[state], !entered}
-		mutant := p.judge(e.history, nil, nil)
+		mutant := p.judge(t, e.history, nil, nil)
 		f := mutant.failure
 		if f == nil || f.Kind != LawViolation || f.Law != "reach agreement" {
 			return failure(CalibrationError, "forced probe %s=%t did not break reach agreement", state, !entered)

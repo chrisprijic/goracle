@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
@@ -95,6 +96,7 @@ type Property[H, V any] struct {
 
 // Recorder belongs to one driver invocation. Record in order on one goroutine.
 type Recorder[V any] struct {
+	t      *testing.T
 	ctx    context.Context
 	clock  *Clock
 	cut    int
@@ -220,18 +222,19 @@ func drive[H, V any](driver Driver[H, V], h H, r *Recorder[V]) (err error) {
 	return driver(h, r)
 }
 
-// Evaluate checks one history without running a campaign or calibrations.
-func (p Property[H, V]) Evaluate(h H) error {
+// Evaluate checks one history in the running test t, without a campaign or
+// calibrations.
+func (p Property[H, V]) Evaluate(t *testing.T, h H) error {
 	if err := p.validateLaw(); err != nil {
 		return err
 	}
-	if f := p.judge(h, nil, nil).failure; f != nil {
+	if f := p.judge(t, h, nil, nil).failure; f != nil {
 		return f
 	}
 	return nil
 }
 
-func (p Property[H, V]) judge(h H, enters []string, corrupt func(Trace[V]) Trace[V]) (o outcome[V]) {
+func (p Property[H, V]) judge(t *testing.T, h H, enters []string, corrupt func(Trace[V]) Trace[V]) (o outcome[V]) {
 	phase := DataError
 	defer func() {
 		if v := recover(); v != nil {
@@ -243,7 +246,7 @@ func (p Property[H, V]) judge(h H, enters []string, corrupt func(Trace[V]) Trace
 		o.failure = failure(DataError, "history: %w", err)
 		return
 	}
-	r := p.recorder()
+	r := p.recorder(t)
 	var plan Plan[V]
 	if p.Resolve != nil {
 		phase = DriverError

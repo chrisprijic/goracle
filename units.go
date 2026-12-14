@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 	"strings"
+	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 )
@@ -150,20 +151,20 @@ func (p Property[H, V]) units(config RunConfig) ([]unit[H, V], error) {
 		}})
 	}
 	for _, cal := range p.Calibrations {
-		units = append(units, p.control(cal.Name, func() *Failure { return p.calibrate(cal) }))
+		units = append(units, p.control(cal.Name, func(t *testing.T) *Failure { return p.calibrate(t, cal) }))
 	}
 	for _, state := range p.probeStates() {
 		for _, entered := range []bool{true, false} {
 			name := fmt.Sprintf("probe %s forced %t", state, !entered)
-			units = append(units, p.control(name, func() *Failure { return p.probeControl(state, entered) }))
+			units = append(units, p.control(name, func(t *testing.T) *Failure { return p.probeControl(t, state, entered) }))
 		}
 	}
 	units = append(units, p.determinism()...)
 	return units, nil
 }
 
-func (p Property[H, V]) control(name string, f func() *Failure) unit[H, V] {
-	return unit[H, V]{"calibration: " + name, CalibrationRoute, 0, func(*campaign[H, V]) example[H] { return example[H]{name: name, failure: f()} }}
+func (p Property[H, V]) control(name string, f func(*testing.T) *Failure) unit[H, V] {
+	return unit[H, V]{"calibration: " + name, CalibrationRoute, 0, func(c *campaign[H, V]) example[H] { return example[H]{name: name, failure: f(c.t)} }}
 }
 
 func (p Property[H, V]) firstSeed() uint64 {
@@ -175,8 +176,8 @@ func (p Property[H, V]) firstSeed() uint64 {
 
 func (p Property[H, V]) determinism() []unit[H, V] {
 	p.recordOnly = true
-	check := func(e example[H]) *Failure {
-		c := p.campaign()
+	check := func(t *testing.T, e example[H]) *Failure {
+		c := p.campaign(t)
 		got := c.inspect(e, true)
 		if got.failure != nil && got.failure.Law == "bounded clock" {
 			return nil
@@ -184,9 +185,9 @@ func (p Property[H, V]) determinism() []unit[H, V] {
 		return got.failure
 	}
 	if p.Generate == nil {
-		return []unit[H, V]{p.control("determinism", func() *Failure {
+		return []unit[H, V]{p.control("determinism", func(t *testing.T) *Failure {
 			for i := 0; i < len(p.Cases); i += (len(p.Cases) + 7) / 8 {
-				if f := check(example[H]{history: p.Cases[i].History}); f != nil {
+				if f := check(t, example[H]{history: p.Cases[i].History}); f != nil {
 					return f
 				}
 			}
@@ -195,21 +196,21 @@ func (p Property[H, V]) determinism() []unit[H, V] {
 	}
 	var out []unit[H, V]
 	for _, h := range p.Cases {
-		out = append(out, p.control("determinism: fixed history: "+h.Name, func() *Failure { return check(example[H]{history: h.History}) }))
+		out = append(out, p.control("determinism: fixed history: "+h.Name, func(t *testing.T) *Failure { return check(t, example[H]{history: h.History}) }))
 	}
 	for _, b := range p.Constructed {
-		out = append(out, p.control("determinism: constructed history: "+b.Name, func() *Failure {
-			return check(p.draw(&Tape{source: stream(p.firstSeed(), b.Name)}, b))
+		out = append(out, p.control("determinism: constructed history: "+b.Name, func(t *testing.T) *Failure {
+			return check(t, p.draw(&Tape{source: stream(p.firstSeed(), b.Name)}, b))
 		}))
 	}
 	for i := range 3 {
-		out = append(out, p.control(fmt.Sprintf("determinism: generated %d", i), func() *Failure {
+		out = append(out, p.control(fmt.Sprintf("determinism: generated %d", i), func(t *testing.T) *Failure {
 			src := stream(p.firstSeed(), "")
 			var h example[H]
 			for range i + 1 {
 				h = p.draw(&Tape{source: src}, Construction[H]{})
 			}
-			return check(h)
+			return check(t, h)
 		}))
 	}
 	return out

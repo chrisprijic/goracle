@@ -36,7 +36,7 @@ func TestHistoryRelation(t *testing.T) {
 			p.Relation = func(_ int, a, b goracle.Observation[int]) *goracle.Violation {
 				return goracle.Differs(b.Checkpoint, "", b.Value, a.Value)
 			}
-			err := p.Evaluate(0)
+			err := p.Evaluate(t, 0)
 			var f *goracle.Failure
 			if tc.kind == "" {
 				if err != nil {
@@ -52,12 +52,12 @@ func TestHistoryRelation(t *testing.T) {
 func TestHistoryRelationRejectsCompetingExpectations(t *testing.T) {
 	p := identity()
 	p.Relation = func(_ int, a, b goracle.Observation[int]) *goracle.Violation { return nil }
-	if err := p.Evaluate(1); err == nil {
+	if err := p.Evaluate(t, 1); err == nil {
 		t.Fatal("accepted competing model")
 	}
 	p.Model = nil
 	p.Check = func(int, goracle.Trace[int], goracle.Trace[int]) *goracle.Violation { return nil }
-	if err := p.Evaluate(1); err == nil {
+	if err := p.Evaluate(t, 1); err == nil {
 		t.Fatal("accepted competing check")
 	}
 }

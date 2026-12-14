@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
 )
 
 type campaign[H, V any] struct {
+	t      *testing.T
 	cal    *Calibration[H, V]
 	p      Property[H, V]
 	reach  map[string]int
@@ -32,8 +34,8 @@ type example[H any] struct {
 	report  *FailureReport
 }
 
-func (p Property[H, V]) campaign() *campaign[H, V] {
-	c := &campaign[H, V]{p: p, reach: make(map[string]int), digest: sha256.New(), start: time.Now()}
+func (p Property[H, V]) campaign(t *testing.T) *campaign[H, V] {
+	c := &campaign[H, V]{t: t, p: p, reach: make(map[string]int), digest: sha256.New(), start: time.Now()}
 	for _, s := range slices.Concat(p.States, p.Measured) {
 		c.reach[s] = 0
 	}
@@ -44,9 +46,9 @@ func (c *campaign[H, V]) inspect(e example[H], repeat bool) example[H] {
 	if e.failure != nil {
 		return e
 	}
-	o := c.p.judge(e.history, e.enters, nil)
+	o := c.p.judge(c.t, e.history, e.enters, nil)
 	if repeat {
-		again := c.p.judge(e.history, e.enters, nil)
+		again := c.p.judge(c.t, e.history, e.enters, nil)
 		if !data.Equal(o.Trace, again.Trace) || !data.Equal(o.States, again.States) || !data.Equal(o.Probes, again.Probes) || fmt.Sprint(o.failure) != fmt.Sprint(again.failure) {
 			e.failure = failure(Unstable, "repeated history changed trace, states or verdict")
 			return e
@@ -54,7 +56,7 @@ func (c *campaign[H, V]) inspect(e example[H], repeat bool) example[H] {
 	}
 	e.failure = o.failure
 	if c.cal != nil && e.failure == nil {
-		e.failure = c.p.reject(*c.cal, []example[H]{e}, false)
+		e.failure = c.p.reject(c.t, *c.cal, []example[H]{e}, false)
 	}
 	if e.failure == nil || e.failure.Kind == LawViolation {
 		for s := range o.States {
@@ -165,7 +167,7 @@ func (c *campaign[H, V]) reduce(e example[H], data []byte, b Construction[H], re
 			if c.p.Timeout > 0 && time.Since(c.start) >= c.p.Timeout/2 {
 				return false
 			}
-			next.failure = c.p.judge(next.history, next.enters, nil).failure
+			next.failure = c.p.judge(c.t, next.history, next.enters, nil).failure
 			if next.failure == nil || !log.Record(display(next.history), next.failure) {
 				return false
 			}

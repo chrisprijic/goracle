@@ -4,7 +4,7 @@ Read when writing a property, replaying a failure or adapting a test runner.
 
 ## What gets judged
 
-A history is an input or sequence of operations. A trace is an ordered list of checkpoints and values. `Property[H,V].Run(t)` registers the named property and one Go subtest per case, stream and self-check. `Evaluate(h)` judges a single history without the campaign. `Law` records the name, statement, authority and limits of the promise. `Owns` lists the [production declarations](ownership.md) it covers.
+A history is an input or sequence of operations. A trace is an ordered list of checkpoints and values. `Property[H,V].Run(t)` registers the named property and one Go subtest per case, stream and self-check. `Evaluate(t, h)` judges a single history without the campaign. `Law` records the name, statement, authority and limits of the promise. `Owns` lists the [production declarations](ownership.md) it covers.
 
 The driver and model receive separate copies of the history. Each `Observe` snapshots its value immediately. Use `ModelWithTrace` when the expected result depends on what the driver saw. The model gets a copy of the trace. Alternatively, `Resolve` creates a fresh `Plan` for each run. Its driver and model closures can refer to the same resolved inputs. Keep those inputs immutable.
 
@@ -47,7 +47,7 @@ Two matching results alone cannot establish that either is correct.
 
 [`Histories[H]`](../histories_example_test.go) accepts a native `pbt.Gen[H]` in `Arbitrary`. Set a positive `Histories.Runs` per seed. After the `Fixed` cases, `Run(t)` checks each `FixedSeeds` entry and then a fresh seed. To repeat the fresh campaign, set `GORACLE_SEED` to the logged seed. `GORACLE_RUNS_MULTIPLIER` scales the check count for every seed. Goracle overrides `-pbt.seed` and `-pbt.checks`.
 
-pbt generates and shrinks histories. Goracle identifies a violation by its law and checkpoint. To keep a regression, copy the history from the `Fixed case` line into `Fixed` as a named `Case`. That line preserves the value before generator cleanup, even if cleanup changes the slice in pbt's report. You can also supply `Fixed` alone. `Evaluate(h)` checks one history from any source.
+pbt generates and shrinks histories. Goracle identifies a violation by its law and checkpoint. To keep a regression, copy the history from the `Fixed case` line into `Fixed` as a named `Case`. That line preserves the value before generator cleanup, even if cleanup changes the slice in pbt's report. You can also supply `Fixed` alone. `Evaluate(t, h)` checks one history from any source.
 
 For properties with `Histories`, Goracle requires fixed cases for replay, mutation evidence, reach counts and calibrations. Even a fixed pbt seed earns no mutation credit. pbt manages its own saved failures. Use `Generate` with a `Tape` for shrink path replay, custom reduction and Go fuzzing.
 

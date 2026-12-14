@@ -144,7 +144,7 @@ func (p Property[H, V]) Run(t *testing.T) {
 				if !selected(t.Name()) || witness != nil && witness.Test != t.Name() {
 					return
 				}
-				c := p.campaign()
+				c := p.campaign(t)
 				r := evidence.Record{Test: t.Name(), Property: p.ID, Unit: u.name, Route: u.route, Seed: u.seed, File: file, Owns: p.Owns, Ratio: uint64(math.Round(p.WorkRatio * 100))}
 				r.Authority, r.Statement, r.Limits = p.Law.Authority, p.Law.Statement, p.Law.Limits
 				r.Comparison = "contract"
@@ -257,7 +257,7 @@ func (p Property[H, V]) Fuzz(f *testing.F) {
 		if e.failure != nil {
 			t.Fatal(e.failure)
 		}
-		if err := p.Evaluate(e.history); err != nil {
+		if err := p.Evaluate(t, e.history); err != nil {
 			t.Fatalf("%s: %v\nhistory: %#v", p.ID, err, e.history)
 		}
 	})

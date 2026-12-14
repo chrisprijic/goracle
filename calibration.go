@@ -3,6 +3,7 @@ package goracle
 import (
 	"fmt"
 	"strings"
+	"testing"
 )
 
 func (p Property[H, V]) candidates() []example[H] {
@@ -22,30 +23,30 @@ func (p Property[H, V]) candidates() []example[H] {
 	return candidates
 }
 
-func (p Property[H, V]) calibrate(cal Calibration[H, V]) *Failure {
+func (p Property[H, V]) calibrate(t *testing.T, cal Calibration[H, V]) *Failure {
 	var histories []example[H]
 	if cal.Case != "" {
 		histories = []example[H]{p.calibrationCase(cal)}
 	} else {
 		histories = p.candidates()
 	}
-	return p.reject(cal, histories, true)
+	return p.reject(t, cal, histories, true)
 }
 
-func (p Property[H, V]) reject(cal Calibration[H, V], histories []example[H], cleanRequired bool) *Failure {
+func (p Property[H, V]) reject(t *testing.T, cal Calibration[H, V], histories []example[H], cleanRequired bool) *Failure {
 	var reason error
 	for _, e := range histories {
 		if e.failure != nil {
 			return e.failure
 		}
 		if cleanRequired {
-			if clean := p.judge(e.history, e.enters, nil); clean.failure != nil {
+			if clean := p.judge(t, e.history, e.enters, nil); clean.failure != nil {
 				return failure(CalibrationError, "clean case %q: %v", cal.Case, clean.failure)
 			}
 		}
 		mutant := p
 		mutant.mutant = cal.Driver
-		f := mutant.judge(e.history, nil, cal.Corrupt).failure
+		f := mutant.judge(t, e.history, nil, cal.Corrupt).failure
 		if f == nil {
 			reason = fmt.Errorf("case %q accepted the fault", cal.Case)
 			continue

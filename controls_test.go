@@ -35,7 +35,7 @@ func TestClockOrderAndBound(t *testing.T) {
 		if value != 1 {
 			want = "unchanged"
 		}
-		if err := p.Evaluate(1); !errors.As(err, &f) || f.Law != want {
+		if err := p.Evaluate(t, 1); !errors.As(err, &f) || f.Law != want {
 			t.Fatalf("want %s got %v", want, err)
 		}
 	}
@@ -61,7 +61,7 @@ func TestReachDisagreement(t *testing.T) {
 			return nil
 		}
 		var f *goracle.Failure
-		if err := p.Evaluate(1); !errors.As(err, &f) || f.Law != "reach agreement" || !strings.Contains(f.Difference, tc.want) {
+		if err := p.Evaluate(t, 1); !errors.As(err, &f) || f.Law != "reach agreement" || !strings.Contains(f.Difference, tc.want) {
 			t.Fatalf("%v: %v", tc, err)
 		}
 	}
@@ -75,7 +75,7 @@ func TestProbeLifetime(t *testing.T) {
 		r.Observe("value", n)
 		return nil
 	}
-	if err := p.Evaluate(1); err != nil {
+	if err := p.Evaluate(t, 1); err != nil {
 		t.Fatal(err)
 	}
 	goracle.Probe(context.Background(), "outside", true)

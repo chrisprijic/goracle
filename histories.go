@@ -59,7 +59,7 @@ func (p Property[H, V]) discover(t *testing.T, cfg RunConfig) {
 func (p Property[H, V]) checkSeed(t *testing.T, seed uint64, runs int) {
 	var oracleErr *Failure
 	pbt.Check(t, pbt.ForAll(p.Histories.Arbitrary, func(pt *pbt.T, h H) {
-		f := p.judge(h, nil, nil).failure
+		f := p.judge(t, h, nil, nil).failure
 		if f == nil {
 			return
 		}
