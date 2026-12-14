@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 type regression struct{ file, find, replace, test, reason string }
 
 var regressions = []regression{
+	{"cmd/goracle/replay.go", "os.Interrupt, syscall.SIGTERM", "os.Interrupt, syscall.SIGINT", "TestReplayCleanup", `violation law "cleanup"`},
 	{"internal/oraclelint/rule_disabled.go", "ok && n <= 1", "ok && n < 1", "TestReplayObservation", `violation law "replay observation reports"`},
 	{"internal/reuse/store.go", "return writeAtomic(name, encodeEntry(sum, data))", "return os.WriteFile(name, encodeEntry(sum, data), 0600)", "TestStorePublication", `violation law "whole entry"`},
 	{"internal/reuse/client.go", "startup != nil && !st.lockHeld()", "!st.lockHeld()", "TestManyClientsStartOneDaemon", "six clients launched"},
@@ -33,7 +35,11 @@ func (f regression) check(out string) error {
 	if err = os.WriteFile(path, bytes.Replace(src, []byte(f.find), []byte(f.replace), 1), 0600); err != nil {
 		return err
 	}
-	spec, err := json.Marshal(map[string]any{"Replace": map[string]string{f.file: path}})
+	original, err := filepath.Abs(f.file)
+	if err != nil {
+		return err
+	}
+	spec, err := json.Marshal(map[string]any{"Replace": map[string]string{original: path}})
 	if err != nil {
 		return err
 	}
@@ -43,11 +49,12 @@ func (f regression) check(out string) error {
 	}
 	for _, broken := range []bool{false, true} {
 		args := []string{"test", "-count=1", "-v", "-run", "^" + f.test + "$"}
-		if broken {
-			args = append(args, "-overlay", overlay)
-		}
 		cmd := exec.Command("go", append(args, "./"+filepath.Dir(f.file))...)
 		cmd.Env = append(os.Environ(), "ORACLE_SEED=42")
+		if broken {
+			// The CLI tests also build the command in a child process.
+			cmd.Env = append(cmd.Env, "GOFLAGS="+os.Getenv("GOFLAGS")+" "+strconv.Quote("-overlay="+overlay))
+		}
 		b, err := cmd.CombinedOutput()
 		log := string(b)
 		if !broken && err == nil && strings.Contains(log, "--- PASS: "+f.test+" (") {

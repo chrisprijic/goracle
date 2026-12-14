@@ -12,9 +12,13 @@ The [runner](../internal/selfcheck/run.sh) builds a separate CLI in each tree. E
 - The full generated mutation sets cover `schedule.go` and the three example packages. The checker uses seed 42, multiplier 1, three contexts, and no store. Declared seeds run too. The scheduler model has nine fixed histories and 100 draws each at seeds 17 and 42.
 - The [comparator](../internal/selfcheck/check.go) checks stable keys, edit contents, owners, routes, seeds, and history counts. A lost kill fails even at a previously documented gap. Missing or changed keys need review. A new key must be killed. Partial, provisional, omitted, excluded, empty, unowned, or duplicate evidence fails. The CLI alone can exit successfully for an unowned site.
 - Each tree also runs the threshold fixture against explicit expected results. At zero, changing `>` to `>=` must fail the strict law. A deliberately weak check must report `not-judged`. A failing sibling must make the baseline provisional with one finding, while the passing case still kills the edit. Two sites in a separate function stay unowned. These controls exercise the judge itself.
-- The [overlay checks](../internal/selfcheck/regressions.go) require the named tests to pass clean and fail for the intended reason with the edit. They remove startup serialization, retain false fixed-seed credit, leak a seed pointer, accept a negative turn count, miss a one-run campaign, or replace a cache entry in place. A build failure or a missing test earns no credit.
+- The [overlay checks](../internal/selfcheck/regressions.go) require the named tests to pass clean and fail for the intended reason with the edit. They drop SIGTERM handling from replay, remove startup serialization, retain false fixed-seed credit, leak a seed pointer, accept a negative turn count, miss a one-run campaign, or replace a cache entry in place. A build failure or a missing test earns no credit.
 
 The scheduler campaign copies production code, the original scheduler tests, and the scheduler and cut properties into a fresh module directory. This keeps the synthetic `example.go` owner and deliberately failing nested integration fixtures out of its evidence. All ordinary tests still run in `make check`. This is a bounded campaign. It does not mutate every file in the module.
+
+## Replaying a termination
+
+With the unchanged `a435653` CLI, a SIGTERM sent after a child announced it had started left an `oracle-replay-*` directory. `TestReplayCleanup` failed with `Clean=false`. Replay now supervises the test process group so cleanup runs. The regression check passes the build overlay to the child that compiles the CLI too.
 
 ## Initial comparison and open gaps
 
