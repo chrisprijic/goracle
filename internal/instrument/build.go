@@ -172,7 +172,9 @@ func (f *file) add(n ast.Node, pos token.Pos, op, from, to string) string {
 	return strconv.Quote(id)
 }
 
-func (f *file) typeName(t types.Type) string {
+// typeName writes t as source that names it at pos, or returns "" when no
+// source can: a local declaration shadows a name, or the file lacks the import.
+func (f *file) typeName(t types.Type, pos token.Pos) string {
 	if t == nil {
 		return ""
 	}
@@ -185,21 +187,13 @@ func (f *file) typeName(t types.Type) string {
 	if _, ok := t.(*types.Tuple); ok {
 		return ""
 	}
-	visible := true
 	s := types.TypeString(t, func(p *types.Package) string {
-		if p == f.Package {
+		if p == f.Package || f.aliases[p.Path()] == "." {
 			return ""
 		}
-		name, ok := f.aliases[p.Path()]
-		if !ok || name == "_" {
-			visible = false
-		}
-		if name == "." {
-			return ""
-		}
-		return name
+		return f.aliases[p.Path()]
 	})
-	if !visible || strings.Contains(s, "invalid type") {
+	if tv, err := types.Eval(f.Positions, f.Package, pos, s); err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
 		return ""
 	}
 	return s
