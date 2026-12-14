@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +121,26 @@ func TestLayoutPlanCopiesStagedFilesAndLinksTheRest(t *testing.T) {
 	}
 	if got := oraclePackages([]string{"q/a_oracle_test.go", "q/b_oracle_test.go", "a_oracle_test.go"}); !reflect.DeepEqual(got, []string{"./.", "./q"}) {
 		t.Fatalf("%v", got)
+	}
+}
+
+// Oracle Database tools own ORACLE_*. A test that needs ORACLE_HOME must still see it.
+func TestChildEnvironmentsKeepForeignOracleVariables(t *testing.T) {
+	t.Setenv("ORACLE_HOME", "/opt/oracle")
+	t.Setenv("GORACLE_SEED", "7")
+	for name, env := range map[string][]string{
+		"repro":  reproEnv(t.TempDir()),
+		"oracle": oracleEnv("GORACLE_REPLAY=TOKEN"),
+	} {
+		if !slices.Contains(env, "ORACLE_HOME=/opt/oracle") {
+			t.Errorf("%s environment lost ORACLE_HOME", name)
+		}
+		if slices.Contains(env, "GORACLE_SEED=7") {
+			t.Errorf("%s environment kept the caller's GORACLE_SEED", name)
+		}
+	}
+	if !slices.Contains(oracleEnv("GORACLE_REPLAY=TOKEN"), "GORACLE_REPLAY=TOKEN") {
+		t.Error("oracle environment lost the job's setting")
 	}
 }
 
