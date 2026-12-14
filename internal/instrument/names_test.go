@@ -51,8 +51,8 @@ func instrumented(t *testing.T, dir string, names ...string) (string, []instrume
 }
 
 // The names an overlay declares are shared by the whole package: two files
-// each alias a shadowed type, and a third file already owns the site package's
-// name, the first import name and the first alias.
+// each alias a shadowed type, and a third file already owns the first import
+// name and the first alias.
 var named = map[string]string{
 	"a.go": `package names
 
@@ -81,8 +81,14 @@ func Unexported() int { h := dep.Make(); return h.N }
 // The type of c.Level has no name here, and the operand carries it.
 func Next(c dep.Cfg) int { return int(c.Level + 1) }
 
-// Neither operand carries the type, and the count of a shift is a uint.
-func Wide(c *dep.Cfg, n uint) uint64 { c.Level = 1<<n - 1; return 1 << (1<<n - 1) }
+// The first two sums and the logic have no operand that carries the type.
+// The sums returned do: a field, then another sum.
+func Shapes(c *dep.Cfg, n uint) int {
+	c.Level = (1 << n) - 1
+	c.Level = -(1 << n) + 1
+	c.On = n > 3 || n == 0
+	return int(c.Level + 1<<n - 1)
+}
 `,
 	"b.go": `package names
 
@@ -103,9 +109,9 @@ func C() int {
 	}
 }
 `,
-	"c.go":       "package names\n\nvar __og, __og_1 = 1, 1\n\ntype __og_T1 int\n",
+	"c.go":       "package names\n\nvar __og1 = 1\n\ntype __ogT1 int\n",
 	"sub/sub.go": "package sub\n\ntype hidden struct{ N int }\n\nfunc Make() hidden { return hidden{N: 5} }\n",
-	"dep/dep.go": "package dep\n\nimport \"example.org/names/sub\"\n\ntype level int\n\ntype Cfg struct{ Level level }\n\nvar Make = sub.Make\n",
+	"dep/dep.go": "package dep\n\nimport \"example.org/names/sub\"\n\ntype level int\n\ntype flag bool\n\ntype Cfg struct {\n\tLevel level\n\tOn    flag\n}\n\nvar Make = sub.Make\n",
 	"x_test.go": `package names
 
 import (
@@ -119,7 +125,7 @@ func TestNames(t *testing.T) {
 	if A().node.n != 1 || B().leaf.n != 2 || C() != 4 || Unexported() != 5 || Fields("a,b") != 2 {
 		t.Fatal("changed a value")
 	}
-	if Wide(&c, 3) != 128 || Next(c) != 8 || Wide(&c, 64) != 0 {
+	if Next(c) != 1 || Shapes(&c, 2) != 0 || bool(c.On) || Shapes(&c, 0) != 0 || !bool(c.On) {
 		t.Fatal("changed arithmetic")
 	}
 }
@@ -148,6 +154,9 @@ func TestOverlayNames(t *testing.T) {
 		if s.Operator == "arithmetic-swap" {
 			counts[s.Function]++
 		}
+		if s.Function == "Shapes" && s.Operator == "binary-swap" {
+			t.Error("named a bool type that its package does not export")
+		}
 		switch {
 		case s.Operator == "field-drop" && (s.From == "node" || s.From == "leaf"):
 			aliased++
@@ -157,8 +166,8 @@ func TestOverlayNames(t *testing.T) {
 			t.Error("named a local type through another type's alias")
 		}
 	}
-	if counts["Next"] != 1 || counts["Wide"] != 1 {
-		t.Errorf("arithmetic sites %v, want one in Next and the shift count in Wide", counts)
+	if counts["Next"] != 1 || counts["Shapes"] != 2 {
+		t.Errorf("arithmetic sites %v, want Next 1, Shapes 2", counts)
 	}
 	if aliased != 2 {
 		t.Errorf("%d of 2 sites whose type a local variable shadows", aliased)
