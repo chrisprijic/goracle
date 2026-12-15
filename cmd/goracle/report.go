@@ -202,7 +202,6 @@ var explanations = map[string]string{
 	"setup-error":         "Inspect setup or compilation errors.",
 	"crashed":             "Record the production error and decide it in the check.",
 	"does-not-apply":      "The authored text must match exactly once.",
-	"survived":            "No law rejected the authored edit.",
 }
 
 func codeSpan(s string) string {
