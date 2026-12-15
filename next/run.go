@@ -1,12 +1,10 @@
 package goracle
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +86,7 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	if len(regs) < len(declarations) {
 		return
 	}
-	claim(t, slices.Collect(maps.Values(col.ids)))
+	claim(t, col.ids)
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
 			name := t.Name()

@@ -33,14 +33,13 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 			return nil, fmt.Errorf("%s: label %q names a framework unit of the property, so its rerun would select both; choose another label", id, s.name)
 		}
 	}
-	// published holds what each case's unit published: nil until the unit
-	// starts, then an empty reach until it is judged in time.
-	published := make([]reach, len(cases))
-	started := make([]bool, len(cases))
+	// published holds what each case's unit published, by index: absent
+	// until the unit starts, then nil until it is judged in time.
+	published := make(map[int]reach, len(cases))
 	var units []unit
 	for i, s := range cases {
 		units = append(units, unit{raw: s.name, run: func(t *testing.T, u *unitState) error {
-			started[i] = true
+			published[i] = nil
 			j := p.exec(u, s)
 			if j.err == nil && !u.expired() {
 				published[i] = j.reached
@@ -53,7 +52,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	}
 	if p.declared != nil {
 		units = append(units, unit{raw: "reach", run: func(_ *testing.T, u *unitState) error {
-			return p.enumeratedReach(u, cases, published, started)
+			return p.enumeratedReach(u, cases, published)
 		}})
 	}
 	var sampled []sample[H]
@@ -69,14 +68,14 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 // whose unit started counts what it published; one whose unit never ran,
 // such as one a -run filter left out, runs now, and a failure before its
 // verdict counts nothing. A required state no case entered fails the unit.
-func (p *property[H, P, E]) enumeratedReach(u *unitState, cases []sample[H], published []reach, started []bool) error {
+func (p *property[H, P, E]) enumeratedReach(u *unitState, cases []sample[H], published map[int]reach) error {
 	counts := make(map[string]int, len(p.declared))
 	for name := range p.declared {
 		counts[name] = 0
 	}
 	for i, s := range cases {
-		reached := published[i]
-		if !started[i] {
+		reached, started := published[i]
+		if !started {
 			if j := p.exec(u, s); j.err == nil {
 				reached = j.reached
 			}

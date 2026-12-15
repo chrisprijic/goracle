@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,8 +91,6 @@ func (c Config) Parse(env map[string]string) (RunConfig, error) {
 		return v, ok
 	})
 }
-
-var pathSyntax = regexp.MustCompile(`^[0-9]+(?::[0-9]+)*$`)
 
 // maxMultiplier is upstream's Number.isSafeInteger limit, or the largest
 // int where that is smaller.
@@ -207,18 +204,16 @@ func parseSeed(s string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
 }
 
-// parsePath reads a path's segments, each a decimal that fits an int.
+// parsePath reads a path's segments, each a decimal without a sign that
+// fits an int.
 func parsePath(path string) ([]int, error) {
-	if !pathSyntax.MatchString(path) {
-		return nil, errors.New("not colon-separated decimals")
-	}
 	var steps []int
 	for s := range strings.SplitSeq(path, ":") {
-		n, err := strconv.Atoi(s)
+		n, err := strconv.ParseUint(s, 10, strconv.IntSize-1)
 		if err != nil {
 			return nil, err
 		}
-		steps = append(steps, n)
+		steps = append(steps, int(n))
 	}
 	return steps, nil
 }

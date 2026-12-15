@@ -2,6 +2,7 @@ package goracle
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -28,12 +29,13 @@ func subname(raw string) string {
 
 // final is the name Go gives subname(raw) when no sibling took it first:
 // spaces become _ and nonprintable runes are quoted, as testing.rewrite
-// does in Go 1.26 (src/testing/match.go line 284).
+// does in Go 1.26 (src/testing/match.go line 284). Its isSpace accepts
+// exactly the runes unicode.IsSpace accepts.
 func final(raw string) string {
 	var b strings.Builder
 	for _, r := range subname(raw) {
 		switch {
-		case isSpace(r):
+		case unicode.IsSpace(r):
 			b.WriteByte('_')
 		case !strconv.IsPrint(r):
 			q := strconv.QuoteRune(r)
@@ -43,15 +45,6 @@ func final(raw string) string {
 		}
 	}
 	return b.String()
-}
-
-// isSpace is testing's own isSpace.
-func isSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ', 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200a && unicode.IsSpace(r)
 }
 
 // claims holds the final names of the IDs registered under each live test,
@@ -71,8 +64,8 @@ func claimedBefore(t *testing.T, raw string) (string, bool) {
 	return prev, ok
 }
 
-// claim records the final names of raws under t.
-func claim(t *testing.T, raws []string) {
+// claim records ids, final names to raw ones, under t.
+func claim(t *testing.T, ids map[string]string) {
 	claims.Lock()
 	defer claims.Unlock()
 	names, live := claims.by[t]
@@ -85,9 +78,7 @@ func claim(t *testing.T, raws []string) {
 			delete(claims.by, t)
 		})
 	}
-	for _, raw := range raws {
-		names[final(raw)] = raw
-	}
+	maps.Copy(names, ids)
 }
 
 // shellHex are the characters upstream's rerunPatternOf turns into "."
