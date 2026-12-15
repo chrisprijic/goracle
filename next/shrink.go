@@ -47,14 +47,18 @@ type failure[H any] struct {
 // the tree panics, which keeps the last accepted failure. It checks the
 // time before it starts each tree's children, before it judges a child and
 // before it asks for the next one, and it discards an attempt that ends
-// past the deadline, whatever the attempt returned. While an attempt runs,
-// the unit holds the report of the failure before it, so a Timeout cannot
-// lose that failure.
-func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, report func(failure[H]) error) (f failure[H]) {
-	f = first
+// past the deadline, whatever the attempt returned. It returns the report
+// of the failure it keeps. The unit holds that report as text, so a
+// Timeout cannot lose the failure and the deadline's notice runs no method
+// of an error. The text is rendered when the walk starts and ends, and
+// when the failure or one of the three rejected reductions it lists
+// changes, not for each rejection it only counts, since a long walk counts
+// thousands.
+func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, report func(failure[H]) error) (reported error) {
+	f := first
 	hold := func() {
-		held := f
-		u.find(func() string { return report(held).Error() })
+		reported = report(f)
+		u.find(reported.Error())
 	}
 	defer func() {
 		if v := recover(); v != nil {
@@ -62,6 +66,7 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 		}
 		hold()
 	}()
+	hold()
 	spent := func() bool {
 		return u.expired() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
 	}
@@ -71,7 +76,6 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 			if spent() {
 				break
 			}
-			hold()
 			s, err := sampleOf(child.Value())
 			d := draw[H]{sample: s, tree: child}
 			path := f.path + ":" + strconv.Itoa(j)
@@ -88,8 +92,10 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 				f.last, f.err, f.path, f.original = d, err, path, first.err
 				f.shrinks++
 				tree, accepted = child, true
+				hold()
 			case len(f.rejected) < 3:
 				f.rejected = append(f.rejected, err)
+				hold()
 			default:
 				f.more++
 			}
@@ -102,7 +108,7 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 			break
 		}
 	}
-	return f
+	return reported
 }
 
 // replayLine prints, on demand, the Replay line of the history at path in

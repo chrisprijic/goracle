@@ -41,9 +41,10 @@ type unitState struct {
 	// running describes the history whose driver runs, if one does, and
 	// late the one whose driver ran at the deadline, if one did.
 	running, late func() string
-	// found reports the failure a shrink holds, once one has started. The
-	// shrink publishes it under mu, so the notice reads a settled copy.
-	found func() string
+	// found is the report of the failure a shrink holds, once one has
+	// started. The shrink renders it before it publishes it under mu, so
+	// the notice calls no method of an error while it holds mu.
+	found string
 }
 
 // run runs body as the unit under one deadline taken now. Past the
@@ -74,8 +75,8 @@ func (u *unitState) run(body func(*unitState) error) error {
 // that history is a shrink attempt, not the failure.
 func (u *unitState) held(history func() string) string {
 	label, s := "History", ""
-	if u.found != nil {
-		label, s = "Shrink attempt", "\nThe unit found this failure before its Timeout:\n"+u.found()
+	if u.found != "" {
+		label, s = "Shrink attempt", "\nThe unit found this failure before its Timeout:\n"+u.found
 	}
 	if history != nil {
 		s = "\n" + label + ": " + history() + s
@@ -84,7 +85,7 @@ func (u *unitState) held(history func() string) string {
 }
 
 // find publishes the report of the failure a shrink holds.
-func (u *unitState) find(report func() string) {
+func (u *unitState) find(report string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.found = report

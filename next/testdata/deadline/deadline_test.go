@@ -5,6 +5,7 @@ package deadline
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,24 +61,37 @@ func TestDriverReturnsAfterTimeout(t *testing.T) {
 	}
 }
 
-// keep fails the law from 900 on. Once it has failed, its driver calls
-// wait on each history from 1 to 699, which only a shrink attempt then
-// reaches, so the unit passes its Timeout while it shrinks. Its driver
-// prints a line on each call, which the replays count.
+// tooBig is keep's failure. Its text needs the lock that a waiting shrink
+// attempt holds, so a notice that rendered it then would wait as well.
+type tooBig struct{ mu *sync.Mutex }
+
+func (e tooBig) Error() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return "too big"
+}
+
+// keep fails from 900 on. Once a shrink has accepted a smaller failure,
+// its driver holds that lock and calls wait on each history that passes,
+// so the unit passes its Timeout on the next shrink attempt below 900.
+// Its driver prints a line on each call, which the replays count.
 func keep(wait func(context.Context)) goracle.Property[int, goracle.Trace] {
-	failed := false
+	var mu sync.Mutex
+	fails := 0
 	return goracle.Property[int, goracle.Trace]{
 		ID: "keep", Law: goracle.Law{Statement: "s", Authority: "a", Limits: "x"}, Owns: []string{"x.go"},
 		Histories: goracle.Generated[int]{Arbitrary: gen.Integer(0, 1000), Runs: 100, FixedSeeds: []uint64{1}},
 		Model:     func(int, goracle.Trace) goracle.Trace { return nil },
-		Driver: func(ctx context.Context, h int, observe goracle.Observe) error {
+		Driver: func(ctx context.Context, h int, _ goracle.Observe) error {
 			fmt.Println("driver called")
-			if failed && h > 0 && h < 700 {
+			if fails > 1 && h < 900 {
+				mu.Lock()
+				defer mu.Unlock()
 				wait(ctx)
 			}
 			if h >= 900 {
-				failed = true
-				observe("big", h)
+				fails++
+				return tooBig{&mu}
 			}
 			return nil
 		},

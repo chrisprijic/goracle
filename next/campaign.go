@@ -89,7 +89,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 					i, i, name, drawnFrom, seed)
 			}
 			report := func(f failure[H]) error { return c.report(t, raw, name, fixed, f) }
-			return report(c.shrink(u, f, k, report))
+			return c.shrink(u, f, k, report)
 		}
 		for _, s := range reached {
 			counts[s]++
