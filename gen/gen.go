@@ -1,0 +1,123 @@
+// Package gen is goracle's history grammar: the arbitraries that draw,
+// shrink and take back histories. It plays the part fast-check plays
+// upstream and is the only generator system in goracle. It imports the
+// standard library and goracle's internal data codec, whose equality decides
+// membership.
+//
+// A drawn value carries what it needs to shrink: Draw returns a Tree, the
+// value with a lazy tree of smaller values built at draw time. Every
+// combinator therefore shrinks, including Map without an inverse and Chain.
+// An arbitrary can also rebuild that tree from a bare value with TakeBack,
+// when every part of it can take the value back. The runner needs TakeBack
+// only for fixed and constructed histories, so a source without them may
+// use any combinator, and may draw values that are not data.
+//
+// Every constructor panics on an invalid part: the zero Arbitrary, a nil
+// function, or an empty or negative range. So only the zero Arbitrary is
+// invalid, and registration rejects it before drawing.
+//
+//	upstream                     gen
+//	fc.integer({min, max})       Integer(min, max)
+//	fc.boolean()                 Bool()
+//	fc.constant(v)               Constant(v)
+//	fc.constantFrom(...vs)       ConstantFrom(vs...)
+//	fc.oneof(...arbs)            OneOf(arbs...)
+//	fc.array(a, {min, max})      Slice(a, min, max)
+//	fc.string({unit, min, max})  String(runes, min, max)
+//	fc.option(a)                 Ptr(a)
+//	fc.record({...})             Struct(Field(...), ...)
+//	a.map(f)                     Map(a, f)
+//	a.map(f, unmap)              MapBack(a, f, unmap)
+//	a.filter(p)                  Filter(a, p)
+//	a.chain(f)                   Chain(a, f)
+//
+// A replay path is "draw:i:j:...": the draw's index, then the index of the
+// child taken at each shrink step. Draw and Shrinks are deterministic, so a
+// path names one value for one grammar version.
+package gen
+
+import (
+	"iter"
+	"math/rand/v2"
+)
+
+// Tree is a value and its lazily built smaller values.
+type Tree[T any] struct {
+	value T
+	kids  iter.Seq[Tree[T]]
+}
+
+// leaf is a tree without children.
+func leaf[T any](v T) Tree[T] { return Tree[T]{value: v} }
+
+// Value returns the tree's value. It is borrowed: it may share slices, maps
+// and pointers with its parent, its children, or a value an arbitrary
+// captured, such as Constant's. A caller that changes it clones it first;
+// the runner clones a data history before every execution and never
+// changes a value that is not data.
+func (t Tree[T]) Value() T { return t.value }
+
+// Shrinks yields the children of the value, built on demand, in an order
+// that is the same on every call. Each child's index is part of a replay
+// path. A child need not be smaller: a Map child may equal its parent.
+// Repeated shrinking ends because every walk descends a finite tree of the
+// underlying primitives, given callbacks that are pure and a Custom shrink
+// that reaches a value with no children.
+func (t Tree[T]) Shrinks() iter.Seq[Tree[T]] {
+	if t.kids == nil {
+		return func(func(Tree[T]) bool) {}
+	}
+	return t.kids
+}
+
+// mapTree applies to to every value of t, lazily.
+func mapTree[A, B any](t Tree[A], to func(A) B) Tree[B] {
+	return Tree[B]{value: to(t.value), kids: func(yield func(Tree[B]) bool) {
+		for c := range t.Shrinks() {
+			if !yield(mapTree(c, to)) {
+				return
+			}
+		}
+	}}
+}
+
+// Arbitrary is an immutable grammar for T. Its zero value is invalid and
+// fails registration, which detects it with reflect's IsZero, so no
+// validity method is exported. Build one with the functions of this
+// package.
+type Arbitrary[T any] struct {
+	draw func(*rand.Rand) Tree[T]
+	back func(T) (Tree[T], error)
+}
+
+// Draw draws one value and its shrink tree, consuming only r.
+func (a Arbitrary[T]) Draw(r *rand.Rand) Tree[T] { return a.draw(r) }
+
+// TakeBack rebuilds the shrink tree of a bare value: its root is data-equal
+// to value. It returns an error naming the offending combinator, its path
+// inside the value and the reason when the value is outside the language or
+// a part of the grammar cannot take a value back: Map without an inverse,
+// Chain, or a part built from them. A codec limit while checking membership
+// is returned as is, and wraps the codec's limit error.
+func (a Arbitrary[T]) TakeBack(value T) (Tree[T], error) { return a.back(value) }
+
+// takeBackError explains why an arbitrary cannot take a value back. It is
+// unexported: callers read its text, which registration prints.
+type takeBackError struct {
+	combinator string // the offending part, such as "gen.Map"
+	path       string // where inside the value, in Go syntax, such as "[2].Lines"
+	reason     string // why, such as "it has no inverse; use gen.MapBack"
+}
+
+// Error prints the combinator, the path and the reason.
+func (e *takeBackError) Error() string {
+	if e.path == "" {
+		return e.combinator + ": " + e.reason
+	}
+	return e.combinator + " at " + e.path + ": " + e.reason
+}
+
+// refuse returns the take-back error of combinator for the value itself.
+func refuse(combinator, reason string) error {
+	return &takeBackError{combinator: combinator, reason: reason}
+}
