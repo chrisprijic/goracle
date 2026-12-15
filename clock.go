@@ -14,8 +14,7 @@ type Clock struct {
 	queue        timers
 	next         uint64
 	limit, fired int
-	failure      *Failure
-	onLimit      func()
+	failure      error
 }
 
 type Timer struct {
@@ -98,13 +97,7 @@ func (c *Clock) Advance(d time.Duration) error {
 		}
 		c.now = t.due
 		if c.fired >= c.limit {
-			c.failure = &Failure{Kind: LawViolation, Violation: Violation{
-				Law: "bounded clock", Checkpoint: "clock",
-				Difference: fmt.Sprintf("more than %d timers", c.limit),
-			}}
-			if c.onLimit != nil {
-				c.onLimit()
-			}
+			c.failure = fmt.Errorf("bounded clock: more than %d timers", c.limit)
 			break
 		}
 		c.fired++
@@ -130,15 +123,8 @@ func (c *Clock) Drain() error {
 			return err
 		}
 	}
-	if c.failure != nil {
-		return c.failure
-	}
-	return nil
+	return c.failure
 }
-
-// Clock returns the history's clock. A bound violation is recorded even if
-// the driver discards the error from Advance or Drain.
-func (r *Recorder[V]) Clock() *Clock { return r.clock }
 
 // WithinTurns checks completion before and after each scheduler yield.
 // The bound counts yields. It makes no guarantee about goroutine scheduling.

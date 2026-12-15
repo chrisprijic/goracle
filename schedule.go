@@ -6,17 +6,6 @@ import (
 	"strings"
 )
 
-// ForwardCut finds the first allowed state at or after from, or returns -1.
-// Use the previous result as from when observers can skip states but cannot regress.
-func ForwardCut[T any](cuts []T, observed T, from int, same func(T, T) bool) int {
-	for i := max(from, 0); i < len(cuts); i++ {
-		if same(cuts[i], observed) {
-			return i
-		}
-	}
-	return -1
-}
-
 type task struct {
 	queue, label string
 	run          func()

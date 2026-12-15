@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 type records = map[string]evidence.Record
@@ -41,7 +42,7 @@ func compareRuns(first, second execution) baseline {
 			b.excluded[name] = "failing " + a.Kind
 		case !ok || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
 			b.excluded[name] = "nondeterministic"
-		case a.Work == z.Work && !a.Clocked && !z.Clocked && a.Route != evidence.Calibration:
+		case a.Work == z.Work && !a.Clocked && !z.Clocked && a.Route != route.Calibration:
 			b.work[name] = a.Work
 		}
 	}
@@ -138,14 +139,14 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 				outcome = "unregistered-kill"
 			case a.Kind == "timeout":
 				outcome = "timeout"
-			case a.Route == evidence.Calibration:
+			case a.Route == route.Calibration:
 				outcome = "framework-error"
 				a.Law = ""
 			case a.Kind == "violation" && a.Law != "":
 				switch {
-				case a.Route == evidence.RandomSeed:
+				case a.Route == route.RandomSeed:
 					outcome = "random-only-kill"
-				case !a.Route.Reproducible():
+				case a.Route != route.FixedHistory && a.Route != route.FixedSeed && a.Route != route.Case:
 					outcome = "unregistered-kill"
 				case a.Law == "reach agreement":
 					outcome = "agreement-only-kill"

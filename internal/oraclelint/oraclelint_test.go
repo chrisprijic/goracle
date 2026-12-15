@@ -159,7 +159,7 @@ func TestConfigRules(t *testing.T) {
 	}
 }
 
-// goracle.Configure can rename the replay variables. The prefix decides
+// Config.EnvPrefix can rename the replay variables. The prefix decides
 // which names a test may read and which ones code must not set.
 func TestEnvPrefix(t *testing.T) {
 	ids := func(dir, prefix string) []string {
@@ -173,14 +173,14 @@ func TestEnvPrefix(t *testing.T) {
 	}
 	// QUOTA_UNIT becomes shared; GORACLE_SEED and GORACLE_PATH become private.
 	compare(t, ids("no-disabled", "QUOTA"), []string{
-		"quota_oracle_test.go:97:6 replayVariable `MY_SEED`",
-		"quota_oracle_test.go:98:9 replayVariable `GORACLE_RUNS`",
-		"quota_oracle_test.go:99:6 replayVariable `GORACLE_SEED`",
-		"quota_oracle_test.go:100:6 replayVariable `GORACLE_PATH`",
+		"quota_oracle_test.go:99:6 replayVariable `MY_SEED`",
+		"quota_oracle_test.go:100:9 replayVariable `GORACLE_RUNS`",
+		"quota_oracle_test.go:101:6 replayVariable `GORACLE_SEED`",
+		"quota_oracle_test.go:102:6 replayVariable `GORACLE_PATH`",
 	})
 	// GORACLE_REPLAY keeps its name under any prefix.
 	compare(t, ids("replayable-seed", "QUOTA"), []string{
-		"quota_oracle_test.go:51:2 sharedWrite `os.Unsetenv`",
+		"quota_oracle_test.go:52:2 sharedWrite `os.Unsetenv`",
 	})
 }
 

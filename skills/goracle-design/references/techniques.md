@@ -48,7 +48,7 @@ Write down one difference the comparison may ignore and one it must keep.
 
 ## Histories
 
-**Describe the input domain as a grammar** before writing `GeneratedHistories.Arbitrary`:
+**Describe the input domain as a grammar** before writing `Generated.Arbitrary`:
 dynamics (the actions), constraints (invariants, forbidden combinations),
 and boundary conditions (starting state, scale, value domains). Mark which
 rules come from the contract and which you inferred. ORC-004's four controls
@@ -58,8 +58,9 @@ that generates valid and invalid histories alike hides policy elsewhere.
 
 **Build legal histories.** Draw the action kind first, then an argument it
 applies to, tracking whatever legality needs (open handles, the current
-phase) inside `GeneratedHistories.Arbitrary`. Shrinking deletes and lowers tape bytes, so a
-history built that way stays legal as it shrinks. The structural cases that
+phase) inside `Generated.Arbitrary`, such as with `gen.Chain`. Shrinking
+goes through the same grammar, so a history built that way stays legal as
+it shrinks. The structural cases that
 matter (no rows, a capacity of zero, a tie at a boundary, repeated changes to
 one key) become constructions, and random draws vary the values around them.
 
@@ -74,8 +75,8 @@ with a construction and frequency with the reach counts.
 **Control the event, not the call's return.** An operation can have several
 boundaries: request sent, response delivered, writes applied, result
 visible, call returned. The driver controls and observes the ones the law
-depends on. Hold delivery with a channel the driver owns or the history's
-`r.Clock()`, record what is visible while it is held, release it, and record
+depends on. Hold delivery with a channel the driver owns or a
+`goracle.NewClock`, record what is visible while it is held, release it, and record
 again at the promised checkpoint. Waiting for a goroutine to return does not
 hold the event that goroutine already applied.
 

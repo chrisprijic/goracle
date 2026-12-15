@@ -4,7 +4,7 @@ package search
 import (
 	"context"
 
-	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/probe"
 )
 
 // Find returns the first index containing x, or -1 if the sorted slice lacks x.
@@ -19,7 +19,7 @@ func Find(ctx context.Context, values []int, x int) int {
 		}
 	}
 	present := low < len(values) && values[low] == x
-	goracle.Probe(ctx, "search#found", present)
+	probe.Report(ctx, "search#found", present)
 	if present {
 		return low
 	}

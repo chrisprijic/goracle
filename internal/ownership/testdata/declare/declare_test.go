@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Property mirrors the goracle package's generic Property, so the fixture
-// builds on its own.
+// Property has the ID and Owns fields of the goracle package's Property, so
+// the fixture builds on its own.
 type Property[H, V any] struct {
 	ID   string
 	Owns []string

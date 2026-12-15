@@ -31,11 +31,3 @@ func TestScheduledCallbacks(t *testing.T) {
 		}
 	}
 }
-
-func TestForwardCut(t *testing.T) {
-	cuts := []int{0, 1, 0, 2}
-	equal := func(a, b int) bool { return a == b }
-	if goracle.ForwardCut(cuts, 0, 1, equal) != 2 || goracle.ForwardCut(cuts, 1, 2, equal) != -1 {
-		t.Fatal("a later observation can skip states but cannot go back")
-	}
-}

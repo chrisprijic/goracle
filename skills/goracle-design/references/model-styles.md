@@ -7,9 +7,10 @@ Two rules hold for every style:
 
 - **Each model rule is one sentence of the law.** A reviewer can point from a
   sentence of `Law.Statement` to the rule that enforces it, and back.
-- **Legality is not the model.** If `GeneratedHistories.Arbitrary` needs state to pick legal
-  actions (counts, phases, open handles), track it inside that function. The
-  model stays a pure function from the history to the expected trace.
+- **Legality is not the model.** If `Generated.Arbitrary` needs state to
+  pick legal actions (counts, phases, open handles), track it in the
+  generator, such as a `gen.Chain` step. The model stays a pure function
+  from the history to the expected trace.
 
 ## 1. A pure function of the history
 
@@ -141,8 +142,8 @@ func expectedPhases(events []string) (phases []Phase, fired []string) {
 }
 ```
 
-Report each fired row ID with `r.Reach` from the driver's copy of the same
-predicate over the history, or list the IDs in `Measured`. A row that never
+Return each fired row ID from `Reached`, which can rerun the table on the
+plan, or count the IDs in `Measured`. A row that never
 fires shows a missing history, or a rule the law does not need.
 
 ## 4. A pure step function
@@ -185,9 +186,8 @@ generator produces it.
 State which transformation is legal and what result it preserves. Generate
 one history containing every choice needed to replay the pair. The driver
 builds both inputs before either call, runs each against fresh equivalent
-state and records exactly two outcomes in order. Use `Relation` in place of
-the model and check. For several checkpoints, record a trace as each value.
-See the [reversal example](../../../examples/queryids/queryids_oracle_test.go).
+state and records the two outcomes at their own checkpoints. The model
+returns `struct{}` and the check compares the two recorded values. See the [reversal example](../../../examples/queryids/queryids_oracle_test.go).
 
 Law: "`Parse(Format(v))` equals `v` for every value in the domain."
 
@@ -197,8 +197,12 @@ type Value struct {
 	Tags []string
 }
 
-func roundTripCheck(_ Value, original, parsed goracle.Observation[Value]) *goracle.Violation {
-	return goracle.Differs(parsed.Checkpoint, "", parsed.Value, original.Value)
+func roundTripCheck(_ Value, trace goracle.Trace, _ struct{}) *goracle.Violation {
+	original, parsed := goracle.Observed[Value](trace, "original"), goracle.Observed[Value](trace, "parsed")
+	if len(original) != 1 || len(parsed) != 1 {
+		return &goracle.Violation{Checkpoint: "parsed", Difference: "the driver did not record both values"}
+	}
+	return goracle.Differs("parsed", "", parsed[0], original[0])
 }
 ```
 
@@ -225,11 +229,11 @@ var allowedNotices = [][]string{
 	{"indexed", "written"},
 }
 
-func noticesCheck(_ struct{}, got, _ goracle.Trace[[]string]) *goracle.Violation {
-	for _, o := range got {
-		if !slices.ContainsFunc(allowedNotices, func(a []string) bool { return slices.Equal(a, o.Value) }) {
-			return &goracle.Violation{Checkpoint: o.Checkpoint, Difference: fmt.Sprintf("notices %v", o.Value)}
-		}
+// One Save records exactly one notices observation.
+func noticesCheck(_ struct{}, got goracle.Trace, _ struct{}) *goracle.Violation {
+	seen := goracle.Observed[[]string](got, "notices")
+	if len(seen) != 1 || !slices.ContainsFunc(allowedNotices, func(a []string) bool { return slices.Equal(a, seen[0]) }) {
+		return &goracle.Violation{Checkpoint: "notices", Difference: fmt.Sprintf("notices %v", seen)}
 	}
 	return nil
 }

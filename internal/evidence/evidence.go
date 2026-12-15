@@ -1,7 +1,6 @@
 package evidence
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,15 +8,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/chrisprijic/goracle/route"
 )
 
 type Record struct {
 	Test                       string
 	File, Property, Unit, Path string
-	Route                      Route
+	Route                      route.Route
 	Seed                       uint64
 	Histories                  int
-	Reach                      map[string]int
 	Checkpoint                 string
 	Work, Ratio                uint64
 	Clocked                    bool
@@ -32,7 +32,21 @@ type Record struct {
 	Statement                  string `json:",omitempty"`
 	Limits                     string `json:",omitempty"`
 	History                    string `json:",omitempty"`
-	Token                      string `json:",omitempty"`
+	// Difference is the broken law's difference, with both sides of its
+	// comparison when the violation has them.
+	Difference string `json:",omitempty"`
+	// Replay is what the failure's Replay line selects, if it prints one.
+	Replay *Replay `json:",omitempty"`
+	// Prefix is the replay prefix the declaration reads outside the
+	// goracle command: its Config's EnvPrefix, or GORACLE.
+	Prefix string
+}
+
+// Replay is what a Replay line selects: the history at Path in the stream
+// of Seed, judged by the random unit Unit, which runs as the test Test.
+type Replay struct {
+	Test, Unit, Path string
+	Seed             uint64
 }
 
 func (r Record) Write(dir string) error {
@@ -70,41 +84,6 @@ func Read(dir string) (map[string]Record, error) {
 		records[r.Test] = r
 	}
 	return records, nil
-}
-
-type Witness struct {
-	Version                    int `json:",omitempty"`
-	Test                       string
-	File, Property, Unit, Path string
-	Seed                       uint64
-	History                    json.RawMessage
-	Enters                     []string
-}
-
-func (w Witness) Token() string {
-	data, err := json.Marshal(w)
-	if err != nil {
-		panic(err)
-	}
-	return base64.RawURLEncoding.EncodeToString(data)
-}
-
-func Decode(token string) (Witness, error) {
-	var w Witness
-	data, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil {
-		return w, err
-	}
-	if err := json.Unmarshal(data, &w); err != nil {
-		return w, err
-	}
-	if w.Version != 0 && w.Version != 1 {
-		return w, fmt.Errorf("unsupported witness version %d", w.Version)
-	}
-	if w.Test == "" || len(w.History) == 0 {
-		return w, fmt.Errorf("incomplete replay input")
-	}
-	return w, nil
 }
 
 func Pattern(test string) string {

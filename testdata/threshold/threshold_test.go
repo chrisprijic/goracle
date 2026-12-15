@@ -1,106 +1,82 @@
 package threshold
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
 )
 
+// ORACLES_FIXTURE picks the variant of the property that a gap check test
+// needs. The default is a strong oracle.
 func TestAllowed(t *testing.T) {
-	p := goracle.Property[int, bool]{
+	p := goracle.Property[int, goracle.Trace]{
 		ID:        "positive",
-		Law:       goracle.Law{Name: "strict"},
+		Law:       goracle.Law{Statement: "Only a positive number is allowed.", Authority: "Allowed documentation", Limits: "Zero only."},
 		Owns:      []string{"threshold.go#Allowed"},
-		Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0}},
+		Histories: goracle.Enumerated[int]{Cases: []int{0}},
 		Label: func(n int) string {
 			if n == 1 {
 				return "broken"
 			}
 			return "zero"
 		},
-		Model:  func(n int) goracle.Trace[bool] { return goracle.Trace[bool]{{Checkpoint: "answer", Value: n >= 1}} },
-		Driver: func(n int, r *goracle.Recorder[bool]) error { r.Observe("answer", Allowed(n)); return nil },
+		Model: func(n int, _ goracle.Trace) goracle.Trace {
+			return goracle.Trace{{Checkpoint: "strict", Value: n >= 1}}
+		},
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("strict", Allowed(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+		// A unit's timeout keeps a timer pending, and while one is pending
+		// the Go runtime reports no deadlock, so a gap check would see a
+		// deadlocked mutant as a timeout.
+		Timeout: goracle.NoTimeout,
 	}
 	switch os.Getenv("ORACLES_FIXTURE") {
-	case "generated", "fixed":
-		p.Histories = goracle.GeneratedHistories[int]{Arbitrary: func(tape *goracle.Tape) int { return tape.Intn(100) }, Runs: 20}
-		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
-			if n < 5 {
-				return errors.New("different failure")
-			}
-			r.Observe("answer", n < 7 || os.Getenv("ORACLES_FIXTURE") == "fixed")
-			return nil
-		}
-	case "duplicate":
-		p.Run(t)
-	case "missing":
-		p.ID = "renamed"
-	case "reach":
-		p.Histories = goracle.EnumeratedHistories[int]{Enumerated: []int{0}, States: []string{"limit"}}
-	case "bad calibration", "wrong law", "inapplicable", "driver calibration":
-		c := goracle.Calibration[int, bool]{Name: "invert", Law: "strict", History: "zero"}
-		c.Corrupt = func(trace goracle.Trace[bool]) goracle.Trace[bool] {
-			trace[0].Value = os.Getenv("ORACLES_FIXTURE") != "inapplicable"
-			return trace
-		}
-		switch os.Getenv("ORACLES_FIXTURE") {
-		case "bad calibration":
-			c.Difference = "unrelated"
-		case "wrong law":
-			c.Law = "other"
-		case "driver calibration":
-			c.Corrupt = nil
-			c.Driver = func(n int, r *goracle.Recorder[bool]) error { r.Observe("answer", true); return nil }
-		}
-		p.Calibrations = []goracle.Calibration[int, bool]{c}
-	case "unstable":
-		answer := false
-		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
-			r.Observe("answer", answer)
-			answer = !answer
-			return nil
-		}
 	case "random":
-		p.Histories = goracle.GeneratedHistories[int]{Arbitrary: func(*goracle.Tape) int { return 0 }, Runs: 1}
+		p.Histories = goracle.Generated[int]{Arbitrary: gen.Constant(0), Runs: 1}
 	case "broken":
-		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
-			r.Observe("answer", Allowed(n))
+		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("strict", Allowed(n))
 			return errors.New("broken baseline")
 		}
 	case "sibling":
-		p.Histories = goracle.EnumeratedHistories[int]{Enumerated: []int{0, 1}}
-		p.Model = func(n int) goracle.Trace[bool] { return goracle.Trace[bool]{{Checkpoint: "answer", Value: false}} }
+		p.Histories = goracle.Enumerated[int]{Cases: []int{0, 1}}
+		p.Model = func(int, goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "strict", Value: false}} }
 	case "weak":
-		p.Check = func(int, goracle.Trace[bool], goracle.Trace[bool]) *goracle.Violation { return nil }
+		p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { return nil }
 	case "blind":
-		p.Histories = goracle.EnumeratedHistories[int]{Enumerated: []int{3}}
+		p.Histories = goracle.Enumerated[int]{Cases: []int{3}}
 	case "once":
-		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
-			if Allowed(n) {
-				err := os.Mkdir(os.Getenv("ORACLES_MARKER"), 0700)
-				if err != nil && !os.IsExist(err) {
-					return err
-				}
-				r.Observe("answer", err == nil)
-			} else {
-				r.Observe("answer", false)
+		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
+			if !Allowed(n) {
+				observe("strict", false)
+				return nil
 			}
+			err := os.Mkdir(os.Getenv("ORACLES_MARKER"), 0o700)
+			if err != nil && !os.IsExist(err) {
+				return err
+			}
+			observe("strict", err == nil)
 			return nil
 		}
 	case "file":
 		p.Owns = []string{"threshold.go"}
 	case "crash":
-		p.Driver = func(n int, r *goracle.Recorder[bool]) error {
+		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
 			if Allowed(n) {
 				panic("unexpected")
 			}
-			r.Observe("answer", false)
+			observe("strict", false)
 			return nil
 		}
 	}
-	p.Run(t)
+	goracle.Run(t, p)
 }
 
 func TestOrdinary(t *testing.T) {

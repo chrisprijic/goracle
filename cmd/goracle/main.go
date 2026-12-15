@@ -13,7 +13,7 @@ import (
 const usage = `Usage: goracle <command> [options]
 
   gaps        Measure which changes the tests catch
-  replay      Run one saved history or seeded case
+  replay      Rerun or replay the line a failure printed
   lint        Check oracle tests and production probes
   bug-search  Test an oracle against known historical bugs
   init        Install agent skills and project instructions

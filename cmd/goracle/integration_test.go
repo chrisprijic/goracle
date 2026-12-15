@@ -243,12 +243,6 @@ func TestOffDriverFailures(t *testing.T) {
 	if v := row(cold, "Total", "<"); v.Outcome != "crashed" || !strings.HasPrefix(v.Test, "TestTotal/") || !strings.Contains(v.Detail, "index out of range") {
 		t.Errorf("panic off the driver goroutine: %s", show(v))
 	}
-	if v := row(cold, "Last", "++"); v.Outcome != "killed" || v.Law != "bounded work" || v.Test != "TestLast" {
-		t.Errorf("work limit passed in a custom campaign: %s", show(v))
-	}
-	if v := row(cold, "Last", "<"); v.Outcome != "crashed" || v.Test != "TestLast" || !strings.Contains(v.Detail, "index out of range") {
-		t.Errorf("panic in a custom campaign: %s", show(v))
-	}
 	if _, _, warm := gaps("warm"); warm.Evidence.Reused == 0 {
 		t.Errorf("a crashed copy stopped reuse for every mutant: %+v", warm.Evidence)
 	}

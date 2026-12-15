@@ -49,7 +49,7 @@ func Resolve(configured string, env func(name string) (string, bool)) (Prefix, e
 		return Prefix{}, fmt.Errorf("the prefix must be an upper-case name such as %s (letters, digits, and underscores, starting with a letter), not %q", DefaultPrefix, p)
 	}
 	for _, k := range keys {
-		if name := Tool(p + "_" + string(k)); slices.Contains(tools, name) {
+		if name := Tool(p + "_" + string(k)); slices.Contains(Tools, name) {
 			return Prefix{}, fmt.Errorf("the prefix %s is reserved, because %s is a variable the goracle command sets", p, name)
 		}
 	}
@@ -83,8 +83,11 @@ const (
 
 var keys = []Key{Seed, Path, Property, Unit, RunsMultiplier, Calibration, ReplayWitness, ReplayWitnessMode}
 
+// String returns the prefix itself, such as QUOTA.
+func (p Prefix) String() string { return cmp.Or(p.value, DefaultPrefix) }
+
 // Name returns the replay variable for k under p, such as QUOTA_SEED.
-func (p Prefix) Name(k Key) string { return cmp.Or(p.value, DefaultPrefix) + "_" + string(k) }
+func (p Prefix) Name(k Key) string { return p.String() + "_" + string(k) }
 
 // Tool is a fixed tool variable.
 type Tool string
@@ -122,7 +125,8 @@ const (
 	GapsDaemon Tool = "GORACLE_GAPS_DAEMON"
 )
 
-var tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant, GapsCache, GapsDaemon}
+// Tools lists every tool variable.
+var Tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant, GapsCache, GapsDaemon}
 
 // Tag is a fixed log tag tooling reads from a test binary's output.
 type Tag string

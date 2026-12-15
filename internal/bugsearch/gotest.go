@@ -422,11 +422,14 @@ func oracleEnv(set ...string) []string {
 }
 
 func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work, evDir string) (RunRecord, error) {
-	args := []string{"test", "-json", "-count=1", "-timeout=0"}
+	// One test body at a time, so no two units keep evidence at once.
+	args := []string{"test", "-json", "-count=1", "-timeout=0", "-parallel=1"}
 	if job.Test != "" {
 		args = append(args, "-run", job.Test)
 	}
-	set := []string{"GOWORK=" + work, string(protocol.EvidenceDir) + "=" + evDir}
+	// The job sets GORACLE variables, so it announces that prefix, and an
+	// oracle under another one fails rather than run a fresh campaign.
+	set := []string{"GOWORK=" + work, string(protocol.EvidenceDir) + "=" + evDir, string(protocol.RunningPrefix) + "=" + protocol.DefaultPrefix}
 	for _, k := range sortedKeys(job.Env) {
 		set = append(set, k+"="+job.Env[k])
 	}

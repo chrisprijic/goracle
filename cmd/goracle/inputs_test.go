@@ -10,7 +10,8 @@ func TestInputBoundary(t *testing.T) {
 	pkg, dir := t.TempDir(), t.TempDir()
 	log := filepath.Join(dir, "actions")
 	r := runner{options: options{pkg: pkg, inputs: []string{filepath.Join(pkg, "assets")}}}
-	for op, want := range map[string]bool{"open a.go": true, "stat testdata/value": true, "open assets/plan": true, "open assets-old/state": false, "open ../other": false, "chdir ..": false, "stat ./sub/state": false, "getenv VAR": true, "open " + filepath.Join(dir, "record"): true} {
+	for op, want := range map[string]bool{"open a.go": true, "stat testdata/value": true, "open assets/plan": true, "open assets-old/state": false, "open ../other": false, "chdir ..": false, "stat ./sub/state": false, "getenv VAR": true,
+		"stat " + filepath.Join(filepath.Dir(pkg), ".git"): true, "open " + filepath.Join(filepath.Dir(pkg), ".git"): false, "stat ../other/.git": false, "stat " + filepath.Join(filepath.Dir(pkg), "go.mod"): true, "stat ../other/go.mod": false, "open " + filepath.Join(dir, "record"): true} {
 		if err := os.WriteFile(log, []byte("# test log\n"+op+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}

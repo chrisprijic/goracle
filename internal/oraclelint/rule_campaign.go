@@ -12,7 +12,7 @@ var oraclePropertyOnlyRule = &rule{
 	scope: oracleFile,
 	messages: map[string]string{
 		"rawCampaign": "`%s` runs a raw property campaign, which " + rawHint,
-		"rawFuzz":     "`%s` runs a raw fuzz target, which " + rawHint + " Fuzz through `Property.Fuzz(f)`.",
+		"rawFuzz":     "`%s` runs a raw fuzz target, which " + rawHint,
 		"rawEvaluate": "`%s` checks a history outside the property's campaign, so no reach, determinism check, or calibration runs with it. Add it to Enumerated or, for a generated property, to Fixed.",
 	},
 	check: checkOraclePropertyOnly,
@@ -40,10 +40,6 @@ func checkOraclePropertyOnly(p *pass) {
 				p.report(ce.Pos(), "rawCampaign", types.ExprString(ce.Fun))
 				return true
 			}
-		}
-		if _, ok := p.member(f, ce.Fun, p.framework.path, "RunCampaign"); ok {
-			p.report(ce.Pos(), "rawCampaign", types.ExprString(ce.Fun))
-			return true
 		}
 		sel, ok := ce.Fun.(*ast.SelectorExpr)
 		if !ok {

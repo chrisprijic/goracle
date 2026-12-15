@@ -18,7 +18,7 @@ func TestStreamAndSummary(t *testing.T) {
 	}
 	gap := "goracle gaps: gap not-infected L3 threshold.go:3:39 ` > ` → ` >= `"
 	done := "goracle gaps: done completed, 1 gap, report " + filepath.Join(out, "summary.md")
-	for _, line := range []string{"goracle gaps: config none", "goracle gaps: baseline pass threshold_test.go: 2 tests", "goracle gaps: baseline all 1 oracle file pass", gap, done} {
+	for _, line := range []string{"goracle gaps: config none", "goracle gaps: baseline pass testdata/threshold/threshold_test.go: 2 tests", "goracle gaps: baseline all 1 oracle file pass", gap, done} {
 		if !strings.Contains(stderr.String(), line+"\n") {
 			t.Errorf("stderr lacks %q\n%s", line, stderr.String())
 		}

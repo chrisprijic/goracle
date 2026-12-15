@@ -1,0 +1,153 @@
+package goracle
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+)
+
+// defaultTimeout is a unit's wall-clock limit when ResolvedProperty.Timeout
+// is zero, as upstream's default test timeout (oracle-property.ts line 951).
+const defaultTimeout = 120 * time.Second
+
+// unitState is one running unit: its wall clock, which is one absolute
+// deadline taken when it starts and the context its drivers receive,
+// cancelled at that deadline, and the facts its evidence derives from.
+type unitState struct {
+	property, name string
+	timeout        time.Duration // zero for the default, negative for none
+	deadline       time.Time     // zero when there is none
+	ctx            context.Context
+
+	// seed is the seed of the stream the unit draws from or replays, and
+	// path the history it replays, if it replays one.
+	seed *uint64
+	path string
+	// histories counts the histories the unit judged.
+	histories int
+	// replay is what the Replay line of the failure the unit reports
+	// selects, once it reports one.
+	replay *evidence.Replay
+	// verdict is the violation the unit accepted as its failure, if its
+	// failure is a broken law.
+	verdict *ViolationError
+	// digest hashes every recording of a unit that keeps evidence. It is
+	// nil otherwise.
+	digest *digest
+	// timedOut says the unit failed with its timeout.
+	timedOut bool
+
+	mu sync.Mutex
+	// running describes the history whose driver runs, if one does, and
+	// late the one whose driver ran at the deadline, if one did.
+	running, late func() string
+	// found is the report of the failure a shrink holds, once one has
+	// started. The shrink renders it before it publishes it under mu, so
+	// the notice calls no method of an error while it holds mu.
+	found string
+}
+
+// run runs body as the unit under one deadline taken now. Past the
+// deadline the body's result is discarded, whatever it was, and the unit
+// fails with the timeout, which names the history whose driver ran at the
+// deadline.
+func (u *unitState) run(body func(*unitState) error) error {
+	u.timeout, u.ctx = cmp.Or(u.timeout, defaultTimeout), context.Background()
+	if u.timeout > 0 {
+		u.deadline = time.Now().Add(u.timeout)
+		ctx, cancel := context.WithDeadline(u.ctx, u.deadline)
+		defer cancel()
+		// Stopped before cancel runs, so only the deadline fires it.
+		stop := context.AfterFunc(ctx, u.expire)
+		defer stop()
+		u.ctx = ctx
+	}
+	if err := body(u); !u.expired() {
+		return err
+	}
+	u.timedOut = true
+	return fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w%s", u.property, u.name, u.timeout, context.DeadlineExceeded, u.held(u.late))
+}
+
+// held is what the unit held at its deadline, as both the notice and the
+// timeout print it: the history whose driver ran then, if one did, and
+// the failure a shrink had found, if one had. When there is a failure,
+// that history is a shrink attempt, not the failure.
+func (u *unitState) held(history func() string) string {
+	label, s := "History", ""
+	if u.found != "" {
+		label, s = "Shrink attempt", "\nThe unit found this failure before its Timeout:\n"+u.found
+	}
+	if history != nil {
+		s = "\n" + label + ": " + history() + s
+	}
+	return s
+}
+
+// accept takes err, which failed with kind k, as the unit's failure. A
+// law's failure is the *ViolationError that decide made, and the record
+// takes its law from that, never from an error a driver returned, which
+// may wrap another property's violation.
+func (u *unitState) accept(k kind, err error) {
+	if strings.HasPrefix(string(k), "law:") {
+		u.verdict = err.(*ViolationError)
+	}
+}
+
+// find publishes the report of the failure a shrink holds.
+func (u *unitState) find(report string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.found = report
+}
+
+// expired reads the wall clock itself, so a check before new work or a
+// commit sees the deadline even before the context's timer has fired.
+func (u *unitState) expired() bool {
+	return !u.deadline.IsZero() && !time.Now().Before(u.deadline)
+}
+
+// expire gives notice of a driver still running at the deadline. It runs
+// once, so the notice prints at most once. The notice goes to standard
+// error directly, because go test -timeout ends the process before it
+// prints what a test logged.
+func (u *unitState) expire() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.running != nil {
+		fmt.Fprintf(os.Stderr, "goracle: %s: %s passed its Timeout of %v while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.%s\n",
+			u.property, u.name, u.timeout, u.held(u.running))
+	}
+}
+
+// begin marks a driver as running history, or reports false past the
+// deadline, when no driver starts. It reads the clock under the lock that
+// expire takes, so a driver that starts in time is running when expire
+// looks.
+func (u *unitState) begin(history func() string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.expired() {
+		return false
+	}
+	u.running = history
+	return true
+}
+
+// end marks the driver as returned. A driver that returns past the
+// deadline started before it, so it ran at the deadline, whether or not
+// expire has run yet.
+func (u *unitState) end() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.expired() {
+		u.late = u.running
+	}
+	u.running = nil
+}

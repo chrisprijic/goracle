@@ -19,7 +19,7 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 	config := flags.String("config", "strict", "rule set: recommended, production, or strict")
 	asJSON := flags.Bool("json", false, "print diagnostics as a JSON array")
 	list := flags.Bool("rules", false, "print the config's rules and exit")
-	prefix := flags.String("env-prefix", protocol.DefaultPrefix, "prefix of the replay variables, as goracle.Configure sets it")
+	prefix := flags.String("env-prefix", protocol.DefaultPrefix, "prefix of the replay variables, as goracle.Config.EnvPrefix sets it")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: goracle lint [-config name] [-env-prefix name] [-json] [-rules] [packages or files]")
 		flags.PrintDefaults()

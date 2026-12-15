@@ -6,8 +6,6 @@ Generate sequences of calls and compare your implementation with a reference mod
 
 The [port guide](docs/port.md) maps upstream features to their Go equivalents and explains where the runtimes differ.
 
-To reuse a [pbt](https://github.com/ymotongpoo/pbt) generator, set `Property.Histories` to `goracle.DiscoveryHistories[H]` with `Arbitrary` and `Runs` and call `Run(t)`. The [first zero example](histories_example_test.go) checks a search against `slices.Index`. Run it with `go test -count=1 -v -run '^TestFirstZero$' .`. To keep a failure as a regression, add the reported history to [`DiscoveryHistories.Fixed`](docs/reference.md#pbt-discovery).
-
 ## Install the CLI
 
 ```sh
@@ -18,7 +16,7 @@ goracle --help
 | Command | Use it to |
 | --- | --- |
 | [goracle gaps](docs/gaps.md) | Test which injected changes your checks catch. |
-| [goracle replay](docs/reference.md#replay-and-fuzzing) | Reproduce one history. |
+| [goracle replay](docs/reference.md#replay) | Reproduce one history. |
 | [goracle lint](docs/lint.md) | Find shortcuts in oracle tests and probes. |
 | [goracle bug-search](docs/bug-search.md) | Evaluate an oracle against known bugs in a Git snapshot. |
 | [goracle init](docs/agent-guide.md) | Install agent skills and project instructions. Preview writes with `-dry-run`. |
@@ -50,12 +48,11 @@ Run these commands from the module root.
 
 ```sh
 go test -count=1 -v ./examples/quota
-go test ./examples/quota -fuzz '^FuzzSpend$' -fuzztime 5s
 go run ./cmd/goracle lint ./examples/...
 go run ./cmd/goracle gaps --package ./examples/quota --source quota.go
 ```
 
-[The example](examples/quota/quota_test.go) checks a ten-unit spending limit. The model totals accepted requests. The driver records the decision and remaining balance after each call. One fixed history includes a zero request and an exact spend. A calibration makes the first observation accept zero and requires the budget law to reject it.
+[The example](examples/quota/quota_test.go) checks a ten-unit spending limit. The model totals accepted requests. The driver records the decision and remaining balance after each call. One fixed history includes a zero request and an exact spend. A calibration makes the first observation accept zero and requires the check to reject it at the `spend` checkpoint.
 
 The first command checks 211 histories. The last command prints the report path. The [binary search example](examples/search/find_oracle_test.go) compares the first matching index with a linear scan. Its driver records runtime panics so the law can reject an out-of-bounds access. It also shows a probe, two forced probe controls and a bound on extra work.
 
@@ -80,41 +77,48 @@ For a package with `func Allowed(n int) bool` in `limit.go`, save the following 
 ```go
 // Allowed accepts positive counts.
 //
-//  Allowed(0) // → false
-//  Allowed(1) // → true
+//	Allowed(0) // → false
+//	Allowed(1) // → true
 package limit
 
 import (
+	"context"
 	"testing"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
 )
 
-var positive = goracle.Property[int, bool]{
+var positive = goracle.Property[int, goracle.Trace]{
 	ID: "positive",
-	Law: goracle.Law{Name: "admission", Statement: "Only positive counts are allowed."},
+	Law: goracle.Law{
+		Statement: "Only positive counts are allowed.",
+		Authority: "Allowed's doc comment",
+		Limits:    "Counts from -100 to 100.",
+	},
 	Owns: []string{"limit.go#Allowed"},
-	Histories: goracle.GeneratedHistories[int]{
-		Fixed: []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
-		Arbitrary: func(tape *goracle.Tape) int { return tape.Intn(201) - 100 },
-		Runs: 100,
+	Histories: goracle.Generated[int]{
+		Fixed:      []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
+		Arbitrary:  gen.Integer(-100, 100),
+		Runs:       100,
+		FixedSeeds: []uint64{1},
 	},
-	Model: func(n int) goracle.Trace[bool] {
-		return goracle.Trace[bool]{{Checkpoint: "allowed", Value: n >= 1}}
+	Model: func(n int, _ goracle.Trace) goracle.Trace {
+		return goracle.Trace{{Checkpoint: "allowed", Value: n >= 1}}
 	},
-	Driver: func(n int, r *goracle.Recorder[bool]) error {
-		r.Observe("allowed", Allowed(n))
+	Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+		observe("allowed", Allowed(n))
 		return nil
 	},
+	Check: goracle.Exact[int],
 }
 
-func TestAllowed(t *testing.T) { positive.Run(t) }
-func FuzzAllowed(f *testing.F) { positive.Fuzz(f) }
+func TestAllowed(t *testing.T) { goracle.Run(t, positive) }
 ```
 
 Run `go test -count=1 .` in the package directory. If a law fails, run the printed replay command there. Keep the reduced input in `Fixed` when you fix the bug. A fault caught only by a random draw remains a gap.
 
-If zero and one cover the whole domain, use `Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0, 1}}` and omit the fuzz target. Here, `Fixed` checks both boundaries on every run and `Arbitrary` draws more inputs. The [query IDs example](examples/queryids/queryids_oracle_test.go) shows both forms.
+If zero and one cover the whole domain, use `Histories: goracle.Enumerated[int]{Cases: []int{0, 1}}`. Here, `Fixed` checks both boundaries on every run and `Arbitrary` draws more inputs. The [query IDs example](examples/queryids/queryids_oracle_test.go) shows both forms.
 
 To check whether the property catches faults, run the gap command in the same directory.
 

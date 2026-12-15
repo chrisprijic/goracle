@@ -28,17 +28,19 @@ func exploreEnv(seed uint64) map[string]string {
 // RunsMultiplier multiplies each property's declared runs during exploration.
 const RunsMultiplier = 50
 
+// failureOf reads a violation record. Its replay sets what the record's
+// Replay line selects and runs that unit, or without one reruns the
+// failing test, as upstream's replayOf and replayEnv do (prefix/run.ts
+// lines 147 to 172 and 220 to 236).
 func failureOf(pkg string, r evidence.Record) Failure {
-	f := Failure{Property: r.Property, Law: r.Law, Replay: Replay{Package: "./" + pkg, Test: r.Test}}
+	f := Failure{Property: r.Property, Law: r.Law, History: r.History, Difference: r.Difference, Replay: Replay{Package: "./" + pkg, Test: r.Test}}
 	if f.Property == "" {
 		f.Property = r.Test
 	}
-	f.Difference, _, _ = strings.Cut(r.Detail, "\n")
-	f.History = r.History
-	if r.Token != "" {
-		f.Replay.Env = map[string]string{string(protocol.Replay): r.Token}
-	} else {
-		f.Replay.Lacks = []string{string(protocol.Replay)}
+	if s := r.Replay; s != nil {
+		p := protocol.Prefix{}
+		f.Replay.Test = s.Test
+		f.Replay.Env = map[string]string{p.Name(protocol.Seed): fmt.Sprint(s.Seed), p.Name(protocol.Path): s.Path, p.Name(protocol.Property): r.Property, p.Name(protocol.Unit): s.Unit}
 	}
 	return f
 }

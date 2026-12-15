@@ -1,0 +1,72 @@
+[
+  {
+    "Args": ["-json", "-run", "^Test(Budget|Held|Broken|Rejected|MapChain|Goexit)$/.*/^fixed_seed_1:_generated$"],
+    "Tests": [
+      {"Test": "TestBudget", "Result": "fail"},
+      {"Test": "TestBudget/budget", "Result": "fail"},
+      {"Test": "TestBudget/budget/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestHeld", "Result": "fail"},
+      {"Test": "TestHeld/held", "Result": "fail"},
+      {"Test": "TestHeld/held/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestBroken", "Result": "fail"},
+      {"Test": "TestBroken/broken", "Result": "fail"},
+      {"Test": "TestBroken/broken/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestRejected", "Result": "fail"},
+      {"Test": "TestRejected/rejected", "Result": "fail"},
+      {"Test": "TestRejected/rejected/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestMapChain", "Result": "fail"},
+      {"Test": "TestMapChain/mapped", "Result": "fail"},
+      {"Test": "TestMapChain/mapped/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestGoexit", "Result": "fail"},
+      {"Test": "TestGoexit/exits", "Result": "fail"},
+      {"Test": "TestGoexit/exits/fixed_seed_1:_generated", "Result": "fail"}
+    ],
+    "Output": [
+      "budget: fixed seed 1: generated failed at path 0:0:0, shrunk 2 time(s) from history 0.\n",
+      "Counterexample: 13\n",
+      "budget violated at checkpoint \"a\" (law: l).",
+      "held: fixed seed 1: generated failed at path 0:0, shrunk 1 time(s) from history 0.\n",
+      "Counterexample: 5\n",
+      "held\n",
+      "broken: fixed seed 1: generated failed at path 0:0, shrunk 1 time(s) from history 0.\n",
+      "Counterexample: 5\n",
+      "broken violated at checkpoint \"a\" (law: l).",
+      "History: 5\n",
+      "Original failure: broken violated at checkpoint \"a\" (law: l).",
+      "History: 10\n",
+      "Generation diagnostic: the shrink stopped at the history above: shrink panicked: no shrink below 5\n",
+      "Replay: GORACLE_SEED=1 GORACLE_PATH=0:0 GORACLE_PROPERTY='broken' ",
+      "rejected: fixed seed 1: generated failed at path 0.\n",
+      "Counterexample: 10\n",
+      "rejected violated at checkpoint \"a\" (law: l).",
+      "Rejected reduction 1: driver cannot take 1\n",
+      "Rejected reduction 2: observation 0 (\"a\"): a func is not data\n",
+      "Rejected reduction 3: rejected violated at checkpoint \"a\" (law: m).",
+      "History: 4\n",
+      "And 1 more rejected reduction(s).\n",
+      "Replay: GORACLE_SEED=1 GORACLE_PATH=0 GORACLE_PROPERTY='rejected' ",
+      "mapped: fixed seed 1: generated failed at path ",
+      "Counterexample: 400\n",
+      "mapped violated at checkpoint \"a\" (law: l).",
+      "exits: fixed seed 1: generated failed at path ",
+      "Counterexample: 100\n",
+      "the driver's goroutine ended through runtime.Goexit"
+    ],
+    "Absent": ["Counterexample: 1\n", "budget tried 12\n", "did not finish within its Timeout", "Rejected reduction 4", "cannot take it back", "exits violated"],
+    "Replays": true
+  },
+  {
+    "Args": ["-json", "-run", "^TestReachAtBase$/^enters$/^fixed_seed_11:_c$"],
+    "Tests": [
+      {"Test": "TestReachAtBase", "Result": "fail"},
+      {"Test": "TestReachAtBase/enters", "Result": "fail"},
+      {"Test": "TestReachAtBase/enters/fixed_seed_11:_c", "Result": "fail"}
+    ],
+    "Output": [
+      "enters: fixed seed 11: c failed at path 0.\n",
+      "Counterexample: 40\n",
+      "enters: constructed history \"c\" did not enter s; it entered no declared state."
+    ],
+    "Absent": ["shrunk", "Rejected reduction"]
+  }
+]

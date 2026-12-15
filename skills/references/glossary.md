@@ -9,7 +9,7 @@ API; `go doc github.com/chrisprijic/goracle` lists the current set.
 
 | Term | Meaning |
 | --- | --- |
-| law | A promised behavior, stated so that a reader could predict an observation without reading production. A property states it in `Law.Statement` and names it in `Law.Name`. |
+| law | A promised behavior, stated so that a reader could predict an observation without reading production. A property states it in `Law.Statement`, and a violation names it in `Violation.Law` or by its checkpoint. |
 | authority | Where a law comes from: an API doc or contract and its section, or a decision with who made it (name and GitHub login) and its date. It goes in `Law.Authority`. Production output is evidence, never authority. |
 | limits | What a property does not establish, with the reason. Unresolved parts of a law go in `Law.Limits`. |
 | probe | A small Go program or test that calls the real public API with chosen inputs and prints what happens. A finding needs one. Distinct from a state probe. |
@@ -26,27 +26,27 @@ API; `go doc github.com/chrisprijic/goracle` lists the current set.
 | adjacent form | A different design that keeps every adopted law: another representation, allowed-set choice, or production structure. |
 | design grammar | A check, run when the laws are many or share a lot, that finds the few parts they share so the model stays small. See the [design grammar card](instruments/design-grammar.md). |
 | oracle | The parts that judge production behavior: law, histories, model, driver, and check. In Go, one `goracle.Property` value per law. |
-| oracle file | A `_test.go` file whose tests only run `goracle.Property` values, through `Run` or `Fuzz`. Name it `*_oracle_test.go`. |
+| oracle file | A `_test.go` file whose tests only run `goracle.Property` values through `goracle.Run`. Name it `*_oracle_test.go`. |
 
 ## The parts of a property
 
 | Term | Meaning |
 | --- | --- |
 | history | Starting conditions plus a sequence of actions, including scheduling and timing choices. In Go, a value of the property's type `H`. It must be data, as [data](../../docs/data.md) defines it. |
-| history grammar | The values, actions, and schedules that form legal histories. `Enumerated` lists them all. For a generated property, `GeneratedHistories.Arbitrary` draws from a `*goracle.Tape` and `Fixed` and `Constructed` supply additional histories. |
+| history grammar | The values, actions, and schedules that form legal histories. `Enumerated` lists them all. For a generated property, the `gen` grammar in `Generated.Arbitrary` draws them and `Fixed` and `Constructed` supply additional histories. |
 | plan | The concrete actions a history stands for. In most Go oracles the history type is the plan. It never holds expected observations. |
 | model | The part that gives the expected trace of a history without production: `Model`. It is pure, and never calls the production package. |
 | driver | The part that runs a history through the real production entry point and records observations: `Driver`. Its returned error reports a broken oracle, never a verdict. |
-| observation | One recorded public fact: `r.Observe(checkpoint, value)`. The value must be data; two values are equal when their encodings match. |
-| trace | The ordered observations of one history: `goracle.Trace[V]`. |
+| observation | One recorded public fact: `observe(checkpoint, value)` in the driver. The value must be data; two values are equal when their encodings match. |
+| trace | The ordered observations of one history: `goracle.Trace`. |
 | checkpoint | The exact point where the contract owes an observation. |
-| check | Compares the observed trace with the model using `Check` or `goracle.Exact`, or compares two outcomes using `Relation`. |
+| check | Compares the observed trace with the model's answer using `Check`, such as `goracle.Exact`, or compares two recorded outcomes. |
 | metamorphic relation | A rule for how a transformation of a history affects its result. For example, reversing the inputs must preserve the sorted output. |
 | violation | A check's report that a history broke a law at a checkpoint: `*goracle.Violation`. |
 | calibration | A named wrong answer, a `Corrupt` trace or a faulty `Driver`, bound to one case or construction, and the law that must reject it. |
-| campaign | One run of a generated property. Each seed in `GeneratedHistories.FixedSeeds` gets a campaign, plus one for a fresh seed. `GORACLE_SEED` fixes the fresh one. |
+| campaign | One run of a generated property. Each seed in `Generated.FixedSeeds` gets a campaign, plus one for a fresh seed. `GORACLE_SEED` fixes the fresh one. |
 | replay | Rerunning a recorded failure with the `goracle replay` command it prints. |
-| shrinking | Reducing a failing history's tape while it fails the same law at the same checkpoint. |
+| shrinking | Reducing a failing history through its grammar while it fails the same way. |
 | seed | The number that makes a run's generated histories the same every time. A failure prints it; `GORACLE_SEED` sets it. |
 | bounded exhaustiveness | Running every input inside stated finite bounds with `Enumerated`. |
 
@@ -54,13 +54,13 @@ API; `go doc github.com/chrisprijic/goracle` lists the current set.
 
 | Term | Meaning |
 | --- | --- |
-| reach | The declared states that a history entered, recorded with `r.Reach(state)`. |
+| reach | The declared states that a history entered, named by `Reached` or recorded at checkpoint `reach`. |
 | declared state | A state in `States`. Each one needs a history built to enter it. |
 | measured state | A state in `Measured`. The run reports how often histories enter it, but nothing requires it. |
 | constructed history | A `ConstructedHistory` whose `Build` turns every generated base into a history that enters the states in `Enters`. Only constructions make reach required in a generated property. |
 | enumerated history | One input in `Enumerated`. Together the inputs cover the stated domain. |
 | fixed history | A named `FixedHistory` in `Fixed`, such as a regression. A generated property still needs a construction for each required state. |
-| state probe | A production call, `goracle.Probe(ctx, "pkg#name", entered)`, that reports where production decides to enter a state. The driver passes `r.Context()` into production. Outside a recorded history it does nothing. |
+| state probe | A production call, `probe.Report(ctx, "pkg#name", entered)`, that reports where production decides to enter a state. The driver passes its `ctx` into production. Outside a recorded history it does nothing. |
 
 ## Gaps
 

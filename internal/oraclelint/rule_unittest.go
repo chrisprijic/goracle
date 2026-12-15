@@ -8,7 +8,7 @@ import (
 
 // noUnitTestRule: an oracle file registers its tests only through
 // goracle.Property. A Test or Fuzz function there may only register
-// properties (p.Run(t), p.Fuzz(f)), declare them, call t.Parallel or
+// properties (goracle.Run(t, p), p.Fuzz(f)), declare them, call t.Parallel or
 // t.Helper, run a subtest that does the same, or call a helper that does
 // the same, in any file of the package or in a module package. It
 // reports:
@@ -32,7 +32,7 @@ var noUnitTestRule = &rule{
 		"unitTest":             "An oracle file registers its tests only through goracle.Property. Put a finite list of inputs in Enumerated, a regression for a generated property in Fixed, a calibration in Calibrations, and a reach check in States. Move any other test to an ordinary test file.",
 		"emptyTest":            "This test registers nothing, so it checks nothing. Remove it.",
 		"importedRegistration": "This oracle file calls `%s`, which registers tests of its own. An oracle file registers only oracle properties, so register those tests from an ordinary test file.",
-		"incompleteProperty":   "Declare the property as a visible composite literal with Resolve or pair Driver with Model, ModelWithTrace or Relation.",
+		"incompleteProperty":   "Declare the property as a visible composite literal with Model, Driver and Check.",
 	},
 	check: checkNoUnitTest,
 }
@@ -66,9 +66,11 @@ func checkNoUnitTest(p *pass) {
 		case callSubtest:
 			p.subtest(ce)
 		case callProperty:
-			lit := c.prop.lit
-			if !completePlan(lit) {
-				p.report(ce.Pos(), "incompleteProperty")
+			for _, prop := range c.props {
+				if !completePlan(prop.lit) {
+					p.report(ce.Pos(), "incompleteProperty")
+					break
+				}
 			}
 		}
 		return true
@@ -79,11 +81,7 @@ func completePlan(lit *ast.CompositeLit) bool {
 	if lit == nil {
 		return false
 	}
-	if keyed(lit, "Resolve") != nil {
-		return true
-	}
-	return keyed(lit, "Driver") != nil && (keyed(lit, "Model") != nil ||
-		keyed(lit, "ModelWithTrace") != nil || keyed(lit, "Relation") != nil)
+	return keyed(lit, "Model") != nil && keyed(lit, "Driver") != nil && keyed(lit, "Check") != nil
 }
 
 // entry judges a top-level Test or Fuzz function. Statements that another

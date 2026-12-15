@@ -75,9 +75,9 @@ func shellWord(word string) string {
 
 // baselineLines are the baseline's lines, which lead the stream and the
 // summary alike: each oracle test file's result, and for a failing file its
-// first failing test, with the law, counterexample and replay of a law
-// violation, then the verdict, and one blocked line for each failing law
-// (stream.mjs baselineLines, verdictLine and blockedLines).
+// first failing test, with the law and counterexample of a law violation
+// and the line that reruns it, then the verdict, and one blocked line for
+// each failing law (stream.mjs baselineLines, verdictLine and blockedLines).
 func baselineLines(rep report) []string {
 	files := map[string][]evidence.Record{}
 	for _, rec := range rep.Baseline {
@@ -102,20 +102,29 @@ func baselineLines(rep report) []string {
 		failed++
 		first := failures[0]
 		reason := rep.Excluded[first.Test]
-		detail, _, _ := strings.Cut(first.Detail, "\n")
 		if first.Law == "" {
+			detail, _, _ := strings.Cut(first.Detail, "\n")
 			reason = cmp.Or(detail, reason)
 		}
 		lines = append(lines, streamLine("baseline", fmt.Sprintf("fail %s: %d of %s failed", name, len(failures), tests)),
 			"  failing: "+codeSpan(first.Test)+": "+codeSpan(oneLine(reason)))
 		if first.Law != "" {
-			lines = append(lines, "  law: "+codeSpan(first.Law)+" at "+codeSpan(first.Checkpoint)+": "+codeSpan(oneLine(detail)))
+			lines = append(lines, "  law: "+codeSpan(first.Law)+" at "+codeSpan(first.Checkpoint)+": "+codeSpan(oneLine(first.Difference)))
 		}
 		if first.History != "" {
 			lines = append(lines, "  counterexample: "+codeSpan(oneLine(first.History)))
 		}
-		if first.Token != "" {
-			lines = append(lines, "  replay: goracle replay -package "+shellWord(rep.Options.Pkg)+" -case "+shellWord(first.Token))
+		// A campaign's failure replays its history under the check's
+		// prefix, which goracle replay announces. Any other failure reruns
+		// its test at the check's seed, under the prefix its Config reads
+		// when no prefix is announced.
+		if first.File != "" {
+			test, env := first.Test, fmt.Sprintf("%s_SEED=%d", first.Prefix, rep.Options.Seed)
+			if r := first.Replay; r != nil {
+				p := rep.Options.EnvPrefix
+				test, env = r.Test, fmt.Sprintf("%s_SEED=%d %s_PATH=%s %s_PROPERTY=%s %s_UNIT=%s", p, r.Seed, p, r.Path, p, shellWord(first.Property), p, shellWord(r.Unit))
+			}
+			lines = append(lines, fmt.Sprintf("  replay: %s goracle replay -run %s %s", env, shellWord(evidence.Pattern(test)), shellWord(first.File)))
 		}
 	}
 	for _, name := range rep.Omitted {
