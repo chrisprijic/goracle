@@ -110,11 +110,12 @@ func (e *ClockDeadlockError) Error() string {
 // errors and recorded observations may.
 //
 // ctx must be the driver's context or derived from it. Outside a driver,
-// UseClock returns an error. ClockTest is the entry for a plain test.
+// UseClock returns an error. ClockTest is the entry for a plain test, and
+// for a custom unit, whose campaign has no driver.
 func UseClock(ctx context.Context, opts ClockOptions, f func(ctx context.Context) error) error {
 	w, ok := ctx.Value(windowKey{}).(*window)
 	if !ok {
-		return errors.New("goracle: UseClock needs the context a driver received. A plain test calls ClockTest")
+		return errors.New("goracle: UseClock needs the context a driver received. A plain test, or a custom unit's Run, calls ClockTest with the test's t")
 	}
 	return w.useClock(w.unit.t, ctx, opts, f)
 }
@@ -124,7 +125,7 @@ func UseClock(ctx context.Context, opts ClockOptions, f func(ctx context.Context
 // same scope as UseClock on a private recording: on an overrun it cancels
 // f's context and returns the scope's *ClockError, which the caller reports
 // itself, such as with t.Fatal. It writes no evidence. Call it from the
-// test's goroutine, never inside a bubble.
+// test's goroutine or from a custom unit's Run, never inside a bubble.
 func ClockTest(t *testing.T, opts ClockOptions, f func(ctx context.Context) error) error {
 	return new(window).useClock(t, context.Background(), opts, f)
 }

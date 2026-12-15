@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/route"
@@ -51,7 +52,26 @@ func TestFidelity(t *testing.T) {
 				}
 				return c.Run(2, nil, func() error { return nil })
 			}},
+			{Name: "fatal", Run: func(_ context.Context, c *goracle.Campaign) error {
+				if err := sequence(c); err != nil {
+					t.Fatal(err)
+				}
+				return nil
+			}},
 		},
+	})
+}
+
+// TestTimeout's unit waits for its context, which its Timeout cancels.
+func TestTimeout(t *testing.T) {
+	goracle.Run(t, goracle.Custom{
+		ID:      "timeout",
+		Owns:    []string{"x.go"},
+		Timeout: 50 * time.Millisecond,
+		Units: []goracle.CustomUnit{{Name: "waits", Run: func(ctx context.Context, c *goracle.Campaign) error {
+			<-ctx.Done()
+			return c.Run(1, nil, func() error { return errors.New("never runs") })
+		}}},
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -34,6 +35,14 @@ type Custom struct {
 	// Units are the campaigns, each selectable by name. There is at least
 	// one, and every unit has a Run.
 	Units []CustomUnit
+	// Timeout is the wall-clock limit of each unit, one deadline taken at
+	// the unit's entry. Zero means 120 seconds and a negative value, such as
+	// NoTimeout, means none. Past the limit Campaign.Run starts no body and
+	// keeps no failure, and the unit fails after its CustomUnit.Run
+	// returns. When the limit passes while a body runs, the unit writes a
+	// notice naming the history to standard error at once. Go cannot stop a
+	// goroutine, so go test -timeout is the hard stop.
+	Timeout time.Duration
 }
 
 // CustomUnit is one foreign campaign.
@@ -47,13 +56,15 @@ type CustomUnit struct {
 	// replay. Its evidence stays on the calibration route, so its failure
 	// never counts against production.
 	Fault string
-	// Run runs the campaign. ctx is cancelled at the unit's deadline, two
-	// minutes after it starts. A returned error or a panic fails the unit.
-	// After Run returns or panics, the runner finalizes from its own record
-	// of the campaign: a failure that Campaign.Run kept fails the unit even
-	// when Run returns nil, which is stronger than upstream's assert, and
-	// prints after Run's error, as upstream prints its aggregate. Only an
-	// error whose text equals the final report's is not repeated.
+	// Run runs the campaign on a goroutine of its own. ctx is cancelled
+	// at the unit's deadline, Custom.Timeout after it starts. A returned
+	// error or a panic fails the unit, and so does a t.FailNow, even on
+	// the enclosing test, which ends only Run's goroutine. After Run
+	// ends, the runner finalizes from its own record of the campaign: a
+	// failure that Campaign.Run kept fails the unit even when Run returns
+	// nil, which is stronger than upstream's assert, and prints after
+	// Run's error, as upstream prints its aggregate. Only an error whose
+	// text equals the final report's is not repeated.
 	Run func(ctx context.Context, c *Campaign) error
 }
 
@@ -403,7 +414,7 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 		Key: evidence.Key{File: col.file}, Prefix: col.prefix, Property: d.ID, Owns: d.Owns, Comparison: "custom",
 		Authority: d.Law.Authority, Statement: d.Law.Statement, Limits: d.Law.Limits,
 	}
-	return &registration{id: d.ID, units: units, record: record}, nil
+	return &registration{id: d.ID, timeout: d.Timeout, units: units, record: record}, nil
 }
 
 // run runs cu as the unit u and finalizes it from the campaign's own
@@ -411,10 +422,7 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 // to 135), whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
 	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", route: u.route}
-	err, panicked := guard("custom", func() error { return cu.Run(u.ctx, &Campaign{s}) })
-	if panicked != nil {
-		err = panicked
-	}
+	err := apart("custom", errRunnerExit, func() error { return cu.Run(u.ctx, &Campaign{s}) })
 	s.mu.Lock()
 	s.ended = true
 	u.histories, u.route = s.attempts, s.route

@@ -6,7 +6,8 @@
       {"Test": "TestFidelity/fidelity", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/returns_nil", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/wraps_the_first_report", "Result": "fail"},
-      {"Test": "TestFidelity/fidelity/describe_panics", "Result": "pass"}
+      {"Test": "TestFidelity/fidelity/describe_panics", "Result": "pass"},
+      {"Test": "TestFidelity/fidelity/fatal", "Result": "fail"}
     ],
     "Output": [
       "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
@@ -21,13 +22,29 @@
       "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
       "Original trace: 1\n",
       "Reduced trace: 4\n",
-      "Non-reproducing reductions: [\"comparison\",\"b\",\"x\"]\n"
+      "Non-reproducing reductions: [\"comparison\",\"b\",\"x\"]\n",
+      "the runner's goroutine ended through runtime.Goexit",
+      "Reduced trace: 4\n",
+      "Law: s\n",
+      "goracle replay -run '^TestFidelity$/^fidelity$'"
     ],
+    "Absent": ["subtest may have called FailNow on a parent test"],
     "Records": {
       "TestFidelity/fidelity/returns_nil": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
       "TestFidelity/fidelity/wraps_the_first_report": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
-      "TestFidelity/fidelity/describe_panics": {"Kind": "", "Histories": 2}
+      "TestFidelity/fidelity/describe_panics": {"Kind": "", "Histories": 2},
+      "TestFidelity/fidelity/fatal": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4}
     }
+  },
+  {
+    "Args": ["-json", "-run", "^TestTimeout$"],
+    "Tests": [
+      {"Test": "TestTimeout", "Result": "fail"},
+      {"Test": "TestTimeout/timeout", "Result": "fail"},
+      {"Test": "TestTimeout/timeout/waits", "Result": "fail"}
+    ],
+    "Output": ["timeout: waits did not finish within its Timeout of 50ms"],
+    "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}}
   },
   {
     "Args": ["-json", "-run", "^TestPlans$"],

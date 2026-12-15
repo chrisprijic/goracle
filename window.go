@@ -1,10 +1,10 @@
 package goracle
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -74,22 +74,7 @@ func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, 
 	defer u.end()
 	w := &window{unit: u, probes: make(map[string]bool)}
 	ctx := context.WithValue(probehook.With(u.ctx, w.report), windowKey{}, w)
-	var driverErr error
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		returned := false
-		defer func() {
-			if v := recover(); v != nil {
-				driverErr = &PanicError{Phase: "driver", Value: v, Stack: debug.Stack()}
-			} else if !returned {
-				driverErr = errors.New("the driver's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its trace stops short. A driver reports a failure by returning an error")
-			}
-		}()
-		driverErr = driver(ctx, plan, w.observe)
-		returned = true
-	}()
-	<-done
+	driverErr := apart("driver", errDriverExit, func() error { return driver(ctx, plan, w.observe) })
 	w.mu.Lock()
 	w.closed = true
 	if forced != nil {
@@ -104,6 +89,29 @@ func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, 
 		_ = u.digest.history(w.trace)
 	}
 	return recording{trace: w.trace, probes: w.probes, err: w.err, driverErr: driverErr, cut: w.cut}
+}
+
+// errDriverExit and errRunnerExit are what apart returns for a driver
+// and for a CustomUnit.Run that ended through runtime.Goexit.
+var (
+	errDriverExit = errors.New("the driver's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its trace stops short. A driver reports a failure by returning an error")
+	errRunnerExit = errors.New("the runner's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its campaign stops short. A runner reports a failure by returning it from CustomUnit.Run")
+)
+
+// apart runs f on a goroutine of its own and waits for it, recovering a
+// panic as guard does for phase. A t.FailNow, even on an enclosing test,
+// ends only that goroutine, and apart returns exited, so the caller still
+// finishes its work.
+func apart(phase string, exited error, f func() error) (err error) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err = exited // kept only when runtime.Goexit ends f
+		ret, panicked := guard(phase, f)
+		err = cmp.Or(panicked, ret)
+	}()
+	<-done
+	return err
 }
 
 func (w *window) observe(checkpoint string, value any) {
