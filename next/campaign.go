@@ -192,7 +192,7 @@ func (c *campaigns[H, P, E]) drawAt(u *unitState, seed uint64, i int) (draw[H], 
 // enter the states it owes. It returns the states a passing history
 // reached.
 func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
-	j := p.exec(u, d.sample, p.spec.Driver)
+	j := p.exec(u, d.sample, p.spec.Driver, nil)
 	if k, err := p.decide(j, d.sample); err != nil {
 		return nil, k, err
 	}

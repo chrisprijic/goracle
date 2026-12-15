@@ -12,6 +12,21 @@ import (
 	"github.com/chrisprijic/goracle/internal/data"
 )
 
+// calibration is one calibration unit: an authored Calibration, or a
+// probe control, whose fault is the property's own driver with its
+// probe's answer forced.
+type calibration[P any] struct {
+	Calibration[P]
+	forced *forcedProbe
+}
+
+// forcedProbe is a probe control's forced answer for the probe of state:
+// the probe counts as reached, and as entered exactly when entered is set.
+type forcedProbe struct {
+	probe, state string
+	entered      bool
+}
+
 // premise is the history a bound calibration runs: its name in messages,
 // the states its clean run must enter, and how to get a fresh copy of it.
 type premise[H any] struct {
@@ -22,15 +37,25 @@ type premise[H any] struct {
 
 // calibrationUnits checks the calibrations in upstream's order
 // (oracle-property.ts lines 2116 to 2201) and returns a unit per
-// calibration, named "calibration: <name>". pick resolves a bound
-// calibration's selector to its premise at registration. An unbound one
-// searches what candidates lists when its unit runs.
+// calibration, named "calibration: <name>": the authored ones, then the
+// probe controls. pick resolves a bound calibration's selector to its
+// premise at registration. An unbound one searches what candidates lists
+// when its unit runs.
 func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration string) (premise[H], error), candidates func(*unitState) ([]sample[H], error)) ([]unit, error) {
+	controls, err := p.controls()
+	if err != nil {
+		return nil, err
+	}
 	if err := p.spec.differences(); err != nil {
 		return nil, err
 	}
-	var searching []string
+	var cals []calibration[P]
 	for _, cal := range p.spec.Calibrations {
+		cals = append(cals, calibration[P]{Calibration: cal})
+	}
+	cals = append(cals, controls...)
+	var searching []string
+	for _, cal := range cals {
 		if cal.History.kind == unbound {
 			searching = append(searching, `"`+cal.Name+`"`)
 		}
@@ -41,7 +66,7 @@ func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration
 		}
 	}
 	var units []unit
-	for _, cal := range p.spec.Calibrations {
+	for _, cal := range cals {
 		run := func(_ *testing.T, u *unitState) error { return p.search(u, cal, candidates) }
 		if cal.History.kind != unbound {
 			pr, err := pick(cal.History, cal.Name)
@@ -55,6 +80,62 @@ func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration
 	return units, nil
 }
 
+// controls are the two probe controls of each probe-bound state, in table
+// order (oracle-property.ts lines 2116 to 2167). "forced entered" runs the
+// NotEntered history with the probe forced entered, and "forced not
+// entered" runs the Entered history forced not entered. Each passes when
+// the check reports law "reach agreement". With zero Histories both
+// search. Otherwise NotEntered is required, and a zero Entered selects the
+// one construction that names the state.
+func (p *property[H, P, E]) controls() ([]calibration[P], error) {
+	if p.grammar == nil {
+		return nil, nil
+	}
+	fail := func(state, format string, args ...any) ([]calibration[P], error) {
+		return nil, fmt.Errorf("%s: calibration history selector for probe state %q: "+format, append([]any{p.spec.ID, state}, args...)...)
+	}
+	for _, s := range slices.Concat(p.grammar.States, p.grammar.Measured) {
+		if s.Probe == "" && s.Histories != (ProbeHistories{}) {
+			return fail(s.Name, "the declaration binds Histories but no Probe to force.")
+		}
+	}
+	var cals []calibration[P]
+	for _, b := range p.probes {
+		h := b.histories
+		if h != (ProbeHistories{}) && h.NotEntered.kind == unbound {
+			return fail(b.name, "supply NotEntered explicitly.")
+		}
+		if h != (ProbeHistories{}) && h.Entered.kind == unbound {
+			var entering []string
+			for _, c := range p.grammar.Constructed {
+				if slices.Contains(c.Enters, b.name) {
+					entering = append(entering, c.Name)
+				}
+			}
+			if len(entering) != 1 {
+				return fail(b.name, "expected one construction entering it (found %d); add one or select Entered explicitly.", len(entering))
+			}
+			h.Entered = Constructed(entering[0])
+		}
+		for _, entered := range []bool{true, false} {
+			polarity, history := "not entered", h.Entered
+			if entered {
+				polarity, history = "entered", h.NotEntered
+			}
+			cals = append(cals, calibration[P]{
+				Calibration: Calibration[P]{
+					Name:    fmt.Sprintf(`probe %s forced %s (state "%s")`, b.probe, polarity, b.name),
+					Law:     "reach agreement",
+					History: history,
+					Fault:   Mutant(p.spec.Driver),
+				},
+				forced: &forcedProbe{probe: b.probe, state: b.name, entered: entered},
+			})
+		}
+	}
+	return cals, nil
+}
+
 // warnedSearch holds each property ID whose unbound calibrations a
 // warning named, so a property warns once per process, as upstream does
 // (oracle-property.ts line 2180).
@@ -62,9 +143,10 @@ var warnedSearch sync.Map
 
 // bound runs cal on its premise pr, as upstream's runBoundCalibration does
 // (oracle-property.ts lines 1992 to 2098). The clean run must record
-// without a driver error, pass, and enter pr's states. Then the fault must
-// apply, and the check must reject it under cal's law.
-func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H]) error {
+// without a driver error, pass, and enter pr's states, and a probe
+// control's clean run must answer its probe the other way. Then the fault
+// must apply, and the check must reject it under cal's law.
+func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H]) error {
 	fail := func(reason string, err error) error {
 		if err == nil {
 			return fmt.Errorf("%s: calibration %q on %s: %s", p.spec.ID, cal.Name, pr.name, reason)
@@ -80,7 +162,7 @@ func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H
 	if err != nil {
 		return fail("selected clean run failed while building or resolving", err)
 	}
-	rec := record(u, p.spec.Driver, plan, s.describe)
+	rec := record(u, p.spec.Driver, plan, nil, s.describe)
 	if err := cmp.Or(rec.err, rec.driverErr); err != nil {
 		return fail("selected clean run failed", err)
 	}
@@ -90,6 +172,9 @@ func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H
 	}
 	if missing := slices.DeleteFunc(slices.Clone(pr.enters), func(s string) bool { return slices.Contains(clean.reached, s) }); len(missing) > 0 {
 		return fail("selected history did not enter "+strings.Join(missing, ", "), nil)
+	}
+	if f := cal.forced; f != nil && slices.Contains(clean.reached, f.state) == f.entered {
+		return fail("selected history did not enter the required opposite clean probe premise", nil)
 	}
 	var v *Violation
 	if cal.Fault.corrupt != nil {
@@ -109,7 +194,7 @@ func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H
 			return fail("selected mutant run failed", err)
 		}
 		s.name = pr.name
-		j := p.exec(u, s, cal.Fault.driver)
+		j := p.exec(u, s, cal.Fault.driver, cal.forced)
 		if j.err != nil {
 			return fail("selected mutant run failed", j.err)
 		}
@@ -129,7 +214,7 @@ func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H
 // mutant moves on past a candidate where the check passes it, and the
 // first rejection passes. A build, resolve, recording or judgment error
 // fails the unit.
-func (p *property[H, P, E]) search(u *unitState, cal Calibration[P], candidates func(*unitState) ([]sample[H], error)) error {
+func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates func(*unitState) ([]sample[H], error)) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: calibration %q"+format, append([]any{p.spec.ID, cal.Name}, args...)...)
 	}
@@ -143,7 +228,7 @@ func (p *property[H, P, E]) search(u *unitState, cal Calibration[P], candidates 
 		if err != nil {
 			return fail(" on %q: %w", s.name, err)
 		}
-		rec := record(u, p.spec.Driver, plan, s.describe)
+		rec := record(u, p.spec.Driver, plan, nil, s.describe)
 		if rec.err != nil {
 			return fail(" on %q: %w", s.name, rec.err)
 		}
@@ -177,7 +262,7 @@ func (p *property[H, P, E]) search(u *unitState, cal Calibration[P], candidates 
 			}
 			return fail(" corrupted the trace of %q, but the check %s. It must report %s.", s.name, cal.outcome(v), cal.owed())
 		}
-		j := p.exec(u, s, cal.Fault.driver)
+		j := p.exec(u, s, cal.Fault.driver, cal.forced)
 		switch {
 		case j.err != nil:
 			return fail(" on %q: %w", s.name, j.err)

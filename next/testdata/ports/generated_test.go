@@ -8,6 +8,7 @@ import (
 
 	"github.com/chrisprijic/goracle/gen"
 	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle/probe"
 )
 
 // wide is a property over integers 0 to 1,000,000 whose model owes true
@@ -205,6 +206,26 @@ func Test_dr(t *testing.T) {
 			fmt.Println("driver called")
 			observe("reach", "s")
 			observe("a", h < 200)
+			return nil
+		},
+		Check: lastEquals[int],
+	})
+}
+
+func Test_PROBE(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "PROBE", Law: law, Owns: owns,
+		Histories: goracle.Generated[int]{
+			Arbitrary: gen.Integer(0, 99), Runs: 100, FixedSeeds: seeds(1), Bases: 1,
+			States:      []goracle.State{{Name: "s", Probe: "shop#discount", Histories: goracle.ProbeHistories{NotEntered: goracle.Fixed("low")}}},
+			Constructed: []goracle.ConstructedHistory[int]{{Name: "in", Enters: []string{"s"}, Build: func(int) int { return 80 }}},
+			Fixed:       []goracle.FixedHistory[int]{{Name: "low", History: 10}},
+		},
+		Predict: func(h int) map[string]bool { return map[string]bool{"s": h >= 50} },
+		Model:   func(h int, _ goracle.Trace) any { return h },
+		Driver: func(ctx context.Context, h int, observe goracle.Observe) error {
+			probe.Report(ctx, "shop#discount", h >= 60)
+			observe("a", h)
 			return nil
 		},
 		Check: lastEquals[int],

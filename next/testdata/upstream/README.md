@@ -129,10 +129,7 @@ In `B`, `B2` and `REJ` a driver error competes with another failure, and the kin
 
 The kind comes from the unit's failure text, as the recording reads upstream's: the first decisive error before `Original failure:`, any rejected reduction and the command lines. A `violated at checkpoint` line is `law`, with its law and checkpoint, and the texts of the table above give the other kinds. `Counterexample:` gives `history`.
 
-Two lists in the test hold what does not match.
-
-- `accepted` holds each difference the Go runner keeps on purpose, with its reason. A listed difference that no longer occurs fails the test, so the list never outlives its reason.
-- `waiting` names each scenario the Go runner cannot run yet, with the feature it waits for. The list shrinks to nothing as the runner grows.
+`accepted` in the test holds each difference the Go runner keeps on purpose, with its reason. A listed difference that no longer occurs fails the test, so the list never outlives its reason.
 
 ## Scenarios
 

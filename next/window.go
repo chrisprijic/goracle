@@ -38,8 +38,11 @@ type recording struct {
 // result that arrives late is discarded by the unit. Past the deadline it
 // starts no driver. history describes the history for the deadline's
 // notice. A driver that ends through runtime.Goexit leaves a partial
-// trace, so that counts as a driver error, never as a return.
-func record[P any](u *unitState, driver Driver[P], plan P, history func() string) recording {
+// trace, so that counts as a driver error, never as a return. When forced
+// is set, closing the window reports its probe with its answer, whatever
+// the driver reported, as upstream's close does (oracle-property.ts line
+// 1715). The driver's own reports see nothing of it.
+func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, history func() string) recording {
 	if !u.begin(history) {
 		return recording{err: context.DeadlineExceeded}
 	}
@@ -64,6 +67,9 @@ func record[P any](u *unitState, driver Driver[P], plan P, history func() string
 	<-done
 	w.mu.Lock()
 	w.closed = true
+	if forced != nil {
+		w.probes[forced.probe] = forced.entered
+	}
 	w.mu.Unlock()
 	return recording{trace: w.trace, probes: w.probes, err: w.err, driverErr: driverErr}
 }

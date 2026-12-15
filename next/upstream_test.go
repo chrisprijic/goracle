@@ -71,12 +71,6 @@ var accepted = map[difference]string{
 		"so the failing history it reaches depends on the random stream",
 }
 
-// waiting names, for each recorded scenario that has no Go port yet, the
-// runner feature it waits for.
-var waiting = map[string]string{
-	"PROBE": "probe controls",
-}
-
 // ended are the scenarios whose port go test -timeout ends, each run in a
 // child of its own.
 var ended = map[string]bool{"D": true}
@@ -131,12 +125,10 @@ func TestUpstream(t *testing.T) {
 	}
 	var ported, timed []string
 	for _, s := range file.Scenarios {
-		if _, ok := waiting[s.ID]; !ok {
-			if ended[s.ID] {
-				timed = append(timed, s.ID)
-			} else {
-				ported = append(ported, s.ID)
-			}
+		if ended[s.ID] {
+			timed = append(timed, s.ID)
+		} else {
+			ported = append(ported, s.ID)
 		}
 	}
 	runs := make(map[string]map[string]*childUnit)
@@ -206,11 +198,6 @@ func TestUpstream(t *testing.T) {
 	for d, reason := range accepted {
 		if !occurred[d] {
 			t.Errorf("the accepted difference %+v (%s) no longer occurs; remove it", d, reason)
-		}
-	}
-	for id := range waiting {
-		if !slices.ContainsFunc(file.Scenarios, func(s scenario) bool { return s.ID == id }) {
-			t.Errorf("waiting scenario %s is not in the recording", id)
 		}
 	}
 }

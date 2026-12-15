@@ -6,10 +6,12 @@ import (
 	"context"
 	"iter"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
 	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle/probe"
 )
 
 var law = goracle.Law{Statement: "s", Authority: "a", Limits: "x"}
@@ -233,5 +235,60 @@ func warned() goracle.Property[int, any] {
 	return enumerated("warned",
 		goracle.Calibration[int]{Name: "a", Law: "l", Fault: goracle.Corrupt(plusOne)},
 		goracle.Calibration[int]{Name: "b", Law: "l", Fault: goracle.Corrupt(plusOne)},
+	)
+}
+
+// probed is generated, with state big bound to probe p#big, which the
+// driver enters for a history of 100 or more, as Predict says.
+func probed(id string, states []goracle.State, calibrations ...goracle.Calibration[int]) goracle.Property[int, any] {
+	p := generated(id, calibrations...)
+	g := p.Histories.(goracle.Generated[int])
+	g.States = states
+	g.Fixed = []goracle.FixedHistory[int]{{Name: "high", History: 150}}
+	p.Histories = g
+	p.Predict = func(h int) map[string]bool { return map[string]bool{"big": h >= 100} }
+	p.Driver = func(ctx context.Context, h int, observe goracle.Observe) error {
+		probe.Report(ctx, "p#big", h >= 100)
+		observe("a", h)
+		return nil
+	}
+	return p
+}
+
+// TestOppositePremise binds the forced entered control to fixed history
+// high, which already enters big, so that control fails. The forced not
+// entered control runs construction c, the one that names big. A
+// corruption the check passes on c is judged with the clean run's probe
+// record, so no agreement law reports it.
+func TestOppositePremise(t *testing.T) {
+	goracle.Run(t, probed("opposite",
+		[]goracle.State{{Name: "big", Probe: "p#big", Histories: goracle.ProbeHistories{NotEntered: goracle.Fixed("high")}}},
+		goracle.Calibration[int]{Name: "miss", Law: "l", History: goracle.Constructed("c"), Fault: goracle.Corrupt(func(tr goracle.Trace, _ int) (goracle.Trace, bool) {
+			return tr, true
+		})},
+	))
+}
+
+// TestRepeatedState declares big twice, bound to p#unused and then to
+// p#big. Only p#big runs, so its agreement holds, big counts once per
+// history, and only p#big has controls, which search.
+func TestRepeatedState(t *testing.T) {
+	goracle.Run(t, probed("repeated", []goracle.State{{Name: "big", Probe: "p#unused"}, {Name: "big", Probe: "p#big"}}))
+}
+
+// TestProbeSelectors registers nothing: each declaration binds a probe
+// control's histories wrongly.
+func TestProbeSelectors(t *testing.T) {
+	twice := probed("twice", []goracle.State{{Name: "big", Probe: "p#big", Histories: goracle.ProbeHistories{NotEntered: goracle.Fixed("high")}}})
+	g := twice.Histories.(goracle.Generated[int])
+	g.Constructed = append(slices.Clone(g.Constructed), goracle.ConstructedHistory[int]{Name: "d", Enters: []string{"big"}, Build: func(int) int { return 100 }})
+	twice.Histories = g
+	unprobed := probed("unprobed", []goracle.State{{Name: "big", Probe: "p#big"}})
+	g = unprobed.Histories.(goracle.Generated[int])
+	g.Measured = []goracle.State{{Name: "other", Histories: goracle.ProbeHistories{NotEntered: goracle.Fixed("high")}}}
+	unprobed.Histories = g
+	goracle.Run(t, unprobed,
+		probed("half", []goracle.State{{Name: "big", Probe: "p#big", Histories: goracle.ProbeHistories{Entered: goracle.Constructed("c")}}}),
+		twice,
 	)
 }

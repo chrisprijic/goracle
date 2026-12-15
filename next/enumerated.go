@@ -40,7 +40,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	for i, s := range cases {
 		units = append(units, unit{raw: s.name, run: func(t *testing.T, u *unitState) error {
 			published[i] = nil
-			j := p.exec(u, s, p.spec.Driver)
+			j := p.exec(u, s, p.spec.Driver, nil)
 			if j.err == nil && !u.expired() {
 				published[i] = j.reached
 			}
@@ -84,7 +84,7 @@ func (p *property[H, P, E]) enumeratedReach(u *unitState, cases []sample[H], pub
 	for i, s := range cases {
 		reached, started := published[i]
 		if !started {
-			if j := p.exec(u, s, p.spec.Driver); j.err == nil {
+			if j := p.exec(u, s, p.spec.Driver, nil); j.err == nil {
 				reached = j.reached
 			}
 			if err := p.undeclared(reached, s); err != nil {

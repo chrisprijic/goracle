@@ -37,7 +37,7 @@ func TestADriverErrorOfModelErrorTypeFailsAsSetup(t *testing.T) {
 	var k kind
 	_ = run(t, p, func(c *property[int, int, Trace], u *unitState) error {
 		s := sample[int]{value: 0, data: true}
-		k, _ = c.decide(c.exec(u, s, c.spec.Driver), s)
+		k, _ = c.decide(c.exec(u, s, c.spec.Driver, nil), s)
 		return nil
 	})
 	if k != kindSetup {
@@ -138,7 +138,7 @@ func TestDigestTellsObservationsApartByBoundaryAndType(t *testing.T) {
 
 // A generated source's two lists close the domain when either is non-nil,
 // a state in both is required, and a probe-bound state keeps the slot of
-// its first binding and the probe of its last.
+// its first binding and the probe and histories of its last.
 func TestCompileDeclaresGeneratedStates(t *testing.T) {
 	for _, c := range []struct {
 		required, measured []State
@@ -148,10 +148,10 @@ func TestCompileDeclaresGeneratedStates(t *testing.T) {
 		{nil, nil, nil, nil},
 		{[]State{}, nil, map[string]bool{}, nil},
 		{
-			[]State{{Name: "a", Probe: "x#1"}},
-			[]State{{Name: "b", Probe: "x#2"}, {Name: "a", Probe: "x#3"}},
+			[]State{{Name: "a", Probe: "x#1", Histories: ProbeHistories{NotEntered: Fixed("first")}}},
+			[]State{{Name: "b", Probe: "x#2"}, {Name: "a", Probe: "x#3", Histories: ProbeHistories{NotEntered: Fixed("last")}}, {Name: "a"}},
 			map[string]bool{"a": true, "b": false},
-			[]boundState{{"a", "x#3"}, {"b", "x#2"}},
+			[]boundState{{"a", "x#3", ProbeHistories{NotEntered: Fixed("last")}}, {"b", "x#2", ProbeHistories{}}},
 		},
 	} {
 		p := base()

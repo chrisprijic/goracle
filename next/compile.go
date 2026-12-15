@@ -23,8 +23,12 @@ type property[H, P, E any] struct {
 }
 
 // boundState is a declared state bound to the probe of its last probe-bound
-// declaration.
-type boundState struct{ name, probe string }
+// declaration, and the clean histories that declaration binds for the
+// probe's controls.
+type boundState struct {
+	name, probe string
+	histories   ProbeHistories
+}
 
 // compile checks what TypeScript checks at compile time upstream, and
 // Predict against the probe-bound states: the source's kind, the callbacks,
@@ -119,8 +123,9 @@ func (c *property[H, P, E]) declare(required, measured []string) {
 
 // bind declares a generated source's states as declare does and builds
 // the probe-bound state table: a state keeps the slot of its first
-// declaration with a Probe and takes the Probe of its last one, as
-// upstream's Map keyed by state name does (oracle-property.ts line 2495).
+// declaration with a Probe and takes the Probe and Histories of its last
+// one, as upstream's Map keyed by state name does (oracle-property.ts line
+// 2495).
 func (c *property[H, P, E]) bind(required, measured []State) {
 	if required != nil || measured != nil {
 		c.declared = make(map[string]bool)
@@ -133,11 +138,11 @@ func (c *property[H, P, E]) bind(required, measured []State) {
 				continue
 			}
 			if i, ok := slot[s.Name]; ok {
-				c.probes[i].probe = s.Probe
+				c.probes[i] = boundState{s.Name, s.Probe, s.Histories}
 				continue
 			}
 			slot[s.Name] = len(c.probes)
-			c.probes = append(c.probes, boundState{s.Name, s.Probe})
+			c.probes = append(c.probes, boundState{s.Name, s.Probe, s.Histories})
 		}
 	}
 }
