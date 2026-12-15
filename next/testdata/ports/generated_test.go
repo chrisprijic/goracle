@@ -1,6 +1,9 @@
 package ports
 
 import (
+	"context"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -70,5 +73,138 @@ func Test_PRIM(t *testing.T) {
 		Model:  func(int, goracle.Trace) any { return 0 },
 		Driver: observeA[int](0),
 		Check:  pass[int, any],
+	})
+}
+
+func Test_M(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "M", Law: law, Owns: owns,
+		Histories: goracle.Generated[int]{Arbitrary: gen.Integer(0, 59_999), Runs: 50, FixedSeeds: seeds(3)},
+		Model:     func(int, goracle.Trace) any { return true },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			observe("a", h < 300)
+			return nil
+		},
+		Check: lastEquals[int],
+	})
+}
+
+func Test_A(t *testing.T) {
+	goracle.Run(t, goracle.Property[[]int, any]{
+		ID: "A", Law: law, Owns: owns,
+		Histories: goracle.Generated[[]int]{Arbitrary: gen.Slice(gen.Integer(0, 999), 5, 24), Runs: 50},
+		Model:     func([]int, goracle.Trace) any { return []int{} },
+		Driver: func(_ context.Context, h []int, _ goracle.Observe) error {
+			for _, x := range h {
+				if x >= 10 {
+					return fmt.Errorf("index out of range [%d] with length 3", x)
+				}
+			}
+			return nil
+		},
+		Check: pass[[]int, any],
+	})
+}
+
+func Test_K(t *testing.T) {
+	goracle.Run(t, goracle.Property[[]int, any]{
+		ID: "K", Law: law, Owns: owns,
+		Histories: goracle.Generated[[]int]{Arbitrary: gen.Slice(gen.Integer(0, 199), 1, 20), Runs: 50, FixedSeeds: seeds(6)},
+		Model:     func([]int, goracle.Trace) any { return true },
+		Driver: func(_ context.Context, h []int, observe goracle.Observe) error {
+			for i, x := range h {
+				observe(fmt.Sprintf("step %d", i), x < 100)
+			}
+			return nil
+		},
+		Check: func(_ []int, tr goracle.Trace, expected any) *goracle.Violation {
+			for _, o := range tr {
+				if v := goracle.Differs(o.Checkpoint, "l", o.Value, expected); v != nil {
+					return v
+				}
+			}
+			return nil
+		},
+	})
+}
+
+func Test_LAWS(t *testing.T) {
+	goracle.Run(t, goracle.Property[[]int, any]{
+		ID: "LAWS", Law: law, Owns: owns,
+		Histories: goracle.Generated[[]int]{
+			Arbitrary: gen.Slice(gen.Integer(0, 999), 0, 6), Runs: 50, FixedSeeds: seeds(1), Bases: 1,
+			Constructed: []goracle.ConstructedHistory[[]int]{{Name: "big first", Enters: []string{}, Build: func([]int) []int { return []int{950, 3, 1} }}},
+		},
+		Model:  func([]int, goracle.Trace) any { return nil },
+		Driver: func(_ context.Context, h []int, observe goracle.Observe) error { observe("list", h); return nil },
+		Check: func(_ []int, tr goracle.Trace, _ any) *goracle.Violation {
+			xs := tr[0].Value.([]int)
+			if slices.ContainsFunc(xs, func(x int) bool { return x >= 900 }) {
+				return &goracle.Violation{Checkpoint: "list", Law: "small", Difference: "an element is 900 or more"}
+			}
+			if !slices.IsSorted(xs) {
+				return &goracle.Violation{Checkpoint: "list", Law: "sorted", Difference: "out of order"}
+			}
+			return nil
+		},
+	})
+}
+
+func Test_STRAY(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "STRAY", Law: law, Owns: owns,
+		Histories: goracle.Generated[int]{
+			Arbitrary: gen.Integer(0, 999), Runs: 50, FixedSeeds: seeds(1), Bases: 1,
+			States:      []goracle.State{{Name: "s"}},
+			Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"s"}, Build: func(int) int { return 777 }}},
+		},
+		Model: func(int, goracle.Trace) any { return true },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			state := "s"
+			if h == 0 {
+				state = "stray"
+			}
+			observe("reach", state)
+			observe("a", h != 777)
+			return nil
+		},
+		Check: lastEquals[int],
+	})
+}
+
+func Test_BUILT(t *testing.T) {
+	const mark = 424_242
+	goracle.Run(t, goracle.Property[[]int, any]{
+		ID: "BUILT", Law: law, Owns: owns,
+		Histories: goracle.Generated[[]int]{
+			Arbitrary: gen.Slice(gen.Integer(0, 999_999), 0, 8), Runs: 20, FixedSeeds: seeds(1), Bases: 1,
+			Constructed: []goracle.ConstructedHistory[[]int]{{Name: "marked", Enters: []string{}, Build: func(base []int) []int {
+				return append(append([]int{mark}, base[:min(6, len(base))]...), 1)
+			}}},
+		},
+		Model: func([]int, goracle.Trace) any { return true },
+		Driver: func(_ context.Context, h []int, observe goracle.Observe) error {
+			observe("a", len(h) == 0 || h[0] != mark)
+			return nil
+		},
+		Check: lastEquals[[]int],
+	})
+}
+
+func Test_dr(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "dr", Law: law, Owns: owns,
+		Histories: goracle.Generated[int]{
+			Arbitrary: gen.Integer(0, 255), Runs: 1, FixedSeeds: seeds(1), Bases: 1, DrawnBases: 40,
+			States:      []goracle.State{{Name: "s"}},
+			Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"s"}, Build: func(h int) int { return h }}},
+		},
+		Model: func(int, goracle.Trace) any { return true },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			observe("reach", "s")
+			observe("a", h < 200)
+			return nil
+		},
+		Check: lastEquals[int],
 	})
 }

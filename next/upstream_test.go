@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
@@ -31,6 +32,16 @@ type scenario struct {
 		Property string
 		Found    int
 	}
+	// Replays run the Replay line of the failing unit Of: as printed, then
+	// at the unit's own fixed seed, Env.Seed.
+	Replays []struct {
+		Of    string
+		Env   struct{ Seed uint64 }
+		Units []recorded
+	}
+	// replay numbers a replay's comparison, which names its units
+	// "replay <n>: <unit>"; zero for the scenario's own run.
+	replay int
 }
 
 // difference is one field of one unit that differs from the recording.
@@ -43,27 +54,25 @@ var accepted = map[difference]string{
 	{"D", "0", "kind", ""}:                 "the same",
 	{"D", "determinism", "result", "none"}: "the same: the process ended before the unit started",
 	{"D", "determinism", "kind", ""}:       "the same",
+	{"STRAY", "fixed seed 1: c", "kind", "law"}: "a shrink keeps the first failure's kind, and an undeclared state is a kind of its own, " +
+		"so the smaller history that enters stray is a rejected reduction and the unit stays at 777 under law l",
+	{"STRAY", "fixed seed 1: c", "law", "l"}:        "the same",
+	{"STRAY", "fixed seed 1: c", "checkpoint", "a"}: "the same",
+	{"STRAY", "fixed seed 1: c", "history", "777"}:  "the same",
+	{"STRAY", "random seed: c", "kind", "law"}:      "the same",
+	{"STRAY", "random seed: c", "law", "l"}:         "the same",
+	{"STRAY", "random seed: c", "checkpoint", "a"}:  "the same",
+	{"STRAY", "random seed: c", "history", "777"}:   "the same",
+	{"dr", "replay 2: random seed: c", "history", "209"}: "the replay at the unit's own seed walks the path through bases drawn from another stream, " +
+		"so the failing history it reaches depends on the random stream",
 }
 
 // waiting names, for each recorded scenario that has no Go port yet, the
 // runner feature it waits for.
 var waiting = map[string]string{
-	"M":     "shrinking",
-	"A":     "shrinking",
-	"K":     "shrinking",
 	"I":     "calibrations",
-	"dr":    "shrinking",
-	"BUILT": "shrinking",
 	"CAL":   "calibrations",
-	"LAWS":  "shrinking",
-	"STRAY": "shrinking",
 	"PROBE": "probe controls",
-}
-
-// waitingProperties names properties of ported scenarios that wait, with
-// the runner feature each waits for.
-var waitingProperties = map[string]string{
-	"MODEL": "shrinking",
 }
 
 // ended are the scenarios whose port go test -timeout ends, each run in a
@@ -118,7 +127,6 @@ func TestUpstream(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	waited := make(map[string]bool)
 	occurred := make(map[difference]bool)
 	for _, s := range file.Scenarios {
 		units, ok := runs[s.ID]
@@ -126,8 +134,24 @@ func TestUpstream(t *testing.T) {
 			continue
 		}
 		t.Run(s.ID, func(t *testing.T) {
-			compare(t, s, units, waited, occurred)
+			compare(t, s, units, occurred)
 		})
+		for i, r := range s.Replays {
+			t.Run(fmt.Sprintf("%s replay %d", s.ID, i+1), func(t *testing.T) {
+				var line []string
+				for name, c := range units {
+					if strings.HasPrefix(name, "Test_"+s.ID+"/") && strings.HasSuffix(name, "/"+final(r.Of)) {
+						line = replayLine.FindStringSubmatch(c.text)
+					}
+				}
+				if line == nil {
+					t.Fatalf("%s printed no Replay line", r.Of)
+				}
+				replayed := runPorts(t, []string{"-run", line[4]},
+					"GORACLE_SEED="+strconv.FormatUint(r.Env.Seed, 10), "GORACLE_PATH="+line[1], "GORACLE_PROPERTY="+line[2], "GORACLE_UNIT="+line[3])
+				compare(t, scenario{ID: s.ID, Units: r.Units, replay: i + 1}, replayed, occurred)
+			})
+		}
 	}
 	for d, reason := range accepted {
 		if !occurred[d] {
@@ -139,30 +163,18 @@ func TestUpstream(t *testing.T) {
 			t.Errorf("waiting scenario %s is not in the recording", id)
 		}
 	}
-	for property := range waitingProperties {
-		if !waited[property] {
-			t.Errorf("waiting property %s is not in the recording", property)
-		}
-	}
 }
 
 // compare checks the Go units of scenario s against the recording: the
 // same units in the same order, and the same fields where a field is not
 // chance.
-func compare(t *testing.T, s scenario, units map[string]*childUnit, waited map[string]bool, occurred map[difference]bool) {
+func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map[difference]bool) {
 	prefix := "Test_" + s.ID + "/"
 	seen := make(map[string]bool)
 	order := -1
 	for _, w := range s.Units {
 		name := prefix + final(w.Property) + "/" + final(w.Unit)
 		seen[name] = true
-		if _, ok := waitingProperties[w.Property]; ok {
-			waited[w.Property] = true
-			if units[name] != nil {
-				t.Errorf("%s ran, but its property waits; remove it from waitingProperties", name)
-			}
-			continue
-		}
 		g := recorded{Property: w.Property, Unit: w.Unit, Result: "none"}
 		if c := units[name]; c != nil {
 			if c.order < order {
@@ -185,17 +197,21 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, waited map[s
 			if f.got == f.want || slices.Contains(w.Chance, f.name) {
 				continue
 			}
-			d := difference{w.Property, w.Unit, f.name, f.got}
+			unit := w.Unit
+			if s.replay > 0 {
+				unit = fmt.Sprintf("replay %d: %s", s.replay, unit)
+			}
+			d := difference{w.Property, unit, f.name, f.got}
 			if _, ok := accepted[d]; ok {
 				occurred[d] = true
 				continue
 			}
-			t.Errorf("%s: %s: %s is %q, upstream %q", w.Property, w.Unit, f.name, f.got, f.want)
+			t.Errorf("%s: %s: %s is %q, upstream %q", w.Property, unit, f.name, f.got, f.want)
 		}
 	}
 	share := 0
 	for name, c := range units {
-		if !strings.HasPrefix(name, prefix) || strings.Count(name, "/") != 2 || seen[name] {
+		if !strings.HasPrefix(name, prefix) || strings.Count(name, "/") != 2 || seen[name] || c.result == "skip" {
 			continue
 		}
 		property := name[len(prefix):strings.LastIndexByte(name, '/')]
@@ -221,6 +237,7 @@ type childUnit struct {
 }
 
 var (
+	replayLine     = regexp.MustCompile(`Replay: GORACLE_SEED=\d+ GORACLE_PATH=(\S+) GORACLE_PROPERTY='([^']*)' GORACLE_UNIT='([^']*)' goracle replay -run '([^']*)'`)
 	violated       = regexp.MustCompile(`violated at checkpoint "([^"]*)"(?: \(law: ([^)]*)\))?\.`)
 	counterexample = regexp.MustCompile(`(?m)Counterexample: (.*)$`)
 )
@@ -233,7 +250,7 @@ func (c *childUnit) outcome(w recorded) recorded {
 		return g
 	}
 	text := c.text
-	for _, cut := range []string{"Original failure:", "Rejected reduction", "Rerun", "Replay"} {
+	for _, cut := range []string{"Original failure:", "Rejected reduction", "Generation diagnostic:", "Rerun", "Replay"} {
 		if i := strings.Index(text, cut); i >= 0 {
 			text = text[:i]
 		}

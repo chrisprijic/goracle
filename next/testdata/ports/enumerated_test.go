@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chrisprijic/goracle/gen"
 	goracle "github.com/chrisprijic/goracle/next"
 )
 
@@ -123,6 +124,24 @@ func Test_REJ(t *testing.T) {
 }
 
 func Test_MODEL(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "MODEL", Law: law, Owns: owns,
+		Histories: goracle.Generated[int]{Arbitrary: gen.Integer(0, 1000), Runs: 50, FixedSeeds: seeds(1)},
+		Model: func(h int, _ goracle.Trace) any {
+			if h >= 500 {
+				panic(fmt.Sprintf("model cannot take %d", h))
+			}
+			return true
+		},
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			if h >= 10 && h < 500 {
+				return fmt.Errorf("driver cannot take %d", h)
+			}
+			observe("a", true)
+			return nil
+		},
+		Check: lastEquals[int],
+	})
 	goracle.Run(t, goracle.ResolvedProperty[int, int, any]{
 		ID: "MODEL resolve", Law: law, Owns: owns,
 		Histories: goracle.Enumerated[int]{Cases: []int{1}},

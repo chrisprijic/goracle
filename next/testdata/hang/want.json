@@ -13,5 +13,13 @@
       "goracle: hang: TestHang passed its Timeout of 100ms while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.\nHistory: \"stuck\"\n",
       "panic: test timed out after 2s"
     ]
+  },
+  {
+    "Args": ["-timeout", "2s", "-run", "^TestHangCampaign$"],
+    "Output": [
+      "goracle: stuck: fixed seed 1: generated passed its Timeout of 100ms while its driver runs.",
+      "\nHistory: 0\nReplay: GORACLE_SEED=1 GORACLE_PATH=0 GORACLE_PROPERTY='stuck' GORACLE_UNIT='random seed: generated' goracle replay -run '^TestHangCampaign$/^stuck$/^random_seed:_generated$' next/testdata/hang/hang_test.go\n",
+      "panic: test timed out after 2s"
+    ]
   }
 ]

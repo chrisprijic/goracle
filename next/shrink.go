@@ -1,0 +1,134 @@
+package goracle
+
+import (
+	"fmt"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
+)
+
+// failure is a failed campaign unit: its decisive failure and how the
+// shrink reached it.
+type failure[H any] struct {
+	// at is the position of the first failing history, and path the
+	// decisive one's path.
+	at   int
+	path string
+	// last is the decisive history, and err its failure.
+	last draw[H]
+	err  error
+	// shrinks counts the accepted reductions, and original is the first
+	// failure when there are any.
+	shrinks  int
+	original error
+	// rejected are the reductions that failed another way, in attempt
+	// order.
+	rejected []error
+	// broken is the panic that ended the walk, if one did.
+	broken error
+	// seed is the Replay line's SEED, and note the drawn-base note.
+	seed uint64
+	note string
+}
+
+// shrink walks from the unit's first failure, which first holds and whose
+// kind is k, as upstream's predicate does (oracle-property.ts lines 2593 to
+// 2606): it takes the first shrink child that fails with kind k and
+// repeats from there. A child that passes adds nothing, and one that fails
+// another way is kept as a rejected reduction. The walk stops when no
+// child fails with kind k, when half the unit's Timeout has passed, or when
+// the tree panics, which keeps the last accepted failure. It checks the
+// time before it starts each tree's children and before each next child.
+func (c *campaigns[H, P, E]) shrink(t *testing.T, u *unitState, name string, first failure[H], k kind) (f failure[H]) {
+	f = first
+	defer func() {
+		if v := recover(); v != nil {
+			f.broken = &PanicError{Phase: "shrink", Value: v, Stack: debug.Stack()}
+		}
+		if f.shrinks > 0 {
+			f.original = first.err
+		}
+	}()
+	spent := func() bool {
+		return u.expired() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
+	}
+	for tree := f.last.tree; !spent(); {
+		j, accepted := 0, false
+		for child := range tree.Shrinks() {
+			d := draw[H]{sample: sampleOf(child.Value()), tree: child}
+			path := f.path + ":" + strconv.Itoa(j)
+			d.replay = c.replayLine(t, name, f.seed, path)
+			switch _, ck, err := c.try(u, d); {
+			case err == nil:
+			case ck == k:
+				f.last, f.err, f.path = d, err, path
+				f.shrinks++
+				tree, accepted = child, true
+			default:
+				f.rejected = append(f.rejected, err)
+			}
+			if accepted || spent() {
+				break
+			}
+			j++
+		}
+		if !accepted {
+			break
+		}
+	}
+	return f
+}
+
+// replayLine prints, on demand, the Replay line of the history at path in
+// the stream of the random unit of this unit's name, at seed.
+func (c *campaigns[H, P, E]) replayLine(t *testing.T, name string, seed uint64, path string) func() string {
+	return func() string {
+		random, prefix := "random seed: "+name, c.col.config.prefix
+		env := []setting{
+			{name: prefix.Name(protocol.Seed), value: strconv.FormatUint(seed, 10)},
+			{name: prefix.Name(protocol.Path), value: path},
+			{name: prefix.Name(protocol.Property), value: c.spec.ID, quote: true},
+			{name: prefix.Name(protocol.Unit), value: random, quote: true},
+		}
+		sibling := t.Name()[:strings.LastIndexByte(t.Name(), '/')+1] + final(random)
+		return newCommand(env, pattern(sibling), c.col.file).lines("Replay")
+	}
+}
+
+// report is f as the unit's failure, in the order upstream prints it: the
+// decisive failure and its history, the first failure when a shrink
+// replaced it, each rejected reduction, the drawn-base note, the panic
+// that ended the walk, then a Rerun line for a fixed-seed unit and the
+// Replay line. A random unit has no Rerun line, because a rerun draws other
+// histories.
+func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, f failure[H]) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: %s failed at path %s", c.spec.ID, raw, f.path)
+	if f.shrinks > 0 {
+		fmt.Fprintf(&b, ", shrunk %d time(s) from history %d", f.shrinks, f.at)
+	}
+	fmt.Fprintf(&b, ".\nCounterexample: %s\n", f.last.text())
+	head := b.String()
+	b.Reset()
+	if f.original != nil {
+		fmt.Fprintf(&b, "\nOriginal failure: %v", f.original)
+	}
+	for i, err := range f.rejected {
+		fmt.Fprintf(&b, "\nRejected reduction %d: %v", i+1, err)
+	}
+	if f.note != "" {
+		fmt.Fprintf(&b, "\n%s", f.note)
+	}
+	if f.broken != nil {
+		fmt.Fprintf(&b, "\nGeneration diagnostic: the shrink stopped at the history above: %v", f.broken)
+	}
+	if fixed {
+		fmt.Fprintf(&b, "\n%s", newCommand(nil, pattern(t.Name()), c.col.file).lines("Rerun"))
+	}
+	fmt.Fprintf(&b, "\n%s", c.replayLine(t, name, f.seed, f.path)())
+	return fmt.Errorf("%s%w%s", head, f.err, b.String())
+}

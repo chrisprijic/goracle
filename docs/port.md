@@ -54,6 +54,8 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - A Rerun line selects exactly one unit: each element of the test's name is anchored and quoted, and characters a shell reads are hex escapes. Upstream turns those characters into `.`, which can match a sibling.
 - A campaign draws history `i` from its own generator, seeded with the campaign seed and `i`, so it draws other numbers than fast-check does. A Replay line replays Go's own stream.
 - A history that misses a state it must enter names the states it did enter, for a constructed history as for a fixed one.
+- A shrink keeps the first failure's kind, and a history that enters an undeclared state fails with a kind of its own. Upstream checks undeclared states outside its kind filter, so there a smaller history that enters one replaces a law failure (recorded scenario STRAY).
+- A failed campaign unit also prints each smaller history that failed another way, in the order the shrink tried them. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
 
 ## Cross-checking upstream
 

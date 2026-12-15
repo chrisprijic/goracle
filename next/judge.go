@@ -36,6 +36,9 @@ type sample[H any] struct {
 	data bool
 	// name is the history's name in messages, such as a case's label.
 	name string
+	// replay, when set, is the Replay line of the history, which the
+	// deadline's notice prints.
+	replay func() string
 }
 
 // text renders the history for a failure without calling its methods.
@@ -47,12 +50,16 @@ func (s sample[H]) text() string {
 }
 
 // describe is the history as a notice names it: its name, if it has one,
-// and its text.
+// its text, and its Replay line, if it has one.
 func (s sample[H]) describe() string {
-	if s.name == "" {
-		return s.text()
+	d := s.text()
+	if s.name != "" {
+		d = s.name + " " + d
 	}
-	return s.name + " " + s.text()
+	if s.replay != nil {
+		d += "\n" + s.replay()
+	}
+	return d
 }
 
 // judged is what one execution decided before any caller's own checks: a

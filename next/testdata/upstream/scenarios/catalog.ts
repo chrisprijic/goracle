@@ -131,7 +131,6 @@ export const scenarios: ReadonlyArray<Scenario> = [
       domain: `integer 0..255, 1 base and 40 drawn bases`,
       runs: 1,
       seeds: [1],
-      note: `The Go scenario turns shrinking off. fast-check shrinks the integer, so the history ends at 200.`,
     },
     chance: [
       [campaign(`c`), [`result`, `drawnBase`, `seed`]],

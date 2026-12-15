@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/internal/data"
-	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // draw is one history of a campaign and its shrink tree. A built base owes
@@ -66,11 +64,17 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 				return err
 			}
 		}
-		reached, _, err := c.try(u, d)
+		f := failure[H]{at: i, path: strconv.Itoa(i), last: d, seed: seed}
+		drawn := drawnBase && i >= c.bases
+		if drawn {
+			f.seed = drawnFrom
+		}
+		d.replay = c.replayLine(t, name, f.seed, f.path)
+		reached, k, err := c.try(u, d)
 		if err != nil {
-			f := failure[H]{at: i, path: strconv.Itoa(i), last: d, err: err, seed: seed}
-			if drawnBase && i >= c.bases {
-				f.seed = drawnFrom
+			f.err = err
+			f = c.shrink(t, u, name, f, k)
+			if drawn {
 				f.note = fmt.Sprintf("Drawn base: history %d is base %d of constructed history %q drawn from the run's random seed %d (its GORACLE_SEED line), not from seed %d. The counterexample above is its full history, and the Replay line runs it with the run's seed; a rerun draws other bases, so it would hide this failure. Before you rerun, replay this history on the base commit: the Replay line, or the counterexample as a fixed history. If the base fails too, the failure is not this change's: file it with its full history, or find its issue, and do not block on it.",
 					i, i, name, drawnFrom, seed)
 			}
@@ -205,6 +209,7 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 		}
 		d = draw[H]{sample: sampleOf(child.Value()), tree: child}
 	}
+	d.replay = c.replayLine(t, name, seed, path)
 	if _, _, err := c.try(u, d); err != nil {
 		return c.report(t, "random seed: "+name, name, false, failure[H]{at: steps[0], path: path, last: d, err: err, seed: seed})
 	}
@@ -226,42 +231,4 @@ func nth[H any](tree gen.Tree[H], j int) (gen.Tree[H], bool, error) {
 		return false
 	})
 	return child, found, err
-}
-
-// failure is a failed campaign unit.
-type failure[H any] struct {
-	// at is the position of the first failing history, and path the
-	// decisive one's path.
-	at   int
-	path string
-	// last is the decisive history, and err its failure.
-	last draw[H]
-	err  error
-	// seed is the Replay line's SEED, and note the drawn-base note.
-	seed uint64
-	note string
-}
-
-// report is f as a unit's failure: the decisive failure and its history,
-// the drawn-base note, a Rerun line for a fixed-seed unit, and the Replay
-// line, which runs the random unit of the same name at f's seed and path.
-// A random unit has no Rerun line, because a rerun draws other histories.
-func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, f failure[H]) error {
-	var tail strings.Builder
-	if f.note != "" {
-		fmt.Fprintf(&tail, "\n%s", f.note)
-	}
-	if fixed {
-		fmt.Fprintf(&tail, "\n%s", newCommand(nil, pattern(t.Name()), c.col.file).lines("Rerun"))
-	}
-	random, prefix := "random seed: "+name, c.col.config.prefix
-	env := []setting{
-		{name: prefix.Name(protocol.Seed), value: strconv.FormatUint(f.seed, 10)},
-		{name: prefix.Name(protocol.Path), value: f.path},
-		{name: prefix.Name(protocol.Property), value: c.spec.ID, quote: true},
-		{name: prefix.Name(protocol.Unit), value: random, quote: true},
-	}
-	sibling := t.Name()[:strings.LastIndexByte(t.Name(), '/')+1] + final(random)
-	fmt.Fprintf(&tail, "\n%s", newCommand(env, pattern(sibling), c.col.file).lines("Replay"))
-	return fmt.Errorf("%s: %s failed on history %d.\nCounterexample: %s\n%w%s", c.spec.ID, raw, f.at, f.last.text(), f.err, tail.String())
 }
