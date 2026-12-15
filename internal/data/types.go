@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -18,6 +19,7 @@ var (
 	errorType    = reflect.TypeFor[error]()
 	float64Type  = reflect.TypeFor[float64]()
 	stringType   = reflect.TypeFor[string]()
+	timeType     = reflect.TypeFor[time.Time]()
 )
 
 // typeName writes a type as Go source would, with the full package path at

@@ -191,10 +191,22 @@ func TestCloneRejectsWhatIsNotDataWithItsPath(t *testing.T) {
 	}
 }
 
+// A nonzero time.Time names itself, also when a struct embeds it, where
+// it would otherwise read as a field that JSON hides.
 func TestTimeIsNotData(t *testing.T) {
-	_, err := data.Encode(struct{ Log []any }{[]any{time.Now()}})
-	if want := "Log[0]: time.Time is not data; record UnixNano() or a duration instead"; err == nil || err.Error() != want {
-		t.Fatalf("Encode = %v, want %s", err, want)
+	now := time.Now()
+	for _, c := range []struct {
+		value any
+		path  string
+	}{
+		{struct{ Log []any }{[]any{now}}, "Log[0]"},
+		{struct{ time.Time }{now}, "Time"},
+		{struct{ At struct{ *time.Time } }{struct{ *time.Time }{&now}}, "At.Time"},
+	} {
+		_, err := data.Encode(c.value)
+		if want := c.path + ": time.Time is not data; record UnixNano() or a duration instead"; err == nil || err.Error() != want {
+			t.Errorf("Encode(%T) = %v, want %s", c.value, err, want)
+		}
 	}
 }
 
