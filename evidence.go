@@ -13,6 +13,7 @@ import (
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/meter"
 	"github.com/chrisprijic/goracle/internal/protocol"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // runUnit runs u as the subtest t under the unit's deadline. With
@@ -68,12 +69,21 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	}
 	// A unit keeps no verdict it accepts after a cut, as upstream keeps no
 	// early row after a spin row (oracle-gaps/check.mjs lines 170 to 190).
-	var early error
-	s.early = func(v *ViolationError) {
+	// Nor does a cut's route change after it.
+	var written error
+	s.early = func(v *Violation, on route.Route) {
 		mu.Lock()
 		defer mu.Unlock()
 		if active.Kind == "" {
-			early = evidence.Record{Key: rec.Key, Phase: evidence.Verdict, Seq: seq, Property: rec.Property, Route: rec.Route, Kind: "violation", Law: v.Violation.Law, Checkpoint: v.Violation.Checkpoint}.Write(dir)
+			written = errors.Join(written, evidence.Record{Key: rec.Key, Phase: evidence.Verdict, Seq: seq, Property: rec.Property, Route: on, Kind: "violation", Law: v.Law, Checkpoint: v.Checkpoint}.Write(dir))
+		}
+	}
+	s.reroute = func(r route.Route) {
+		mu.Lock()
+		defer mu.Unlock()
+		if active.Kind == "" {
+			active.Route = r
+			written = errors.Join(written, active.Write(dir))
 		}
 	}
 	s.digest = newDigest()
@@ -99,6 +109,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	}
 	switch v := s.verdict; {
 	case active.Kind == "violation":
+		out.Route = active.Route
 		bounded(&out)
 	case active.Kind == "timeout", s.timedOut:
 		out.Kind = "timeout"
@@ -111,7 +122,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		out.Kind, out.Law, out.Difference = "violation", "no progress", out.Detail
 	}
 	startup := meter.Startup()
-	return errors.Join(err, early, out.Write(dir), evidence.Record{Phase: evidence.Startup, Hits: startup.Hits, Infected: startup.Infected, Branches: startup.Branches}.Write(dir))
+	return errors.Join(err, written, out.Write(dir), evidence.Record{Phase: evidence.Startup, Hits: startup.Hits, Infected: startup.Infected, Branches: startup.Branches}.Write(dir))
 }
 
 // witness appends the line a guarded replay counts, as upstream's

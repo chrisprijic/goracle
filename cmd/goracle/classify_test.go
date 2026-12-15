@@ -73,6 +73,24 @@ func TestRouteIsEvidence(t *testing.T) {
 	}
 }
 
+// A custom unit can register routes as it runs, so its record names the
+// route its failure was found on, which need not be the route its passing
+// baseline ended on. The failure's own route decides, as upstream's
+// verdicts each keep theirs (oracle-gaps/classify.mjs lines 135 to 140).
+// Only a unit on a production route counts work.
+func TestCustomRoutes(t *testing.T) {
+	a := checkRecord("T", route.RandomSeed)
+	b := baseline{rows: records{"T": a}}
+	a.Route, a.Kind, a.Law = route.FixedSeed, "violation", "balance"
+	if row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "killed" {
+		t.Errorf("a failure on a fixed seed: %+v", row)
+	}
+	none := checkRecord("T", "")
+	if base := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}); len(base.work) != 0 {
+		t.Errorf("a unit on no route counts work: %+v", base.work)
+	}
+}
+
 // A unit that broke a law on a fixed seed and then passed its work limit
 // is killed by that law, as upstream's early rows make it (check.mjs lines
 // 170 to 190). The cut alone, which a clock may explain, decides nothing.

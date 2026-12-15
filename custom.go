@@ -79,8 +79,10 @@ type campaign struct {
 	// ended says the unit's Run returned, after which nothing is recorded.
 	ended bool
 	// route is the route in force: the last one registered, or the
-	// unit's own until then.
+	// unit's own until then. verdicts are the routes an early verdict
+	// names.
 	route    route.Route
+	verdicts []route.Route
 	attempts int
 	// ran says a body returned, so the campaign judged a history.
 	ran bool
@@ -107,8 +109,11 @@ func (c *Campaign) RegisterRoute(source route.Route) {
 	s := c.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ended && !s.fault {
+	if !s.ended && !s.fault && source != s.route {
 		s.route = source
+		if s.u.reroute != nil {
+			s.u.reroute(source)
+		}
 	}
 }
 
@@ -214,7 +219,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		return errEnded
 	}
 	s.attempts++
-	n := s.attempts
+	n, on := s.attempts, s.route
 	s.mu.Unlock()
 	if describe == nil {
 		describe = text
@@ -232,8 +237,9 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		failure = panicked
 	}
 	var f FailureEvidence
+	var cf *CheckpointFailure
 	if failure != nil {
-		f = FailureEvidence{Fingerprint: fingerprint(failure), Trace: trace, Err: failure, attempt: n}
+		f, cf = FailureEvidence{Fingerprint: fingerprint(failure), Trace: trace, Err: failure, attempt: n, route: on}, marked(failure)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -252,6 +258,12 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		return nil
 	}
 	s.reduced = &f
+	// A route earns its own verdict, so a failure kept on one route is
+	// never credited to another.
+	if cf != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
+		s.verdicts = append(s.verdicts, on)
+		s.u.early(&Violation{Law: cf.Law, Checkpoint: cf.Checkpoint}, on)
+	}
 	return s.report()
 }
 
@@ -413,6 +425,7 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	s.mu.Unlock()
 	if report != nil {
 		if cf := marked(report.Reduced.Err); cf != nil {
+			u.route = report.Reduced.route
 			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: report.Reduced.Trace,
 				Violation: Violation{Law: cf.Law, Checkpoint: cf.Checkpoint, Difference: fmt.Sprint(cf.Cause)}}
 		} else {

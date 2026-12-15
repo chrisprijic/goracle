@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/chrisprijic/goracle/internal/data"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // A history fails with one of these errors. RunOne returns them; a unit
@@ -238,8 +239,10 @@ type FailureEvidence struct {
 	Trace string
 	// Err is the failure.
 	Err error
-	// attempt numbers the Campaign.Run call that failed, from 1.
+	// attempt numbers the Campaign.Run call that failed, from 1, and route
+	// is the route in force when it started.
 	attempt int
+	route   route.Route
 }
 
 // FailureReport is a custom campaign's first failure and its last

@@ -48,9 +48,11 @@ type unitState struct {
 	// deadlock says the failure the unit accepted, if it is no broken law,
 	// holds a *ClockDeadlockError.
 	deadlock bool
-	// early, in a unit that keeps evidence, writes the first verdict the
-	// unit accepts in time, before the shrink begins.
-	early func(*ViolationError)
+	// early, in a unit that keeps evidence, writes a verdict the unit
+	// accepts in time on route on, before the shrink begins. reroute names
+	// the route a custom unit registers in the unit's active record.
+	early   func(v *Violation, on route.Route)
+	reroute func(route.Route)
 	// digest hashes every recording of a unit that keeps evidence. It is
 	// nil otherwise.
 	digest *digest
@@ -115,7 +117,7 @@ func (u *unitState) accept(k kind, err error) {
 	}
 	v := err.(*ViolationError)
 	if u.verdict == nil && u.early != nil && !u.expired() {
-		u.early(v)
+		u.early(&v.Violation, u.route)
 	}
 	u.verdict = v
 }

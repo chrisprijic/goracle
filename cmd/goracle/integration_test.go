@@ -293,3 +293,56 @@ func TestVerdictOutlivesTheUnit(t *testing.T) {
 		}
 	}
 }
+
+// A custom unit's failure counts on the route it was found on, whatever
+// route the unit registers after it. A failure kept before the runner
+// panics or ends the process still kills, and a fault unit never does.
+func TestCustomCredit(t *testing.T) {
+	changes := t.TempDir()
+	body := `[
+ {"id":"wrong","find":"return n","replace":"return n + 1","source":"foreign.go","author":"test","intent":"leave one"},
+ {"id":"spin","find":"n--","replace":"n++","source":"foreign.go","author":"test","intent":"never end"}
+ ]`
+	if err := os.WriteFile(filepath.Join(changes, "changes.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ steps, wrong, spin string }{
+		{"fixed", "killed drains", "killed bounded work"},
+		{"random", "random-only-kill drains", "random-only-kill bounded work"},
+		{"reduce", "killed drains", ""},
+		{"panic", "killed drains", "killed bounded work"},
+		{"fault", "framework-error", "framework-error"},
+	} {
+		t.Setenv("FOREIGN", tc.steps)
+		only := "authored:wrong,authored:spin"
+		if tc.spin == "" {
+			only = "authored:wrong"
+		}
+		dir := filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/foreign", "--source", "foreign.go", "--mutants", changes, "--only", only, "--test-timeout", "3000", "--out", dir}, &output, &output); code != 0 {
+			t.Fatalf("%s: %d: %s", tc.steps, code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"authored:wrong": tc.wrong, "authored:spin": tc.spin}
+		if tc.spin == "" {
+			delete(want, "authored:spin")
+		}
+		for _, v := range r.Results {
+			if got := strings.TrimSpace(v.Outcome + " " + v.Law); got != want[v.ID] {
+				t.Errorf("%s: %s is %q, want %q: %s", tc.steps, v.ID, got, want[v.ID], v.Detail)
+			}
+			delete(want, v.ID)
+		}
+		if len(want) > 0 {
+			t.Errorf("%s: no result for %v: %s", tc.steps, want, output.String())
+		}
+	}
+}

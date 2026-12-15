@@ -35,7 +35,7 @@ type baseline struct {
 
 // compareRuns sets aside each test that failed in the first instrumented
 // pass or ran differently in the second, and keeps the work of each that
-// ran alike with no clock.
+// ran alike with no clock on a production route.
 func compareRuns(first, second execution) baseline {
 	b := baseline{rows: first.Records, excluded: map[string]string{}, work: map[string]uint64{}}
 	for name, a := range first.Records {
@@ -45,7 +45,7 @@ func compareRuns(first, second execution) baseline {
 			b.excluded[name] = "failing " + a.Kind
 		case !ok || z.Key != a.Key || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
 			b.excluded[name] = "nondeterministic"
-		case a.Work == z.Work && !a.Clocked && !z.Clocked && a.Route != route.Calibration:
+		case a.Work == z.Work && !a.Clocked && !z.Clocked && slices.Contains(production, a.Route):
 			b.work[name] = a.Work
 		}
 	}
@@ -57,6 +57,9 @@ func compareRuns(first, second execution) baseline {
 	}
 	return b
 }
+
+// production are the routes whose units count work.
+var production = []route.Route{route.Case, route.FixedHistory, route.FixedSeed, route.RandomSeed}
 
 type ownershipGraph interface {
 	Owns([]string, string, string) bool
@@ -116,11 +119,9 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 	var missing []string
 	// fail adds the failure that a, a record of the unit name, shows to its
 	// outcome's group.
-	fail := func(name string, base, a evidence.Record) {
+	fail := func(name string, a evidence.Record) {
 		outcome := "crashed"
 		switch {
-		case a.Route != base.Route:
-			outcome = "unregistered-kill"
 		case a.Kind == "timeout":
 			outcome = "timeout"
 		case a.Route == route.Calibration:
@@ -155,7 +156,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		// the counterexample.
 		for _, v := range run.Verdicts[name] {
 			if v.Key == base.Key && (v.Law != a.Law || v.Route != a.Route) {
-				fail(name, base, v)
+				fail(name, v)
 			}
 		}
 		if !ok || a.Key != base.Key {
@@ -177,7 +178,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 			}
 		}
 		if a.Kind != "" {
-			fail(name, base, a)
+			fail(name, a)
 		}
 		if a.Digest != base.Digest {
 			row.Changed = append(row.Changed, name)
