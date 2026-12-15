@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -135,8 +136,10 @@ type scope struct {
 	// lock is held around every synctest.Wait in the bubble, which Go
 	// forbids two goroutines to call at once. It is made inside the bubble,
 	// so a goroutine blocked on it is durably blocked and the holder's Wait
-	// still returns.
-	lock chan struct{}
+	// still returns. waiting counts the goroutines that hold it or queue
+	// for it.
+	lock    chan struct{}
+	waiting atomic.Int32
 }
 
 // useClock runs f in a new bubble as one scope of w, with t as the bubble's
@@ -191,12 +194,12 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 }
 
 // watch is the scope's watchdog, the only reader of virtual time. At the
-// budget it waits for the bubble to settle. If f has not returned by then,
-// nothing in the bubble can run at this instant, so it marks the trace and
-// lets one nanosecond pass. It then latches the mark as the window's first
-// cut and cancels f's context. It holds the wait lock throughout, so a
-// release at exactly the budget settles before the mark. It reports
-// whether the scope overran.
+// budget it waits for the bubble to settle, again and again while another
+// goroutine queues for the wait lock, since a queued goroutine still has
+// work at this instant. If f has not returned by then, nothing in the
+// bubble can run at this instant, so it marks the trace and lets one
+// nanosecond pass. It then latches the mark as the window's first cut and
+// cancels f's context. It reports whether the scope overran.
 func (s *scope) watch(done <-chan struct{}) bool {
 	timer := time.NewTimer(s.max)
 	defer timer.Stop()
@@ -205,9 +208,10 @@ func (s *scope) watch(done <-chan struct{}) bool {
 		return false
 	case <-timer.C:
 	}
-	s.lock <- struct{}{}
-	defer func() { <-s.lock }()
-	synctest.Wait()
+	s.settle()
+	for s.waiting.Load() > 0 {
+		s.settle()
+	}
 	select {
 	case <-done:
 		return false
@@ -273,7 +277,8 @@ func Settled(ctx context.Context, done <-chan struct{}) bool {
 // settle waits under the wait lock until every other goroutine in the
 // bubble is durably blocked.
 func (s *scope) settle() {
+	s.waiting.Add(1)
 	s.lock <- struct{}{}
-	defer func() { <-s.lock }()
+	defer func() { s.waiting.Add(-1); <-s.lock }()
 	synctest.Wait()
 }

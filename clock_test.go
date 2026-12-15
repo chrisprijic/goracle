@@ -268,8 +268,9 @@ func TestClockIgnoresTheDriversCancellation(t *testing.T) {
 }
 
 // The budget is inclusive: a timer at exactly MaxTime runs in budget, and
-// a release there settles before the watchdog marks the trace, while work
-// one nanosecond later falls after the cut.
+// so does work that waits at MaxTime, from two goroutines and through a
+// task that schedules another. Work one nanosecond later falls after the
+// cut.
 func TestClockBudgetIsInclusive(t *testing.T) {
 	for range 1000 {
 		err := goracle.ClockTest(t, second, func(context.Context) error {
@@ -287,11 +288,18 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
 		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
 			s := goracle.ScheduleFrom(ctx, nil)
-			s.Schedule(func() { observe("released", 1) }, "", "")
+			s.Schedule(func() { s.Schedule(func() {}, "", "") }, "", "")
+			var worker sync.WaitGroup
+			worker.Go(func() {
+				time.Sleep(time.Second)
+				goracle.Settled(ctx, nil)
+			})
 			time.Sleep(time.Second)
-			s.WaitOne()
+			s.WaitIdle()
+			worker.Wait()
+			observe("released", len(s.Released()))
 			time.Sleep(time.Nanosecond)
-			observe("late", 2)
+			observe("late", 1)
 			return nil
 		})
 	}
@@ -300,8 +308,8 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 		return nil
 	}
 	for range 1000 {
-		if err := p.RunOne(t, 0); !boundedClock(err, "1s") || len(before) != 1 || before[0].Checkpoint != "released" {
-			t.Fatalf("got %v with %v before the cut, want the release at MaxTime in budget", err, before)
+		if err := p.RunOne(t, 0); !boundedClock(err, "1s") || len(before) != 1 || before[0] != (goracle.Observation{Checkpoint: "released", Value: 2}) {
+			t.Fatalf("got %v with %v before the cut, want both releases at MaxTime in budget", err, before)
 		}
 	}
 }
