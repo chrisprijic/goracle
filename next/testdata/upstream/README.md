@@ -123,12 +123,14 @@ A Go port with the same bias, measured over its own 1,000 campaigns, should diff
 
 ## The Go side
 
-`TestUpstream` runs each ported scenario's units in process, in upstream's order, and compares `result`, `kind`, `law`, `checkpoint` and `history` with the recording. It skips the fields a unit lists in `chance`. A Go error's type gives its kind: a `*ViolationError` is `law`, a `*ModelError` is `model`, a `*DataError` is `data`, a `*ReachError` is `undeclared`, a determinism failure is `determinism`, the Timeout is `timeout`, and any other error is `setup`.
+[`../ports`](../ports) holds the Go half of each ported scenario, one test per scenario named `Test_<id>`, registered with `Run`. `TestUpstream` runs that package in a child `go test -json` with `GORACLE_SEED` pinned to the recorded run seed, so random units draw the same histories on every run. It compares `result`, `kind`, `law`, `checkpoint` and `history` of each unit with the recording, in upstream's order, and skips the fields a unit lists in `chance`. A unit that did not run has result `none`. A scenario that `go test -timeout` ends runs in a child of its own.
+
+The kind comes from the unit's failure text, as the recording reads upstream's: the first decisive error before `Original failure:`, any rejected reduction and the command lines. A `violated at checkpoint` line is `law`, with its law and checkpoint, and the texts of the table above give the other kinds. `Counterexample:` gives `history`.
 
 Two lists in the test hold what does not match yet.
 
 - `accepted` holds each difference the Go runner keeps on purpose, with its reason. A listed difference that no longer occurs fails the test, so the list never outlives its reason.
-- `waiting` names each scenario or unit the Go runner cannot run yet, with the feature it waits for. A waiting unit that the Go side now produces fails the test until it leaves the list. The list shrinks to nothing as the runner grows.
+- `waiting` names each scenario the Go runner cannot run yet, and `waitingProperties` each property of a ported scenario, with the feature it waits for. A unit of a waiting property that runs fails the test until the property leaves the list. The lists shrink to nothing as the runner grows.
 
 ## Scenarios
 

@@ -10,8 +10,10 @@ import (
 type property[H, P, E any] struct {
 	spec ResolvedProperty[H, P, E]
 	// resolve is Resolve, or the identity when the history is its own plan.
-	resolve    func(H) P
-	enumerated bool
+	resolve func(H) P
+	// Exactly one source is set.
+	cases   *Enumerated[H]
+	grammar *Generated[H]
 	// declared maps each declared state to whether it is required. Nil is
 	// an open domain, where any state may be reached.
 	declared map[string]bool
@@ -24,9 +26,9 @@ type property[H, P, E any] struct {
 // declaration.
 type boundState struct{ name, probe string }
 
-// compile checks what RunOne checks, which TypeScript checks at compile
-// time upstream: the source's kind, the callbacks, Predict against the
-// probe-bound states, and the calibrations' shape.
+// compile checks what TypeScript checks at compile time upstream, and
+// Predict against the probe-bound states: the source's kind, the callbacks,
+// the arbitrary, the builds and the calibrations' faults, then Predict.
 func (p ResolvedProperty[H, P, E]) compile() (*property[H, P, E], error) {
 	fail := func(format string, args ...any) (*property[H, P, E], error) {
 		return nil, fmt.Errorf("%s: "+format, append([]any{p.ID}, args...)...)
@@ -53,13 +55,18 @@ func (p ResolvedProperty[H, P, E]) compile() (*property[H, P, E], error) {
 	case p.Check == nil:
 		return fail("Check is required")
 	}
-	c := &property[H, P, E]{spec: p, resolve: p.Resolve, enumerated: cases != nil}
+	c := &property[H, P, E]{spec: p, resolve: p.Resolve, cases: cases, grammar: grammar}
 	if c.resolve == nil {
 		identity, ok := any(func(h H) H { return h }).(func(H) P)
 		if !ok {
 			return fail("Resolve is required when the plan type %v is not the history type %v", reflect.TypeFor[P](), reflect.TypeFor[H]())
 		}
 		c.resolve = identity
+	}
+	for _, cal := range p.Calibrations {
+		if cal.Fault.corrupt == nil && cal.Fault.driver == nil {
+			return fail("calibration %q has no Fault; build one with Corrupt or Mutant", cal.Name)
+		}
 	}
 	if grammar != nil {
 		if reflect.ValueOf(grammar.Arbitrary).IsZero() {
@@ -83,15 +90,18 @@ func (p ResolvedProperty[H, P, E]) compile() (*property[H, P, E], error) {
 			return fail("a probe-bound state needs Predict, and Predict needs a probe-bound state. Declare the state as State{Name, Probe}.")
 		}
 	}
+	return c, nil
+}
+
+// differences checks each calibration's Difference, which upstream checks
+// after the source.
+func (p ResolvedProperty[H, P, E]) differences() error {
 	for _, cal := range p.Calibrations {
-		switch {
-		case cal.Fault.corrupt == nil && cal.Fault.driver == nil:
-			return fail("calibration %q has no Fault; build one with Corrupt or Mutant", cal.Name)
-		case cal.Difference != nil && cal.Difference.MatchString(""):
-			return fail("calibration %q: Difference %q matches an empty difference, so it checks nothing", cal.Name, cal.Difference)
+		if cal.Difference != nil && cal.Difference.MatchString("") {
+			return fmt.Errorf("%s: calibration %q: Difference %q matches an empty difference, so it checks nothing", p.ID, cal.Name, cal.Difference)
 		}
 	}
-	return c, nil
+	return nil
 }
 
 // declare closes the domain when either list is non-nil, even empty.

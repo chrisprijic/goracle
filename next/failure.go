@@ -186,10 +186,10 @@ func (e *ReachError) Error() string {
 		}
 		return s + "\nHistory: " + e.History
 	}
-	s := fmt.Sprintf("%s: %s did not enter %s.", e.Property, e.History, strings.Join(e.Missing, ", "))
-	if e.Counts != nil {
+	missing := strings.Join(e.Missing, ", ")
+	if e.History == "reach" {
 		counts, _ := json.Marshal(e.Counts)
-		s += " Reach: " + string(counts)
+		return fmt.Sprintf("%s: no enumerated history entered %s. Every enumerated history runs, so a required state must be entered by at least one of them; a state that is only counted belongs in Measured. Reach: %s", e.Property, missing, counts)
 	}
-	return s
+	return fmt.Sprintf("%s: %s did not enter %s. A history must enter every state its declaration names.", e.Property, e.History, missing)
 }

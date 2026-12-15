@@ -196,29 +196,37 @@ func (p *property[H, P, E]) reach(plan P, tr Trace, expected E) reach {
 	return r
 }
 
-// decide is the second stage for RunOne and an enumerated case: a framework
-// failure, then a state outside a closed domain, which upstream asserts
-// before it throws the violation (oracle-property.ts line 1049), then the
-// verdict.
+// decide is the second stage: a framework failure, then a state outside a
+// closed domain, which upstream asserts before it throws the violation
+// (oracle-property.ts line 1049), then the verdict.
 func (p *property[H, P, E]) decide(j judged, s sample[H]) (kind, error) {
 	if j.err != nil {
 		return j.kind, j.err
 	}
-	if p.declared != nil {
-		var undeclared []string
-		for _, name := range j.reached {
-			if _, ok := p.declared[name]; !ok {
-				undeclared = append(undeclared, name)
-			}
-		}
-		if len(undeclared) > 0 {
-			return kindUndeclared, &ReachError{Property: p.spec.ID, History: cmp.Or(s.name, s.text()), Undeclared: undeclared}
-		}
+	if err := p.undeclared(j.reached, s); err != nil {
+		return kindUndeclared, err
 	}
 	if j.verdict == nil {
 		return "", nil
 	}
 	return kind("law:" + j.verdict.Law), &ViolationError{Property: p.spec.ID, Law: p.spec.Law, Violation: *j.verdict, History: s.text()}
+}
+
+// undeclared fails reached states outside a closed domain.
+func (p *property[H, P, E]) undeclared(reached reach, s sample[H]) error {
+	if p.declared == nil {
+		return nil
+	}
+	var names []string
+	for _, name := range reached {
+		if _, ok := p.declared[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return &ReachError{Property: p.spec.ID, History: cmp.Or(s.name, s.text()), Undeclared: names}
 }
 
 // guard runs one callback and turns its panic into a *PanicError with the

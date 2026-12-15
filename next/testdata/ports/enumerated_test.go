@@ -1,0 +1,158 @@
+package ports
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	goracle "github.com/chrisprijic/goracle/next"
+)
+
+func Test_B(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, []int]{
+		ID: "B", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1}},
+		Model:     func(int, goracle.Trace) []int { return []int{1, 2} },
+		Driver: func(_ context.Context, _ int, observe goracle.Observe) error {
+			observe("a", 1)
+			return errors.New("REAL DRIVER ERROR: db closed")
+		},
+		Check: func(_ int, tr goracle.Trace, _ []int) *goracle.Violation {
+			if tr[1].Value == 2 {
+				return nil
+			}
+			return &goracle.Violation{Checkpoint: "b", Difference: "d"}
+		},
+	})
+}
+
+func Test_B2(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "B2", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1}},
+		Model:     func(_ int, tr goracle.Trace) any { return tr[1].Value },
+		Driver: func(_ context.Context, _ int, observe goracle.Observe) error {
+			observe("a", 1)
+			return errors.New("REAL DRIVER ERROR: db closed")
+		},
+		Check: pass[int, any],
+	})
+}
+
+func Test_E(t *testing.T) {
+	calls := 0
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "E", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1, 2, 3}},
+		Model:     func(int, goracle.Trace) any { return 0 },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			observe("a", h)
+			calls++
+			observe("id", calls)
+			return nil
+		},
+		Check: pass[int, any],
+	})
+}
+
+func Test_H(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "H", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1}, States: []string{"ok"}},
+		Model:     func(int, goracle.Trace) any { return 2 },
+		Driver: func(_ context.Context, _ int, observe goracle.Observe) error {
+			observe("reach", "ok")
+			observe("reach", "typo")
+			observe("a", 1)
+			return nil
+		},
+		Check: lastEquals[int],
+	})
+}
+
+func Test_H2(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "H2", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1}},
+		Model:     func(int, goracle.Trace) any { return 1 },
+		Driver: func(_ context.Context, _ int, observe goracle.Observe) error {
+			observe("reach", "x")
+			observe("a", 1)
+			return nil
+		},
+		Check: pass[int, any],
+	})
+}
+
+func Test_DATA(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "DATA", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1, 2}},
+		Model:     func(h int, _ goracle.Trace) any { return h },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			var handle any = time.Unix(0, 0)
+			if h == 1 {
+				handle = func() int { return h }
+			}
+			observe("handle", handle)
+			observe("a", h)
+			return nil
+		},
+		Check: lastEquals[int],
+	})
+}
+
+func Test_REJ(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "REJ", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1, 2, 3}},
+		Model:     func(int, goracle.Trace) any { return 1 },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			observe("a", h)
+			return fmt.Errorf("connection reset after %d", h)
+		},
+		Check: func(_ int, tr goracle.Trace, expected any) *goracle.Violation {
+			if tr[0].Value == 3 {
+				return &goracle.Violation{Checkpoint: "b", Law: "l", Difference: "b never came"}
+			}
+			return goracle.Differs("a", "l", tr[0].Value, expected)
+		},
+	})
+}
+
+func Test_MODEL(t *testing.T) {
+	goracle.Run(t, goracle.ResolvedProperty[int, int, any]{
+		ID: "MODEL resolve", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1}},
+		Resolve:   func(int) int { panic("resolve cannot take 1") },
+		Model:     func(int, goracle.Trace) any { return true },
+		Driver:    observeA[int](true),
+		Check:     lastEquals[int],
+	})
+}
+
+func Test_R(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "R enumerated", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1, 2}, States: []string{"s"}},
+		Model:     func(int, goracle.Trace) any { return 0 },
+		Driver:    observeA[int](0),
+		Check:     pass[int, any],
+	})
+}
+
+// Test_D never returns: TestUpstream runs it alone under go test -timeout.
+func Test_D(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, int]{
+		ID: "D", Law: law, Owns: owns, Timeout: time.Second,
+		Histories: goracle.Enumerated[int]{Cases: []int{0}},
+		Model:     func(h int, _ goracle.Trace) int { return h },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			observe("a", h)
+			select {}
+		},
+		Check: pass[int, int],
+	})
+}

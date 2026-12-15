@@ -27,10 +27,13 @@ func (p ResolvedProperty[H, P, E]) RunOne(t *testing.T, h H) error {
 	if err != nil {
 		return err
 	}
+	if err := p.differences(); err != nil {
+		return err
+	}
 	s := sample[H]{value: h}
 	if _, err := data.EncodeTyped(h); err == nil {
 		s.data = true
-	} else if c.enumerated {
+	} else if c.cases != nil {
 		return dataError("history", err)
 	}
 	return runUnit(p.ID, t.Name(), p.Timeout, func(u *unitState) error {

@@ -1,0 +1,108 @@
+package goracle
+
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
+)
+
+// collect checks p in upstream's order (oracle-property.ts lines 875 to
+// 981) and builds its units. The first problem decides.
+func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*registration, error) {
+	if as != reflect.TypeFor[ResolvedProperty[H, P, E]]() && as != reflect.TypeFor[*ResolvedProperty[H, P, E]]() {
+		return nil, fmt.Errorf("goracle: unknown declaration %v", as)
+	}
+	if strings.TrimSpace(p.ID) == "" {
+		return nil, fmt.Errorf("goracle: a property has the blank ID %q, which no replay can select. Give it an ID", p.ID)
+	}
+	if err := col.config.AssertRegistered(p.ID); err != nil {
+		return nil, err
+	}
+	if prev, ok := col.claimed(p.ID); ok {
+		return nil, fmt.Errorf("%s: %q already runs as the subtest %s of %s. An ID names one law in its test; give this law its own ID", p.ID, prev, final(p.ID), col.t.Name())
+	}
+	col.ids[final(p.ID)] = p.ID
+	if len(p.Owns) == 0 {
+		return nil, fmt.Errorf("%s: Owns must be a non-empty list of the production files or declarations this oracle answers for", p.ID)
+	}
+	if r := p.Work.Ratio; r != 0 && !(r >= 1 && r <= math.MaxFloat64) {
+		return nil, fmt.Errorf("%s: Work.Ratio must be zero or a finite number of at least 1, the most work a mutant may do as a multiple of the unmodified code's; it is %v", p.ID, r)
+	}
+	c, err := p.compile()
+	if err != nil {
+		return nil, err
+	}
+	var units []unit
+	if c.cases != nil {
+		units, err = c.enumeratedUnits(col)
+	} else {
+		units, err = c.generatedUnits(col)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := p.differences(); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]string, len(units))
+	for _, u := range units {
+		if prev, ok := seen[final(u.raw)]; ok {
+			return nil, fmt.Errorf("%s: units %q and %q both run as the subtest %s. Rename one of them", p.ID, prev, u.raw, final(u.raw))
+		}
+		seen[final(u.raw)] = u.raw
+	}
+	if err := c.selectReplay(col.config, units); err != nil {
+		return nil, err
+	}
+	return &registration{id: p.ID, timeout: p.Timeout, units: units}, nil
+}
+
+// selectReplay keeps only the units a path replay selects, and checks the
+// replay's unit last, as upstream's assertReplayUnit does
+// (oracle-property.ts lines 962 to 981). A path replay of another property
+// skips every unit. A path replay of an enumerated property skips them too:
+// it has no random unit to replay.
+func (p *property[H, P, E]) selectReplay(config RunConfig, units []unit) error {
+	r := config.replay
+	if r.Path == "" {
+		return nil
+	}
+	unitName, pathName := config.prefix.Name(protocol.Unit), config.prefix.Name(protocol.Path)
+	targeted := r.Property == p.spec.ID
+	var random []string
+	for _, u := range units {
+		if u.replay != nil {
+			random = append(random, fmt.Sprintf("%q", u.raw))
+		}
+	}
+	switch {
+	case targeted && p.cases != nil && r.Unit != nil:
+		return fmt.Errorf("%s: %s names %q, but an enumerated source has no random units to replay", p.spec.ID, unitName, *r.Unit)
+	case targeted && p.grammar != nil && r.Unit == nil:
+		return fmt.Errorf("%s: %s of a generated source requires %s, the random unit whose path it replays: one of %s. A failing unit's Replay line prints it", p.spec.ID, pathName, unitName, strings.Join(random, ", "))
+	case targeted && p.grammar != nil && !slices.ContainsFunc(units, func(u unit) bool { return u.replay != nil && u.raw == *r.Unit }):
+		return fmt.Errorf("%s: %s names %q, which is no random unit of this property; its random units are %s", p.spec.ID, unitName, *r.Unit, strings.Join(random, ", "))
+	}
+	for i := range units {
+		u := &units[i]
+		if targeted && u.replay != nil && u.raw == *r.Unit {
+			u.run = u.replay
+		} else {
+			u.run = nil
+		}
+	}
+	return nil
+}
+
+// claimed reports the raw ID that already holds raw's final name, in this
+// Run call or an earlier one on the same test.
+func (col *collection) claimed(raw string) (string, bool) {
+	if prev, ok := col.ids[final(raw)]; ok {
+		return prev, true
+	}
+	return claimedBefore(col.t, raw)
+}

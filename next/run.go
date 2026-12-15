@@ -1,0 +1,147 @@
+package goracle
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Declaration is a property that Run collects: a ResolvedProperty, so also
+// a Property, or a non-nil pointer to one. Run rejects a nil interface and
+// a typed nil pointer before any call, and a struct that embeds a property,
+// whose promoted method would otherwise satisfy this interface.
+type Declaration interface {
+	collect(c *collection, as reflect.Type) (*registration, error)
+}
+
+// Run collects declarations under the zero Config. It checks every
+// declaration and reports the first problem of each before any unit runs,
+// then registers one subtest per declaration ID, with one subtest per unit.
+// Call it from the test's own goroutine, never inside a unit. A test may
+// call Run more than once, and independent tests may call t.Parallel.
+func Run(t *testing.T, declarations ...Declaration) {
+	t.Helper()
+	Config{}.run(t, callerFile(), declarations)
+}
+
+// Run collects declarations under this configuration, with the replay
+// selection read from the process environment, as the package-level Run
+// does.
+func (c Config) Run(t *testing.T, declarations ...Declaration) {
+	t.Helper()
+	c.run(t, callerFile(), declarations)
+}
+
+// collection is one Run call: its test, the test file it was called from,
+// its snapshot of the configuration, and the final names of the IDs it
+// checked so far.
+type collection struct {
+	t      *testing.T
+	file   string
+	config RunConfig
+	ids    map[string]string
+}
+
+// registration is one checked declaration and its units in order.
+type registration struct {
+	id      string
+	timeout time.Duration
+	units   []unit
+}
+
+// unit is one subtest. raw is upstream's spelling, which UNIT matches.
+type unit struct {
+	raw string
+	// run is the unit's body under the selection in force. Nil skips it.
+	run func(t *testing.T, u *unitState) error
+	// replay replays one history of a random unit's stream by path. Nil
+	// for every other unit.
+	replay func(t *testing.T, u *unitState) error
+}
+
+func (c Config) run(t *testing.T, file string, declarations []Declaration) {
+	t.Helper()
+	config, err := c.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	col := &collection{t: t, file: file, config: config, ids: make(map[string]string)}
+	var regs []*registration
+	for _, d := range declarations {
+		if v := reflect.ValueOf(d); !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
+			t.Errorf("goracle: unknown declaration %T", d)
+			continue
+		}
+		r, err := d.collect(col, reflect.TypeOf(d))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		regs = append(regs, r)
+	}
+	if len(regs) < len(declarations) {
+		return
+	}
+	claim(t, slices.Collect(maps.Values(col.ids)))
+	for _, r := range regs {
+		t.Run(subname(r.id), func(t *testing.T) {
+			name := t.Name()
+			if got := name[strings.LastIndexByte(name, '/')+1:]; got != final(r.id) {
+				t.Fatalf("%s ran as the subtest %s, not %s: a subtest of the same test took its name first", r.id, got, final(r.id))
+			}
+			for _, u := range r.units {
+				t.Run(subname(u.raw), func(t *testing.T) {
+					if u.run == nil {
+						t.Skip("goracle: the replay selects another unit")
+					}
+					if err := runUnit(r.id, u.raw, r.timeout, func(s *unitState) error { return u.run(t, s) }); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+		})
+	}
+}
+
+// callerFile is the test file of the Run call, relative to the nearest
+// directory above it that holds a .git entry, or else to the working
+// directory, as a printed command names it (oracle-property.ts line 2441).
+func callerFile() string {
+	_, path, _, ok := runtime.Caller(2)
+	if !ok || !filepath.IsAbs(path) {
+		return path
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return word(path, dir)
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return path
+	}
+	return word(path, wd)
+}
+
+// word is path relative to base, with a leading - guarded so that the
+// command does not read it as a flag.
+func word(path, base string) string {
+	rel, err := filepath.Rel(base, path)
+	if err != nil {
+		return path
+	}
+	rel = filepath.ToSlash(rel)
+	if strings.HasPrefix(rel, "-") {
+		return "./" + rel
+	}
+	return rel
+}
