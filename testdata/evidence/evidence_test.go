@@ -6,6 +6,7 @@ package evidence
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"math/rand/v2"
@@ -156,7 +157,9 @@ func TestEnds(t *testing.T) {
 // and then deadlocks on a controlled clock. So the unit fails as a crash,
 // never with that property's law or its deadlock, and so does a custom
 // unit whose campaign fails with that error. A campaign's own clock is a
-// ClockTest, and its deadlock is no progress.
+// ClockTest, inside a history or around the campaign, and its deadlock is
+// no progress on the route of the history that met it. A deadlock that
+// only cleanup joins to a failed read is none.
 func TestNested(t *testing.T) {
 	stall := func(context.Context) error {
 		go func() { <-make(chan struct{}) }()
@@ -171,34 +174,70 @@ func TestNested(t *testing.T) {
 	outer.Driver = func(_ context.Context, h string, _ goracle.Observe) error { return inner.RunOne(t, h) }
 	campaign := func(body func() error) func(context.Context, *goracle.Campaign) error {
 		return func(_ context.Context, c *goracle.Campaign) error {
+			c.RegisterRoute(route.FixedSeed)
 			c.Run("violate", nil, body)
-			return nil
+			c.RegisterRoute(route.RandomSeed)
+			return c.Run("pass", nil, func() error { return nil })
 		}
 	}
+	clock := func() error { return goracle.ClockTest(t, goracle.ClockOptions{}, stall) }
 	goracle.Run(t, outer, goracle.Custom{ID: "custom", Owns: []string{"x.go"}, Units: []goracle.CustomUnit{
 		{Name: "nested", Run: campaign(func() error { return inner.RunOne(t, "violate") })},
-		{Name: "clock", Run: campaign(func() error { return goracle.ClockTest(t, goracle.ClockOptions{}, stall) })},
+		{Name: "clock", Run: campaign(clock)},
+		{Name: "around", Run: func(_ context.Context, c *goracle.Campaign) error {
+			return goracle.ClockTest(t, goracle.ClockOptions{}, func(ctx context.Context) error {
+				return c.Run("violate", nil, func() error { return stall(ctx) })
+			})
+		}},
+		{Name: "cleanup", Run: campaign(func() error {
+			return fmt.Errorf("batch: %w", errors.Join(errors.New("read failed"), clock()))
+		})},
 	}})
 }
 
 // Each custom unit registers a route, then runs a history whose body
 // registers the other route and works until the work limit cuts it. The
-// cut counts on the route the history started on.
+// cut counts on the route the history started on, also when its
+// description or a finished sibling's runner registered the other. Work
+// after a history counts on the route that history registered.
 func TestRoutes(t *testing.T) {
+	spin := func() error {
+		for {
+			site.Tick(false)
+		}
+	}
+	pass := func() error { return nil }
 	spins := func(first, then route.Route) goracle.CustomUnit {
 		return goracle.CustomUnit{Name: string(first), Run: func(_ context.Context, c *goracle.Campaign) error {
 			c.RegisterRoute(first)
 			return c.Run(1, nil, func() error {
 				c.RegisterRoute(then)
-				for {
-					site.Tick(false)
-				}
+				return spin()
 			})
 		}}
 	}
 	goracle.Run(t, goracle.Custom{ID: "routes", Owns: []string{"x.go"}, Units: []goracle.CustomUnit{
 		spins(route.FixedSeed, route.RandomSeed),
 		spins(route.RandomSeed, route.FixedSeed),
+		{Name: "describe", Run: func(_ context.Context, c *goracle.Campaign) error {
+			c.RegisterRoute(route.FixedSeed)
+			return c.Run(1, func(any) string { c.RegisterRoute(route.RandomSeed); return "1" }, spin)
+		}},
+		{Name: "sibling", Run: func(_ context.Context, c *goracle.Campaign) error {
+			c.RegisterRoute(route.FixedSeed)
+			return c.Run(1, nil, func() error {
+				done := make(chan error)
+				go func() { done <- c.Run(2, nil, pass) }()
+				<-done
+				c.RegisterRoute(route.RandomSeed)
+				return spin()
+			})
+		}},
+		{Name: "between", Run: func(_ context.Context, c *goracle.Campaign) error {
+			c.RegisterRoute(route.RandomSeed)
+			c.Run(1, nil, func() error { c.RegisterRoute(route.FixedSeed); return nil })
+			return spin()
+		}},
 	}})
 }
 

@@ -3,6 +3,7 @@ package goracle
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -46,6 +47,20 @@ func TestCampaignIsSafeForConcurrentUse(t *testing.T) {
 	if r.Original.Trace != `"first"` || s.attempts != 401 || len(r.NonReproducing) != 200 ||
 		slices.ContainsFunc(r.NonReproducing, func(f FailureEvidence) bool { return f.Fingerprint != b }) {
 		t.Errorf("after %d attempts: original %q, %d rejected reductions, want 401, \"first\" and 200 of %s", s.attempts, r.Original.Trace, len(r.NonReproducing), b)
+	}
+}
+
+// A history whose wrapped join differs only in a later error reproduces
+// the first failure, as its first error did.
+func TestCampaignJudgesAWrappedJoinByItsFirstError(t *testing.T) {
+	c := &Campaign{&campaign{u: &unitState{}}}
+	for _, h := range []int{8, 4} {
+		err := c.Run(h, nil, func() error {
+			return fmt.Errorf("batch: %w", errors.Join(errors.New("read failed"), fmt.Errorf("cleanup of %d failed", h)))
+		})
+		if r, ok := errors.AsType[*FailureReport](err); !ok || r.Reduced.Trace != fmt.Sprint(h) {
+			t.Errorf("history %d returned %v, want a report that reduces to it", h, err)
+		}
 	}
 }
 

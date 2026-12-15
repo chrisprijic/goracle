@@ -71,7 +71,9 @@
       "TestNested/outer/violate": {"Route": "case", "Kind": "crash", "Law": "", "Checkpoint": ""},
       "TestNested/outer/determinism": {"Route": "calibration", "Kind": "crash"},
       "TestNested/custom/nested": {"Kind": "crash", "Law": ""},
-      "TestNested/custom/clock": {"Kind": "violation", "Law": "no progress"}
+      "TestNested/custom/clock": {"Kind": "violation", "Law": "no progress", "Route": "fixed seed"},
+      "TestNested/custom/around": {"Kind": "violation", "Law": "no progress"},
+      "TestNested/custom/cleanup": {"Kind": "crash", "Law": ""}
     }
   },
   {
@@ -79,7 +81,10 @@
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Records": {
       "TestRoutes/routes/fixed_seed": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"},
-      "TestRoutes/routes/random_seed": {"Route": "random seed", "Kind": "violation", "Law": "bounded work"}
+      "TestRoutes/routes/random_seed": {"Route": "random seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/describe": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/sibling": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/between": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"}
     }
   },
   {

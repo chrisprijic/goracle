@@ -98,6 +98,10 @@ type campaign struct {
 	route    route.Route
 	verdicts []route.Route
 	attempts int
+	// live counts the Run calls that have captured their route and not
+	// returned. The active record keeps the route in force at the last
+	// moment it was zero.
+	live int
 	// ran says a body returned, so the campaign judged a history.
 	ran bool
 	// original and reduced are the first failure and its last
@@ -126,15 +130,18 @@ func (c *Campaign) RegisterRoute(source route.Route) {
 	s := c.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ended || s.fault {
+	if s.fault {
 		return
 	}
 	s.route = source
-	s.u.mu.Lock()
-	idle := s.u.running == nil
-	s.u.mu.Unlock()
-	if idle && s.u.reroute != nil {
-		s.u.reroute(source)
+	s.publish()
+}
+
+// publish names the route in force in the unit's active record, unless a
+// history still runs on the one it names. Call it with mu held.
+func (s *campaign) publish() {
+	if s.live == 0 && !s.ended && s.u.reroute != nil {
+		s.u.reroute(s.route)
 	}
 }
 
@@ -221,11 +228,11 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 // before its try. A panic in body is recovered with its stack.
 //
 // A failure's primary error is the first member of a join, again and
-// again, as upstream takes an aggregate's first error. The failure is
-// fingerprinted by law and checkpoint when a *CheckpointFailure is on the
-// primary error's branch, which follows Unwrap() error and the first of
-// Unwrap() []error, and otherwise by the primary error's type and message,
-// without any captured stack. The verdict and the printed failure come
+// again, also below a wrapper, as upstream takes an aggregate's first
+// error. The failure is fingerprinted by law and checkpoint when a
+// *CheckpointFailure is on the primary error's branch, which follows
+// Unwrap() error and the first of Unwrap() []error, and otherwise by the
+// primary error's type and message, without any captured stack. The verdict and the printed failure come
 // from the primary error too, so a secondary error, such as one cleanup
 // adds, changes none of them. Run returns nil
 // for a pass, which records nothing, and for a failure with another
@@ -244,11 +251,15 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		return errEnded
 	}
 	s.attempts++
+	s.live++
 	n, on := s.attempts, s.route
-	if s.u.reroute != nil {
-		s.u.reroute(on)
-	}
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.live--
+		s.publish()
+	}()
 	if describe == nil {
 		describe = text
 	}
@@ -315,15 +326,14 @@ func text(history any) string {
 
 // primary picks the error that ended a failed run, as upstream's
 // primaryFingerprint does (oracle-failure-fidelity.ts lines 38 to 50): at
-// a join its first member, again and again. mark is a copy of the
-// *CheckpointFailure on that error's branch, which follows Unwrap() error
-// and the first of Unwrap() []error, or nil.
+// a join its first member, again and again. A Go join often sits below a
+// %w wrapper, whose text holds every member's, so a wrapper does not stop
+// the search. mark is a copy of the *CheckpointFailure on that error's
+// branch, which follows Unwrap() error and the first of Unwrap() []error,
+// or nil.
 func primary(err error) (mark *CheckpointFailure, p error) {
-	joined := true
+	p = err
 	for {
-		if joined {
-			p = err
-		}
 		switch e := err.(type) {
 		case *CheckpointFailure:
 			m := *e
@@ -334,8 +344,9 @@ func primary(err error) (mark *CheckpointFailure, p error) {
 				return nil, p
 			}
 			err = errs[0]
+			p = err
 		case interface{ Unwrap() error }:
-			err, joined = e.Unwrap(), false
+			err = e.Unwrap()
 		default:
 			return nil, p
 		}
@@ -464,25 +475,20 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 		report = s.report()
 	}
 	s.mu.Unlock()
+	mark, cause := primary(err)
 	if report != nil {
 		reduced := report.Reduced
-		if m := reduced.mark; m != nil {
-			u.route = reduced.route
+		mark, cause, u.route = reduced.mark, reduced.primary, reduced.route
+		if mark != nil {
 			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.Trace,
-				Violation: Violation{Law: m.Law, Checkpoint: m.Checkpoint, Difference: fmt.Sprint(m.Cause)}}
-		} else {
-			// A campaign has no driver, so its own clock is a ClockTest,
-			// whose deadlock names no unit. One that names a unit came from
-			// a property the campaign ran with RunOne.
-			e, ok := errors.AsType[*ClockDeadlockError](reduced.primary)
-			u.deadlock = ok && e.unit == nil
+				Violation: Violation{Law: mark.Law, Checkpoint: mark.Checkpoint, Difference: fmt.Sprint(mark.Cause)}}
 		}
 		if err == nil || err.Error() == report.Error() {
 			err = report
 		} else {
 			err = fmt.Errorf("%w\n%w", err, report)
 		}
-		err = fmt.Errorf("%w\nReduced failure: %v", err, reduced.primary)
+		err = fmt.Errorf("%w\nReduced failure: %v", err, cause)
 		if u.verdict != nil {
 			err = fmt.Errorf("%w\nLaw: %s\nAuthority: %s\nKnown limits: %s", err, d.Law.Statement, d.Law.Authority, d.Law.Limits)
 		}
@@ -490,5 +496,11 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	if err == nil {
 		return nil
 	}
+	// A campaign has no driver, so its own clock is a ClockTest, whose
+	// deadlock names no unit. One that names a unit came from a property
+	// the campaign ran with RunOne. A ClockTest around the campaign returns
+	// its deadlock from CustomUnit.Run, after every history passed.
+	e, ok := errors.AsType[*ClockDeadlockError](cause)
+	u.deadlock = ok && mark == nil && e.unit == nil
 	return fmt.Errorf("%w\n%s", err, rerun)
 }
