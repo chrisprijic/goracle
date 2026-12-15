@@ -1,104 +1,94 @@
 # Go oracle reference
 
-Read when writing a property, replaying a failure or adapting a test runner.
+Read when writing a property, replaying a failure or adapting a test runner. `go doc github.com/chrisprijic/goracle` documents every field.
 
 ## What gets judged
 
-A history is an input or sequence of operations. A trace is an ordered list of checkpoints and values. `Property[H,V].Run(t)` registers the named property and one Go subtest per case, stream and self-check. `RunOne(h)` checks one supplied history without running a campaign or calibrations. `Law` records the name, statement, authority and limits of the promise. `Owns` lists the [production declarations](ownership.md) it covers.
+A history is an input or sequence of operations. `Resolve` turns it into a plan, and is the identity when both have the same type. The `Driver` runs the plan through production and records each public fact with `observe(checkpoint, value)`. The `Model` gives the expected answer from the plan and the inputs the driver recorded. `Check` compares the trace with the answer and returns nil or a `*Violation`. `Exact[P]` is the complete check for a model that returns a `Trace`. `Differs` compares two data values, `Observed` reads the values at one checkpoint, and `ForwardCut` finds the next allowed state in an ordered set. See [the data domain](data.md) for special floats, errors and interface values.
 
-The driver and model receive separate copies of the history. Each `Observe` snapshots its value immediately. Use `ModelWithTrace` when the expected result depends on what the driver saw. The model gets a copy of the trace. Alternatively, `Resolve` creates a fresh `Plan` for each run. Its driver and model closures can refer to the same resolved inputs. Keep those inputs immutable.
+`Run(t, p...)` registers properties, with one subtest per unit. `Config.Run` does the same under a project's prefix, registry and retired variables. `RunOne(t, h)` judges one history from an external generator, without campaigns, calibrations or evidence. `Law` holds the statement, authority and limits of the promise. `Owns` lists the [production declarations](ownership.md) the oracle answers for.
 
-The default `Exact` checks each checkpoint and value in order and detects missing or unexpected observations. A custom `Check` returns nil for a pass or a `Violation` with a checkpoint and difference. Omitting the law name selects `Law.Name`. `Differs` compares two data values. `ForwardCut` finds the next allowed observation in an ordered set of possible states. See [the data domain](data.md) for special floats, errors and interface values.
+Each `observe` copies its value, and a data history reaches the driver as a copy. A driver error decides only when no recorded checkpoint already violates the law. Failures are typed: `*ViolationError` for a broken law, and `*ModelError`, `*DataError`, `*PanicError` or `*ReachError` for the rest.
 
-A driver error cuts the expected trace to the recorded length. A violation at a recorded checkpoint takes precedence and retains that error as its cause. Otherwise a driver error fails the test as a driver error. Model, check, generator and data errors have their own failure kinds. A `FailureReport` keeps the original witness, the reduced witness and reductions rejected for changing the failure. `AtCheckpoint` gives custom comparisons a stable name.
+## Relations between runs
 
-## Metamorphic relations
+To check how a change to one history changes the result, generate one history that holds both inputs. The driver builds both before the first call, runs each against fresh state, and records each outcome at its own checkpoint. The model returns `struct{}` and the check compares the two recorded values.
 
-Use `Property.Relation` with `Driver` to check how a change to one history
-should affect the result.
-It replaces `Model`, `ModelWithTrace`, `Resolve` and `Check`. The runner
-does not compare unrelated draws. Generate one replayable input containing
-the choices for both histories. Build both before the first call, reset
-state between runs, then record the original and transformed results in
-order. For multiple checkpoints, make each result a trace.
-
-The relation receives a copy of the input and both observations. Return
-nil if the relation holds or a `Violation` at the differing checkpoint.
-A completed driver must record exactly two observations. Any other count
-is a check error. With an incomplete pair a driver failure stays a driver
-failure. A completed pair can still expose a violation before a later
-driver error. The expected trace passed to `Reached` is nil for relations.
-
-The [query IDs example](../examples/queryids/queryids_oracle_test.go)
-checks reversal on the runner in `next/`, where the driver records both
-responses and the check compares them. A calibration corrupts one side. Its separate contract check distinguishes `[]` from `null`.
-Two matching results alone cannot establish that either is correct.
+The [query IDs example](../examples/queryids/queryids_oracle_test.go) checks reversal this way, and a calibration corrupts one side. Its separate contract check tells `[]` from `null`, since two matching results alone cannot show that either is correct.
 
 ## Histories and reach
 
-Set `Property.Histories` to one source. Go checks that its history type matches the property. The [query IDs example](../examples/queryids/queryids_oracle_test.go) uses separate properties for enumeration and generation.
+Set `Histories` to one source.
 
 | Source | Inputs | What runs |
 | --- | --- | --- |
-| `EnumeratedHistories[H]` | `Enumerated: []H{...}` | Every input in order. The list covers the stated domain. |
-| `GeneratedHistories[H]` | `Arbitrary: func(*goracle.Tape) H` and positive `Runs` | Named `Fixed` regressions once, then a campaign per seed in `FixedSeeds` and one fresh campaign. |
-| [`DiscoveryHistories[H]`](#pbt-discovery) | `Fixed` regressions, a `pbt.Gen[H]` with positive `Runs`, or both | Only the fixed regressions count toward mutation evidence. |
+| `Enumerated[H]` | `Cases: []H{...}` | Every case in order. The list covers the stated domain. |
+| `Generated[H]` | a `gen.Arbitrary[H]` and `Runs` | A campaign per seed in `FixedSeeds` and one at a fresh seed, each running the constructed histories and `Runs` draws, then the `Fixed` regressions once. |
 
-Put `States` and `Measured` on the source. Keep `Label`, `Reached`, `Predict` and `ProbeHistories` on the property. `RunOne(h)` checks a single input without requiring a campaign.
-
-### Migrating existing properties
-
-- Without a generator, move the history values from `Cases` into `EnumeratedHistories.Enumerated`. Use `Property.Label` to preserve names used by calibrations or replay. The default is the displayed input. Enumerated inputs have no per-input `Enters` field. Use `States` for reach requirements across the list.
-- For Tape campaigns, move `Generate` to `GeneratedHistories.Arbitrary`, `Seeds` to `FixedSeeds` and named cases to `Fixed` as `FixedHistory[H]` values. Each keeps its `Name`, `History` and optional `Enters`. Move `Runs`, `Constructed`, `Bases`, `DrawnBases`, `Probes`, `Shrink` and `Accepts` into the same source.
-- For pbt discovery, replace the old `Histories[H]` struct with `DiscoveryHistories[H]`.
-- Rename `Evaluate` to `RunOne`, `Construction` to `ConstructedHistory`, `ProbeCases` to `ProbeHistories` and `Calibration.Case` to `Calibration.History`.
-
-### Reach and controls
-
-- A `ConstructedHistory` transforms `Bases` generated histories per seed, five by default. Streams depend on the seed and construction name. `DrawnBases` adds draws from the fresh seed, with an optional per-construction override. The constructed histories must enter every state in `Enters`.
-- `Recorder.Reach` counts a state once per history. The default also reads observations named `reach` with string values. Use `Reached` to derive entries from the history, trace and expected trace. `States` are required. An enumerated suite must enter each, and a generated suite needs a construction for each. `Measured` states can have zero entries. Undeclared states fail.
-- `Probes` maps state names to production calls such as `goracle.Probe(ctx, "search#found", present)`. Pass `r.Context()` to production, and join every goroutine before returning. A call after the driver returns panics. A call outside an oracle context does nothing. `Predict` states independently whether each probe should enter. A disagreement fails the law `reach agreement`. Only an agreed entry earns reach.
-- `Calibration.History` selects an enumerated input by label or a fixed or constructed history by name. If empty, the runner searches the supplied histories, constructions and up to 100 generated candidates. The clean history must pass. Change its trace with `Corrupt` or substitute a faulty `Driver`. The violation must match `Law` and any `Difference` substring or `Pattern`. For each probe the framework forces entry and non-entry on clean histories. `ProbeHistories` binds those controls to specific histories.
-- The determinism checks repeat a sample of up to eight enumerated histories or each fixed and constructed history plus three generated histories. They compare the recorded trace, probe outcomes and reached states. Calibrations and determinism checks have their own route and add nothing to the campaign count.
-
-## pbt discovery
-
-[`DiscoveryHistories[H]`](../histories_example_test.go) accepts a native `pbt.Gen[H]` in `DiscoveryHistories.Arbitrary`. Set a positive `DiscoveryHistories.Runs` per seed. After the `Fixed` cases, `Run(t)` checks each `DiscoveryHistories.FixedSeeds` entry and then a fresh seed. To repeat the fresh campaign, set `GORACLE_SEED` to the logged seed. `GORACLE_RUNS_MULTIPLIER` scales the check count for every seed. Goracle overrides `-pbt.seed` and `-pbt.checks`.
-
-pbt generates and shrinks histories. Goracle identifies a violation by its law and checkpoint. To keep a regression, copy the history from the `Fixed case` line into `DiscoveryHistories.Fixed` as a named `FixedHistory`. That line preserves the value before generator cleanup, even if cleanup changes the slice in pbt's report. You can also supply `DiscoveryHistories.Fixed` alone. `RunOne(h)` checks one history from any source.
-
-For `DiscoveryHistories`, Goracle requires fixed histories for replay, mutation evidence, reach counts and calibrations. Even a fixed pbt seed earns no mutation credit. pbt manages its own saved failures. Use `GeneratedHistories` with a `Tape` for shrink path replay, custom reduction and Go fuzzing.
+- A `ConstructedHistory` builds a history from each of `Bases` drawn bases, five by default, plus `DrawnBases` more from the fresh seed. Each built history must enter every state in its `Enters`.
+- `States` are required. An enumerated suite must enter each, and a generated suite needs a construction for each. `Measured` states are only counted. Reach reads checkpoint `reach` by default, and `Reached` derives it from the plan, trace and answer instead.
+- A `State` with a `Probe` is bound to a production call such as `probe.Report(ctx, "search#found", present)`. Pass the driver's context to production, and join every goroutine before the driver returns. `Predict` says from the plan whether each probe should enter. A disagreement fails the law `reach agreement`. Two calibration units force each probe both ways, on the histories in `State.Histories` when set.
+- A `Calibration` pairs a fault, built by `Corrupt` or `Mutant`, with the `Law` the check must report. `History` selects its premise with `Fixed`, `Constructed`, `At` or `Labeled`, and without one the unit searches candidates. `Difference` is a regular expression, and `Contains` matches text literally.
+- The determinism units run a sample of histories twice and compare the recordings, probe outcomes and reached states.
 
 ## Logical time
 
 `ScheduleFrom` orders callbacks by the choices in a history. `Step` picks a pending queue modulo the queue count and releases that queue's oldest task. An empty queue name defaults to the first word of the label. After the choices run out, the oldest pending task wins. `Drain(limit)` bounds the number of releases. `Released()` returns a copy of the release order.
 
-Use `r.Clock()` in drivers or inject a `NewClock` into production. Each history starts at the Unix epoch. `AfterFunc` and `Every` schedule callbacks. `Advance` moves forward by a duration and `Drain` runs until idle. Equal deadlines fire in insertion order. Exceeding `MaxTimers` (default 1,000) fails the bounded clock law even if the driver discards the error. `WithinTurns` checks a completion channel before and after each Go scheduler yield. A yield cannot guarantee that another goroutine ran.
+Inject a `NewClock` into production. `AfterFunc` and `Every` schedule callbacks. `Advance` moves forward by a duration and `Drain` runs until idle. Equal deadlines fire in insertion order. More callbacks than the clock's limit, 1,000 by default, make `Advance` and `Drain` return a bounded clock error. `WithinTurns` checks a completion channel before and after each Go scheduler yield. A yield cannot guarantee that another goroutine ran.
 
-## Replay and fuzzing
+## Replay
 
-Run tests with `-count=1` to avoid Go's test result cache. `Configure` sets an environment prefix, optional registry and retired variables. Call it before any oracle reads its settings. `Config.Parse` validates an environment without installing it. `ReadRunConfig` returns a copy of the active settings.
+Run tests with `-count=1` to avoid Go's test result cache. `Config.Read` validates the environment and returns a snapshot, and `Config.Parse` does the same for a given map.
 
 | Default variable | Meaning |
 | --- | --- |
 | `GORACLE_SEED` | Integer seed for the fresh campaign. A seed alone runs every test. |
 | `GORACLE_RUNS_MULTIPLIER` | Positive multiplier on generated draws. |
 | `GORACLE_PROPERTY`, `GORACLE_PATH` | Property and zero-based draw or case index. Requires a seed. Successive colon-separated numbers replay accepted shrink steps. |
-| `GORACLE_UNIT` | Generated path replays take a random unit such as `random seed: exhaust`, or a declared fixed unit with a matching seed. Omit for enumerated histories. |
-| `GORACLE_CALIBRATION` | Select a named calibration during a path replay. |
+| `GORACLE_UNIT` | The random unit a generated path replays, such as `random seed: generated`. |
+| `GORACLE_REPLAY` | A saved token that holds one failing history. |
 | `GORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
 | `GORACLE_MANIFEST` | Append declarations as JSON lines without starting any drivers. |
 
-A Tape failure triggers up to 512 shrink attempts. The runner deletes or lowers bytes, keeping the same failure fingerprint. Supply `Shrink` to give smaller histories directly and `Accepts` to declare a domain. Shrinking stops accepting changes at half the unit's `Timeout` (default two minutes). The runner checks elapsed time between draws and after callbacks. Use the Go test timeout to interrupt a blocked callback.
+A failing generated history shrinks through its arbitrary's tree, keeping the first failure's kind. Shrinking stops at half the unit's `Timeout`, two minutes by default. Use the Go test timeout to interrupt a blocked callback.
 
 Run a printed `Rerun:`, `Replay:` or `Saved:` line from the directory the failing run started in. Each runs `goracle replay -run PATTERN FILE`, which runs `go test -json` on the file's package. A Replay line sets the seed, path, property and unit. A Saved line sets `GORACLE_REPLAY` to a token that holds the failing history. Either passes only when the replayed unit appended a witness for that property, seed and path in that file, and no matching witness failed. A Rerun line sets no replay variable. It passes only when at least one test of that file at the pattern's depth ran, and every one passed. Parents and skipped tests never count. A missing test, a moved `Run` call or a stale path reports `never ran` and exits 1.
 
-`Property.Fuzz(f)` requires a Tape generator and uses the same evaluator. Go handles the fuzz corpus, minimization and replay. The tape reads zeros past the supplied bytes. Bound generator loops explicitly. A draw can consume at most 65,536 bytes. `Intn` uses modulo reduction, so draws can be biased.
+## Foreign runners
 
-## Custom runners
-
-`RunCampaign` wraps one Go test. Register its actual route and seed on the supplied `Campaign`, then call `Record` once for each completed history. Return a `*Failure` of kind `LawViolation` for a behavioral failure. Use `RunConfig.Parameters`, `FixedSeed`, `Parameters.Route`, `WithFixedHistories`, `Skips` and `SkipsCalibration` to share the selection rules. The last registration wins. Assigning a different seed loses fixed status.
+Production code that a foreign test runner drives imports only [`route`](../route/route.go). The runner hands it a `route.Register` to report the route of each run, and `Parameters.DeclareFixedSeed` marks a seed as fixed.
 
 ## Gap reports
 
 See [goracle gaps](gaps.md) for source selection, authored mutations, work limits, caching, daemon operation and exit codes.
+
+## Deliberate differences from upstream
+
+`TestUpstream` compares the runner with a recording of upstream's own scenarios, described in [the recording's README](../testdata/upstream/README.md). The runner differs from upstream on purpose in these places.
+
+- `Observe` never panics for bad data. The first value that is not data fails the history after the driver returns, even when the driver recovered. Later calls record nothing. Upstream throws into the driver instead.
+- Default reach takes a value of string kind at checkpoint `reach` as the state's name. Any other value names the state by its data encoding, so no `String` or `Error` method runs. Upstream calls `String(value)`.
+- An observation is a deep copy, except that error values inside it are shared, so `errors.Is` still matches sentinels.
+- `Exact` marks an owed observation that was never recorded. That violation never outranks a driver error, even when an earlier observation has the owed checkpoint. Upstream compares checkpoint names only.
+- Determinism compares two recordings by data equality, so map order never counts. When the two sides print alike, as `1` and `1.0` do, or differ only past the 2,000 bytes shown, the failure says so.
+- `RunOne` runs under the property's `Timeout`, as a campaign unit does.
+- Upstream fails a test at its timeout. Go cannot stop a goroutine, so a unit waits for its driver to return and then fails, and its failure names the history whose driver ran at the deadline. A driver still running at the deadline gets one notice on standard error at once, and `go test -timeout` ends one that never returns. A driver that returns as soon as its context is cancelled may get no notice, since nothing waits for it.
+- A unit whose Timeout passes while it shrinks still fails as a timeout, and its text holds the failure the shrink had found, with that failure's command lines. The notice at the deadline holds the same report and names the running history as a shrink attempt. An attempt that ends past the deadline is discarded, whatever it returned. Upstream's timeout message holds no counterexample.
+- A unit with a Timeout keeps a timer pending, and the Go runtime reports no deadlock while one is pending. So `goracle gaps` sees a deadlocked mutant under the no progress law only in a property with `Timeout: NoTimeout`. Otherwise the unit times out.
+- `Run` checks every declaration and reports the first problem of each, then registers nothing if any failed. Upstream throws at the first problem of the first failing call.
+- An ID or unit name may hold any character. Its subtest name escapes `%`, `/` and `#`, and an empty name runs as `%empty`. Go rejects a blank ID, which a replay could never select, and two names that Go's subtest rewriting makes equal. A property or unit whose subtest name another subtest of the same test took first fails with that reason, since its printed commands would select the other subtest.
+- A Rerun line selects exactly one unit: each element of the test's name is anchored and quoted, and characters a shell reads are hex escapes. Upstream turns those characters into `.`, which can match a sibling.
+- A campaign draws history `i` from its own generator, seeded with the campaign seed and `i`, so it draws other numbers than fast-check does. A Replay line replays Go's own stream.
+- A history that misses a state it must enter names the states it did enter, for a constructed history as for a fixed one.
+- A shrink keeps the first failure's kind, and a history that enters an undeclared state fails with a kind of its own. Upstream checks undeclared states outside its kind filter, so there a smaller history that enters one replaces a law failure (recorded scenario STRAY).
+- A failed campaign unit also prints the first three smaller histories that failed another way, in the order the shrink tried them, and how many more there were. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
+- A failed case, fixed history or campaign unit also prints a Saved line. It sets `GORACLE_REPLAY` to a token that holds the failing history as data and names the unit by test, file, property and name, so a replay judges that one history once and skips every other unit. A token names no prefix, so under a prefix other than `GORACLE` the line passes it to `goracle replay` with `--env-prefix`. A history whose data encoding does not decode back to the same bytes, such as one that holds a func, prints `no saved token` and the reason instead. So does a token that does not read back exactly as written, such as one that owes a state whose name is not valid UTF-8, and a token longer than 120 KiB, which a command line on Linux cannot carry. Upstream has no tokens.
+- A calibration's `Difference` is a Go regular expression, and `Contains` builds one that matches text literally. A failure names a literal pattern as text the difference must contain, as upstream names a string.
+- A calibration's corruption returns a trace whose every value must be data, or the unit fails. Upstream judges whatever the corruption returns.
+- A bound calibration whose clean run breaks the law prints that violation in full. Upstream names only its law.
+- A calibration without a history searches candidates, as upstream's does, and its corruption receives a copy of the clean trace, as a bound one's does. Upstream's search hands the corruption the recorded trace itself. When a candidate fails to build, resolve, record or judge, the failure names the calibration and the candidate. Upstream throws the bare error.
+- A collect-only run, with `GORACLE_MANIFEST` set, appends one line per declaration as upstream's does, and adds the test's name and `Owns`. It names the file relative to the repository root, as a printed command does, where upstream writes the path Vitest gives. With `GORACLE_TARGET_FILE` set, a `Run` called from another test file registers nothing, whether or not the run collects, so the goracle command can run one file of a package. Upstream has no such variable.
+- With `GORACLE_EVIDENCE_DIR` set, each unit writes the evidence record the goracle command reads. Each unit has one route. A determinism, reach or calibration unit runs on the calibration route. A fixed seed unit stays on the fixed seed route for its drawn bases, as upstream's does. A random unit runs on the fixed seed route when `GORACLE_SEED` chose its seed and `GORACLE_DRAWN_SEED` is not `true`. A path replay runs on the fixed history route, and so does a token replay, except that the token of a case replays on the case route. The digest covers every observation of the unit, calibration and determinism recordings included, as upstream's does. A failure that is no violation, timeout or cut at `GORACLE_WORK_LIMIT` records the kind `crash`. A campaign failure's record also holds what its Replay line selects, which bug-search replays. The record holds no Saved token.
+- A path or token replay with `GORACLE_REPLAY_WITNESS` set appends one witness line once its unit has judged the history in time, with the test and unit beside upstream's fields. A replay that judged nothing, such as one whose path has no such shrink child, writes none. The seed and path are `null` when a token has none, where upstream leaves out a missing path. A failed write prints to standard error, where upstream drops it.
+- A probe control's clean histories are set in `State.Histories`, beside the `Probe` they force. Upstream keys them by state name in an option of their own. A repeated state takes them from its last declaration with a `Probe`, and a declaration with `Histories` but no `Probe` fails registration.

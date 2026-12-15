@@ -88,7 +88,7 @@ The checker compares original tests with two runs of the instrumented package. I
 
 `results.json` holds `run`, with an `id` that the same inputs give again and the `inputs` it read, and `options`, the parsed options under upstream's names such as `pkg`, `seed` and `only`. Each result records `original` and `replacement`, its `outcome`, and a finer `class` for survivors. `owners` lists the owning tests by name, where upstream's `oracleFiles` lists owner files. `findings` and `omitted` are Go's own: the law violations of the unchanged code, and test files that did not compile. A positive `WorkRatio` of at least one limits measured work to that multiple of a stable baseline. The check compares integer hundredths. The bounded work and no progress laws cover count cuts and a Go runtime deadlock. A count cut or a panic on a goroutine other than the test's own ends the test process. The check then names the test that was running. The cut fails bounded work, and the panic is `crashed`. When the unchanged code ends the process, the check refuses the baseline. Work judgments require a repeatable route. Code that depends on wall time can make counts unreliable.
 
-On Linux, pbt imports `net`, which can link cgo even in tests that only use Tape. A blocked test may then time out before Go reports a deadlock. Only a runtime deadlock report counts toward the no progress law. For a pure Go package, run `CGO_ENABLED=0 goracle gaps` to check for deadlocks.
+On Linux, a test binary that imports `net` can link cgo. A blocked test may then time out before Go reports a deadlock. Only a runtime deadlock report counts toward the no progress law. For a pure Go package, run `CGO_ENABLED=0 goracle gaps` to check for deadlocks.
 
 ## Repeating a check
 
