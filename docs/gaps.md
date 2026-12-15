@@ -7,7 +7,7 @@ go build -o /tmp/goracle ./cmd/goracle
 /tmp/goracle gaps --package ./examples/quota --source quota.go --fail-on-gaps
 ```
 
-Use a fresh path with `--out`, or read the path on the final `goracle gaps: done` line. The directory holds `summary.md`, `results.json`, `stream.log` and `test-output.log`. Each gap line gives the mutation ID, category, key and edit. A complete report covers the selected source files, operators and tests. It cannot prove correctness.
+Pass `--out DIR`, or read the path on the final `goracle gaps: done` line. Without `--out`, each check makes a new directory in the OS temporary directory. The directory may exist. A run claims it with `run.pid`, which holds its process id, and removes the file when it ends. A `run.pid` that is there refuses the run, whether its process runs or not, and nothing is taken over. The directory holds `summary.md`, `results.json`, `stream.log` and `test-output.log`. Each gap line gives the mutation ID, category, key and edit. A complete report covers the selected source files, operators and tests. It cannot prove correctness.
 
 ## Separate implementation findings from mutation results
 
@@ -91,7 +91,7 @@ On Linux, pbt imports `net`, which can link cgo even in tests that only use Tape
 
 ## Repeating a check
 
-`--no-store` runs fresh. `--audit-reuse 1` reruns every hit and reports discrepancies. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated. A test process that ends early leaves no log of the files it read. The check stores nothing for that mutant and judges it fresh each time. It still stores the other mutants.
+`--no-store` runs fresh. `--audit-reuse F` judges a fraction F of the mutants that stored runs judged again from fresh runs, and `--audit-reuse 1` judges all of them. The hash of a mutant's store key picks it, so one key is audited in every run or in none, where upstream draws at random. The report gives the fresh results. `evidence.differed` lists each audited mutant whose stored class or outcome differs, as `{id, stored, computed}`, and a `note` line says what the audit found. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated. A test process that ends early leaves no log of the files it read. The check stores nothing for that mutant and judges it fresh each time. It still stores the other mutants.
 
 ## Endings and exit codes
 
@@ -105,4 +105,4 @@ The last line of every check is `goracle gaps: done <status>`.
 | 3 | `done error, log <path>` | A bug in goracle gaps. An `error` line names it, and `error.log` keeps the details. |
 | 130, 143 | `done stopped (SIGINT)`, `done stopped (SIGTERM)` | A signal stopped the check after every process it started ended. |
 
-A refusal or an error writes `results.json` and `summary.md` into the run's directory when it has one, with `status` `refused` or `internal-error`. `go run` maps every nonzero status to 1, so use a built binary when the code matters.
+A refusal or an error writes `results.json` and `summary.md` into the run's directory when it has one, with `status` `refused` or `internal-error`. A refusal before the run claims its directory, such as one for a `run.pid` that is there, writes nothing into it. `go run` maps every nonzero status to 1, so use a built binary when the code matters.

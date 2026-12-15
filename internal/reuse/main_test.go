@@ -1,6 +1,7 @@
 package reuse
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -48,19 +49,22 @@ func TestMain(m *testing.M) {
 // directory, and the run's flags.
 func demoMain(args []string) int {
 	mode, pkg, rest := args[0], args[1], args[2:]
-	if mode == "cold" {
-		return demoRun(rest, os.Stdout)
+	ctx := context.Background()
+	switch mode {
+	case "cold":
+		return demoRun(ctx, rest, os.Stdout)
+	case "stop":
+		if err := Stop(pkg, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "demo: refused:", err)
+			return 2
+		}
+		return 0
 	}
-	code, err := Dispatch(pkg, rest, mode == "stop", demoRun)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "demo: refused:", err)
-		return 2
-	}
-	return code
+	return Dispatch(ctx, pkg, rest, os.Stdout, os.Stderr, func() int { return demoRun(ctx, rest, os.Stdout) })
 }
 
 // demoRun is the check a demo CLI runs: each flag observes or does one thing.
-func demoRun(args []string, w io.Writer) int {
+func demoRun(ctx context.Context, args []string, w io.Writer) int {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	setenv := fs.String("setenv", "", "set NAME=value in the process environment")
 	env := fs.String("env", "", "print NAME=value for each comma-separated variable")
@@ -70,7 +74,7 @@ func demoRun(args []string, w io.Writer) int {
 	direct := fs.String("direct", "", "print through os.Stdout")
 	stderr := fs.String("stderr", "", "print to os.Stderr")
 	logFile := fs.String("log", "", "append start and end lines to this file")
-	sleep := fs.Duration("sleep", 0, "sleep between start and end")
+	sleep := fs.Duration("sleep", 0, "sleep between start and end, or until the client leaves")
 	store := fs.String("store", "", "open this package's store")
 	put := fs.String("put", "", "store key=value")
 	get := fs.String("get", "", "print the stored value of a key")
@@ -121,7 +125,12 @@ func demoRun(args []string, w io.Writer) int {
 		}
 	}
 	mark("start")
-	time.Sleep(*sleep)
+	select {
+	case <-time.After(*sleep):
+	case <-ctx.Done():
+		mark("dropped")
+		return 0
+	}
 	mark("end")
 	if *store != "" {
 		s, err := Open(*store)

@@ -21,7 +21,7 @@ const usage = `Usage: goracle <command> [options]
 Run goracle <command> -h for command options.`
 
 func main() {
-	if reuse.ServeIfRequested(runGaps) {
+	if reuse.ServeIfRequested(serveGaps) {
 		return
 	}
 	os.Exit(dispatch(os.Args[1:]))

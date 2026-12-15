@@ -204,14 +204,3 @@ func (o options) readConfig() (config, error) {
 	}
 	return cfg, nil
 }
-
-func (o options) daemonArgs(args []string) []string {
-	out := []string{}
-	for _, arg := range args {
-		key, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if key != "daemon" && key != "stop-daemon" {
-			out = append(out, arg)
-		}
-	}
-	return append(out, "--package="+o.pkg, "--out="+o.out, "--mutants="+o.mutants, "--gaps-of="+o.gapsOf)
-}

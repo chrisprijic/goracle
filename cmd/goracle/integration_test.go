@@ -109,7 +109,7 @@ func TestPersistentReports(t *testing.T) {
 		return got
 	}
 	cold := check("cold")
-	if cold.Killed == 0 || cold.Evidence.Ran == 0 {
+	if cold.Killed == 0 || cold.Evidence.Computed == 0 {
 		t.Fatalf("expected judgments: %+v", cold)
 	}
 	t.Cleanup(func() {
@@ -122,7 +122,7 @@ func TestPersistentReports(t *testing.T) {
 		t.Errorf("daemon %v vs cold %v", warm.Evidence, cold.Evidence)
 	}
 	audit := check("audit", "--audit-reuse", "1")
-	if audit.Evidence.Audited == 0 || len(audit.Evidence.Mismatches) > 0 {
+	if audit.Evidence.Audited == 0 || len(audit.Evidence.Differed) > 0 {
 		t.Fatalf("audit: %+v", audit.Evidence)
 	}
 	fresh := check("fresh", "--no-store", "--pool", "forks")

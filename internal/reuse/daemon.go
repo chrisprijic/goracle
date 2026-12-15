@@ -2,6 +2,7 @@ package reuse
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ const daemonEnv = "GORACLE_GAPS_DAEMON"
 // Timing of the daemon and its clients. Tests shorten them.
 var (
 	beatEvery = time.Second      // a daemon's beat to each waiting client
-	silence   = 30 * time.Second // a client gives up on a daemon that sends nothing for this long
+	silence   = 60 * time.Second // a client gives up on a daemon that sends nothing for this long
 	startWait = 10 * time.Second // a client waits this long for a daemon to start, or to go
 	idleAfter = 30 * time.Minute // a daemon with no request for this long exits
 	drainWait = 2 * time.Second  // a run's output is read this long after it returns
@@ -89,11 +90,12 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 
 // ServeIfRequested serves as a package's daemon when Dispatch started this
 // process for that, and reports whether it did. Call it first in main, before
-// parsing flags, and return when it reports true. run is the CLI without its
-// daemon flags: it parses args, writes its report to w, and returns the exit
-// code. The daemon calls it for one request at a time, in-process, with the
-// client's environment, working directory, and standard streams.
-func ServeIfRequested(run func([]string, io.Writer) int) bool {
+// parsing flags, and return when it reports true. run is the check: it
+// parses args, writes its stream to w, and returns the exit code. The daemon
+// calls it for one request at a time, in-process, with the client's
+// environment, working directory, and standard streams. ctx ends when the
+// client leaves, and run then stops and writes nothing more.
+func ServeIfRequested(run func(ctx context.Context, args []string, w io.Writer) int) bool {
 	pkg, ok := os.LookupEnv(daemonEnv)
 	if !ok {
 		return false
@@ -110,7 +112,7 @@ type daemon struct {
 	st      state
 	socket  string
 	code    string
-	run     func([]string, io.Writer) int
+	run     func(context.Context, []string, io.Writer) int
 	log     *log.Logger
 	turn    chan struct{} // holds a token while a request runs
 	done    chan struct{} // closed once the daemon closes
@@ -122,7 +124,7 @@ type daemon struct {
 	stopped chan struct{} // closed once the socket, address, and lock are released
 }
 
-func serve(pkg string, run func([]string, io.Writer) int, logger *log.Logger) error {
+func serve(pkg string, run func(context.Context, []string, io.Writer) int, logger *log.Logger) error {
 	st, err := stateOf(pkg)
 	if err != nil {
 		return err
@@ -141,10 +143,15 @@ func serve(pkg string, run func([]string, io.Writer) int, logger *log.Logger) er
 		}
 		return err
 	}
-	defer lock.Close()
+	release := sync.OnceFunc(func() { lock.Close() })
+	defer release()
 	// For a person who wants to know which process serves the package.
-	lock.Truncate(0)
-	lock.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
+	if err := lock.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := lock.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0); err != nil {
+		return err
+	}
 	dir, err := socketDir()
 	if err != nil {
 		return err
@@ -183,7 +190,7 @@ func serve(pkg string, run func([]string, io.Writer) int, logger *log.Logger) er
 	if b, err := os.ReadFile(st.path("daemon.addr")); err == nil && string(b) == socket {
 		os.Remove(st.path("daemon.addr"))
 	}
-	lock.Close()
+	release()
 	d.mu.Lock()
 	for _, p := range d.stops {
 		p.send(kindStopped, nil)
@@ -256,12 +263,21 @@ func (d *daemon) handle(c net.Conn) {
 	p := &peer{conn: c}
 	p.send(kindHello, []byte(strconv.Itoa(os.Getpid())))
 	c.SetReadDeadline(time.Now().Add(startWait))
-	kind, body, err := readFrame(bufio.NewReader(c))
+	r := bufio.NewReader(c)
+	kind, body, err := readFrame(r)
 	c.SetReadDeadline(time.Time{})
 	var req request
 	if err != nil || kind != kindRequest || json.Unmarshal(body, &req) != nil {
 		return
 	}
+	// The client sends nothing after its request, so a read that ends means
+	// it left: the check it asked for is dropped (daemon.mjs lines 24 to 28).
+	ctx, left := context.WithCancel(context.Background())
+	defer left()
+	go func() {
+		io.Copy(io.Discard, r)
+		left()
+	}()
 	stopBeat := p.beat()
 	defer stopBeat()
 	switch {
@@ -287,6 +303,9 @@ func (d *daemon) handle(c net.Conn) {
 	case <-d.done:
 		p.send(kindRefuse, []byte(refuseClosing))
 		return
+	case <-ctx.Done():
+		d.log.Print("skipped a request whose client left")
+		return
 	}
 	defer func() { <-d.turn }()
 	// A request can wait while the daemon closes, or after its client left.
@@ -294,11 +313,11 @@ func (d *daemon) handle(c net.Conn) {
 		p.send(kindRefuse, []byte(refuseClosing))
 		return
 	}
-	if !p.send(kindBeat, nil) {
+	if ctx.Err() != nil {
 		d.log.Print("skipped a request whose client left")
 		return
 	}
-	code, ok := d.execute(p, req)
+	code, ok := d.execute(ctx, p, req)
 	if ok {
 		p.send(kindExit, []byte(strconv.Itoa(code)))
 	}
@@ -322,7 +341,7 @@ func (d *daemon) end() {
 // execute runs one request under the client's environment, working
 // directory, and standard streams. It holds the turn, so nothing else in the
 // process runs a request meanwhile.
-func (d *daemon) execute(p *peer, req request) (int, bool) {
+func (d *daemon) execute(ctx context.Context, p *peer, req request) (int, bool) {
 	if err := os.Chdir(req.Dir); err != nil {
 		p.send(kindRefuse, []byte(err.Error()))
 		return 0, false
@@ -352,17 +371,21 @@ func (d *daemon) execute(p *peer, req request) (int, bool) {
 	errDone := p.pump(kindStderr, errR)
 	p.send(kindStart, nil)
 	d.log.Printf("running %q in %s", req.Args, req.Dir)
-	code := d.call(req.Args, outW, errW)
+	code := d.call(ctx, req.Args, outW, errW)
 	os.Stdout, os.Stderr = stdout, stderr
 	outW.Close()
 	errW.Close()
 	drain(outR, outDone)
 	drain(errR, errDone)
+	if ctx.Err() != nil {
+		d.log.Printf("dropped the check, whose client left")
+		return 0, false
+	}
 	d.log.Printf("exit %d", code)
 	return code, true
 }
 
-func (d *daemon) call(args []string, stdout, stderr *os.File) (code int) {
+func (d *daemon) call(ctx context.Context, args []string, stdout, stderr *os.File) (code int) {
 	defer func() {
 		if v := recover(); v != nil {
 			fmt.Fprintf(stderr, "panic: %v\n\n%s", v, debug.Stack())
@@ -370,7 +393,7 @@ func (d *daemon) call(args []string, stdout, stderr *os.File) (code int) {
 			d.close("a run panicked")
 		}
 	}()
-	return d.run(args, stdout)
+	return d.run(ctx, args, stdout)
 }
 
 // drain waits for a pump to read a pipe to its end. A process the run started

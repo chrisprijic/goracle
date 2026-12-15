@@ -126,8 +126,7 @@ func (r *runner) check() (report, error) {
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
 			j.cached = &v
-			n := sha256.Sum256([]byte(j.key))
-			j.audit = r.audit == 1 || float64(binary.BigEndian.Uint64(n[:8]))/math.Exp2(56) < r.audit
+			j.audit = audited(j.key, r.audit)
 		}
 	}
 	r.say("run", "%d mutants, %d contexts, %s", len(jobs), r.contexts, r.pool)
@@ -176,12 +175,11 @@ func (r *runner) check() (report, error) {
 		if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
 		} else if len(j.eligible) > 0 {
-			out.Evidence.Ran++
+			out.Evidence.Computed++
 			if j.audit {
 				out.Evidence.Audited++
-				if digest(v) != digest(j.cached) {
-					out.Evidence.Mismatches = append(out.Evidence.Mismatches, v.ID)
-					r.say("audit", "mismatch for %s", v.ID)
+				if stored, computed := j.cached.category(), v.category(); stored != computed {
+					out.Evidence.Differed = append(out.Evidence.Differed, differed{v.ID, stored, computed})
 				}
 			}
 			if store != nil && !v.untracked && (cacheable(v) || j.audit) {
@@ -204,15 +202,34 @@ func (r *runner) check() (report, error) {
 		}
 		out.Results = append(out.Results, v)
 	}
-	if len(out.Evidence.Mismatches) > 0 && out.Evidence.Reused > 0 {
-		r.say("audit", "discarding unaudited evidence")
-		r.noStore = true
-		fresh, err := r.check()
-		fresh.Evidence.Audited = out.Evidence.Audited
-		fresh.Evidence.Mismatches = out.Evidence.Mismatches
-		return fresh, err
+	// The audit's finding: the report gives each audited mutant's fresh result,
+	// and a stored result that differed means the store missed an input
+	// (check.mjs lines 3490 to 3598).
+	if r.audit > 0 {
+		audit := fmt.Sprintf("the reuse audit judged %s again from fresh runs; ", counted(out.Evidence.Audited, "mutant"))
+		if len(out.Evidence.Differed) == 0 {
+			audit += "each had the outcome its stored runs gave"
+		} else {
+			var named []string
+			for _, d := range out.Evidence.Differed[:min(10, len(out.Evidence.Differed))] {
+				named = append(named, fmt.Sprintf("%s (stored %s, fresh %s)", d.ID, d.Stored, d.Computed))
+			}
+			audit += fmt.Sprintf("%d had another outcome than its stored runs gave, so the store missed an input of theirs: %s", len(out.Evidence.Differed), strings.Join(named, ", "))
+			if n := len(out.Evidence.Differed); n > 10 {
+				audit += fmt.Sprintf(", and %d more", n-10)
+			}
+		}
+		r.say("note", "%s", audit)
 	}
 	return out, nil
+}
+
+// audited reports whether --audit-reuse fraction judges the stored mutant
+// with this store key again. The key's hash places it in [0, 1), so the same
+// mutants are audited each run, where upstream draws at random.
+func audited(key string, fraction float64) bool {
+	sum := sha256.Sum256([]byte(key))
+	return fraction >= 1 || float64(binary.BigEndian.Uint64(sum[:8]))/math.Exp2(64) < fraction
 }
 
 func cacheable(row result) bool {
