@@ -96,6 +96,27 @@ func TestJudgeSeesFiveFlipsOnePropertyAtATime(t *testing.T) {
 	}
 }
 
+// Failure keys sort as upstream's sort does, by UTF-16 code units
+// (score.ts:150). There 😀 (U+1F600) comes before Ａ (U+FF21), though its
+// UTF-8 bytes sort after, and only the five flips asked about can be confirmed.
+func TestJudgeTakesFlipsInJavaScriptOrder(t *testing.T) {
+	var fs []Failure
+	var snap, fix []rr
+	for _, h := range []string{"Ａ", "😀", "d", "c", "b", "a"} {
+		f := fail("p", h)
+		fs = append(fs, f)
+		snap, fix = append(snap, rr{f, failed}), append(fix, rr{f, passed})
+	}
+	bug := BugRuns{ID: "B1", Fixes: []FixRuns{{Explore: Exploration{Failures: fs}, Snapshot: replaysOn(snap...), Fix: replaysOn(fix...)}}}
+	var got []string
+	for _, a := range judgeRequests([]BugRuns{bug}) {
+		got = append(got, a.Failure.History)
+	}
+	if strings.Join(got, " ") != "a b c d 😀" {
+		t.Fatalf("asked %v", got)
+	}
+}
+
 func TestFlipEvidenceIsIndependentOfFixOrder(t *testing.T) {
 	x, y := fail("p", "[1]"), fail("p", "[1]")
 	y.Difference = "another value"

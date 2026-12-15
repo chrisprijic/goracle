@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,10 +40,22 @@ type RunOptions struct {
 	Watch func(now time.Time) bool
 }
 
+// limitOf is a limit of sec seconds, rounded up to whole milliseconds as
+// upstream's timers wait (proc.ts:58-69). A positive limit never becomes
+// zero, which RunOptions reads as no limit, and a huge one saturates
+// instead of overflowing.
+func limitOf(sec float64) time.Duration {
+	ms := math.Ceil(sec * 1000)
+	if ms >= math.MaxInt64/float64(time.Millisecond) {
+		return math.MaxInt64
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 // capture keeps one output stream and reports its activity to touch, when
-// set: every write, or with progress, each line progress accepts.
+// set: every write, or with progress, each line progress accepts. One copy
+// goroutine writes it, and its text is read only after that copy ends.
 type capture struct {
-	mu       sync.Mutex
 	buf      bytes.Buffer
 	partial  []byte
 	progress func(line string) bool
@@ -49,9 +63,7 @@ type capture struct {
 }
 
 func (c *capture) Write(p []byte) (int, error) {
-	c.mu.Lock()
 	c.buf.Write(p)
-	c.mu.Unlock()
 	if c.progress == nil {
 		if c.touch != nil {
 			c.touch()
@@ -72,8 +84,6 @@ func (c *capture) Write(p []byte) (int, error) {
 }
 
 func (c *capture) text() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return universalNewlines(decodeLossy(c.buf.Bytes()))
 }
 
@@ -124,10 +134,13 @@ func runCapture(ctx context.Context, name string, args []string, o RunOptions) (
 	var copying sync.WaitGroup
 	copying.Go(func() { _, _ = io.Copy(stdout, outR) })
 	copying.Go(func() { _, _ = io.Copy(stderr, errR) })
+	// The command is reaped as soon as it exits: a process it started may
+	// wait for it to be gone before it lets go of the pipes.
 	ended := make(chan error, 1)
 	go func() {
+		err := cmd.Wait()
 		copying.Wait()
-		ended <- cmd.Wait()
+		ended <- err
 	}()
 	stop := func() {
 		killGroup(cmd.Process.Pid)
@@ -202,42 +215,30 @@ func environ(drop func(name string) bool, set ...string) []string {
 }
 
 // mapPool maps items with at most limit at once, results in input order.
-// The first error stops it: no item starts after it, and the context of
-// every fn still running ends, which stops their commands. It returns that
-// error.
+// It stops when ctx ends or an fn fails: no item starts after that, and the
+// context of every fn still running ends, which stops their commands. It
+// returns the cause, ctx's or the first error.
 func mapPool[T, R any](ctx context.Context, items []T, limit int, fn func(context.Context, T) (R, error)) ([]R, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	out := make([]R, len(items))
-	lanes := max(1, min(limit, len(items)))
-	var (
-		mu    sync.Mutex
-		next  int
-		first error
-		wg    sync.WaitGroup
-	)
-	for range lanes {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range max(1, min(limit, len(items))) {
 		wg.Go(func() {
-			for {
-				mu.Lock()
-				i := next
-				next++
-				stop := first != nil || i >= len(items)
-				mu.Unlock()
-				if stop {
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= len(items) {
 					return
 				}
 				r, err := fn(ctx, items[i])
-				mu.Lock()
-				out[i] = r
-				if err != nil && first == nil {
-					first = err
+				if err != nil {
 					cancel(err)
 				}
-				mu.Unlock()
+				out[i] = r
 			}
 		})
 	}
 	wg.Wait()
-	return out, first
+	return out, context.Cause(ctx)
 }

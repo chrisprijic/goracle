@@ -1,10 +1,12 @@
 package bugsearch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"go/version"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -124,22 +126,11 @@ func oraclePackages(files []string) []string {
 // Run runs every job, at most one per CPU at once, and returns their records
 // by id. It stops when ctx ends, with ctx's cause.
 func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRecord, error) {
-	if err := os.MkdirAll(o.ScratchDir, 0o755); err != nil {
-		return nil, err
-	}
-	batch, err := os.MkdirTemp(o.ScratchDir, "batch-")
+	batch, toolchain, err := o.scratch(ctx, "batch-")
 	if err != nil {
 		return nil, err
 	}
 	defer removeTree(batch)
-	// go matches go.work's use paths against its resolved working directory.
-	if batch, err = filepath.EvalSymlinks(batch); err != nil {
-		return nil, err
-	}
-	toolchain, err := toolchainGo(ctx, batch)
-	if err != nil {
-		return nil, err
-	}
 	at := make([]int, len(jobs))
 	for i := range at {
 		at[i] = i
@@ -155,6 +146,58 @@ func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRec
 		out[j.ID] = records[i]
 	}
 	return out, nil
+}
+
+// toolchains is the go version each job runs under, by id: the one the go
+// command picks for the go line of the job's go.work, in the jobs'
+// environment. It runs no job, so the run cache can key on it.
+func (o OracleRun) toolchains(ctx context.Context, jobs []OracleJob) (map[string]string, error) {
+	dir, toolchain, err := o.scratch(ctx, "toolchain-")
+	if err != nil {
+		return nil, err
+	}
+	defer removeTree(dir)
+	fwMod, err := os.ReadFile(filepath.Join(o.Framework, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	work := filepath.Join(dir, "go.work")
+	picked := map[string]string{}
+	out := map[string]string{}
+	for _, j := range jobs {
+		line := goLine(o.scratchMod(j.Tree, toolchain), fwMod, toolchain)
+		if _, ok := picked[line]; !ok {
+			if err := os.WriteFile(work, []byte("go "+line+"\n"), 0o644); err != nil {
+				return nil, err
+			}
+			if picked[line], err = output(ctx, "go env GOVERSION", "go", []string{"env", "GOVERSION"},
+				RunOptions{Dir: dir, Env: oracleEnv("GOWORK=" + work)}); err != nil {
+				return nil, err
+			}
+		}
+		out[j.ID] = picked[line]
+	}
+	return out, nil
+}
+
+// scratch makes a folder under ScratchDir and reads the go command's own
+// version there.
+func (o OracleRun) scratch(ctx context.Context, prefix string) (dir, toolchain string, err error) {
+	if err := os.MkdirAll(o.ScratchDir, 0o755); err != nil {
+		return "", "", err
+	}
+	if dir, err = os.MkdirTemp(o.ScratchDir, prefix); err != nil {
+		return "", "", err
+	}
+	// go matches go.work's use paths against its resolved working directory.
+	if dir, err = filepath.EvalSymlinks(dir); err == nil {
+		toolchain, err = toolchainGo(ctx, dir)
+	}
+	if err != nil {
+		_ = removeTree(dir)
+		return "", "", err
+	}
+	return dir, toolchain, nil
 }
 
 func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir, toolchain string) (RunRecord, error) {
@@ -186,7 +229,7 @@ func (o OracleRun) runJob(ctx context.Context, job OracleJob, dir, toolchain str
 			return RunRecord{}, err
 		}
 	}
-	work, err := o.workspace(dir, mod, toolchain)
+	work, err := o.workspace(dir, mod, job.Tree, toolchain)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -230,13 +273,36 @@ func toolchainGo(ctx context.Context, dir string) (string, error) {
 	return strings.TrimPrefix(v, "go"), nil
 }
 
-// workspace writes the job's go.work: the scratch module (given a go.mod at
-// the toolchain's version when the tree has none) and the framework, at the
-// newer go version of the two.
-func (o OracleRun) workspace(dir, mod, toolchain string) (string, error) {
-	treeMod, err := os.ReadFile(filepath.Join(mod, "go.mod"))
-	if err != nil {
-		treeMod = []byte("module bugsearch.invalid/oracle\n\ngo " + toolchain + "\n")
+// scratchMod is the go.mod of a job's scratch module: a staged go.mod, else
+// the tree's, else one at the toolchain's version, as go mod init writes it.
+func (o OracleRun) scratchMod(tree, toolchain string) []byte {
+	from := filepath.Join(tree, "go.mod")
+	if slices.Contains(o.StagedFiles, "go.mod") {
+		from = filepath.Join(o.OracleRoot, "go.mod")
+	}
+	if mod, err := os.ReadFile(from); err == nil {
+		return mod
+	}
+	return []byte("module bugsearch.invalid/oracle\n\ngo " + toolchain + "\n")
+}
+
+// goLine is the go version a job's go.work names: the newer go line of the
+// scratch module and the framework, or the toolchain's when neither has one.
+func goLine(mod, fwMod []byte, toolchain string) string {
+	line := ""
+	for _, m := range [][]byte{mod, fwMod} {
+		if v := goDirective.FindSubmatch(m); v != nil && version.Compare("go"+string(v[1]), "go"+line) > 0 {
+			line = string(v[1])
+		}
+	}
+	return cmp.Or(line, toolchain)
+}
+
+// workspace writes the job's go.work: the scratch module, given its go.mod
+// when the tree has none, and the framework, each path quoted.
+func (o OracleRun) workspace(dir, mod, tree, toolchain string) (string, error) {
+	treeMod := o.scratchMod(tree, toolchain)
+	if !exists(filepath.Join(mod, "go.mod")) {
 		if err := os.WriteFile(filepath.Join(mod, "go.mod"), treeMod, 0o644); err != nil {
 			return "", err
 		}
@@ -245,23 +311,12 @@ func (o OracleRun) workspace(dir, mod, toolchain string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// A go.mod without a go line adds no constraint.
-	goOf := func(b []byte) string {
-		if m := goDirective.FindSubmatch(b); m != nil {
-			return "go" + string(m[1])
-		}
-		return ""
-	}
 	// A tree that is the framework's own module needs no second copy of it.
-	uses := []string{mod}
+	uses := []string{strconv.Quote(mod)}
 	if name, fw := moduleDirective.FindSubmatch(treeMod), moduleDirective.FindSubmatch(fwMod); name == nil || fw == nil || string(name[1]) != string(fw[1]) {
-		uses = append(uses, o.Framework)
+		uses = append(uses, strconv.Quote(o.Framework))
 	}
-	goVersion := goOf(treeMod)
-	if fw := goOf(fwMod); version.Compare(goVersion, fw) < 0 {
-		goVersion = fw
-	}
-	text := fmt.Sprintf("go %s\n\nuse (\n\t%s\n)\n", strings.TrimPrefix(goVersion, "go"), strings.Join(uses, "\n\t"))
+	text := fmt.Sprintf("go %s\n\nuse (\n\t%s\n)\n", goLine(treeMod, fwMod, toolchain), strings.Join(uses, "\n\t"))
 	work := filepath.Join(dir, "go.work")
 	return work, os.WriteFile(work, []byte(text), 0o644)
 }
@@ -324,19 +379,17 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	}
 	env := oracleEnv(set...)
 	clock := &testClock{active: map[string]time.Time{}}
+	// Only the stdout copy appends events, and they are read after it ends.
 	var events []testEvent
-	var mu sync.Mutex
 	r, err := runCapture(ctx, "go", append(args, pkg), RunOptions{
-		Dir: mod, Env: env, Idle: o.TestLimit + StallMargin,
+		Dir: mod, Env: env, Idle: min(o.TestLimit, math.MaxInt64-StallMargin) + StallMargin,
 		Progress: func(line string) bool {
 			var e testEvent
 			if json.Unmarshal([]byte(line), &e) != nil {
 				return false
 			}
 			clock.event(e, time.Now())
-			mu.Lock()
 			events = append(events, e)
-			mu.Unlock()
 			return e.Test != "" && isEnd(e.Action)
 		},
 		Watch: func(now time.Time) bool { return clock.over(now, o.TestLimit) },
@@ -344,8 +397,6 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	if err != nil {
 		return RunRecord{}, err
 	}
-	mu.Lock()
-	defer mu.Unlock()
 	ev, err := evidence.Read(evDir)
 	rec := packageRecord(strings.TrimPrefix(pkg, "./"), events, r, ev)
 	if err != nil {
