@@ -86,6 +86,12 @@ type twoMarks struct {
 	Count         int
 }
 
+// crowd has 65,537 zero-sized places at one address.
+type crowd struct {
+	Seats [2][2][2][2][2][2][2][2][2][2][2][2][2][2][2][2]struct{}
+	Last  struct{}
+}
+
 // Field calls get once, on a zero value, so a getter that picks its field
 // by the value cannot move the field later. A zero-sized field is found by
 // its type, even where the field before it ends.
@@ -122,5 +128,20 @@ func TestFieldMustPointIntoItsArgument(t *testing.T) {
 		if msg := panics(build); msg == nil || !strings.HasPrefix(msg.(string), "gen.") {
 			t.Errorf("%s: got panic %v", name, msg)
 		}
+	}
+}
+
+// Two places sharing an address are enough to refuse a getter, so Field
+// does not visit every zero-sized place of a large type to refuse it.
+func TestAmbiguousFieldStopsAtTwoPlaces(t *testing.T) {
+	var msg any
+	allocs := testing.AllocsPerRun(1, func() {
+		msg = panics(func() { gen.Field(func(c *crowd) *struct{} { return &c.Last }, gen.Constant(struct{}{})) })
+	})
+	if want := "gen.Field: Seats[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0] and Seats[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][1] are zero-sized"; msg == nil || !strings.HasPrefix(msg.(string), want) {
+		t.Fatalf("got panic %v", msg)
+	}
+	if allocs > 1000 {
+		t.Fatalf("refusing the getter allocated %.0f times", allocs)
 	}
 }

@@ -1,0 +1,72 @@
+[
+  {
+    "Args": ["-json"],
+    "Tests": [
+      {"Test": "TestSuite", "Result": "fail"},
+      {"Test": "TestSuite/user_suite", "Result": "fail"},
+      {"Test": "TestSuite/user_suite/prop%2F1", "Result": "fail"},
+      {"Test": "TestSuite/user_suite/prop%2F1/case_a%2Fb", "Result": "fail"},
+      {"Test": "TestSuite/user_suite/prop%2F1/case_aX2Fb", "Result": "pass"},
+      {"Test": "TestSuite/user_suite/prop%2F1/%empty", "Result": "pass"},
+      {"Test": "TestSuite/user_suite/prop%2F1/determinism", "Result": "pass"},
+      {"Test": "TestEmpty", "Result": "fail"},
+      {"Test": "TestEmpty/e", "Result": "fail"},
+      {"Test": "TestEmpty/e/reach", "Result": "fail"},
+      {"Test": "TestEmpty/e/determinism", "Result": "pass"},
+      {"Test": "TestLabelPanic", "Result": "fail"},
+      {"Test": "TestCollisions", "Result": "fail"},
+      {"Test": "TestCollisions/dup", "Result": "pass"},
+      {"Test": "TestCollisions/dup/c", "Result": "pass"},
+      {"Test": "TestCollisions/dup/determinism", "Result": "pass"},
+      {"Test": "TestCollisions/taken", "Result": "pass"},
+      {"Test": "TestCollisions/taken#01", "Result": "fail"},
+      {"Test": "TestCollisions/stolen/c", "Result": "pass"},
+      {"Test": "TestCollisions/stolen", "Result": "fail"},
+      {"Test": "TestCollisions/stolen/c#01", "Result": "fail"},
+      {"Test": "TestCollisions/stolen/determinism", "Result": "pass"},
+      {"Test": "TestReplay", "Result": "pass"},
+      {"Test": "TestReplay/E", "Result": "pass"},
+      {"Test": "TestReplay/E/c", "Result": "pass"},
+      {"Test": "TestReplay/E/determinism", "Result": "pass"},
+      {"Test": "TestReplay/other", "Result": "pass"},
+      {"Test": "TestReplay/other/c", "Result": "pass"},
+      {"Test": "TestReplay/other/determinism", "Result": "pass"}
+    ],
+    "Output": [
+      "prop/1 violated at checkpoint \"a\".",
+      "History: \"bad\"",
+      "Rerun: goracle replay -run '^TestSuite$/^user_suite$/^prop\\x252F1$/^case_a\\x252Fb$' next/testdata/register/register_test.go\n",
+      "e: no enumerated history entered s. Every enumerated history runs, so a required state must be entered by at least one of them; a state that is only counted belongs in Measured. Reach: {\"s\":0}\n",
+      "labels: case 0: label panicked: boom",
+      "dup: \"dup\" already runs as the subtest dup of TestCollisions.",
+      "a_b: \"a b\" already runs as the subtest a_b of TestCollisions.",
+      "goracle: a property has the blank ID \" \", which no replay can select.",
+      "units: units \"x y\" and \"x_y\" both run as the subtest x_y.",
+      "reserved: label \"reach\" names a framework unit",
+      "unknown oracle property: b\n",
+      "taken ran as the subtest taken#01, not taken",
+      "c ran as the subtest c#01, not c"
+    ],
+    "Absent": ["is not data", "e enumerated reach"]
+  },
+  {
+    "Args": ["-json", "-run", "^TestSuite$/^user_suite$/^prop\\x252F1$/^case_a\\x252Fb$"],
+    "Tests": [
+      {"Test": "TestSuite", "Result": "fail"},
+      {"Test": "TestSuite/user_suite", "Result": "fail"},
+      {"Test": "TestSuite/user_suite/prop%2F1", "Result": "fail"},
+      {"Test": "TestSuite/user_suite/prop%2F1/case_a%2Fb", "Result": "fail"}
+    ]
+  },
+  {
+    "Args": ["-json", "-run", "^TestReplay$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0", "GORACLE_PROPERTY=E", "GORACLE_UNIT=x"],
+    "Tests": [
+      {"Test": "TestReplay", "Result": "fail"},
+      {"Test": "TestReplay/other", "Result": "pass"},
+      {"Test": "TestReplay/other/c", "Result": "skip"},
+      {"Test": "TestReplay/other/determinism", "Result": "skip"}
+    ],
+    "Output": ["E: GORACLE_UNIT names \"x\", but an enumerated source has no random units to replay\n"]
+  }
+]

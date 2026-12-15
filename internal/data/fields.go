@@ -241,6 +241,8 @@ func hiddenFields(t reflect.Type, fields []field) (out []hidden, embeds [][]int)
 				out = append(out, hidden{index, "a nonzero unexported field is not data"})
 			case sf.Tag.Get("json") == "-":
 				out = append(out, hidden{index, `a nonzero field tagged json:"-" is not data`})
+			case sf.Anonymous && (sf.Type == timeType || sf.Type == reflect.PointerTo(timeType)):
+				out = append(out, hidden{index, timeAdvice})
 			default:
 				out = append(out, hidden{index, "a nonzero field that another field hides in JSON is not data"})
 			}

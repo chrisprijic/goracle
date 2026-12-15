@@ -1,0 +1,335 @@
+package goracle
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+)
+
+// childRun is one go test run of a fixture package under testdata and what
+// it must show. A fixture's want.json lists its runs, so the expectation is
+// written beside the fixture and never derived from the runner's output.
+// Every "next/testdata/<fixture>/" in want.json stands for the fixture's
+// directory as the runner prints it, which is the empty string in a copy
+// without .git.
+type childRun struct {
+	// Args are go test flags, after -count=1 and before the package.
+	Args []string
+	// Env is added to an environment that holds no GORACLE_ variable.
+	Env []string
+	// Token, when set, is a GORACLE_REPLAY token's JSON, which the run sets
+	// in base64.
+	Token json.RawMessage
+	// Tests are the tests that started, in order, with how each ended:
+	// pass, fail, skip, or unfinished when the process ended first. They
+	// are read from -json events, so a run without -json lists none.
+	Tests []childTest
+	// Output must appear in this order in the whole output, standard
+	// output and standard error together.
+	Output []string
+	// Absent must not appear anywhere in the output.
+	Absent []string
+	// Once must appear exactly once in the output.
+	Once []string
+	// Manifest, when set, are the lines the run must append to the
+	// GORACLE_MANIFEST file it gets, in order, each compared as JSON.
+	Manifest []json.RawMessage
+	// Records, when set, are the evidence records the run must write to
+	// the GORACLE_EVIDENCE_DIR it gets, by test name. Each record must hold
+	// the fields given, and no other test may have one. Selected, when
+	// set, is the list of tests the run finds there, and Active the record
+	// the run leaves there when its process dies inside a unit.
+	Records  map[string]json.RawMessage
+	Selected []string
+	Active   json.RawMessage
+	// Witnesses, when set, are the lines the run must append to the
+	// GORACLE_REPLAY_WITNESS file it gets, in order, each compared as JSON.
+	Witnesses []json.RawMessage
+	// Replays runs each Replay and Saved line of the output in a POSIX
+	// shell, from the directory its file is relative to. Each must fail one
+	// unit after one driver call, which the fixture's drivers count by
+	// printing driverCalled, and print the first Counterexample or History
+	// line of the test that printed the command.
+	Replays bool
+}
+
+type childTest struct{ Test, Result string }
+
+// driverCalled is the line a fixture's driver prints on each call.
+const driverCalled = "driver called"
+
+func TestChildFixtures(t *testing.T) {
+	wants, err := filepath.Glob("testdata/*/want.json")
+	if err != nil || len(wants) == 0 {
+		t.Fatalf("no fixtures: %v", err)
+	}
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GORACLE_") })
+	for _, want := range wants {
+		dir := filepath.Dir(want)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			t.Parallel()
+			b, err := os.ReadFile(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, printed := printedDir(t, dir)
+			b = bytes.ReplaceAll(b, []byte("next/testdata/"+filepath.Base(dir)+"/"), []byte(printed))
+			var runs []childRun
+			if err := json.Unmarshal(b, &runs); err != nil {
+				t.Fatalf("%s: %v", want, err)
+			}
+			for _, run := range runs {
+				cmd := exec.Command("go", append(append([]string{"test", "-count=1"}, run.Args...), "./"+dir)...)
+				cmd.Env = append(slices.Clip(env), run.Env...)
+				if run.Token != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_REPLAY="+base64.RawURLEncoding.EncodeToString(run.Token))
+				}
+				manifest, dir := filepath.Join(t.TempDir(), "manifest"), t.TempDir()
+				if run.Manifest != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_MANIFEST="+manifest)
+				}
+				if run.Records != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_EVIDENCE_DIR="+dir)
+				}
+				witness := filepath.Join(dir, "witness")
+				if run.Witnesses != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_REPLAY_WITNESS="+witness)
+				}
+				if run.Selected != nil {
+					b, _ := json.Marshal(run.Selected)
+					if err := os.WriteFile(filepath.Join(dir, "selected"), b, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				out, _ := cmd.CombinedOutput()
+				tests, outputs := readChild(out)
+				text := string(out)
+				if slices.Contains(run.Args, "-json") {
+					text = strings.Join(outputs[""], "")
+				}
+				where := strings.Join(run.Args, " ")
+				if !slices.Equal(tests, run.Tests) {
+					t.Errorf("go test %s: tests %v, want %v\n%s", where, tests, run.Tests, text)
+				}
+				rest := text
+				for _, s := range run.Output {
+					i := strings.Index(rest, s)
+					if i < 0 {
+						t.Errorf("go test %s: the output lacks %q after what came before it\n%s", where, s, text)
+						break
+					}
+					rest = rest[i+len(s):]
+				}
+				for _, s := range run.Absent {
+					if strings.Contains(text, s) {
+						t.Errorf("go test %s: the output holds %q\n%s", where, s, text)
+					}
+				}
+				for _, s := range run.Once {
+					if n := strings.Count(text, s); n != 1 {
+						t.Errorf("go test %s: the output holds %q %d times, not once\n%s", where, s, n, text)
+					}
+				}
+				if run.Manifest != nil {
+					sameLines(t, "go test "+where+": the manifest", manifest, run.Manifest)
+				}
+				if run.Records != nil {
+					sameRecords(t, where, dir, run.Records, run.Active)
+				}
+				if run.Witnesses != nil {
+					sameLines(t, "go test "+where+": the witness file", witness, run.Witnesses)
+				}
+				if run.Replays {
+					replayAll(t, env, root, where, text, outputs)
+				}
+			}
+		})
+	}
+}
+
+// sameLines fails t unless the file at path holds want's lines, in order,
+// each equal to its line as JSON. A missing file holds none.
+func sameLines(t *testing.T, what, path string, want []json.RawMessage) {
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	got := slices.Collect(strings.Lines(string(b)))
+	same := len(got) == len(want)
+	for i := 0; same && i < len(got); i++ {
+		var g, w any
+		same = json.Unmarshal([]byte(got[i]), &g) == nil && json.Unmarshal(want[i], &w) == nil && reflect.DeepEqual(g, w)
+	}
+	if !same {
+		t.Errorf("%s holds\n%s\nwant\n%s", what, b, want)
+	}
+}
+
+// sameRecords fails t unless dir holds a record for each test of want
+// with the fields it gives, and none for any other test, and an active
+// record with the fields of active, or none when active is nil.
+func sameRecords(t *testing.T, where, dir string, want map[string]json.RawMessage, active json.RawMessage) {
+	got, err := evidence.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for test, fields := range want {
+		if r, ok := got[test]; !ok || !holds(r, fields) {
+			t.Errorf("go test %s: the record of %s is %+v, want %s", where, test, r, fields)
+		}
+	}
+	for test := range got {
+		if _, ok := want[test]; !ok {
+			t.Errorf("go test %s: %s wrote a record", where, test)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "active"))
+	var r evidence.Record
+	if (err == nil) != (active != nil) || err == nil && (json.Unmarshal(b, &r) != nil || !holds(r, active)) {
+		t.Errorf("go test %s: the active record is %s, want %s", where, b, active)
+	}
+}
+
+// holds reports whether v, as JSON, has each field of want with its value.
+func holds(v any, want json.RawMessage) bool {
+	b, err := json.Marshal(v)
+	var got, fields map[string]any
+	if err != nil || json.Unmarshal(b, &got) != nil || json.Unmarshal(want, &fields) != nil {
+		return false
+	}
+	for k, w := range fields {
+		if !reflect.DeepEqual(got[k], w) {
+			return false
+		}
+	}
+	return true
+}
+
+// printedDir is the directory the runner names test files from, for the
+// fixture package dir, and how it prints dir: the nearest directory above
+// that holds .git, or else dir itself, where go test runs.
+func printedDir(t *testing.T, dir string) (root, printed string) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := abs; filepath.Dir(d) != d; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			rel, err := filepath.Rel(d, abs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d, filepath.ToSlash(rel) + "/"
+		}
+	}
+	return abs, ""
+}
+
+var (
+	commandLine = regexp.MustCompile(`(?m)^[ \t]*(?:Replay|Saved): (.*)$`)
+	shown       = regexp.MustCompile(`(?m)^[ \t]*((?:Counterexample|History): .*)$`)
+)
+
+// replayAll runs each Replay and Saved line that a test printed. A run
+// without -json is one test.
+func replayAll(t *testing.T, env []string, root, where, text string, outputs map[string][]string) {
+	tests := map[string]string{"": text}
+	if len(outputs) > 1 {
+		delete(tests, "")
+		for test, lines := range outputs {
+			if test != "" {
+				tests[test] = strings.Join(lines, "")
+			}
+		}
+	}
+	n := 0
+	for _, text := range tests {
+		want := shown.FindStringSubmatch(text)
+		for _, m := range commandLine.FindAllStringSubmatch(text, -1) {
+			n++
+			if want == nil {
+				t.Errorf("go test %s: %q follows no Counterexample or History line", where, m[1])
+				continue
+			}
+			ran, outputs := readChild(replay(t, env, root, m[1]))
+			var failed []string
+			for _, r := range ran {
+				if r.Result == "fail" && !slices.ContainsFunc(ran, func(c childTest) bool { return strings.HasPrefix(c.Test, r.Test+"/") }) {
+					failed = append(failed, r.Test)
+				}
+			}
+			out := strings.Join(outputs[""], "")
+			if len(failed) != 1 || strings.Count(out, driverCalled) != 1 || !strings.Contains(out, want[1]+"\n") {
+				t.Errorf("go test %s: %q failed %v, called the driver %d times, and printed %q: %v\n%s",
+					where, m[1], failed, strings.Count(out, driverCalled), want[1], strings.Contains(out, want[1]+"\n"), out)
+			}
+		}
+	}
+	if n == 0 {
+		t.Errorf("go test %s printed no Replay or Saved line\n%s", where, text)
+	}
+}
+
+// replay runs line, a printed Replay or Saved command, in a POSIX shell
+// from root, with env, and returns its output. The goracle that the shell
+// finds runs go test -json with the pattern on the package of the file.
+func replay(t *testing.T, env []string, root, line string) []byte {
+	if runtime.GOOS == "windows" {
+		t.Skip("the printed commands need a POSIX shell")
+	}
+	bin := t.TempDir()
+	stub := "#!/bin/sh\n[ \"$1 $2\" = 'replay -run' ] || exit 2\nexec go test -count=1 -json -run \"$3\" \"./$(dirname \"$4\")\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "goracle"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sh := exec.Command("sh", "-c", line)
+	sh.Dir = root
+	sh.Env = append(slices.Clip(env), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, _ := sh.CombinedOutput()
+	return out
+}
+
+// readChild reads go test -json output: each test that started, in order,
+// with its result, and the output of each test, the empty name holding
+// all of it. A line that is no event counts as output of no test.
+func readChild(out []byte) (tests []childTest, outputs map[string][]string) {
+	outputs = make(map[string][]string)
+	index := make(map[string]int)
+	lines := bufio.NewScanner(bytes.NewReader(out))
+	lines.Buffer(nil, 1<<20)
+	for lines.Scan() {
+		var e struct{ Action, Test, Output string }
+		if json.Unmarshal(lines.Bytes(), &e) != nil {
+			outputs[""] = append(outputs[""], lines.Text()+"\n")
+			continue
+		}
+		if e.Action == "output" {
+			outputs[""] = append(outputs[""], e.Output)
+			if e.Test != "" {
+				outputs[e.Test] = append(outputs[e.Test], e.Output)
+			}
+		}
+		switch {
+		case e.Test == "":
+		case e.Action == "run":
+			index[e.Test] = len(tests)
+			tests = append(tests, childTest{e.Test, "unfinished"})
+		case e.Action == "pass", e.Action == "fail", e.Action == "skip":
+			tests[index[e.Test]].Result = e.Action
+		}
+	}
+	return tests, outputs
+}

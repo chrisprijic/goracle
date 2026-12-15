@@ -167,14 +167,15 @@ const displayLimit = 2000
 func Display(v any) string {
 	b, err := Encode(v)
 	if err != nil {
-		return capped([]byte("<" + typeName(reflect.TypeOf(v)) + ": " + err.Error() + ">"))
+		return Cap("<" + typeName(reflect.TypeOf(v)) + ": " + err.Error() + ">")
 	}
-	return capped(b)
+	return Cap(b)
 }
 
-// capped returns b whole when it fits in displayLimit bytes. Otherwise it
-// cuts b on a rune boundary so that the text and its ellipsis fit.
-func capped(b []byte) string {
+// Cap returns b whole when it fits in the 2000 bytes of Display and
+// Inspect. Otherwise it cuts b on a rune boundary so that the text and its
+// ellipsis fit.
+func Cap[T string | []byte](b T) string {
 	if len(b) <= displayLimit {
 		return string(b)
 	}
