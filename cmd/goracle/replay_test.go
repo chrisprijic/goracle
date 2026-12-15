@@ -75,15 +75,11 @@ func TestWait(t *testing.T) {
 	time.Sleep(time.Hour)
 }
 
-func refuse(_ context.Context, c *goracle.Campaign) error {
-	return c.Run(0, nil, func() error {
-		return goracle.AtCheckpoint("admits", "allowed", func() error {
-			if Allowed(0) {
-				return fmt.Errorf("admitted 0")
-			}
-			return nil
-		})
-	})
+func refuse(context.Context, *goracle.Campaign) error {
+	if Allowed(0) {
+		return fmt.Errorf("admitted 0")
+	}
+	return nil
 }
 
 func TestRefuse(t *testing.T) { refusing(t) }
