@@ -13,6 +13,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
@@ -27,8 +28,9 @@ type Stats struct {
 	// Cut is true when the work passed the window's limit. A driver that
 	// recovers the cut and returns cleanly still ends cut.
 	Cut bool
-	// Clocked is true when the window left a goroutine running or made an
-	// opaque call, so its work may follow a clock.
+	// Clocked is true when the window made an opaque call, or when a
+	// goroutine outlived it or an earlier window of the process, so its
+	// work may follow a clock.
 	Clocked bool
 	// Hits records the sites reached.
 	Hits map[string]bool
@@ -62,8 +64,24 @@ type tally struct {
 
 var mutant = os.Getenv(string(protocol.Mutant))
 
-// units is the window lock, held from Begin to Release.
+// units is the window lock, held from Begin to Release. Its holder alone
+// reads and writes routines and leaked.
 var units sync.Mutex
+
+var (
+	// routines counts the goroutines that ran when the window opened.
+	routines int
+	// leaked says a goroutine outlived a window. It may still run, so the
+	// work of every later window may follow a clock.
+	leaked bool
+)
+
+// ending bounds the time End gives goroutines that are ending, such as a
+// worker a WaitGroup joined, which the runtime still counts for a moment.
+// Such a worker ends within a fraction of a millisecond. End doubles its
+// wait from a microsecond, so it waits about 65 milliseconds in all before
+// it calls a goroutine leaked.
+const ending = 50 * time.Millisecond
 
 var window = struct {
 	sync.Mutex // guards the rest
@@ -72,47 +90,57 @@ var window = struct {
 	unit       tally
 	startup    tally
 	beforeCut  func(Stats)
-	routines   int
-	// cutting counts the BeforeCut functions still running, which closing
-	// the window waits for, so none writes after its unit ended.
-	cutting sync.WaitGroup
+	// saved is closed once the cut's beforeCut has returned, and nil until
+	// the cut. Ticks past the limit and closing the window wait for it, so
+	// no tick ends the process before the cut is saved, and no cut is saved
+	// after its unit ended.
+	saved chan struct{}
 }{startup: tally{marks: map[string]*mark{}}}
 
 // Begin waits for the window lock, then opens the window for one unit with
-// a work limit, zero for none, and returns the window's Seq. beforeCut, if
-// not nil, runs once before the limit cuts the unit, so it can persist the
-// cut: on a goroutine with no recover the cut ends the process. It runs
-// outside the window's lock, so it may reach sites itself. The caller
-// defers Release.
+// a work limit, zero for none, and returns the window's Seq. beforeCut runs
+// once before the limit cuts the unit, so it can persist the cut: on a
+// goroutine with no recover the cut ends the process. Every other tick
+// past the limit waits for it to return. It runs outside the window's
+// lock, so it may record hits, but it must not tick, since that tick would
+// wait for itself. The caller defers Release.
 func Begin(limit uint64, beforeCut func(Stats)) uint64 {
 	units.Lock()
 	window.Lock()
 	defer window.Unlock()
 	window.seq++
-	window.open, window.limit, window.beforeCut = true, limit, beforeCut
-	window.unit = tally{marks: map[string]*mark{}}
-	window.routines = runtime.NumGoroutine()
+	window.open, window.limit, window.beforeCut, window.saved = true, limit, beforeCut, nil
+	window.unit = tally{clocked: leaked, marks: map[string]*mark{}}
+	routines = runtime.NumGoroutine()
 	return window.seq
 }
 
-// End closes the window and returns its snapshot. The lock stays held.
+// End closes the window and returns its snapshot once its cut, if any, is
+// saved. The lock stays held.
 func End() Stats {
 	window.Lock()
 	window.open = false
 	s := window.unit.stats(window.seq, window.limit)
-	s.Clocked = s.Clocked || runtime.NumGoroutine() > window.routines
+	saved := window.saved
 	window.Unlock()
-	window.cutting.Wait()
+	if saved != nil {
+		<-saved
+	}
+	for wait := time.Microsecond; !leaked && runtime.NumGoroutine() > routines; wait *= 2 {
+		if wait > ending {
+			leaked = true
+		} else {
+			time.Sleep(wait)
+		}
+	}
+	s.Clocked = s.Clocked || leaked
 	return s
 }
 
 // Release closes the window if End did not, as after a unit that panicked,
 // and gives the window lock back.
 func Release() {
-	window.Lock()
-	window.open = false
-	window.Unlock()
-	window.cutting.Wait()
+	End()
 	units.Unlock()
 }
 
@@ -151,8 +179,8 @@ func Hit(id string, infected bool, branch uint8, operands func() string) bool {
 
 // Tick counts one unit of work in the open window, and marks the window
 // Clocked when the work is opaque. Past the window's limit it cuts the
-// unit: it runs the BeforeCut function the first time, then panics with
-// BudgetExceeded, and every later Tick in the window panics again.
+// unit: the first time it runs the beforeCut function, and every time,
+// once that has returned, it panics with BudgetExceeded.
 func Tick(opaque bool) {
 	window.Lock()
 	t := &window.unit
@@ -167,18 +195,18 @@ func Tick(opaque bool) {
 		window.Unlock()
 		return
 	}
-	cut := window.beforeCut
-	window.beforeCut = nil
-	var s Stats
-	if cut != nil {
-		window.cutting.Add(1)
-		defer window.cutting.Done()
-		s = t.stats(window.seq, limit)
+	saved := window.saved
+	if saved != nil {
+		window.Unlock()
+		<-saved
+		panic(BudgetExceeded{limit})
 	}
+	saved = make(chan struct{})
+	window.saved = saved
+	defer close(saved)
+	cut, s := window.beforeCut, t.stats(window.seq, limit)
 	window.Unlock()
-	if cut != nil {
-		cut(s)
-	}
+	cut(s)
 	panic(BudgetExceeded{limit})
 }
 
