@@ -65,8 +65,9 @@ func (s *Scheduler) Schedule(run func(), label, queue string) {
 
 // WaitOne releases one pending task and runs it on the caller's goroutine
 // without holding the scheduler's lock, then, inside a scope, waits for the
-// bubble to settle. With nothing pending it returns false and consumes no
-// choice.
+// bubble to settle as Settled does. With nothing pending it returns false
+// and consumes no choice. Inside a scope only a goroutine of its bubble may
+// call it.
 func (s *Scheduler) WaitOne() bool {
 	s.mu.Lock()
 	if len(s.pending) == 0 {
@@ -97,7 +98,7 @@ func (s *Scheduler) WaitOne() bool {
 // WaitIdle settles the bubble inside a scope, then releases tasks until none
 // is pending, including tasks that released tasks schedule. A producer that
 // always schedules another task makes WaitIdle loop forever. Bound WaitOne
-// instead.
+// instead. Inside a scope only a goroutine of its bubble may call it.
 func (s *Scheduler) WaitIdle() {
 	s.settle()
 	for s.WaitOne() {

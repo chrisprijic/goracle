@@ -61,7 +61,7 @@ type ClockDeadlockError struct {
 
 // Error quotes the runtime's message.
 func (e *ClockDeadlockError) Error() string {
-	return fmt.Sprintf("the controlled clock cannot advance: %v", e.Value)
+	return fmt.Sprintf("the controlled clock cannot advance: %v. The callback must join every goroutine it starts", e.Value)
 }
 
 // UseClock runs f on a controlled clock, the Go form of upstream's
@@ -99,8 +99,11 @@ func (e *ClockDeadlockError) Error() string {
 // never blocks, or a goroutine blocked outside the bubble, never lets the
 // watchdog run. A panic in f is recovered inside the bubble and returned as
 // a *PanicError with f's stack. A panic in a goroutine f started crashes the
-// test binary, as any goroutine panic does. A durable deadlock returns a
-// *ClockDeadlockError. f must join every goroutine it starts. Timers,
+// test binary, as any goroutine panic does. A call in f to t.Fatal or a
+// require helper of an enclosing test ends f and then the goroutine that
+// called UseClock, as synctest.Test does, so a driver fails as if it had
+// called t.Fatal itself. A durable deadlock returns a *ClockDeadlockError.
+// f must join every goroutine it starts. Timers,
 // channels and goroutines created inside f must not outlive it. Returned
 // errors and recorded observations may.
 //
@@ -173,11 +176,13 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 		ctx, stop := context.WithCancelCause(context.WithoutCancel(ctx))
 		defer stop(nil)
 		s.stop, s.lock = stop, make(chan struct{}, 1)
-		done, overran := make(chan struct{}), make(chan bool)
+		done, overran := make(chan struct{}), make(chan bool, 1)
 		go func() { overran <- s.watch(done) }()
-		ret, panicked := guard("clock", func() error { return f(context.WithValue(ctx, scopeKey{}, s)) })
+		ret, panicked := guard("clock", func() error {
+			defer close(done)
+			return f(context.WithValue(ctx, scopeKey{}, s))
+		})
 		err = cmp.Or(panicked, ret)
-		close(done)
 		if <-overran {
 			later := err
 			if canceled(err) {
@@ -261,9 +266,12 @@ func canceled(err error) bool {
 //
 // Settled, Scheduler.WaitOne, Scheduler.WaitIdle and the watchdog share one
 // wait lock per scope, so any number of goroutines in the bubble may call
-// them. The caller guarantees, unchecked: ctx belongs to a running scope,
-// done is only ever closed (a value sent on it would be consumed), and
-// nothing it waits for blocks outside the bubble.
+// them. Only goroutines in the bubble may. The Go runtime ends the test
+// binary when a goroutine outside the bubble calls one of them. The caller
+// guarantees, unchecked: ctx belongs to a running scope, done is only ever
+// closed (a value sent on it would be consumed), and no goroutine in the
+// bubble waits on a channel made outside it, a mutex or I/O. Such a
+// goroutine is not durably blocked, so Settled waits for it.
 func Settled(ctx context.Context, done <-chan struct{}) bool {
 	ctx.Value(scopeKey{}).(*scope).settle()
 	select {

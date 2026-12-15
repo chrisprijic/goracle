@@ -346,6 +346,13 @@ func TestClockReportsADeadlock(t *testing.T) {
 	if !errors.As(err, &d) || !strings.Contains(err.Error(), "all goroutines in bubble are blocked") {
 		t.Fatalf("got %v, want the runtime's deadlock", err)
 	}
+	err = goracle.ClockTest(t, second, func(context.Context) error {
+		go func() { <-make(chan struct{}) }()
+		return nil
+	})
+	if !errors.As(err, &d) || !strings.Contains(err.Error(), "remain. The callback must join every goroutine it starts") {
+		t.Fatalf("got %v, want a leaked goroutine to read as one", err)
+	}
 }
 
 // Settled reads done once everything that needs no time has run.
