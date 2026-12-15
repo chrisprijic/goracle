@@ -37,7 +37,7 @@ func below(id string, limit int, g goracle.Generated[int]) goracle.Property[int,
 
 // TestBudget's shrink gets a child every 800ms. It accepts two, and gets
 // the third after half its Timeout, so it keeps the second without judging
-// the third.
+// the third. Its Resolve prints each history the unit tries.
 func TestBudget(t *testing.T) {
 	slow := gen.Custom(
 		func(*rand.Rand) int { return 15 },
@@ -49,6 +49,10 @@ func TestBudget(t *testing.T) {
 		},
 		func(int) bool { return true })
 	p := below("budget", 1, goracle.Generated[int]{Arbitrary: slow, Runs: 1, FixedSeeds: []uint64{1}})
+	p.Resolve = func(h int) int {
+		fmt.Println("budget tried", h)
+		return h
+	}
 	p.Timeout = 4 * time.Second
 	goracle.Run(t, p)
 }

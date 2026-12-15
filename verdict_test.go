@@ -104,8 +104,6 @@ type mute struct{}
 
 func (mute) Error() string { panic("no text") }
 
-// A panic value prints without running into itself or a method that
-// panics.
 // A recorded nil, such as a nil error, reads as the zero value of a type
 // nil can stand for. Read as an int it still panics.
 func TestObservedReadsNilAsTheZeroValue(t *testing.T) {
@@ -122,6 +120,8 @@ func TestObservedReadsNilAsTheZeroValue(t *testing.T) {
 	goracle.Observed[int](trace, "x")
 }
 
+// A panic value prints without running into itself or a method that
+// panics.
 func TestPanicErrorPrintsAnyValue(t *testing.T) {
 	self := map[string]any{}
 	self["self"] = self

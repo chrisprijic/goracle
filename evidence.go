@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/site"
@@ -77,7 +78,10 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	case s.timedOut:
 		out.Kind = "timeout"
 	case v != nil:
-		out.Kind, out.Law, out.Checkpoint, out.History, out.Difference = "violation", v.Violation.Law, v.Violation.Checkpoint, v.History, v.difference()
+		out.Kind, out.Law, out.Checkpoint, out.History, out.Difference = "violation", v.Violation.Law, v.Violation.Checkpoint, v.History, v.Violation.Difference
+		if x := v.Violation.Values; x != nil {
+			out.Difference += "\nActual: " + data.Display(x.Actual) + "\nExpected: " + data.Display(x.Expected)
+		}
 	}
 	return errors.Join(err, out.Write(dir), os.Remove(active))
 }

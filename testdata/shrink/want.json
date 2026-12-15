@@ -52,7 +52,7 @@
       "Counterexample: 100\n",
       "the driver's goroutine ended through runtime.Goexit"
     ],
-    "Absent": ["Counterexample: 1\n", "did not finish within its Timeout", "Rejected reduction 4", "cannot take it back", "exits violated"],
+    "Absent": ["Counterexample: 1\n", "budget tried 12\n", "did not finish within its Timeout", "Rejected reduction 4", "cannot take it back", "exits violated"],
     "Replays": true
   },
   {

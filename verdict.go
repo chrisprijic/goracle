@@ -156,7 +156,7 @@ func Observed[T any](trace Trace, checkpoint string) []T {
 			continue
 		}
 		v, ok := o.Value.(T)
-		if !ok && o.Value == nil {
+		if o.Value == nil {
 			switch reflect.TypeFor[T]().Kind() {
 			case reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Map, reflect.Chan, reflect.Func, reflect.UnsafePointer:
 				ok = true

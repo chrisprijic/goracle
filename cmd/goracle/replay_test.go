@@ -199,7 +199,7 @@ func TestReplayGuard(t *testing.T) {
 		guard(lines["TestCases"]["Rerun"], "failed: 1 of 1 test in spend/b_test.go: TestCases/zero/0", 1)
 	}
 	abs := filepath.Join(dir, "spend", "b_test.go")
-	guard("goracle replay -run '^TestCases$/^zero$/^0$' "+abs, "failed: 1 of 1 test in "+abs+": TestCases/zero/0", 1)
+	guard("goracle replay -run '^TestCases$/^zero$/^0$' "+shellWord(abs), "failed: 1 of 1 test in "+abs+": TestCases/zero/0", 1)
 
 	// An ordinary subtest counts for the file that declares its test, and
 	// for no other file, where the Run call it holds registers nothing.
