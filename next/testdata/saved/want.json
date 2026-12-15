@@ -1,0 +1,76 @@
+[
+  {
+    "Args": ["-json"],
+    "Tests": [
+      {"Test": "TestPointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers/nil", "Result": "fail"},
+      {"Test": "TestPointers/pointers/empty", "Result": "fail"},
+      {"Test": "TestPointers/pointers/determinism", "Result": "pass"},
+      {"Test": "TestUnregistered", "Result": "fail"},
+      {"Test": "TestUnregistered/boxed", "Result": "fail"},
+      {"Test": "TestUnregistered/boxed/point", "Result": "fail"},
+      {"Test": "TestUnregistered/boxed/determinism", "Result": "pass"},
+      {"Test": "TestBuilt", "Result": "fail"},
+      {"Test": "TestBuilt/built", "Result": "fail"},
+      {"Test": "TestBuilt/built/random_seed:_c", "Result": "fail"},
+      {"Test": "TestBuilt/built/random_seed:_generated", "Result": "pass"},
+      {"Test": "TestBuilt/built/fixed_history:_f", "Result": "fail"},
+      {"Test": "TestBuilt/built/determinism:_fixed_history:_f", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_constructed_history:_c", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_generated_2", "Result": "pass"},
+      {"Test": "TestFunc", "Result": "fail"},
+      {"Test": "TestFunc/funcs", "Result": "fail"},
+      {"Test": "TestFunc/funcs/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestFunc/funcs/random_seed:_generated", "Result": "fail"},
+      {"Test": "TestFunc/funcs/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestFunc/funcs/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestFunc/funcs/determinism:_generated_2", "Result": "pass"}
+    ],
+    "Output": [
+      "Actual:   false\n",
+      "History: {\"P\":null}\n",
+      "Saved: GORACLE_REPLAY=",
+      "Actual:   true\n",
+      "History: {\"P\":[]}\n",
+      "Saved: GORACLE_REPLAY=",
+      "no saved token: V: type github.com/chrisprijic/goracle/next/testdata/saved.point cannot be built from its name in this process; rerun with the Rerun line\n",
+      "built: constructed history \"c\" did not enter s; it entered no declared state.",
+      "Saved: GORACLE_REPLAY=",
+      "History: 100\n",
+      "Saved: GORACLE_REPLAY=",
+      "Counterexample: github.com/chrisprijic/goracle/next/testdata/saved.withFunc{F: <func func()>, S: ",
+      "no saved token: F: a func is not data; replay with the Replay line\n"
+    ],
+    "Absent": ["a failure printed a history with its String method"],
+    "Replays": true
+  },
+  {
+    "Args": ["-run", "^TestPointers$"],
+    "Env": ["GORACLE_REPLAY=eyJWZXJzaW9uIjoxfQ"],
+    "Output": ["GORACLE_REPLAY: token version 1 predates exact history encoding; replay with SEED and PATH\n"]
+  },
+  {
+    "Args": ["-json", "-run", "^Test(Pointers|Unregistered)$"],
+    "Env": ["GORACLE_REPLAY=eyJWZXJzaW9uIjoyLCJUZXN0IjoiVGVzdFBvaW50ZXJzIiwiRmlsZSI6Im5leHQvdGVzdGRhdGEvc2F2ZWQvc2F2ZWRfdGVzdC5nbyIsIlByb3BlcnR5IjoicG9pbnRlcnMiLCJVbml0IjoibmlsIiwiSGlzdG9yeSI6eyJQIjpudWxsfSwiT3JpZ2luIjoiY2FzZSBuaWwifQ"],
+    "Tests": [
+      {"Test": "TestPointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers/nil", "Result": "fail"},
+      {"Test": "TestPointers/pointers/empty", "Result": "skip"},
+      {"Test": "TestPointers/pointers/determinism", "Result": "skip"},
+      {"Test": "TestUnregistered", "Result": "pass"},
+      {"Test": "TestUnregistered/boxed", "Result": "pass"},
+      {"Test": "TestUnregistered/boxed/point", "Result": "skip"},
+      {"Test": "TestUnregistered/boxed/determinism", "Result": "skip"}
+    ],
+    "Output": ["pointers: nil failed on its saved history.\n", "Counterexample: {\"P\":null}\n", "Actual:   false\n"]
+  },
+  {
+    "Args": ["-run", "^TestPointers$"],
+    "Env": ["GORACLE_REPLAY=eyJWZXJzaW9uIjoyLCJUZXN0IjoiVGVzdFBvaW50ZXJzIiwiRmlsZSI6Im5leHQvdGVzdGRhdGEvc2F2ZWQvc2F2ZWRfdGVzdC5nbyIsIlByb3BlcnR5IjoicG9pbnRlcnMiLCJVbml0Ijoibm9wZSJ9"],
+    "Output": ["pointers: GORACLE_REPLAY names the unit \"nope\", which this property does not run\n"]
+  }
+]

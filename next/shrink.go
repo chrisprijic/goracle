@@ -102,9 +102,9 @@ func (c *campaigns[H, P, E]) replayLine(t *testing.T, name string, seed uint64, 
 // report is f as the unit's failure, in the order upstream prints it: the
 // decisive failure and its history, the first failure when a shrink
 // replaced it, each rejected reduction, the drawn-base note, the panic
-// that ended the walk, then a Rerun line for a fixed-seed unit and the
-// Replay line. A random unit has no Rerun line, because a rerun draws other
-// histories.
+// that ended the walk, then a Rerun line for a fixed-seed unit, the Replay
+// line and the Saved line. A random unit has no Rerun line, because a rerun
+// draws other histories.
 func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, f failure[H]) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %s failed at path %s", c.spec.ID, raw, f.path)
@@ -130,5 +130,10 @@ func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, 
 		fmt.Fprintf(&b, "\n%s", newCommand(nil, pattern(t.Name()), c.col.file).lines("Rerun"))
 	}
 	fmt.Fprintf(&b, "\n%s", c.replayLine(t, name, f.seed, f.path)())
+	origin := "generated"
+	if name != origin {
+		origin = "constructed " + name
+	}
+	fmt.Fprintf(&b, "\n%s", c.saved(c.col, t, f.last.value, token{Unit: raw, Seed: &f.seed, Path: f.path, Enters: f.last.enters, Origin: origin}))
 	return fmt.Errorf("%s%w%s", head, f.err, b.String())
 }

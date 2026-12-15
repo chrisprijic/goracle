@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"testing"
 
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
@@ -55,18 +56,34 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 		}
 		seen[final(u.raw)] = u.raw
 	}
-	if err := c.selectReplay(col.config, units); err != nil {
+	if err := c.selectReplay(col, units); err != nil {
 		return nil, err
 	}
 	return &registration{id: p.ID, timeout: p.Timeout, units: units}, nil
 }
 
-// selectReplay keeps only the units a path replay selects, and checks the
-// replay's unit last, as upstream's assertReplayUnit does
+// selectReplay keeps only the unit a saved token or a path replay selects.
+// A token selects the unit it names by test, file, property and raw name,
+// and a token that names this property but none of its units fails. A path
+// replay checks its unit last, as upstream's assertReplayUnit does
 // (oracle-property.ts lines 962 to 981). A path replay of another property
 // skips every unit. A path replay of an enumerated property skips them too:
 // it has no random unit to replay.
-func (p *property[H, P, E]) selectReplay(config RunConfig, units []unit) error {
+func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
+	if s := col.config.saved; s != nil {
+		targeted := s.Test == col.t.Name() && s.File == col.file && s.Property == p.spec.ID
+		if targeted && !slices.ContainsFunc(units, func(u unit) bool { return u.raw == s.Unit }) {
+			return fmt.Errorf("%s: %s names the unit %q, which this property does not run", p.spec.ID, protocol.Replay, s.Unit)
+		}
+		for i := range units {
+			units[i].run = nil
+			if targeted && units[i].raw == s.Unit {
+				units[i].run = func(_ *testing.T, u *unitState) error { return p.replaySaved(u, s) }
+			}
+		}
+		return nil
+	}
+	config := col.config
 	r := config.replay
 	if r.Path == "" {
 		return nil

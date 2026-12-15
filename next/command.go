@@ -95,7 +95,8 @@ func (c command) lines(label string) string {
 	return fmt.Sprintf("%s (PowerShell): %s\n%s (cmd): %s", label, c.powershell, label, cmd)
 }
 
-// rerunnable adds to err the command that reruns exactly the unit t.
-func (col *collection) rerunnable(t *testing.T, err error) error {
-	return fmt.Errorf("%w\n%s", err, newCommand(nil, pattern(t.Name()), col.file).lines("Rerun"))
+// rerunnable adds to err the command that reruns exactly the unit t, and
+// its Saved line.
+func (col *collection) rerunnable(t *testing.T, err error, saved string) error {
+	return fmt.Errorf("%w\n%s\n%s", err, newCommand(nil, pattern(t.Name()), col.file).lines("Rerun"), saved)
 }

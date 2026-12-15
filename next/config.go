@@ -49,6 +49,8 @@ type RunConfig struct {
 	registry   map[string]bool
 	multiplier int
 	replay     Replay
+	// saved is the token GORACLE_REPLAY holds, if it holds one.
+	saved *token
 }
 
 // Replay is a replay selection: upstream's OracleReplayConfig plus the
@@ -74,10 +76,11 @@ type Replay struct {
 
 // Read validates the configuration and reads the process environment into an
 // immutable snapshot, in upstream's order: the prefix and registry, retired
-// variables, the runs multiplier, GORACLE_DRAWN_SEED, then seed, path,
-// property and unit presence, the seed, the path, the property and its
-// registration. A replay variable that is set but empty counts as set, as
-// upstream reads one; an empty tool variable counts as unset.
+// variables, the runs multiplier, GORACLE_DRAWN_SEED, then the Go runner's
+// GORACLE_REPLAY token, then seed, path, property and unit presence, the
+// seed, the path, the property and its registration. A replay variable that
+// is set but empty counts as set, as upstream reads one; an empty tool
+// variable counts as unset.
 func (c Config) Read() (RunConfig, error) { return c.read(os.LookupEnv) }
 
 // Parse validates the configuration and reads env instead of the process
@@ -135,6 +138,11 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	if v, _ := lookup(string(protocol.DrawnSeed)); v != "" && v != "true" && v != "false" {
 		return RunConfig{}, fmt.Errorf(`%s must be "true" or "false"`, protocol.DrawnSeed)
 	}
+	if v, _ := lookup(string(protocol.Replay)); v != "" {
+		if r.saved, err = readToken(v); err != nil {
+			return RunConfig{}, fmt.Errorf("%s: %w", protocol.Replay, err)
+		}
+	}
 	r.replay.Calibration, _ = lookup(name(protocol.Calibration))
 	seed, hasSeed := lookup(name(protocol.Seed))
 	path, hasPath := lookup(name(protocol.Path))
@@ -178,7 +186,7 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	if err := r.AssertRegistered(property); err != nil {
 		return RunConfig{}, err
 	}
-	if v, _ := lookup(string(protocol.Replay)); v != "" {
+	if r.saved != nil {
 		return RunConfig{}, errors.New("goracle: a saved replay and a path replay cannot run together")
 	}
 	r.replay.Path, r.replay.Property = path, property

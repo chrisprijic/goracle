@@ -1,6 +1,7 @@
 package goracle_test
 
 import (
+	"encoding/base64"
 	"testing"
 
 	goracle "github.com/chrisprijic/goracle/next"
@@ -10,6 +11,7 @@ import (
 // which step reads first, as upstream's readRunConfig orders them.
 func TestParseReportsTheFirstProblemInUpstreamsOrder(t *testing.T) {
 	quota := goracle.Config{EnvPrefix: "QUOTA", Registry: []string{"a"}, RetiredVariables: []string{"OLD_SEED", "OLD_PATH", "OLD_UNIT"}}
+	v1, v2 := base64.RawURLEncoding.EncodeToString([]byte(`{"Version":1}`)), base64.RawURLEncoding.EncodeToString([]byte(`{"Version":2}`))
 	for _, c := range []struct {
 		config goracle.Config
 		env    map[string]string
@@ -24,6 +26,7 @@ func TestParseReportsTheFirstProblemInUpstreamsOrder(t *testing.T) {
 		{quota, map[string]string{"QUOTA_RUNS_MULTIPLIER": "9007199254740992"}, "QUOTA_RUNS_MULTIPLIER must be a positive integer"},
 		{quota, map[string]string{"QUOTA_RUNS_MULTIPLIER": " "}, "QUOTA_RUNS_MULTIPLIER must be a positive integer"},
 		{quota, map[string]string{"GORACLE_DRAWN_SEED": "yes", "QUOTA_PATH": "0"}, `GORACLE_DRAWN_SEED must be "true" or "false"`},
+		{quota, map[string]string{"GORACLE_REPLAY": v1, "QUOTA_PATH": "0"}, "GORACLE_REPLAY: token version 1 predates exact history encoding; replay with SEED and PATH"},
 		{quota, map[string]string{"QUOTA_PATH": "", "QUOTA_PROPERTY": "a"}, "QUOTA_PATH requires QUOTA_SEED"},
 		{quota, map[string]string{"QUOTA_PROPERTY": "a", "QUOTA_UNIT": "u"}, "QUOTA_PROPERTY requires QUOTA_PATH"},
 		{quota, map[string]string{"QUOTA_UNIT": ""}, "QUOTA_UNIT requires QUOTA_PROPERTY"},
@@ -37,8 +40,8 @@ func TestParseReportsTheFirstProblemInUpstreamsOrder(t *testing.T) {
 		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": " 0", "QUOTA_PROPERTY": "b"}, "QUOTA_PATH must contain colon-separated nonnegative integers"},
 		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0:99999999999999999999"}, "QUOTA_PATH must contain colon-separated nonnegative integers"},
 		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": " "}, "QUOTA_PATH requires QUOTA_PROPERTY"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": "b", "GORACLE_REPLAY": "token"}, "unknown oracle property: b"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": "a", "GORACLE_REPLAY": "token"}, "goracle: a saved replay and a path replay cannot run together"},
+		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": "b", "GORACLE_REPLAY": v2}, "unknown oracle property: b"},
+		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": "a", "GORACLE_REPLAY": v2}, "goracle: a saved replay and a path replay cannot run together"},
 	} {
 		_, err := c.config.Parse(c.env)
 		if err == nil || err.Error() != c.want {

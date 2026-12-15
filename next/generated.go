@@ -161,7 +161,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 		d := draw[H]{sample: sample[H]{value: f.History, data: true, name: "fixed history: " + f.Name}, enters: f.Enters, what: fmt.Sprintf("fixed history %q", f.Name)}
 		units = append(units, unit{raw: d.name, run: func(t *testing.T, u *unitState) error {
 			if _, _, err := c.try(u, d); err != nil {
-				return col.rerunnable(t, err)
+				return col.rerunnable(t, err, p.saved(col, t, f.History, token{Unit: d.name, Enters: f.Enters, Origin: "fixed " + f.Name}))
 			}
 			return nil
 		}})

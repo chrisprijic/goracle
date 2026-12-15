@@ -56,6 +56,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - A history that misses a state it must enter names the states it did enter, for a constructed history as for a fixed one.
 - A shrink keeps the first failure's kind, and a history that enters an undeclared state fails with a kind of its own. Upstream checks undeclared states outside its kind filter, so there a smaller history that enters one replaces a law failure (recorded scenario STRAY).
 - A failed campaign unit also prints each smaller history that failed another way, in the order the shrink tried them. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
+- A failed case, fixed history or campaign unit also prints a Saved line. It sets `GORACLE_REPLAY` to a token that holds the failing history as data and names the unit by test, file, property and name, so a replay judges that one history once and skips every other unit. A history whose data encoding does not decode back to the same bytes, such as one that holds a func, prints `no saved token` and the reason instead. Upstream has no tokens.
 
 ## Cross-checking upstream
 

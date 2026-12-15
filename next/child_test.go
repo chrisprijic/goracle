@@ -32,10 +32,10 @@ type childRun struct {
 	Absent []string
 	// Once must appear exactly once in the output.
 	Once []string
-	// Replays runs each Replay line of the output as it is printed, in its
-	// POSIX form, from the module's parent directory, which holds the .git
-	// entry the printed file is relative to. Each must print the
-	// counterexample that came before its line.
+	// Replays runs each Replay and Saved line of the output as it is
+	// printed, in its POSIX form, from the module's parent directory, which
+	// holds the .git entry the printed file is relative to. Each must print
+	// the first Counterexample or History line of its failure.
 	Replays bool
 }
 
@@ -95,29 +95,39 @@ func TestChildFixtures(t *testing.T) {
 	}
 }
 
-var replayed = regexp.MustCompile(`(?s)Counterexample: ([^\n]*)\n.*?Replay: ([^\n]*)`)
+var (
+	// logLine starts each message a test logs, so the text between two of
+	// them holds one failure.
+	logLine  = regexp.MustCompile(`\n\s*\w+\.go:\d+: `)
+	replayed = regexp.MustCompile(`(?m)^[ \t]*(?:Replay|Saved): (.*)$`)
+	shown    = regexp.MustCompile(`(?m)^[ \t]*((?:Counterexample|History): .*)$`)
+)
 
-// replayAll runs each Replay line in text: its settings, then go test with
-// its -run pattern in the directory of its file.
+// replayAll runs each Replay and Saved line in text: its settings, then go
+// test with its -run pattern in the directory of its file.
 func replayAll(t *testing.T, env []string, where, text string) {
-	lines := replayed.FindAllStringSubmatch(text, -1)
-	if len(lines) == 0 {
-		t.Errorf("go test %s printed no Replay line\n%s", where, text)
+	n := 0
+	for _, failure := range logLine.Split(text, -1) {
+		for _, m := range replayed.FindAllStringSubmatch(failure, -1) {
+			n++
+			want := shown.FindStringSubmatch(failure)
+			w := words(m[1])
+			i := slices.Index(w, "goracle")
+			if want == nil || i < 0 || len(w) != i+5 || w[i+1] != "replay" || w[i+2] != "-run" {
+				t.Errorf("go test %s: the line %q follows no counterexample or history, or is not settings, then goracle replay -run <pattern> <file>", where, m[1])
+				continue
+			}
+			cmd := exec.Command("go", "test", "-count=1", "-run", w[i+3], "./"+filepath.Dir(w[i+4]))
+			cmd.Dir = ".."
+			cmd.Env = append(slices.Clip(env), w[:i]...)
+			out, _ := cmd.CombinedOutput()
+			if !strings.Contains(string(out), want[1]+"\n") {
+				t.Errorf("go test %s: the line %q did not print %q\n%s", where, m[1], want[1], out)
+			}
+		}
 	}
-	for _, m := range lines {
-		w := words(m[2])
-		i := slices.Index(w, "goracle")
-		if i < 0 || len(w) != i+5 || w[i+1] != "replay" || w[i+2] != "-run" {
-			t.Errorf("go test %s: the Replay line %q is not settings, then goracle replay -run <pattern> <file>", where, m[2])
-			continue
-		}
-		cmd := exec.Command("go", "test", "-count=1", "-run", w[i+3], "./"+filepath.Dir(w[i+4]))
-		cmd.Dir = ".."
-		cmd.Env = append(slices.Clip(env), w[:i]...)
-		out, _ := cmd.CombinedOutput()
-		if !strings.Contains(string(out), "Counterexample: "+m[1]+"\n") {
-			t.Errorf("go test %s: the Replay line %q did not print the counterexample %s\n%s", where, m[2], m[1], out)
-		}
+	if n == 0 {
+		t.Errorf("go test %s printed no Replay or Saved line\n%s", where, text)
 	}
 }
 

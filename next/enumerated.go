@@ -46,7 +46,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 				published[i] = j.reached
 			}
 			if _, err := p.decide(j, s); err != nil {
-				return col.rerunnable(t, err)
+				return col.rerunnable(t, err, p.saved(col, t, s.value, token{Unit: s.name, Origin: "case " + s.name}))
 			}
 			return nil
 		}})
