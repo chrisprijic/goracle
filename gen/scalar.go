@@ -3,6 +3,7 @@ package gen
 import (
 	"iter"
 	"math"
+	"math/bits"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -16,16 +17,21 @@ type integral interface {
 		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
 }
 
-// Integer draws integers in [min, max] uniformly, for every width of every
-// integer type. It shrinks as fast-check's integer does. A value with no
-// bound, drawn or taken back, shrinks to the value of the range nearest
-// zero, then to points halfway closer to itself. Each child is bounded by
-// the value tried just before it, which a walk that takes the first failing
-// child saw pass, so the child's own children halve the gap to that bound
-// instead of starting again from zero. One step from its bound, a child
-// tries the bound once more, without a bound, in case another part of the
-// history changed. It takes back any value in range, with no bound. It
-// panics when min > max.
+// Integer draws integers in [min, max], for every width of every integer
+// type. Most draws are uniform. An edge draw, as fast-check's integer makes
+// them, is uniform over a short run of values at zero, at min or at max,
+// each run as long as the log2 of the distance it covers. The run nearest
+// zero comes up twice as often as each other one.
+//
+// It shrinks as fast-check's integer does. A value with no bound, drawn or
+// taken back, shrinks to the value of the range nearest zero, then to
+// points halfway closer to itself. Each child is bounded by the value tried
+// just before it, which a walk that takes the first failing child saw
+// pass, so the child's own children halve the gap to that bound instead of
+// starting again from zero. One step from its bound, a child tries the
+// bound once more, without a bound, in case another part of the history
+// changed. It takes back any value in range, with no bound. It panics when
+// min > max.
 func Integer[T integral](min, max T) Arbitrary[T] {
 	if min > max {
 		panic("gen.Integer: min " + text(min) + " is above max " + text(max))
@@ -43,7 +49,7 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 	} else if max < zero {
 		target = max
 	}
-	lo, hi, goal := to(min), to(max), to(target)
+	lo, hi, goal, z := to(min), to(max), to(target), to(zero)
 	// node is the tree of u, whose children approach toward: goal, or the
 	// bound when bounded is true (fast-check's shrinkInteger and
 	// IntegerArbitrary.shrink).
@@ -75,11 +81,15 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 		}}
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand) Tree[T] {
-			if hi-lo == math.MaxUint64 {
+		draw: func(r *rand.Rand, bias int) Tree[T] {
+			a, b := lo, hi
+			if lo < hi && bias > 0 && r.IntN(bias) == 0 {
+				a, b = edge(r, lo, hi, z)
+			}
+			if b-a == math.MaxUint64 {
 				return node(r.Uint64(), goal, false)
 			}
-			return node(lo+r.Uint64N(hi-lo+1), goal, false)
+			return node(a+r.Uint64N(b-a+1), goal, false)
 		},
 		back: func(v T) (Tree[T], error) {
 			if u := to(v); u < lo || u > hi {
@@ -89,6 +99,36 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 		},
 	}
 }
+
+// edge picks the run of values for an edge draw over [lo, hi], with z the
+// place of zero, all in Integer's order-preserving uint64 form. The runs
+// are those of fast-check's biasNumericRange: one around zero when [lo, hi]
+// spans it, and one at each bound.
+func edge(r *rand.Rand, lo, hi, z uint64) (uint64, uint64) {
+	if lo < z && z < hi {
+		below, above := log2(z-lo), log2(hi-z)
+		switch n := r.IntN(6); {
+		case n < 4:
+			return z - below, z + above
+		case n == 4:
+			return hi - above, hi
+		default:
+			return lo, lo + below
+		}
+	}
+	gap := log2(hi - lo)
+	nearLo := r.IntN(3) < 2
+	if lo < z {
+		nearLo = !nearLo
+	}
+	if nearLo {
+		return lo, lo + gap
+	}
+	return hi - gap, hi
+}
+
+// log2 is the floor of the base 2 logarithm of v, which is above 0.
+func log2(v uint64) uint64 { return uint64(bits.Len64(v) - 1) }
 
 func signed[T integral]() bool { return ^T(0) < 0 }
 
@@ -100,7 +140,8 @@ func text[T integral](v T) string {
 	return strconv.FormatUint(uint64(v), 10)
 }
 
-// Bool draws false or true. True shrinks to false.
+// Bool draws false or true, uniformly as fast-check's boolean does. True
+// shrinks to false.
 func Bool() Arbitrary[bool] { return ConstantFrom(false, true) }
 
 // Constant always draws v itself, borrowed, and never shrinks. It takes back
@@ -109,7 +150,7 @@ func Bool() Arbitrary[bool] { return ConstantFrom(false, true) }
 // empty.
 func Constant[T any](v T) Arbitrary[T] {
 	return Arbitrary[T]{
-		draw: func(*rand.Rand) Tree[T] { return leaf(v) },
+		draw: func(*rand.Rand, int) Tree[T] { return leaf(v) },
 		back: func(x T) (Tree[T], error) {
 			eq, err := data.EqualChecked(x, v)
 			if err != nil {
@@ -123,9 +164,10 @@ func Constant[T any](v T) Arbitrary[T] {
 	}
 }
 
-// ConstantFrom draws one of a copy of values; the index shrinks like
-// Integer's, toward earlier values. It takes back the first value
-// data-equal to the given one. It panics when values is empty.
+// ConstantFrom draws one of a copy of values, uniformly with no edge draws
+// as fast-check's constantFrom does. The index shrinks like Integer's,
+// toward earlier values. It takes back the first value data-equal to the
+// given one. It panics when values is empty.
 func ConstantFrom[T any](values ...T) Arbitrary[T] {
 	if len(values) == 0 {
 		panic("gen.ConstantFrom: no values")
@@ -134,7 +176,7 @@ func ConstantFrom[T any](values ...T) Arbitrary[T] {
 	index := Integer(0, len(values)-1)
 	pick := func(i int) T { return values[i] }
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand) Tree[T] { return mapTree(index.Draw(r), pick) },
+		draw: func(r *rand.Rand, _ int) Tree[T] { return mapTree(index.draw(r, 0), pick) },
 		back: func(x T) (Tree[T], error) {
 			for i, v := range values {
 				eq, err := data.EqualChecked(x, v)
@@ -173,7 +215,7 @@ func Custom[T any](draw func(r *rand.Rand) T, shrink func(T) iter.Seq[T], contai
 		}}
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand) Tree[T] { return node(draw(r)) },
+		draw: func(r *rand.Rand, _ int) Tree[T] { return node(draw(r)) },
 		back: func(v T) (Tree[T], error) {
 			if !contains(v) {
 				return Tree[T]{}, refuse("gen.Custom", "contains rejects the value")

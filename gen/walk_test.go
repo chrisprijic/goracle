@@ -15,7 +15,7 @@ func stream(seed uint64, i int) *rand.Rand { return rand.New(rand.NewPCG(seed, u
 func failing[T any](t *testing.T, a gen.Arbitrary[T], fails func(T) bool) (gen.Tree[T], uint64) {
 	t.Helper()
 	for seed := range uint64(10_000) {
-		if tree := a.Draw(stream(seed, 0)); fails(tree.Value()) {
+		if tree := a.Draw(stream(seed, 0), 0); fails(tree.Value()) {
 			return tree, seed
 		}
 	}

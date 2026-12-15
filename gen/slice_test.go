@@ -35,7 +35,7 @@ func TestSliceKeepsNilApartFromEmpty(t *testing.T) {
 		t.Fatalf("empty took back as %#v", v)
 	}
 	for i := range 50 {
-		if v := ints.Draw(stream(5, i)).Value(); v == nil || len(v) > 3 {
+		if v := ints.Draw(stream(5, i), i).Value(); v == nil || len(v) > 3 {
 			t.Fatalf("drew %#v", v)
 		}
 	}
@@ -50,7 +50,7 @@ func TestSliceKeepsNilApartFromEmpty(t *testing.T) {
 func TestStringDrawsAndShrinksRunes(t *testing.T) {
 	s := gen.String(gen.Integer[rune]('a', 'z'), 1, 4)
 	for i := range 50 {
-		v := s.Draw(stream(6, i)).Value()
+		v := s.Draw(stream(6, i), i).Value()
 		if n := utf8.RuneCountInString(v); n < 1 || n > 4 || strings.Trim(v, "abcdefghijklmnopqrstuvwxyz") != "" {
 			t.Fatalf("drew %q", v)
 		}
@@ -71,7 +71,7 @@ func TestStringDrawsAndShrinksRunes(t *testing.T) {
 // the draw. A shrink child outside Unicode is skipped.
 func TestStringChecksScalarValues(t *testing.T) {
 	bad := gen.String(gen.Constant(rune(-1)), 1, 1)
-	if p := panics(func() { bad.Draw(stream(1, 0)) }); p == nil || !strings.Contains(p.(string), "scalar") {
+	if p := panics(func() { bad.Draw(stream(1, 0), 0) }); p == nil || !strings.Contains(p.(string), "scalar") {
 		t.Fatalf("drawing rune -1: %v", p)
 	}
 	toward := gen.Custom(func(*rand.Rand) rune { return 0xE000 }, func(r rune) iter.Seq[rune] {
@@ -81,7 +81,7 @@ func TestStringChecksScalarValues(t *testing.T) {
 			}
 		}
 	}, func(rune) bool { return true })
-	tree := gen.String(toward, 1, 1).Draw(stream(1, 0))
+	tree := gen.String(toward, 1, 1).Draw(stream(1, 0), 0)
 	if got := children(tree); !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("children %q, want the surrogate skipped and \"a\" kept", got)
 	}

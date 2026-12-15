@@ -15,7 +15,7 @@ import (
 // StructField is one field of a Struct, built by Field.
 type StructField[T any] struct {
 	part
-	draw func(*rand.Rand) fieldTree[T]
+	draw func(*rand.Rand, int) fieldTree[T]
 	back func(*T) (fieldTree[T], error)
 }
 
@@ -57,7 +57,7 @@ func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
 	}
 	return StructField[T]{
 		part: p,
-		draw: func(r *rand.Rand) fieldTree[T] { return conv(a.Draw(r)) },
+		draw: func(r *rand.Rand, bias int) fieldTree[T] { return conv(a.draw(r, bias)) },
 		back: func(v *T) (fieldTree[T], error) {
 			t, err := a.TakeBack(*at(v))
 			if err != nil {
@@ -107,10 +107,10 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 		}}
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand) Tree[T] {
+		draw: func(r *rand.Rand, bias int) Tree[T] {
 			fs := make([]fieldTree[T], len(fields))
 			for i, f := range fields {
-				fs[i] = f.draw(r)
+				fs[i] = f.draw(r, bias)
 			}
 			return node(fs)
 		},

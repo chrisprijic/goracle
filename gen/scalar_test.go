@@ -77,7 +77,7 @@ func TestIntegerDrawsTheWholeRange(t *testing.T) {
 	seen := map[int8]bool{}
 	small := gen.Integer[int8](-128, 127)
 	for i := range 5000 {
-		seen[small.Draw(stream(1, i)).Value()] = true
+		seen[small.Draw(stream(1, i), i).Value()] = true
 	}
 	if len(seen) != 256 {
 		t.Fatalf("5000 draws of int8 saw %d values", len(seen))
@@ -87,17 +87,69 @@ func TestIntegerDrawsTheWholeRange(t *testing.T) {
 	signedWide := gen.Integer[int64](math.MinInt64, math.MaxInt64)
 	var neg, pos bool
 	for i := range 64 {
-		u := wide.Draw(stream(2, i)).Value()
+		u := wide.Draw(stream(2, i), i).Value()
 		high, low = high || u >= 1<<63, low || u < 1<<63
-		s := signedWide.Draw(stream(2, i)).Value()
+		s := signedWide.Draw(stream(2, i), i).Value()
 		neg, pos = neg || s < 0, pos || s >= 0
 	}
 	if !high || !low || !neg || !pos {
 		t.Fatal("full-width draws stay in one half of the range")
 	}
 	for i := range 100 {
-		if v := gen.Integer[uintptr](3, 3).Draw(stream(3, i)).Value(); v != 3 {
+		if v := gen.Integer[uintptr](3, 3).Draw(stream(3, i), i).Value(); v != 3 {
 			t.Fatalf("a one-value range drew %d", v)
+		}
+	}
+}
+
+// Draws lean toward the edges of their range as fast-check's do. Over 1,000
+// campaigns of 100 draws on fixed seeds, the share of campaigns that draw
+// each bound stays within 5 points of the share fast-check 4.10.2 gives
+// over 100,000 campaigns of fc.sample, which draws as fc.check does. The
+// slice case is fc.array with size "max", which draws every length up to
+// maxLength as Slice does. Uniform draws reach 0 of the integer in 0.01
+// percent of campaigns, and length 0 in 63 percent.
+func TestDrawsLeanTowardTheEdges(t *testing.T) {
+	ints, lists := gen.Integer(0, 1_000_000), gen.Slice(gen.Bool(), 0, 100)
+	cases := []struct {
+		name         string
+		draw         func(seed uint64, i int) int
+		max          int
+		atMin, atMax float64
+	}{
+		{"Integer(0, 1000000)", func(s uint64, i int) int { return ints.Draw(stream(s, i), i).Value() }, 1_000_000, 0.6909, 0.4397},
+		{"the length of Slice(Bool(), 0, 100)", func(s uint64, i int) int { return len(lists.Draw(stream(s, i), i).Value()) }, 100, 0.9309, 0.5823},
+	}
+	for _, c := range cases {
+		var atMin, atMax int
+		var again func() int // draws again the first draw of 0
+		for seed := range uint64(1000) {
+			var low, high bool
+			for i := range 100 {
+				v := c.draw(seed, i)
+				if v == 0 && again == nil {
+					again = func() int { return c.draw(seed, i) }
+				}
+				low, high = low || v == 0, high || v == c.max
+			}
+			if low {
+				atMin++
+			}
+			if high {
+				atMax++
+			}
+		}
+		for _, s := range []struct {
+			bound string
+			got   int
+			want  float64
+		}{{"0", atMin, c.atMin}, {"its max", atMax, c.atMax}} {
+			if got := float64(s.got) / 1000; math.Abs(got-s.want) > 0.05 {
+				t.Errorf("%s drew %s in %.1f%% of campaigns, fast-check in %.1f%%", c.name, s.bound, 100*got, 100*s.want)
+			}
+		}
+		if again != nil && again() != 0 {
+			t.Errorf("%s: a draw of 0 drew %d when drawn again", c.name, again())
 		}
 	}
 }
@@ -200,7 +252,7 @@ func TestVariadicArgumentsAreCopied(t *testing.T) {
 	vs := []int{11}
 	c := gen.ConstantFrom(vs...)
 	vs[0] = 22
-	if got := c.Draw(stream(1, 0)).Value(); got != 11 {
+	if got := c.Draw(stream(1, 0), 0).Value(); got != 11 {
 		t.Fatalf("ConstantFrom drew %d after its argument slice changed", got)
 	}
 }

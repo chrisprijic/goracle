@@ -57,7 +57,7 @@ func TestPtrShrinksToNilThenThroughItsTarget(t *testing.T) {
 	}
 	var drewNil, drewPtr bool
 	for i := range 64 {
-		v := p.Draw(stream(4, i)).Value()
+		v := p.Draw(stream(4, i), i).Value()
 		drewNil, drewPtr = drewNil || v == nil, drewPtr || v != nil
 	}
 	if !drewNil || !drewPtr {
@@ -74,7 +74,7 @@ func TestFilterShrinksOnlyToKeptValues(t *testing.T) {
 		t.Fatalf("a rejected value: %v", err)
 	}
 	never := gen.Filter(gen.Integer(0, 9), func(int) bool { return false })
-	if panics(func() { never.Draw(stream(0, 0)) }) == nil {
+	if panics(func() { never.Draw(stream(0, 0), 0) }) == nil {
 		t.Fatal("a filter that keeps nothing did not panic")
 	}
 }
@@ -95,7 +95,7 @@ func TestMapShrinksThroughTheDrawnTree(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	flat := gen.Map(gen.Integer(0, 1000), func(int) int { return 42 })
-	if got, _ := shrink(flat.Draw(stream(3, 0)), func(int) bool { return true }); got.Value() != 42 || len(children(got)) != 0 {
+	if got, _ := shrink(flat.Draw(stream(3, 0), 0), func(int) bool { return true }); got.Value() != 42 || len(children(got)) != 0 {
 		t.Fatalf("a constant map ended at %d with children", got.Value())
 	}
 }
@@ -128,10 +128,13 @@ func TestChainShrinksBothParts(t *testing.T) {
 	fails := func(v []int) bool { return slices.ContainsFunc(v, func(x int) bool { return x >= 50 }) }
 	tree, seed := failing(t, rows, fails)
 	got, path := shrink(tree, fails)
-	if !slices.Equal(got.Value(), []int{50}) {
-		t.Fatalf("shrank %v to %v, want [50]", tree.Value(), got.Value())
+	// Shrinking the source redraws the dependent, which may then pass, so
+	// the length need not reach 1.
+	v := slices.Sorted(slices.Values(got.Value()))
+	if len(v) >= len(tree.Value()) || !slices.Equal(v, append(make([]int, len(v)-1), 50)) {
+		t.Fatalf("shrank %v to %v, want fewer elements, all 0 but one 50", tree.Value(), got.Value())
 	}
-	again, ok := replay(rows.Draw(stream(seed, 0)), path)
+	again, ok := replay(rows.Draw(stream(seed, 0), 0), path)
 	if !ok || !slices.Equal(again.Value(), got.Value()) {
 		t.Fatalf("replaying %v gave %v, want %v", path, again.Value(), got.Value())
 	}
@@ -139,7 +142,7 @@ func TestChainShrinksBothParts(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	broken := gen.Chain(gen.Integer(0, 1), func(int) gen.Arbitrary[int] { return gen.Arbitrary[int]{} })
-	if panics(func() { broken.Draw(stream(0, 0)) }) == nil {
+	if panics(func() { broken.Draw(stream(0, 0), 0) }) == nil {
 		t.Fatal("next returning the zero Arbitrary did not panic")
 	}
 }
@@ -162,7 +165,7 @@ func TestAReplayedPathReproducesTheValue(t *testing.T) {
 	fails := func(o order) bool { return o.Count > 20 && len(o.Lines) > 1 }
 	tree, seed := failing(t, orders, fails)
 	got, path := shrink(tree, fails)
-	again, ok := replay(orders.Draw(stream(seed, 0)), path)
+	again, ok := replay(orders.Draw(stream(seed, 0), 0), path)
 	if !ok || !data.Equal(again.Value(), got.Value()) {
 		t.Fatalf("path %v replayed %+v, want %+v", path, again.Value(), got.Value())
 	}
@@ -202,7 +205,7 @@ func TestCombinatorsRejectInvalidParts(t *testing.T) {
 	arbs := []gen.Arbitrary[int]{gen.Constant(1)}
 	o := gen.OneOf(arbs...)
 	arbs[0] = gen.Constant(2)
-	if got := o.Draw(stream(1, 0)).Value(); got != 1 {
+	if got := o.Draw(stream(1, 0), 0).Value(); got != 1 {
 		t.Fatalf("OneOf drew %d after its argument slice changed", got)
 	}
 }

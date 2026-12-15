@@ -11,7 +11,7 @@ var ints = gen.Slice(gen.Integer(0, 1000), 0, 100)
 
 func BenchmarkSliceDraw(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
-		ints.Draw(stream(1, i))
+		ints.Draw(stream(1, i), i)
 	}
 }
 
@@ -21,7 +21,7 @@ func BenchmarkSliceShrink(b *testing.B) {
 	fails := func(v []int) bool { return slices.ContainsFunc(v, func(x int) bool { return x >= 900 }) }
 	var tree gen.Tree[[]int]
 	for i := 0; ; i++ {
-		if tree = ints.Draw(stream(1, i)); fails(tree.Value()) && len(tree.Value()) >= 50 {
+		if tree = ints.Draw(stream(1, i), i); fails(tree.Value()) && len(tree.Value()) >= 50 {
 			break
 		}
 	}

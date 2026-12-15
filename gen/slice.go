@@ -1,23 +1,27 @@
 package gen
 
 import (
+	"math/bits"
 	"math/rand/v2"
 	"slices"
 	"strconv"
 	"unicode/utf8"
 )
 
-// Slice draws non-nil slices of elem with a length in [min, max], the
-// length uniform. A slice shrinks by deleting spans, largest first, while
-// its length stays at least min, then by shrinking each element in place.
-// It takes back a slice of legal length whose elements elem takes back;
-// nil only when min is 0, as nil. It panics when min is negative or above
-// max.
+// Slice draws non-nil slices of elem with a length in [min, max], leaning
+// toward short slices as fast-check's array does. Most lengths are
+// uniform. Some draws let elem make edge draws, and some of those take a
+// length at most log2(max-min) above min.
+//
+// A slice shrinks by deleting spans, largest first, while its length stays
+// at least min, then by shrinking each element in place. It takes back a
+// slice of legal length whose elements elem takes back; nil only when min
+// is 0, as nil. It panics when min is negative or above max.
 func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 	must(elem, "gen.Slice: elem")
 	lengths(min, max, "gen.Slice")
 	return Arbitrary[[]T]{
-		draw: func(r *rand.Rand) Tree[[]T] { return sliceTree(drawn(r, elem.Draw, min, max), min) },
+		draw: func(r *rand.Rand, bias int) Tree[[]T] { return sliceTree(drawn(r, bias, elem.draw, min, max), min) },
 		back: func(v []T) (Tree[[]T], error) {
 			if len(v) < min || len(v) > max {
 				return Tree[[]T]{}, refuse("gen.Slice", "length "+strconv.Itoa(len(v))+" is outside "+span(min, max))
@@ -39,16 +43,16 @@ func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 }
 
 // String draws strings of runes from runes with a rune count in [min, max],
-// shrinking like Slice over the runes. A drawn rune that is not a Unicode
-// scalar value panics as a grammar error; a shrink child that is not one is
-// skipped. It takes back valid UTF-8 whose runes runes takes back; a path
-// in its error is a byte offset. It panics when min is negative or above
-// max.
+// drawing and shrinking like Slice over the runes. A drawn rune that is not
+// a Unicode scalar value panics as a grammar error; a shrink child that is
+// not one is skipped. It takes back valid UTF-8 whose runes runes takes
+// back; a path in its error is a byte offset. It panics when min is
+// negative or above max.
 func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
 	must(runes, "gen.String: runes")
 	lengths(min, max, "gen.String")
-	scalar := func(r *rand.Rand) Tree[rune] {
-		t := runes.Draw(r)
+	scalar := func(r *rand.Rand, bias int) Tree[rune] {
+		t := runes.draw(r, bias)
 		if !utf8.ValidRune(t.value) {
 			panic("gen.String: drew " + strconv.QuoteRune(t.value) + ", which is not a Unicode scalar value")
 		}
@@ -56,7 +60,9 @@ func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
 	}
 	str := func(rs []rune) string { return string(rs) }
 	return Arbitrary[string]{
-		draw: func(r *rand.Rand) Tree[string] { return mapTree(sliceTree(drawn(r, scalar, min, max), min), str) },
+		draw: func(r *rand.Rand, bias int) Tree[string] {
+			return mapTree(sliceTree(drawn(r, bias, scalar, min, max), min), str)
+		},
 		back: func(s string) (Tree[string], error) {
 			if !utf8.ValidString(s) {
 				return Tree[string]{}, refuse("gen.String", "the value is not valid UTF-8")
@@ -85,11 +91,23 @@ func lengths(min, max int, who string) {
 
 func span(min, max int) string { return "[" + strconv.Itoa(min) + ", " + strconv.Itoa(max) + "]" }
 
-// drawn draws a length in [min, max], then that many elements, in order.
-func drawn[T any](r *rand.Rand, draw func(*rand.Rand) Tree[T], min, max int) []Tree[T] {
-	elems := make([]Tree[T], min+int(r.Uint64N(uint64(max-min)+1)))
+// drawn draws a length in [min, max], then that many elements, in order,
+// as fast-check's ArrayArbitrary does. A fixed length passes bias to every
+// element. Otherwise one draw in bias passes it, and of those, one in bias
+// also takes a length at most log2(max-min) above min. The rest draw their
+// elements with no edge draws.
+func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], min, max int) []Tree[T] {
+	top, each := max, bias
+	switch {
+	case bias == 0 || min == max:
+	case r.IntN(bias) != 0:
+		each = 0
+	case r.IntN(bias) == 0:
+		top = min + bits.Len(uint(max-min)) - 1
+	}
+	elems := make([]Tree[T], min+int(r.Uint64N(uint64(top-min)+1)))
 	for i := range elems {
-		elems[i] = draw(r)
+		elems[i] = draw(r, each)
 	}
 	return elems
 }

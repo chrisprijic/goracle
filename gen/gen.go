@@ -34,6 +34,15 @@
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a
 // path names one value for one grammar version.
+//
+// Draws lean toward the edges of their ranges as fast-check's do, so a
+// campaign meets boundary values that uniform draws would almost never
+// reach. Integer sometimes draws next to zero, min or max, and Slice and
+// String sometimes draw a short length. How often depends on the draw's
+// index, which Draw takes beside the random stream. ConstantFrom, Bool and
+// OneOf's choice of branch stay uniform, as in fast-check. String does not
+// mix in fast-check's JavaScript property names such as __proto__, which
+// mean nothing in Go.
 package gen
 
 import (
@@ -97,12 +106,25 @@ func kept[T any](t Tree[T], keep func(T) bool) Tree[T] {
 // validity method is exported. Build one with the functions of this
 // package.
 type Arbitrary[T any] struct {
-	draw func(*rand.Rand) Tree[T]
+	// draw draws a value from r. bias is fast-check's biasFactor: a part
+	// that can make an edge draw makes one a time in bias, and never when
+	// bias is 0.
+	draw func(r *rand.Rand, bias int) Tree[T]
 	back func(T) (Tree[T], error)
 }
 
-// Draw draws one value and its shrink tree, consuming only r.
-func (a Arbitrary[T]) Draw(r *rand.Rand) Tree[T] { return a.draw(r) }
+// Draw draws one value and its shrink tree, consuming only r. i is the
+// draw's index in its stream, the first number of its replay path. Edge
+// draws are most frequent in the first draws and grow rarer with each power
+// of ten: one in 2 for i below 9, one in 3 below 99, one in 4 below 999,
+// as fast-check's runIdToFrequency sets them.
+func (a Arbitrary[T]) Draw(r *rand.Rand, i int) Tree[T] {
+	bias := 2
+	for n := i + 1; n >= 10; n /= 10 {
+		bias++
+	}
+	return a.draw(r, bias)
+}
 
 // TakeBack rebuilds the shrink tree of a bare value: its root is data-equal
 // to value. It returns an error naming the offending combinator, its path

@@ -21,7 +21,7 @@ func OneOf[T any](arbs ...Arbitrary[T]) Arbitrary[T] {
 		must(a, "gen.OneOf: branch "+strconv.Itoa(i))
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand) Tree[T] { return arbs[r.IntN(len(arbs))].Draw(r) },
+		draw: func(r *rand.Rand, bias int) Tree[T] { return arbs[r.IntN(len(arbs))].draw(r, bias) },
 		back: func(x T) (Tree[T], error) {
 			reasons := make([]string, len(arbs))
 			for i, a := range arbs {
@@ -61,11 +61,11 @@ func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
 		}}
 	}
 	return Arbitrary[*T]{
-		draw: func(r *rand.Rand) Tree[*T] {
+		draw: func(r *rand.Rand, bias int) Tree[*T] {
 			if r.IntN(2) == 0 {
 				return leaf[*T](nil)
 			}
-			return node(elem.Draw(r))
+			return node(elem.draw(r, bias))
 		},
 		back: func(p *T) (Tree[*T], error) {
 			if p == nil {
@@ -89,9 +89,9 @@ func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
 		panic("gen.Filter: nil keep")
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand) Tree[T] {
+		draw: func(r *rand.Rand, bias int) Tree[T] {
 			for range 100 {
-				if t := a.Draw(r); keep(t.value) {
+				if t := a.draw(r, bias); keep(t.value) {
 					return kept(t, keep)
 				}
 			}
@@ -118,7 +118,7 @@ func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
 		panic("gen.Map: nil to")
 	}
 	return Arbitrary[B]{
-		draw: func(r *rand.Rand) Tree[B] { return mapTree(a.Draw(r), to) },
+		draw: func(r *rand.Rand, bias int) Tree[B] { return mapTree(a.draw(r, bias), to) },
 		back: func(B) (Tree[B], error) {
 			return Tree[B]{}, refuse("gen.Map", "it has no inverse; use gen.MapBack")
 		},
@@ -135,7 +135,7 @@ func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arb
 		panic("gen.MapBack: nil function")
 	}
 	return Arbitrary[B]{
-		draw: func(r *rand.Rand) Tree[B] { return mapTree(a.Draw(r), to) },
+		draw: func(r *rand.Rand, bias int) Tree[B] { return mapTree(a.draw(r, bias), to) },
 		back: func(b B) (Tree[B], error) {
 			x, ok := from(b)
 			if !ok {
@@ -164,22 +164,23 @@ func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arb
 
 // Chain draws a value of a, then a value of next(that value) from a stream
 // seeded by the draw. It shrinks the first value, redrawing the second from
-// the same seed, then the second value. It cannot take a value back. It
-// panics when next returns the zero Arbitrary.
+// the same seed as a draw of the same index, then the second value. It
+// cannot take a value back. It panics when next returns the zero
+// Arbitrary.
 func Chain[A, B any](a Arbitrary[A], next func(A) Arbitrary[B]) Arbitrary[B] {
 	must(a, "gen.Chain: a")
 	if next == nil {
 		panic("gen.Chain: nil next")
 	}
-	var node func(ta Tree[A], seed uint64) Tree[B]
-	node = func(ta Tree[A], seed uint64) Tree[B] {
+	var node func(ta Tree[A], seed uint64, bias int) Tree[B]
+	node = func(ta Tree[A], seed uint64, bias int) Tree[B] {
 		b := next(ta.value)
 		must(b, "gen.Chain: next's result")
 		// stream(seed, 0), the seeding convention of every goracle stream.
-		tb := b.Draw(rand.New(rand.NewPCG(seed, 0)))
+		tb := b.draw(rand.New(rand.NewPCG(seed, 0)), bias)
 		return Tree[B]{value: tb.value, kids: func(yield func(Tree[B]) bool) {
 			for ca := range ta.Shrinks() {
-				if !yield(node(ca, seed)) {
+				if !yield(node(ca, seed, bias)) {
 					return
 				}
 			}
@@ -191,9 +192,9 @@ func Chain[A, B any](a Arbitrary[A], next func(A) Arbitrary[B]) Arbitrary[B] {
 		}}
 	}
 	return Arbitrary[B]{
-		draw: func(r *rand.Rand) Tree[B] {
-			ta := a.Draw(r)
-			return node(ta, r.Uint64())
+		draw: func(r *rand.Rand, bias int) Tree[B] {
+			ta := a.draw(r, bias)
+			return node(ta, r.Uint64(), bias)
 		},
 		back: func(B) (Tree[B], error) {
 			return Tree[B]{}, refuse("gen.Chain", "a dependent draw has no inverse")
