@@ -1,0 +1,203 @@
+// Package meter is the site window of one instrumented test process. A unit
+// takes the process-wide window lock with Begin, before it publishes its
+// evidence, and gives it back with Release only after it has written its
+// last record. So a unit's work and hits are its own, and its records are
+// never replaced or removed by another unit, even when tests start units
+// from several goroutines, which -test.parallel=1 does not serialize. Hits
+// outside every window are startup hits, kept apart, as upstream keeps a
+// file's background hits (oracle-gaps/capture-setup.mjs lines 647 to 650).
+package meter
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"sync"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
+)
+
+// Stats is a detached snapshot of what instrumented code recorded in one
+// window, or outside every window.
+type Stats struct {
+	// Seq numbers the process's windows from 1 in Begin order.
+	Seq uint64
+	// Work counts site evaluations.
+	Work uint64
+	// Cut is true when the work passed the window's limit. A driver that
+	// recovers the cut and returns cleanly still ends cut.
+	Cut bool
+	// Clocked is true when the window left a goroutine running or made an
+	// opaque call, so its work may follow a clock.
+	Clocked bool
+	// Hits records the sites reached.
+	Hits map[string]bool
+	// Infected records the sites where the mutation would change a value.
+	Infected map[string]bool
+	// Branches records the observed branch directions.
+	Branches map[string]uint8
+	// Operands holds the first operands each comparison saw.
+	Operands map[string][]string
+}
+
+// BudgetExceeded is the panic that cuts a unit whose work passed its limit.
+type BudgetExceeded struct{ Limit uint64 }
+
+func (e BudgetExceeded) Error() string { return fmt.Sprintf("work exceeded %d operations", e.Limit) }
+
+// mark is what one reached site recorded.
+type mark struct {
+	infected bool
+	branches uint8
+	operands []string
+}
+
+// tally is what a window, or the time outside every window, recorded. One
+// map of marks costs one lookup per hit.
+type tally struct {
+	work    uint64
+	clocked bool
+	marks   map[string]*mark
+}
+
+var mutant = os.Getenv(string(protocol.Mutant))
+
+// units is the window lock, held from Begin to Release.
+var units sync.Mutex
+
+var window = struct {
+	sync.Mutex // guards the rest
+	open       bool
+	seq, limit uint64
+	unit       tally
+	startup    tally
+	beforeCut  func(Stats)
+	routines   int
+	// cutting counts the BeforeCut functions still running, which closing
+	// the window waits for, so none writes after its unit ended.
+	cutting sync.WaitGroup
+}{startup: tally{marks: map[string]*mark{}}}
+
+// Begin waits for the window lock, then opens the window for one unit with
+// a work limit, zero for none, and returns the window's Seq. beforeCut, if
+// not nil, runs once before the limit cuts the unit, so it can persist the
+// cut: on a goroutine with no recover the cut ends the process. It runs
+// outside the window's lock, so it may reach sites itself. The caller
+// defers Release.
+func Begin(limit uint64, beforeCut func(Stats)) uint64 {
+	units.Lock()
+	window.Lock()
+	defer window.Unlock()
+	window.seq++
+	window.open, window.limit, window.beforeCut = true, limit, beforeCut
+	window.unit = tally{marks: map[string]*mark{}}
+	window.routines = runtime.NumGoroutine()
+	return window.seq
+}
+
+// End closes the window and returns its snapshot. The lock stays held.
+func End() Stats {
+	window.Lock()
+	window.open = false
+	s := window.unit.stats(window.seq, window.limit)
+	s.Clocked = s.Clocked || runtime.NumGoroutine() > window.routines
+	window.Unlock()
+	window.cutting.Wait()
+	return s
+}
+
+// Release closes the window if End did not, as after a unit that panicked,
+// and gives the window lock back.
+func Release() {
+	window.Lock()
+	window.open = false
+	window.Unlock()
+	window.cutting.Wait()
+	units.Unlock()
+}
+
+// Startup returns a snapshot of the hits outside every window.
+func Startup() Stats {
+	window.Lock()
+	defer window.Unlock()
+	return window.startup.stats(0, 0)
+}
+
+// Hit records one evaluation of site id, which changes a value under the
+// mutation when infected is set, and reports whether id is the process's
+// mutation. branch, when not zero, is the direction an if took. operands,
+// when not nil, renders a comparison's operands: the first pair each window
+// sees is kept in a run with no mutation, as upstream keeps the first pair
+// of each test and none outside one (capture-setup.mjs line 809).
+func Hit(id string, infected bool, branch uint8, operands func() string) bool {
+	window.Lock()
+	t := &window.startup
+	if window.open {
+		t = &window.unit
+	}
+	m := t.marks[id]
+	if m == nil {
+		m = new(mark)
+		t.marks[id] = m
+	}
+	m.infected = m.infected || infected
+	m.branches |= branch
+	if operands != nil && mutant == "" && window.open && m.operands == nil {
+		m.operands = []string{operands()}
+	}
+	window.Unlock()
+	return mutant == id
+}
+
+// Tick counts one unit of work in the open window, and marks the window
+// Clocked when the work is opaque. Past the window's limit it cuts the
+// unit: it runs the BeforeCut function the first time, then panics with
+// BudgetExceeded, and every later Tick in the window panics again.
+func Tick(opaque bool) {
+	window.Lock()
+	t := &window.unit
+	if !window.open {
+		window.Unlock()
+		return
+	}
+	t.clocked = t.clocked || opaque
+	t.work++
+	limit := window.limit
+	if limit == 0 || t.work <= limit {
+		window.Unlock()
+		return
+	}
+	cut := window.beforeCut
+	window.beforeCut = nil
+	var s Stats
+	if cut != nil {
+		window.cutting.Add(1)
+		defer window.cutting.Done()
+		s = t.stats(window.seq, limit)
+	}
+	window.Unlock()
+	if cut != nil {
+		cut(s)
+	}
+	panic(BudgetExceeded{limit})
+}
+
+func (t *tally) stats(seq, limit uint64) Stats {
+	s := Stats{
+		Seq: seq, Work: t.work, Cut: limit > 0 && t.work > limit, Clocked: t.clocked,
+		Hits: make(map[string]bool, len(t.marks)), Infected: map[string]bool{}, Branches: map[string]uint8{}, Operands: map[string][]string{},
+	}
+	for id, m := range t.marks {
+		s.Hits[id] = true
+		if m.infected {
+			s.Infected[id] = true
+		}
+		if m.branches != 0 {
+			s.Branches[id] = m.branches
+		}
+		if m.operands != nil {
+			s.Operands[id] = m.operands
+		}
+	}
+	return s
+}

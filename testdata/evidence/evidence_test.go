@@ -5,9 +5,15 @@ package evidence
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"iter"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,4 +104,39 @@ func TestWitness(t *testing.T) {
 		Arbitrary: gen.ConstantFrom("pass", "violate"), Runs: 10, FixedSeeds: []uint64{2},
 		Fixed: []goracle.FixedHistory[string]{{Name: "violate", History: "violate"}},
 	}))
+}
+
+// Two goroutines start units at once. Each driver finds the active record
+// naming its own unit before and after it waits long enough for the other
+// goroutine to try to start one, so no unit replaces another's record.
+func TestConcurrent(t *testing.T) {
+	var wg sync.WaitGroup
+	for _, id := range []string{"first", "second"} {
+		own := func() error {
+			b, err := os.ReadFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), "active"))
+			var active struct{ Test string }
+			if err == nil {
+				err = json.Unmarshal(b, &active)
+			}
+			if err == nil && !strings.HasPrefix(active.Test, t.Name()+"/"+id+"/") {
+				err = fmt.Errorf("the active record names %s", active.Test)
+			}
+			return err
+		}
+		p := property(id, goracle.Enumerated[string]{Cases: []string{"pass"}})
+		p.Timeout = time.Minute
+		p.Driver = func(_ context.Context, h string, observe goracle.Observe) error {
+			if err := own(); err != nil {
+				return err
+			}
+			time.Sleep(200 * time.Millisecond)
+			if err := own(); err != nil {
+				return err
+			}
+			observe("out", h)
+			return nil
+		}
+		wg.Go(func() { goracle.Run(t, p) })
+	}
+	wg.Wait()
 }

@@ -42,6 +42,15 @@
     "Output": ["panic: work exceeded 100 operations"]
   },
   {
+    "Args": ["-run", "^TestConcurrent$"],
+    "Records": {
+      "TestConcurrent/first/pass": {"Kind": ""},
+      "TestConcurrent/first/determinism": {"Kind": ""},
+      "TestConcurrent/second/pass": {"Kind": ""},
+      "TestConcurrent/second/determinism": {"Kind": ""}
+    }
+  },
+  {
     "Args": ["-run", "^TestNested$"],
     "Records": {
       "TestNested/outer/violate": {"Route": "case", "Kind": "crash", "Law": "", "Checkpoint": ""},

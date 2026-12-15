@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/meter"
 	"github.com/chrisprijic/goracle/internal/protocol"
-	"github.com/chrisprijic/goracle/site"
 )
 
 // runUnit runs u as the subtest t under the unit's deadline. With
@@ -30,35 +32,47 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		return s.run(body)
 	}
 	rec := r.record
-	rec.Test, rec.Unit, rec.Route = t.Name(), u.raw, u.route
+	rec.Test, rec.Unit, rec.Route, rec.Kind = t.Name(), u.raw, u.route, "interrupted"
+	limit := col.config.workLimit
+	bounded := func(rec *evidence.Record) {
+		rec.Kind, rec.Law, rec.Checkpoint, rec.Detail = "violation", "bounded work", "work", meter.BudgetExceeded{Limit: limit}.Error()
+		rec.Difference = rec.Detail
+	}
 	// The command reads the active record when the process dies before the
-	// unit writes its own.
+	// unit writes its own. It is written whole under mu from the latest
+	// state, so a cut on another goroutine and the unit's first write land
+	// in either order.
 	active := filepath.Join(dir, "active")
-	write := func(rec evidence.Record) error {
+	var mu sync.Mutex
+	var cut *meter.Stats
+	publish := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		rec := rec
+		if cut != nil {
+			bounded(&rec)
+			rec.Work, rec.Clocked = cut.Work, cut.Clocked
+		}
 		b, _ := json.Marshal(rec)
 		return os.WriteFile(active, b, 0o600)
 	}
-	rec.Kind = "interrupted"
-	if err := write(rec); err != nil {
-		return err
-	}
-	limit := col.config.workLimit
-	bounded := func(rec *evidence.Record) {
-		rec.Kind, rec.Law, rec.Checkpoint, rec.Detail = "violation", "bounded work", "work", site.BudgetExceeded{Limit: limit}.Error()
-		rec.Difference = rec.Detail
-	}
-	site.Begin(limit)
-	site.BeforeCut(func(stats site.Stats) {
-		rec := rec
-		bounded(&rec)
-		rec.Work, rec.Clocked = stats.Work, stats.Clocked
+	// The window lock is held until the unit's last record is written, so
+	// a unit that another goroutine starts never replaces or removes them.
+	meter.Begin(limit, func(stats meter.Stats) {
+		mu.Lock()
+		cut = &stats
+		mu.Unlock()
 		// The cut may end the process, so a failed write has no one to
 		// tell. The active record then still names the unit.
-		_ = write(rec)
+		_ = publish()
 	})
+	defer meter.Release()
+	if err := publish(); err != nil {
+		return err
+	}
 	s.digest = newDigest()
 	err := s.run(body)
-	stats := site.End()
+	stats := meter.End()
 	// A goroutine the unit left behind may still be cut and read rec, so
 	// the final record is a copy.
 	out := rec
@@ -68,12 +82,18 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	}
 	out.Work, out.Clocked = stats.Work, stats.Clocked
 	out.Hits, out.Infected, out.Branches, out.Operands = stats.Hits, stats.Infected, stats.Branches, stats.Operands
+	// Code that runs outside every unit, such as a package's initializers,
+	// reaches every unit of the process, as upstream's file background
+	// does (oracle-gaps/capture-setup.mjs lines 647 to 650).
+	startup := meter.Startup()
+	maps.Copy(out.Hits, startup.Hits)
+	maps.Copy(out.Infected, startup.Infected)
 	out.Kind = ""
 	if err != nil {
 		out.Kind, out.Detail = "crash", err.Error()
 	}
 	switch v := s.verdict; {
-	case limit > 0 && stats.Work > limit:
+	case stats.Cut:
 		bounded(&out)
 	case s.timedOut:
 		out.Kind = "timeout"
