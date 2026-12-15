@@ -84,6 +84,16 @@
     "Output": ["g: GORACLE_UNIT names \"nope\", which is no random unit of this property; its random units are \"random seed: generated\"\n"]
   },
   {
+    "Args": ["-json", "-run", "^TestPathReplay$/^g$/^random_seed:_generated$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0:1000000", "GORACLE_PROPERTY=g", "GORACLE_UNIT=random seed: generated"],
+    "Tests": [
+      {"Test": "TestPathReplay", "Result": "fail"},
+      {"Test": "TestPathReplay/g", "Result": "fail"},
+      {"Test": "TestPathReplay/g/random_seed:_generated", "Result": "fail"}
+    ],
+    "Output": ["g: path 0:1000000: the history at step 1 has no shrink child 1000000\n"]
+  },
+  {
     "Args": ["-trimpath", "-run", "^TestPathReplay$/^g$/^fixed_seed_1:_generated$"],
     "Env": ["GORACLE_SEED=20261214"],
     "Output": ["Replay: GORACLE_SEED=1 GORACLE_PATH=", " next/testdata/campaigns/campaigns_test.go\n"],
