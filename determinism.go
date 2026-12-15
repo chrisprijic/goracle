@@ -38,7 +38,7 @@ func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) err
 			}
 			slices.Sort(entered)
 			if rec.cut != nil {
-				rec.trace = append(rec.trace, Observation{Checkpoint: "clock", Value: rec.cut.at})
+				rec.trace = append(rec.trace, Observation{Checkpoint: "clock", Value: clockCut(rec.cut.at)})
 			}
 			runs[i] = append(rec.trace, Observation{Checkpoint: "probes", Value: probeRecord{
 				Reached: slices.Sorted(maps.Keys(rec.probes)),
@@ -52,6 +52,10 @@ func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) err
 	}
 	return nil
 }
+
+// clockCut is where a controlled clock cut a recording. Its own type keeps
+// it apart from a driver's observation of an int at checkpoint clock.
+type clockCut int
 
 // probeRecord is the probe calls of one recording, in sorted order.
 type probeRecord struct{ Reached, Entered []string }

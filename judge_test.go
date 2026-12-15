@@ -85,6 +85,18 @@ func TestDeterminismComparesObservationsThenProbes(t *testing.T) {
 				})
 			}
 		}, `observation 1 ("clock").` + "\nFirst run:  clock 1\nSecond run: probes {\"Reached\":null,\"Entered\":null}"},
+		{"a cut and an observation at clock", func(runs int) Driver[int] {
+			return func(ctx context.Context, _ int, observe Observe) error {
+				if runs == 1 {
+					observe("clock", 0)
+					return nil
+				}
+				return UseClock(ctx, ClockOptions{}, func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				})
+			}
+		}, `observation 0 ("clock").` + "\nFirst run:  clock 0\nSecond run: clock 0\nThe values print alike but are a int and a goracle.clockCut.\n"},
 		{"a type", func(runs int) Driver[int] {
 			return func(_ context.Context, _ int, observe Observe) error {
 				var id any = 1
