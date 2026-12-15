@@ -144,7 +144,7 @@ func TestPersistentReports(t *testing.T) {
 	}
 	// With cgo linked, the runtime can wait for a callback instead of reporting the deadlock.
 	t.Setenv("CGO_ENABLED", "0")
-	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall", "--timeout", "3s")
+	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall", "--test-timeout", "3000")
 	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed"}
 	for _, row := range authored.Results {
 		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" {

@@ -100,6 +100,7 @@ func rootsOf(tests []string) string {
 	return "^(" + strings.Join(names(roots), "|") + ")$"
 }
 
+var testEvent = regexp.MustCompile(`^\s*(=== (RUN|CONT|PAUSE|NAME)|--- (PASS|FAIL|SKIP):) `)
 var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
@@ -109,12 +110,15 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		return execution{}, err
 	}
 	defer os.RemoveAll(dir)
-	backstop := r.backstop
-	if backstop == 0 {
-		backstop = r.hang + r.timeout
-	}
-	ctx, cancel := context.WithTimeout(r.ctx, min(backstop, r.timeout))
+	// Every run has the per-test limit, which a watch of the test events
+	// restarts each time a test starts or ends. A mutant's run also has the
+	// backstop, which the baseline's time sets, so the baseline has none.
+	ctx, cancel := context.WithCancel(r.ctx)
 	defer cancel()
+	if r.backstop > 0 {
+		ctx, cancel = context.WithTimeout(ctx, r.backstop)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.run="+filter)
 	actions := filepath.Join(dir, "inputs")
 	if !r.noStore {
@@ -130,6 +134,8 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	}
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
+	w := &watch{limit: time.AfterFunc(r.timeout, cancel), every: r.timeout}
+	cmd.Stdout, cmd.Stderr = w, w
 	start := time.Now()
 	done := make(chan struct{})
 	go func() {
@@ -144,8 +150,10 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 			}
 		}
 	}()
-	out, runErr := cmd.CombinedOutput()
+	runErr := cmd.Run()
+	w.limit.Stop()
 	close(done)
+	out := w.out.Bytes()
 	r.mu.Lock()
 	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
 	r.mu.Unlock()
@@ -173,7 +181,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	b, err := os.ReadFile(filepath.Join(dir, "active"))
 	inUnit := err == nil && json.Unmarshal(b, &active) == nil && active.Test != ""
 	switch {
-	case ctx.Err() != nil || bytes.Contains(out, []byte("panic: test timed out after")):
+	case ctx.Err() != nil:
 		x.Status = "timeout"
 		return x, nil
 	case !inUnit:
@@ -190,11 +198,44 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	return x, nil
 }
 
+// A watch holds a test binary's output. Each line that starts or ends a
+// test restarts the per-test limit.
+type watch struct {
+	mu    sync.Mutex
+	out   bytes.Buffer
+	next  int // where the line after the last whole one starts
+	limit *time.Timer
+	every time.Duration
+}
+
+func (w *watch) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.out.Write(p)
+	for {
+		rest := w.out.Bytes()[w.next:]
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		if testEvent.Match(rest[:i]) {
+			w.limit.Reset(w.every)
+		}
+		w.next += i + 1
+	}
+}
+
 func (r *runner) baseline(plain, instrumented string, graph interface{ Declarations() map[string][]string }) (baseline, []string, error) {
 	decl := graph.Declarations()
+	// The baseline has no backstop, so a test past the per-test limit ends the
+	// process and leaves the tests after it unrun.
+	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s with no mutant active", r.timeout)
 	all, err := r.execute(plain, "", "^Test", 0)
 	if err != nil {
 		return baseline{}, nil, err
+	}
+	if all.Status == "timeout" {
+		return baseline{}, nil, slow
 	}
 	tests := map[string]bool{}
 	for name := range all.Records {
@@ -228,11 +269,17 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 		if err != nil {
 			return baseline{}, nil, err
 		}
+		if x.Status == "timeout" {
+			return baseline{}, nil, slow
+		}
 		passes[i] = x
 	}
+	// The backstop is the base plus 300 times one pass's time, as upstream's is
+	// plus 300 times a file's time. Go runs a package in one process, so the
+	// time is the package's.
 	r.backstop = r.hang + 150*time.Since(start)
 	for _, pass := range passes {
-		if pass.Status == "timeout" || pass.Status != "" && len(pass.Failed) == 0 {
+		if pass.Status != "" && len(pass.Failed) == 0 {
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
 		}
 	}

@@ -166,10 +166,12 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 			}
 		}
 	}
-	if run.Status == "timeout" || run.Status == "setup-error" {
-		groups[run.Status] = append(groups[run.Status], verdict{detail: run.Log})
+	// Both wall limits are the backstop to the report, as upstream's per-test
+	// limit is (classify.mjs:61-86).
+	if run.Status == "timeout" {
+		groups["timeout"] = append(groups["timeout"], verdict{detail: "backstop"})
 	}
-	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "indeterminate", "crashed", "framework-error", "setup-error"} {
+	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "indeterminate", "crashed", "framework-error"} {
 		vs := groups[kind]
 		if len(vs) == 0 {
 			continue

@@ -44,7 +44,9 @@ Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A 
 - `--sample N` takes a deterministic sample per source. `--seed N` sets the selection seed and declares the campaign seed fixed. Without that flag the checker supplies a consistent draw across copies and treats the random route as random.
 - `--ordinary` reruns ordinary Go tests on surviving faults. A repeat failure appears alongside the gap. It earns no oracle credit.
 - `--contexts N` limits concurrent checks. Go runs each mutated copy in its own test process. The Go runner accepts both upstream pool names. Both use process isolation.
-- `--test-timeout N` sets a wall limit in milliseconds, or pass `--timeout 10s`. `--hang-limit N` controls the base of the backstop. The earlier limit ends a copy. `--first-limit` and `--mutant-limit` are retired.
+- `--test-timeout N` is the per-test limit in milliseconds, 65000 by default. The clock restarts each time a test starts or ends in the `-test.v` output. A mutant run past it is a `timeout` gap, never a kill. A baseline test past it refuses the check, because the process ends and the tests after it never run.
+- `--hang-limit N` is the base of each mutant run's backstop in milliseconds, 60000 by default. The backstop adds 300 times the time of one instrumented baseline pass. The baseline has no backstop. A run past it is a `timeout` gap with detail `backstop`, as a run past the per-test limit is.
+- `--first-limit` and `--mutant-limit` are retired.
 
 ## Authored faults
 

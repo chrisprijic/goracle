@@ -54,11 +54,10 @@ func parse(args []string, w io.Writer) (options, error) {
 	flags.StringVar(&o.diffBase, "diff-base", "", "select lines changed since a Git commit")
 	flags.IntVar(&o.sample, "sample", 0, "deterministic sample size per source")
 	flags.IntVar(&o.contexts, "contexts", min(16, max(2, runtime.GOMAXPROCS(0)-2)), "maximum concurrent mutation runs")
-	flags.IntVar(&timeout, "test-timeout", 65000, "test timeout in milliseconds")
+	flags.IntVar(&timeout, "test-timeout", 65000, "per-test limit in milliseconds")
 	flags.IntVar(&hang, "hang-limit", 60000, "backstop base in milliseconds")
 	flags.IntVar(&first, "first-limit", 0, "retired")
 	flags.IntVar(&mutant, "mutant-limit", 0, "retired")
-	flags.DurationVar(&o.timeout, "timeout", 0, "test timeout as a Go duration")
 	flags.Float64Var(&o.audit, "audit-reuse", 0, "fraction of cache hits to rerun (0,1]")
 	flags.BoolVar(&o.daemon, "daemon", false, "start or reuse the package daemon")
 	flags.BoolVar(&o.stop, "stop-daemon", false, "stop the package daemon")
@@ -149,9 +148,7 @@ func parse(args []string, w io.Writer) (options, error) {
 	if err != nil {
 		return o, refuse("Pass --seed a whole number, such as --seed 1.", "--seed must be an integer, not %q", seed)
 	}
-	if !specified["timeout"] {
-		o.timeout = time.Duration(timeout) * time.Millisecond
-	}
+	o.timeout = time.Duration(timeout) * time.Millisecond
 	o.hang = time.Duration(hang) * time.Millisecond
 	o.retired = specified["first-limit"] || specified["mutant-limit"]
 	for _, c := range []struct {
@@ -161,9 +158,6 @@ func parse(args []string, w io.Writer) (options, error) {
 		if specified[c.name] && c.n < 1 {
 			return o, refuse("Pass --"+c.name+" a positive whole number, "+help+".", "--%s must be a positive whole number, not %d", c.name, c.n)
 		}
-	}
-	if o.timeout <= 0 {
-		return o, refuse("Pass --timeout a positive Go duration, such as --timeout 10s.", "--timeout must be positive, not %s", o.timeout)
 	}
 	if specified["audit-reuse"] && (o.audit <= 0 || o.audit > 1 || math.IsNaN(o.audit)) {
 		return o, refuse("Pass --audit-reuse a fraction, such as --audit-reuse 0.1, or 1 to audit every reused mutant.", "--audit-reuse must be a fraction above 0 and at most 1, not %v", o.audit)

@@ -108,7 +108,7 @@ var explanations = map[string]string{
 	"agreement-only-kill": "A probe prediction changed. Check the public outcome.",
 	"random-only-kill":    "Preserve this counterexample as a fixed case.",
 	"unregistered-kill":   "Register a reproducible route.",
-	"timeout":             "The wall-clock backstop expired. No verdict was inferred.",
+	"timeout":             "A test ran past the per-test limit or the backstop. Bound the run of the owner tests so that they end, and let a law reject a run that does not.",
 	"setup-error":         "Inspect setup or compilation errors.",
 	"crashed":             "Record the production error and decide it in the check.",
 	"does-not-apply":      "The authored text must match exactly once.",
