@@ -1,35 +1,202 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// A file without replay variables reruns the tests that -run selects, as
-// upstream's oracle-replay does (oracle-replay/index.mjs lines 318 to 363).
-func TestReplayReruns(t *testing.T) {
-	t.Setenv("ORACLES_FIXTURE", "")
-	file := "../../testdata/threshold/threshold_test.go"
-	for _, c := range []struct {
-		pattern, last string
-		code          int
-	}{
-		{"^TestOrdinary$", "goracle replay: passed: 1 test in " + file + "\n", 0},
-		{"^TestNone$", "goracle replay: never ran: no test in " + file + " matched the pattern", 1},
-	} {
-		var stdout, stderr bytes.Buffer
-		code := runReplay([]string{"-run", c.pattern, file}, &stdout, &stderr)
-		if code != c.code || !strings.Contains(stdout.String(), c.last) {
-			t.Errorf("%s: exit %d\n%s%s", c.pattern, code, stdout.String(), stderr.String())
-		}
+// The spend module fails in three tests. TestCases prints a Rerun and a
+// Saved line under the prefix SHOP, TestSpending a Replay line for the ID
+// team/spending, and TestSuite a Rerun line for a unit nested in a user
+// suite beside a sibling that a loose pattern would also select. The Run
+// calls of the first two are in spendRuns, which a_test.go holds until
+// they move to b_test.go.
+const (
+	spendGo    = "package spend\n\n// Allowed admits a positive request.\nfunc Allowed(n int) bool { return n >= 0 }\n"
+	spendTests = `package spend
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/chrisprijic/goracle/gen"
+	goracle "github.com/chrisprijic/goracle/next"
+)
+
+var amounts = gen.Integer(0, 3)
+
+func admits(id string, histories goracle.Histories[int]) goracle.Property[int, goracle.Trace] {
+	return goracle.Property[int, goracle.Trace]{
+		ID:        id,
+		Law:       goracle.Law{Statement: "Only a positive request is admitted.", Authority: "Allowed documentation", Limits: "Requests from 0 to 5."},
+		Owns:      []string{"spend.go#Allowed"},
+		Histories: histories,
+		Label:     func(n int) string { return fmt.Sprint(n) },
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("allowed", Allowed(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
 	}
 }
 
-// A replay that cannot start refuses with exit 2.
-func TestReplayRefuses(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := runReplay(nil, &stdout, &stderr); code != 2 || !strings.HasPrefix(stderr.String(), "goracle replay: name an existing test file to replay\n") {
-		t.Fatalf("exit %d\n%s", code, stderr.String())
+func TestCases(t *testing.T) { cases(t) }
+
+func TestSpending(t *testing.T) { spending(t) }
+
+func TestSuite(t *testing.T) {
+	t.Run("user suite", func(t *testing.T) {
+		p := admits("prop/1", goracle.Enumerated[int]{Cases: []int{0, 5}})
+		p.Label = func(n int) string { return map[int]string{0: "a/b", 5: "aX2Fb"}[n] }
+		goracle.Run(t, p)
+	})
+}
+`
+	spendRuns = `
+func cases(t *testing.T) {
+	goracle.Config{EnvPrefix: "SHOP"}.Run(t, admits("zero", goracle.Enumerated[int]{Cases: []int{0, 1}}))
+}
+
+func spending(t *testing.T) {
+	goracle.Run(t, admits("team/spending", goracle.Generated[int]{Arbitrary: amounts, Runs: 50}))
+}
+`
+	spendB = "package spend\n\nimport (\n\t\"testing\"\n\n\tgoracle \"github.com/chrisprijic/goracle/next\"\n)\n" + spendRuns
+)
+
+// TestReplayGuard runs the lines a real failure prints, in a shell, with
+// the built goracle first on PATH, and judges the guard by its last line
+// and exit status, as upstream's oracle-replay is judged
+// (oracle-replay/index.mjs lines 318 to 422).
+func TestReplayGuard(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the printed commands need a POSIX shell")
 	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, dir := t.TempDir(), t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".git/HEAD", "")
+	write("go.mod", "module example.org/shop\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\n\nreplace github.com/chrisprijic/goracle => "+strconv.Quote(root)+"\n")
+	write("spend/spend.go", spendGo)
+	write("spend/a_test.go", spendTests+spendRuns)
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GORACLE_") || strings.HasPrefix(kv, "SHOP_")
+	})
+	env = append(env, "GOWORK=off", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir, tidy.Env = dir, env
+	if out, err := tidy.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+
+	lines := printed(t, dir, env)
+	rerun, saved, replay, nested := lines["TestCases"]["Rerun"], lines["TestCases"]["Saved"], lines["TestSpending"]["Replay"], lines["TestSuite"]["Rerun"]
+	if !strings.Contains(saved, " --env-prefix SHOP ") || !strings.Contains(replay, "GORACLE_PROPERTY='team/spending'") || !strings.Contains(replay, `\x252Fspending$`) {
+		t.Fatalf("printed lines %q", lines)
+	}
+	guard := func(line, want string, code int) {
+		t.Helper()
+		sh := exec.Command("sh", "-c", line)
+		sh.Dir, sh.Env = dir, env
+		var stdout bytes.Buffer
+		sh.Stdout = &stdout
+		err := sh.Run()
+		got := 0
+		if exit, ok := err.(*exec.ExitError); ok {
+			got = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		all := strings.TrimRight(stdout.String(), "\n")
+		last := all[strings.LastIndexByte(all, '\n')+1:]
+		if !strings.HasPrefix(last, "goracle replay: "+want) || got != code {
+			t.Errorf("%s\nexit %d, last line %q, want %q and exit %d\n%s", line, got, last, want, code, all)
+		}
+	}
+	absent := "goracle replay -run '^TestSuite$/^user_suite$/^prop%2F1$/^absent$' spend/a_test.go"
+
+	guard(saved, "property failed: zero in spend/a_test.go, unit 0", 1)
+	guard(replay, "property failed: team/spending in spend/a_test.go, seed ", 1)
+	guard(rerun, "failed: 1 of 1 test in spend/a_test.go: TestCases/zero/0", 1)
+	guard(nested, "failed: 1 of 1 test in spend/a_test.go: TestSuite/user_suite/prop%2F1/a%2Fb", 1)
+	guard(absent, "never ran: no test in spend/a_test.go matched the pattern", 1)
+
+	write("spend/spend.go", strings.Replace(spendGo, "n >= 0", "n > 0", 1))
+	guard(saved, "passed: zero in spend/a_test.go, unit 0", 0)
+	guard(replay, "passed: team/spending in spend/a_test.go, seed ", 0)
+	guard(rerun, "passed: 1 test in spend/a_test.go", 0)
+	guard(nested, "passed: 1 test in spend/a_test.go", 0)
+
+	// A user subtest that takes the property's name first runs alone under
+	// the Replay line, and passes. Go names the property's subtest
+	// team%2Fspending#01, which the pattern does not select.
+	write("spend/spend.go", spendGo)
+	write("spend/a_test.go", strings.Replace(spendTests, "func TestSpending(t *testing.T) { spending(t) }", `func TestSpending(t *testing.T) {
+	t.Run("team%2Fspending", func(t *testing.T) { t.Run("random seed: generated", func(*testing.T) {}) })
+	spending(t)
+}`, 1)+spendRuns)
+	guard(replay, "never ran: team/spending in spend/a_test.go, seed ", 1)
+
+	// The Run calls move to b_test.go, so the lines that name a_test.go
+	// run nothing, though a_test.go still declares the tests.
+	write("spend/a_test.go", spendTests)
+	write("spend/b_test.go", spendB)
+	guard(replay, "never ran: team/spending in spend/a_test.go, seed ", 1)
+	guard(rerun, "never ran: no test in spend/a_test.go matched the pattern", 1)
+}
+
+// printed runs the package's tests and returns each test's printed
+// command lines by label.
+func printed(t *testing.T, dir string, env []string) map[string]map[string]string {
+	t.Helper()
+	cmd := exec.Command("go", "test", "-count=1", "-json", "./spend")
+	cmd.Dir, cmd.Env = dir, env
+	out, _ := cmd.Output()
+	command := regexp.MustCompile(`^\s*(Rerun|Replay|Saved): (.*)$`)
+	lines := map[string]map[string]string{}
+	scan := bufio.NewScanner(bytes.NewReader(out))
+	scan.Buffer(nil, 1<<20)
+	for scan.Scan() {
+		var e struct{ Action, Test, Output string }
+		if json.Unmarshal(scan.Bytes(), &e) != nil || e.Action != "output" {
+			continue
+		}
+		if m := command.FindStringSubmatch(strings.TrimSuffix(e.Output, "\n")); m != nil {
+			root, _, _ := strings.Cut(e.Test, "/")
+			if lines[root] == nil {
+				lines[root] = map[string]string{}
+			}
+			if _, ok := lines[root][m[1]]; !ok {
+				lines[root][m[1]] = m[2]
+			}
+		}
+	}
+	return lines
 }

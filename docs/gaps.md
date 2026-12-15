@@ -141,5 +141,6 @@ Where goracle gaps does what upstream `oracle-gaps` does differently, this list 
 - Without `--out`, a check makes a new directory in the OS temporary directory, where upstream makes one under the package's state directory there. The `done` line names it either way.
 - `--audit-reuse F` picks the audited mutants by the hash of their store keys, where upstream draws at random. The same mutants are audited in every run, so an audit that finds a difference finds it again.
 - A client whose daemon sends nothing for 60 seconds kills it before it runs the check cold, where upstream leaves it. See [reuse](reuse.md).
-- `goracle replay` also replays a saved token with `-case`. Go tests run under `go test -v`, so a rerun reads its verdict from that output.
+- `goracle replay` also runs a Saved line, which sets `GORACLE_REPLAY` to a token, and judges it by its witness as it judges a Replay line. `go test -json` names no test file, so a rerun counts the tests at the pattern's depth whose top-level test the file declares, where upstream reads Vitest's report for the file (oracle-replay/index.mjs lines 318 to 363).
+- The baseline's `replay:` line sets the check's seed, so a random unit draws the histories it drew in the check. Upstream's line sets none.
 - The baseline prints a `replay:` line for POSIX shells only, where upstream adds PowerShell and cmd lines on Windows.

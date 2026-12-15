@@ -32,9 +32,10 @@ var (
 	cmdPlain   = regexp.MustCompile(`^[\w./\\:+-]+$`)
 )
 
-// newCommand sets env, then runs goracle replay with the -run pattern on
-// the test file.
-func newCommand(env []setting, pattern, file string) command {
+// newCommand sets env, then runs goracle replay with flags and the -run
+// pattern on the test file.
+func newCommand(env []setting, pattern, file string, flags ...string) command {
+	program := strings.Join(append([]string{"goracle replay"}, flags...), " ") + " -run"
 	var posix, ps, cmd []string
 	cmdOK := true
 	for _, e := range env {
@@ -47,9 +48,9 @@ func newCommand(env []setting, pattern, file string) command {
 		cmdOK = cmdOK && !strings.ContainsAny(e.value, `"%!`)
 		cmd = append(cmd, `set "`+e.name+"="+e.value+`" &&`)
 	}
-	posix = append(posix, "goracle replay -run", posixQuoted(pattern), plainOr(posixPlain, file, posixQuoted))
-	ps = append(ps, "goracle replay -run", psQuoted(pattern), plainOr(psPlain, file, psQuoted))
-	cmd = append(cmd, "goracle replay -run", `"`+pattern+`"`, plainOr(cmdPlain, file, func(s string) string { return `"` + s + `"` }))
+	posix = append(posix, program, posixQuoted(pattern), plainOr(posixPlain, file, posixQuoted))
+	ps = append(ps, program, psQuoted(pattern), plainOr(psPlain, file, psQuoted))
+	cmd = append(cmd, program, `"`+pattern+`"`, plainOr(cmdPlain, file, func(s string) string { return `"` + s + `"` }))
 	c := command{posix: strings.Join(posix, " "), powershell: strings.Join(ps, " ")}
 	if cmdOK && !strings.ContainsAny(file, `"%!`) {
 		c.cmd = strings.Join(cmd, " ")

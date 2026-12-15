@@ -75,9 +75,9 @@ func shellWord(word string) string {
 
 // baselineLines are the baseline's lines, which lead the stream and the
 // summary alike: each oracle test file's result, and for a failing file its
-// first failing test, with the law, counterexample and replay of a law
-// violation, then the verdict, and one blocked line for each failing law
-// (stream.mjs baselineLines, verdictLine and blockedLines).
+// first failing test, with the law and counterexample of a law violation
+// and the line that reruns it, then the verdict, and one blocked line for
+// each failing law (stream.mjs baselineLines, verdictLine and blockedLines).
 func baselineLines(rep report) []string {
 	files := map[string][]evidence.Record{}
 	for _, rec := range rep.Baseline {
@@ -114,8 +114,9 @@ func baselineLines(rep report) []string {
 		if first.History != "" {
 			lines = append(lines, "  counterexample: "+codeSpan(oneLine(first.History)))
 		}
-		if first.Token != "" {
-			lines = append(lines, "  replay: goracle replay -package "+shellWord(rep.Options.Pkg)+" -case "+shellWord(first.Token))
+		// The check ran every test at its seed, so the rerun sets it.
+		if first.File != "" {
+			lines = append(lines, fmt.Sprintf("  replay: %s_SEED=%d goracle replay -run %s %s", rep.Options.EnvPrefix, rep.Options.Seed, shellWord(evidence.Pattern(first.Test)), shellWord(first.File)))
 		}
 	}
 	for _, name := range rep.Omitted {

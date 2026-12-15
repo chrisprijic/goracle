@@ -156,10 +156,8 @@ func named(t *testing.T, raw string) {
 	}
 }
 
-// callerFile is the test file of the Run call, relative to the nearest
-// directory above it that holds a .git entry, or else to the working
-// directory, as a printed command names it (oracle-property.ts line 2441).
-// A build with -trimpath records the file by its import path, so it is
+// callerFile is the test file of the Run call, as a printed command names
+// it. A build with -trimpath records the file by its import path, so it is
 // found by its base name in the working directory, where go test runs.
 func callerFile() string {
 	_, path, _, ok := runtime.Caller(2)
@@ -170,27 +168,5 @@ func callerFile() string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(wd, filepath.Base(path))
 	}
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return word(path, dir)
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
-	}
-	return word(path, wd)
-}
-
-// word is path relative to base, with a leading - guarded so that the
-// command does not read it as a flag.
-func word(path, base string) string {
-	rel, err := filepath.Rel(base, path)
-	if err != nil {
-		return path
-	}
-	rel = filepath.ToSlash(rel)
-	if strings.HasPrefix(rel, "-") {
-		return "./" + rel
-	}
-	return rel
+	return evidence.TestFile(path, wd)
 }

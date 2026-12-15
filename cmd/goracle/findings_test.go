@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +14,9 @@ import (
 )
 
 func TestUnchangedCodeFindings(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the printed replay line needs a POSIX shell")
+	}
 	dir := t.TempDir()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -80,21 +85,25 @@ func TestUnchangedCodeFindings(t *testing.T) {
 				t.Fatal(string(log))
 			}
 			for _, f := range rep.Findings {
-				if f.Comparison != tc.comparison || f.Token == "" || f.Authority == "" || f.Kind != "violation" || strings.Contains(f.Test, "calibration") {
+				if f.Comparison != tc.comparison || f.Authority == "" || f.Kind != "violation" || strings.Contains(f.Test, "calibration") {
 					t.Fatalf("%+v", f)
 				}
 			}
-			witness := rep.Findings[0]
+			line := regexp.MustCompile(`(?m)^  replay: (.*)$`).FindStringSubmatch(string(log))
+			if line == nil {
+				t.Fatalf("no replay line\n%s", log)
+			}
 			replay := func() ([]byte, error) {
-				cmd := exec.Command(bin, "replay", "-package", dir, "-case", witness.Token)
-				cmd.Env = append(os.Environ(), "GOWORK=off")
+				cmd := exec.Command("sh", "-c", line[1])
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "GOWORK=off", "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 				return cmd.CombinedOutput()
 			}
-			if out, err := replay(); err == nil || !strings.Contains(string(out), witness.Law) || !strings.Contains(string(out), "\ngoracle replay: property failed: "+witness.Property+" in ") {
-				t.Fatalf("failed to reproduce %s: %v %s", witness.Law, err, out)
+			if out, err := replay(); err == nil || !strings.Contains(string(out), "\ngoracle replay: failed: 1 of 1 test in ") {
+				t.Fatalf("failed to reproduce %s: %v %s", line[1], err, out)
 			}
 			write("queryids.go", src)
-			if out, err := replay(); err != nil || !strings.Contains(string(out), "\ngoracle replay: passed: "+witness.Property+" in ") {
+			if out, err := replay(); err != nil || !strings.Contains(string(out), "\ngoracle replay: passed: 1 test in ") {
 				t.Fatalf("replay after repair: %v %s", err, out)
 			}
 		})
