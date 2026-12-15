@@ -48,6 +48,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - `Exact` marks an owed observation that was never recorded. That violation never outranks a driver error, even when an earlier observation has the owed checkpoint. Upstream compares checkpoint names only.
 - Determinism compares two recordings by data equality, so map order never counts.
 - `RunOne` runs under the property's `Timeout`, as a campaign unit does.
+- Upstream fails a test at its timeout. Go cannot stop a goroutine, so a unit waits for its driver to return and then fails. A driver still running at the deadline gets a notice on standard error at once, and `go test -timeout` ends one that never returns.
 
 ## Cross-checking upstream
 

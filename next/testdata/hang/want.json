@@ -1,0 +1,17 @@
+[
+  {
+    "Args": ["-json", "-timeout", "2s"],
+    "Tests": [{"Test": "TestHang", "Result": "unfinished"}],
+    "Output": [
+      "goracle: hang: TestHang passed its Timeout of 100ms while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.\nHistory: \"stuck\"\n",
+      "panic: test timed out after 2s"
+    ]
+  },
+  {
+    "Args": ["-timeout", "2s"],
+    "Output": [
+      "goracle: hang: TestHang passed its Timeout of 100ms while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.\nHistory: \"stuck\"\n",
+      "panic: test timed out after 2s"
+    ]
+  }
+]

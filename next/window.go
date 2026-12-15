@@ -34,8 +34,11 @@ type recording struct {
 
 // record runs driver on plan on its own goroutine and waits for it to
 // return, also past the unit's deadline: Go cannot stop a goroutine, and a
-// result that arrives late is discarded by the unit.
-func record[P any](u *unitState, driver Driver[P], plan P) recording {
+// result that arrives late is discarded by the unit. history describes the
+// history for the deadline's notice.
+func record[P any](u *unitState, driver Driver[P], plan P, history func() string) recording {
+	u.begin(history)
+	defer u.end()
 	w := &window{unit: u, probes: make(map[string]bool)}
 	ctx := probehook.With(u.ctx, w.report)
 	var driverErr error

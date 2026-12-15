@@ -1,0 +1,19 @@
+[
+  {
+    "Args": ["-json"],
+    "Tests": [
+      {"Test": "TestCheckPastTimeout", "Result": "fail"},
+      {"Test": "TestDriverReturnsAfterTimeout", "Result": "fail"},
+      {"Test": "TestDriverStartsAfterTimeout", "Result": "fail"}
+    ],
+    "Output": [
+      "deadline: TestCheckPastTimeout did not finish within its Timeout of 50ms, so its result is discarded: context deadline exceeded",
+      "goracle: deadline: TestDriverReturnsAfterTimeout passed its Timeout of 50ms while its driver runs. The unit waits for the driver to return",
+      "History: 0",
+      "deadline: TestDriverReturnsAfterTimeout did not finish within its Timeout of 50ms",
+      "goracle: deadline: TestDriverStartsAfterTimeout passed its Timeout of 50ms while its driver runs.",
+      "deadline: TestDriverStartsAfterTimeout did not finish within its Timeout of 50ms"
+    ],
+    "Absent": ["violated at checkpoint", "TestCheckPastTimeout passed its Timeout", "RunOne returned before its driver did", "panic"]
+  }
+]

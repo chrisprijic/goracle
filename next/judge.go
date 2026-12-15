@@ -45,6 +45,15 @@ func (s sample[H]) text() string {
 	return data.Inspect(s.value)
 }
 
+// describe is the history as a notice names it: its name, if it has one,
+// and its text.
+func (s sample[H]) describe() string {
+	if s.name == "" {
+		return s.text()
+	}
+	return s.name + " " + s.text()
+}
+
 // judged is what one execution decided before any caller's own checks: a
 // framework failure and its kind, or a verdict, nil for a pass, and the
 // states the history reached.
@@ -78,7 +87,7 @@ func (p *property[H, P, E]) exec(u *unitState, s sample[H]) judged {
 	if err != nil {
 		return judged{err: err, kind: kindSetup}
 	}
-	rec := record(u, p.spec.Driver, plan)
+	rec := record(u, p.spec.Driver, plan, s.describe)
 	if rec.err != nil {
 		if _, ok := rec.err.(*DataError); ok {
 			return judged{err: rec.err, kind: kindData}

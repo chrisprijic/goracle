@@ -27,7 +27,7 @@ func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) err
 			if u.expired() {
 				return nil
 			}
-			rec := record(u, p.spec.Driver, plan)
+			rec := record(u, p.spec.Driver, plan, s.describe)
 			if rec.err != nil {
 				return rec.err
 			}
