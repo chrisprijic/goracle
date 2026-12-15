@@ -75,6 +75,24 @@ func TestCouldNotRunReasons(t *testing.T) {
 	}
 }
 
+// A failure that several tests found is one failure, in the place of the
+// first and with the replay of the last, as upstream keeps it, so a later
+// test's replay token is not lost.
+func TestRepeatedFailureKeepsTheLastReplay(t *testing.T) {
+	violation := func(test, property, token string) TestRecord {
+		return TestRecord{Package: "q", Name: test, State: Failed,
+			Evidence: &evidence.Record{Test: test, Kind: "violation", Property: property, History: "H", Token: token}}
+	}
+	e := exploration(RunRecord{Tests: []TestRecord{violation("TestA", "P", ""), violation("TestB", "Q", "B"), violation("TestC", "P", "C")}})
+	var got []string
+	for _, f := range e.Failures {
+		got = append(got, f.Property+" "+f.Replay.Test)
+	}
+	if want := []string{"P TestC", "Q TestB"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
 func TestPackageRecordBuildFailureAndUnfinishedRuns(t *testing.T) {
 	built := []testEvent{
 		{Action: "build-output", ImportPath: "example.com/lib/q [example.com/lib/q.test]", Output: "q/q_oracle_test.go:3: undefined: Clamp\n"},

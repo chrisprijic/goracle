@@ -79,20 +79,26 @@ func explained(r RunRecord, t TestRecord) bool {
 	return false
 }
 
-// exploration is what a run found: its distinct law violations, or why it couldn't run.
+// exploration is what a run found: its distinct law violations, or why it
+// couldn't run. A failure that several tests found is one failure, in the
+// place of the first and with the replay of the last, as upstream's Map
+// keeps it (prefix/run.ts:187).
 func exploration(r RunRecord) Exploration {
 	if why := couldNotRun(r); why != "" {
 		return Exploration{CouldNotRun: why}
 	}
 	var e Exploration
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, t := range r.Tests {
 		if !isViolation(t) {
 			continue
 		}
 		f := failureOf(t.Package, *t.Evidence)
-		if k := failureKey(f); !seen[k] {
-			seen[k] = true
+		k := failureKey(f)
+		if i, ok := at[k]; ok {
+			e.Failures[i] = f
+		} else {
+			at[k] = len(e.Failures)
 			e.Failures = append(e.Failures, f)
 		}
 	}

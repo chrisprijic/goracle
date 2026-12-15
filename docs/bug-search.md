@@ -179,7 +179,7 @@ The runner sets `GORACLE_EVIDENCE_DIR` and reads the framework's `internal/evide
 | Exploration on `fix^` | `GORACLE_SEED=<seed>`, `GORACLE_RUNS_MULTIPLIER=50` |
 | Replay on the snapshot and on `fix` | `GORACLE_REPLAY=<token>`, with `-run` set to `evidence.Pattern(record.Test)` |
 
-A record of kind `violation` is a failure. Its property is `record.Property`, or `record.Test` when that is empty. Its law, history and replay token are `record.Law`, `record.History` and `record.Token`, and its difference is the first line of `record.Detail`. A failure without a token is kept but not replayed, and the bug is marked `couldnt_run`.
+A record of kind `violation` is a failure. Its property is `record.Property`, or `record.Test` when that is empty. Its law, history and replay token are `record.Law`, `record.History` and `record.Token`, and its difference is the first line of `record.Detail`. A failure without a token is kept but not replayed, and the bug is marked `couldnt_run`. When several tests record the same property and history, they are one failure, in the place of the first and with the record of the last, as upstream keeps it.
 
 A run cannot run when a test passes its limit, a package fails to build or load, a test fails without a violation, its evidence cannot be read, or the output does not end the way a finished `go test -json` run does.
 
@@ -247,7 +247,7 @@ BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --be
 | The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. Staged files enter it as UTF-8 text. | The run key names the go settings each job runs under and every file of the framework module, since the toolchain builds the framework into each test binary under those settings. Staged files enter it by the sha256 of their bytes, so a change to a byte that is not valid UTF-8 counts. |
 | Starts wherever Node runs. | Runs on Linux, macOS, the BSDs and illumos, the Unix systems with `flock`, and refuses to start on others. |
 | A run creates the snapshot lock file with its pid and removes it at the end. A waiting run takes over a lock whose pid is dead, so two waiters can take over at once and both hold it. | A run holds a `flock` on the lock file, which the kernel drops when the run ends or dies. No run takes over a lock, and the file is never removed. The pid in it only names the holder in the waiting message. |
-| A judge request shows expected and actual values. | A judge request shows the law, property, history and violation. A verdict cached by one runner is never reused by the other, because its key covers the request text. |
+| A judge request shows expected and actual values. | A judge request shows the law, property, history and violation, so its text, and with it its cache key, usually differs from upstream's. A verdict is shared between the two runners when the fields its key covers match: the repro path below the run folder, the finding, the first 1,500 code points of the repro and the candidates. |
 
 The oracle language of this port is Go, so `prefix` stages only Go oracle files. Every shipped manifest is a JavaScript library whose oracles are `*.oracle.property.test.*` files, so `prefix` cannot score any of them today. Score those with the upstream runner. What works here on the shipped bench:
 

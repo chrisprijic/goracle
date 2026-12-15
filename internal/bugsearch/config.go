@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,27 +73,18 @@ func home(env Env) string {
 	return h
 }
 
-func firstSet(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // CacheDir is --cache, else BUG_SEARCH_CACHE, else $XDG_CACHE_HOME/bug-search, else ~/.cache/bug-search.
 func CacheDir(explicit string, env Env) (string, error) {
 	fallback := filepath.Join(home(env), ".cache", "bug-search")
 	if x := env("XDG_CACHE_HOME"); x != "" {
 		fallback = filepath.Join(x, "bug-search")
 	}
-	return filepath.Abs(firstSet(explicit, env("BUG_SEARCH_CACHE"), fallback))
+	return filepath.Abs(cmp.Or(explicit, env("BUG_SEARCH_CACHE"), fallback))
 }
 
 // KeysDir is --keys, else BUG_SEARCH_KEYS, else ~/.local/share/bug-search/keys.
 func KeysDir(explicit string, env Env) (string, error) {
-	return filepath.Abs(firstSet(explicit, env("BUG_SEARCH_KEYS"), filepath.Join(home(env), ".local", "share", "bug-search", "keys")))
+	return filepath.Abs(cmp.Or(explicit, env("BUG_SEARCH_KEYS"), filepath.Join(home(env), ".local", "share", "bug-search", "keys")))
 }
 
 // BenchDir is --bench, else the bench folder of the goracle module this
@@ -159,7 +151,7 @@ func locateModule(ctx context.Context, source, path, version string) (string, er
 	var got struct{ Dir, Error string }
 	if json.Unmarshal([]byte(r.Stdout), &got) != nil || got.Dir == "" {
 		return "", fmt.Errorf("cannot locate the goracle module: go mod download %s@%s failed: %s; set BUG_SEARCH_FRAMEWORK and pass --bench",
-			path, version, firstSet(got.Error, strings.TrimSpace(r.Stderr)))
+			path, version, cmp.Or(got.Error, strings.TrimSpace(r.Stderr)))
 	}
 	return got.Dir, nil
 }
