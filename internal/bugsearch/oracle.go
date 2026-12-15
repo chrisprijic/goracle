@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // This file is the contract with the goracle framework: the variables a
@@ -22,7 +23,7 @@ const violationKind = "violation"
 
 // exploreEnv fixes the fresh campaign's seed and multiplies every property's runs.
 func exploreEnv(seed uint64) map[string]string {
-	return map[string]string{evidence.CampaignSeed: fmt.Sprint(seed), evidence.Multiplier: fmt.Sprint(RunsMultiplier)}
+	return map[string]string{protocol.Prefix{}.Name(protocol.Seed): fmt.Sprint(seed), protocol.Prefix{}.Name(protocol.RunsMultiplier): fmt.Sprint(RunsMultiplier)}
 }
 
 // RunsMultiplier multiplies each property's declared runs during exploration.
@@ -36,9 +37,9 @@ func failureOf(pkg string, r evidence.Record) Failure {
 	f.Difference, _, _ = strings.Cut(r.Detail, "\n")
 	f.History = r.History
 	if r.Token != "" {
-		f.Replay.Env = map[string]string{evidence.Replay: r.Token}
+		f.Replay.Env = map[string]string{string(protocol.Replay): r.Token}
 	} else {
-		f.Replay.Lacks = []string{evidence.Replay}
+		f.Replay.Lacks = []string{string(protocol.Replay)}
 	}
 	return f
 }

@@ -11,13 +11,6 @@ import (
 	"strings"
 )
 
-const (
-	CampaignSeed = "GORACLE_SEED"
-	Multiplier   = "GORACLE_RUNS_MULTIPLIER"
-	Dir          = "GORACLE_EVIDENCE_DIR"
-	Replay       = "GORACLE_REPLAY"
-)
-
 type Record struct {
 	Test                       string
 	File, Property, Unit, Path string

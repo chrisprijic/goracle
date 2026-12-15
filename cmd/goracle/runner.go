@@ -20,6 +20,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/ownership"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 type runner struct {
@@ -87,16 +88,28 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 	return binary, nil
 }
 
+// replayName is the replay variable for k under prefix.
+func replayName(prefix string, k protocol.Key) string { return prefix + "_" + string(k) }
+
 func (r *runner) env(dir, mutant string, limit uint64) []string {
 	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
-		case r.prefix + "_PATH", r.prefix + "_PROPERTY", r.prefix + "_UNIT", r.prefix + "_CALIBRATION", r.prefix + "_REPLAY_WITNESS", "GORACLE_TARGET_FILE":
+		case replayName(r.prefix, protocol.Path), replayName(r.prefix, protocol.Property), replayName(r.prefix, protocol.Unit),
+			replayName(r.prefix, protocol.Calibration), replayName(r.prefix, protocol.ReplayWitness), string(protocol.TargetFile):
 			return true
 		}
 		return false
 	})
-	return append(env, "GORACLE_DRAWN_SEED="+strconv.FormatBool(!r.explicitSeed), evidence.Dir+"="+dir, "GORACLE_MANIFEST=", evidence.Replay+"=", "GORACLE_RUNNING_PREFIX="+r.prefix, r.prefix+"_SEED="+strconv.FormatUint(r.seed, 10), "GORACLE_MUTANT="+mutant, "GORACLE_WORK_LIMIT="+strconv.FormatUint(limit, 10))
+	return append(env,
+		string(protocol.DrawnSeed)+"="+strconv.FormatBool(!r.explicitSeed),
+		string(protocol.EvidenceDir)+"="+dir,
+		string(protocol.Manifest)+"=",
+		string(protocol.Replay)+"=",
+		string(protocol.RunningPrefix)+"="+r.prefix,
+		replayName(r.prefix, protocol.Seed)+"="+strconv.FormatUint(r.seed, 10),
+		string(protocol.Mutant)+"="+mutant,
+		string(protocol.WorkLimit)+"="+strconv.FormatUint(limit, 10))
 }
 
 func rootsOf(tests []string) string {

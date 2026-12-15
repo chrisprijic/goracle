@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 type options struct {
@@ -38,7 +40,7 @@ func parse(args []string, w io.Writer) (options, error) {
 	flags.StringVar(&src, "source", "", "comma-separated source files relative to --package")
 	flags.StringVar(&o.out, "out", "", "new report directory, default in the OS temporary directory")
 	flags.StringVar(&o.mutants, "mutants", "", "directory of authored JSON mutants")
-	flags.StringVar(&o.prefix, "env-prefix", "GORACLE", "campaign environment prefix")
+	flags.StringVar(&o.prefix, "env-prefix", protocol.DefaultPrefix, "campaign environment prefix")
 	flags.StringVar(&o.config, "config", "", "JSON configuration file relative to --package")
 	flags.StringVar(&o.pool, "pool", "threads", "threads or forks for the worker pool")
 	flags.StringVar(&seed, "seed", "1", "seed used by every copy")
@@ -119,7 +121,7 @@ func parse(args []string, w io.Writer) (options, error) {
 		}
 	}
 	if !regexp.MustCompile("^[A-Z][A-Z0-9_]*$").MatchString(o.prefix) {
-		return o, refuse("Pass --env-prefix the EnvPrefix your goracle.Config uses, such as GORACLE.", "--env-prefix must be an upper-case environment variable prefix, not %s", o.prefix)
+		return o, refuse("Pass --env-prefix the EnvPrefix your goracle.Config uses, such as "+protocol.DefaultPrefix+".", "--env-prefix must be an upper-case environment variable prefix, not %s", o.prefix)
 	}
 	if src == "" {
 		return o, refuse("Pass --source with the files to mutate, relative to --package, such as --source quota.go.", "--source is required")

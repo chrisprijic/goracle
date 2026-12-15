@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/chrisprijic/goracle/internal/oraclelint"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // runLint returns 0 for no diagnostics or for -h, 1 for diagnostics, and 2
@@ -18,7 +19,7 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 	config := flags.String("config", "strict", "rule set: recommended, production, or strict")
 	asJSON := flags.Bool("json", false, "print diagnostics as a JSON array")
 	list := flags.Bool("rules", false, "print the config's rules and exit")
-	prefix := flags.String("env-prefix", "GORACLE", "prefix of the replay variables, as goracle.Configure sets it")
+	prefix := flags.String("env-prefix", protocol.DefaultPrefix, "prefix of the replay variables, as goracle.Configure sets it")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: goracle lint [-config name] [-env-prefix name] [-json] [-rules] [packages or files]")
 		flags.PrintDefaults()

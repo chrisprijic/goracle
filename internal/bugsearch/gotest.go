@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // The oracle runner runs Go oracle files (*_oracle_test.go using
@@ -365,7 +366,7 @@ func (c *testClock) over(now time.Time, limit time.Duration) bool {
 
 // oracleEnv drops the caller's own goracle settings, then applies the job's.
 func oracleEnv(set ...string) []string {
-	return environ(func(name string) bool { return strings.HasPrefix(name, "GORACLE_") }, set...)
+	return environ(func(name string) bool { return strings.HasPrefix(name, protocol.DefaultPrefix+"_") }, set...)
 }
 
 func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work, evDir string) (RunRecord, error) {
@@ -373,7 +374,7 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	if job.Test != "" {
 		args = append(args, "-run", job.Test)
 	}
-	set := []string{"GOWORK=" + work, evidence.Dir + "=" + evDir}
+	set := []string{"GOWORK=" + work, string(protocol.EvidenceDir) + "=" + evDir}
 	for _, k := range sortedKeys(job.Env) {
 		set = append(set, k+"="+job.Env[k])
 	}
