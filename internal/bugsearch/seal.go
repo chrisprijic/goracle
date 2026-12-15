@@ -7,9 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -99,13 +100,9 @@ func hashFiles(files map[string]string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// sortedKeys are m's keys in the order upstream's Object.keys(m).sort() gives.
 func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.SortedFunc(maps.Keys(m), compareUTF16)
 }
 
 // DigestDiff names the paths whose entry differs between sealed and current.

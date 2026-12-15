@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // Help is the usage text.
@@ -377,7 +376,7 @@ func prefixCommand(ctx context.Context, p parsedArgs, repos []*Repo, cache strin
 	res, err := Prefix(ctx, PrefixOptions{
 		Repo: repo, OracleRoot: root, OracleFiles: oracleFiles, StagedFiles: staged, Trees: trees,
 		Judge: judge, JudgeOptions: JudgeOptions{BatchSize: JudgeBatch, Parallel: knobs.JudgeParallel, Attempts: JudgeAttempts},
-		Placebo: p.set["placebo"], Seed: seed, TestLimit: time.Duration(limit * float64(time.Second)),
+		Placebo: p.set["placebo"], Seed: seed, TestLimit: limitOf(limit),
 		CacheRoot: filepath.Join(cache, "prefix"), Framework: framework, Warn: log,
 	})
 	if err != nil {

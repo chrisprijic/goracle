@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/version"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -381,7 +382,7 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	// Only the stdout copy appends events, and they are read after it ends.
 	var events []testEvent
 	r, err := runCapture(ctx, "go", append(args, pkg), RunOptions{
-		Dir: mod, Env: env, Idle: o.TestLimit + StallMargin,
+		Dir: mod, Env: env, Idle: min(o.TestLimit, math.MaxInt64-StallMargin) + StallMargin,
 		Progress: func(line string) bool {
 			var e testEvent
 			if json.Unmarshal([]byte(line), &e) != nil {

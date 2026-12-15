@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"slices"
@@ -37,6 +38,18 @@ type RunOptions struct {
 	Progress func(line string) bool
 	// Watch is called every second with the time; a true result stops the run as timed out.
 	Watch func(now time.Time) bool
+}
+
+// limitOf is a limit of sec seconds, rounded up to whole milliseconds as
+// upstream's timers wait (proc.ts:58-69). A positive limit never becomes
+// zero, which RunOptions reads as no limit, and a huge one saturates
+// instead of overflowing.
+func limitOf(sec float64) time.Duration {
+	ms := math.Ceil(sec * 1000)
+	if ms >= math.MaxInt64/float64(time.Millisecond) {
+		return math.MaxInt64
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 // capture keeps one output stream and reports its activity to touch, when

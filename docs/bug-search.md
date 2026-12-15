@@ -131,7 +131,7 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 
 `snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. An empty lock is one whose writer has not written its pid yet, so it is held. A lock whose pid is dead, or whose first word is not a process id (a positive 32-bit number), is taken over. A run that cannot write its pid into the lock removes the lock.
 
-The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The command is reaped as soon as it exits, so a background process that waits for it to be gone can finish. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
+The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The command is reaped as soon as it exits, so a background process that waits for it to be gone can finish. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. Setup and test limits round up to whole milliseconds, as upstream's timers do, so a positive limit never becomes no limit. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
 
 After setup, the run hashes every file except those in `node_modules` folders. It makes the tree read-only, then writes `snap.done.json`. A snapshot without the marker is unfinished. A snapshot made from another url, cutoff or setup is refused unless you pass `--force`. A refused run changes nothing.
 
@@ -195,7 +195,7 @@ A run record is cached when it finished, reported, and had no unhandled failure.
 
 ## Judge
 
-A judge checks that a flip is the bug the key describes. Each bug shows the judge up to 5 flips, one property at a time.
+A judge checks that a flip is the bug the key describes. Each bug shows the judge up to 5 flips, one property at a time, in failure key order. Keys sort as upstream's JavaScript sort does, by UTF-16 code units, so a character above U+FFFF sorts before one from U+E000 to U+FFFF. Go's byte order would put it after.
 
 | `--judge` | Behavior |
 | --- | --- |
