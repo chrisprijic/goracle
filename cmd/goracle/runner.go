@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -188,11 +189,27 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	if r.ctx.Err() != nil {
 		return execution{}, r.ctx.Err()
 	}
-	records, err := evidence.Read(dir)
+	units, startup, err := evidence.Read(dir)
 	if err != nil {
 		return execution{}, err
 	}
-	x := execution{Records: records, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	x := execution{Records: records{}, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	// A process that dies inside a unit leaves the unit's active record. It
+	// stands in for the final record that the unit did not write.
+	var active *evidence.Record
+	for _, rec := range units {
+		if rec.Phase == evidence.Active {
+			active = &rec
+			continue
+		}
+		// Code that runs outside every unit, such as a package's
+		// initializers, reaches every unit of the process, as upstream's
+		// file background does (oracle-gaps/capture-setup.mjs lines 647 to
+		// 650).
+		maps.Copy(rec.Hits, startup.Hits)
+		maps.Copy(rec.Infected, startup.Infected)
+		x.Records[rec.Test] = rec
+	}
 	if runErr == nil {
 		return x, nil
 	}
@@ -203,16 +220,11 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
-	// A process that dies inside a unit leaves the unit's active record. It
-	// stands in for the record that the unit did not write.
-	var active evidence.Record
-	b, err := os.ReadFile(filepath.Join(dir, "active"))
-	inUnit := err == nil && json.Unmarshal(b, &active) == nil && active.Test != ""
 	switch {
 	case ctx.Err() != nil:
 		x.Status = "timeout"
 		return x, nil
-	case !inUnit:
+	case active == nil:
 		x.Status = "crashed"
 		return x, nil
 	case active.Kind == "violation":
@@ -221,9 +233,9 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		active.Difference = active.Detail
 	default:
 		x.Status = "crashed"
-		active.Detail = cmp.Or(string(fatal.Find(out)), x.Log)
+		active.Kind, active.Detail = "crash", cmp.Or(string(fatal.Find(out)), x.Log)
 	}
-	x.Records[active.Test] = active
+	x.Records[active.Test] = *active
 	return x, nil
 }
 
@@ -388,7 +400,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			}
 		}
 		if !reached {
-			b.rows[root] = evidence.Record{Test: root, Kind: "broken", Owns: entries, Detail: passes[0].Log}
+			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Log}
 			b.excluded[root] = "broken test"
 		}
 	}

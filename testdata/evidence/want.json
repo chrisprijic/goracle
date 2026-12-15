@@ -2,8 +2,9 @@
   {
     "Args": ["-run", "^TestEvidence$"],
     "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Startup": {"Phase": "startup", "Hits": {"startup": true}},
     "Records": {
-      "TestEvidence/cases/pass": {"Route": "case", "Kind": "", "File": "testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "pass", "Seed": 0, "Path": "", "Histories": 1, "Work": 0, "Clocked": false, "Hits": {"hit": true}, "Owns": ["x.go"], "Ratio": 150, "Comparison": "contract", "Authority": "a", "Statement": "s", "Limits": "l", "Digest": "54f4b47fcf08737b271c869ce77ce31abfd300e9d6f9c02a8aaf871a14bbbbed"},
+      "TestEvidence/cases/pass": {"Phase": "final", "Seq": 1, "Route": "case", "Kind": "", "File": "testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "pass", "Seed": 0, "Path": "", "Histories": 1, "Work": 0, "Clocked": false, "Hits": {"hit": true}, "Owns": ["x.go"], "Ratio": 150, "Comparison": "contract", "Authority": "a", "Statement": "s", "Limits": "l", "Digest": "54f4b47fcf08737b271c869ce77ce31abfd300e9d6f9c02a8aaf871a14bbbbed"},
       "TestEvidence/cases/violate": {"Route": "case", "Kind": "violation", "Law": "out", "Checkpoint": "out", "History": "\"violate\"", "Difference": "observation 0 differs from the owed observation\nActual: {\"Checkpoint\":\"out\",\"Value\":\"wrong\"}\nExpected: {\"Checkpoint\":\"out\",\"Value\":\"violate\"}", "Histories": 1, "Digest": "09b4c2e1ca3eac926c482ac6b188579e5be261bd45be6c2fd5cc24e948b8ac91"},
       "TestEvidence/cases/crash": {"Route": "case", "Kind": "crash", "Histories": 1, "Digest": "44bd7ae60f478fae1061e11a7739f4b94d1daf917982d33b6fc8a01a63f89c21"},
       "TestEvidence/cases/slow": {"Route": "case", "Kind": "timeout", "Histories": 1},
@@ -23,7 +24,7 @@
       "TestEvidence/drawn/determinism:_fixed_history:_work": {"Route": "calibration", "Kind": "violation", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
       "TestEvidence/drawn/determinism:_generated_0": {"Route": "calibration", "Kind": ""},
       "TestEvidence/drawn/determinism:_generated_1": {"Route": "calibration", "Kind": ""},
-      "TestEvidence/drawn/determinism:_generated_2": {"Route": "calibration", "Kind": ""}
+      "TestEvidence/drawn/determinism:_generated_2": {"Seq": 21, "Route": "calibration", "Kind": ""}
     }
   },
   {
@@ -38,7 +39,7 @@
     "Args": ["-run", "^TestLeftBehind$"],
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Records": {},
-    "Active": {"Route": "case", "Kind": "violation", "Test": "TestLeftBehind/left/pass", "Unit": "pass", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
+    "Active": {"Phase": "active", "Seq": 1, "Route": "case", "Kind": "violation", "Test": "TestLeftBehind/left/pass", "Unit": "pass", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
     "Output": ["panic: work exceeded 100 operations"]
   },
   {

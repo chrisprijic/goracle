@@ -453,7 +453,13 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	if err != nil {
 		return RunRecord{}, err
 	}
-	ev, err := evidence.Read(evDir)
+	units, _, err := evidence.Read(evDir)
+	ev := make(map[string]evidence.Record)
+	for _, u := range units {
+		if u.Phase == evidence.Final {
+			ev[u.Test] = u
+		}
+	}
 	rec := packageRecord(strings.TrimPrefix(pkg, "./"), events, r, ev)
 	// A test that ran past its limit times the run out, even one that
 	// ended before the clock was next read.

@@ -46,14 +46,16 @@ type childRun struct {
 	// Manifest, when set, are the lines the run must append to the
 	// GORACLE_MANIFEST file it gets, in order, each compared as JSON.
 	Manifest []json.RawMessage
-	// Records, when set, are the evidence records the run must write to
-	// the GORACLE_EVIDENCE_DIR it gets, by test name. Each record must hold
-	// the fields given, and no other test may have one. Selected, when
-	// set, is the list of tests the run finds there, and Active the record
-	// the run leaves there when its process dies inside a unit.
+	// Records, when set, are the final evidence records the run must write
+	// to the GORACLE_EVIDENCE_DIR it gets, by test name. Each record must
+	// hold the fields given, and no other test may have one. Selected,
+	// when set, is the list of tests the run finds there, Active the
+	// record the run leaves there when its process dies inside a unit, and
+	// Startup the fields its startup record must hold.
 	Records  map[string]json.RawMessage
 	Selected []string
 	Active   json.RawMessage
+	Startup  json.RawMessage
 	// Witnesses, when set, are the lines the run must append to the
 	// GORACLE_REPLAY_WITNESS file it gets, in order, each compared as JSON.
 	Witnesses []json.RawMessage
@@ -156,7 +158,7 @@ func TestChildFixtures(t *testing.T) {
 					sameLines(t, "go test "+where+": the manifest", manifest, run.Manifest)
 				}
 				if run.Records != nil {
-					sameRecords(t, where, dir, run.Records, run.Active)
+					sameRecords(t, where, dir, run)
 				}
 				if run.Witnesses != nil {
 					sameLines(t, "go test "+where+": the witness file", witness, run.Witnesses)
@@ -187,28 +189,39 @@ func sameLines(t *testing.T, what, path string, want []json.RawMessage) {
 	}
 }
 
-// sameRecords fails t unless dir holds a record for each test of want
-// with the fields it gives, and none for any other test, and an active
-// record with the fields of active, or none when active is nil.
-func sameRecords(t *testing.T, where, dir string, want map[string]json.RawMessage, active json.RawMessage) {
-	got, err := evidence.Read(dir)
+// sameRecords fails t unless dir holds a final record for each test of
+// run.Records with the fields it gives, and none for any other test, an
+// active record with the fields of run.Active, or none when it is nil, and
+// a startup record with the fields of run.Startup, when it is set.
+func sameRecords(t *testing.T, where, dir string, run childRun) {
+	units, startup, err := evidence.Read(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for test, fields := range want {
+	got := make(map[string]evidence.Record)
+	var active *evidence.Record
+	for _, u := range units {
+		if u.Phase == evidence.Active {
+			active = &u
+		} else {
+			got[u.Test] = u
+		}
+	}
+	for test, fields := range run.Records {
 		if r, ok := got[test]; !ok || !holds(r, fields) {
 			t.Errorf("go test %s: the record of %s is %+v, want %s", where, test, r, fields)
 		}
 	}
 	for test := range got {
-		if _, ok := want[test]; !ok {
+		if _, ok := run.Records[test]; !ok {
 			t.Errorf("go test %s: %s wrote a record", where, test)
 		}
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "active"))
-	var r evidence.Record
-	if (err == nil) != (active != nil) || err == nil && (json.Unmarshal(b, &r) != nil || !holds(r, active)) {
-		t.Errorf("go test %s: the active record is %s, want %s", where, b, active)
+	if (active != nil) != (run.Active != nil) || active != nil && !holds(*active, run.Active) {
+		t.Errorf("go test %s: the active record is %+v, want %s", where, active, run.Active)
+	}
+	if run.Startup != nil && !holds(startup, run.Startup) {
+		t.Errorf("go test %s: the startup record is %+v, want %s", where, startup, run.Startup)
 	}
 }
 

@@ -13,7 +13,7 @@ type owned bool
 func (g owned) Owns(_ []string, _, _ string) bool { return bool(g) }
 
 func checkRecord(name string, route route.Route) evidence.Record {
-	return evidence.Record{Test: name, Route: route, Digest: "a", Hits: map[string]bool{"m": true}, Work: 100}
+	return evidence.Record{Key: evidence.Key{Test: name}, Route: route, Digest: "a", Hits: map[string]bool{"m": true}, Work: 100}
 }
 func TestJudgingEligibility(t *testing.T) {
 	a := checkRecord("A", route.Case)

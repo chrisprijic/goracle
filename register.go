@@ -65,7 +65,7 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 		return nil, err
 	}
 	record := evidence.Record{
-		File: col.file, Prefix: col.prefix, Property: p.ID, Owns: p.Owns, Comparison: "contract",
+		Key: evidence.Key{File: col.file}, Prefix: col.prefix, Property: p.ID, Owns: p.Owns, Comparison: "contract",
 		Authority: p.Law.Authority, Statement: p.Law.Statement, Limits: p.Law.Limits,
 		Ratio: uint64(math.Round(p.Work.Ratio * 100)),
 	}

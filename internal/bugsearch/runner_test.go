@@ -33,9 +33,9 @@ func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 	}
 	seeded := "TestQ/allowed/fixed_seed_1:_generated"
 	records := map[string]evidence.Record{
-		seeded: {Test: seeded, Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0", Difference: difference,
+		seeded: {Key: evidence.Key{Test: seeded}, Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0", Difference: difference,
 			Replay: &evidence.Replay{Test: "TestQ/allowed/random_seed:_generated", Unit: "random seed: generated", Seed: 1, Path: "3"}},
-		"TestQ/clamp": {Test: "TestQ/clamp", Property: "clamp"},
+		"TestQ/clamp": {Key: evidence.Key{Test: "TestQ/clamp"}, Property: "clamp"},
 	}
 	rec := packageRecord("q", events, RunResult{Code: 1}, records)
 	if !rec.Reported || rec.TimedOut || len(rec.Unhandled)+len(rec.LoadErrors) != 0 || len(rec.Tests) != 4 {
@@ -60,7 +60,7 @@ func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 }
 
 func TestCouldNotRunReasons(t *testing.T) {
-	driver := evidence.Record{Test: "TestQ/p", Kind: "driver", Detail: "seed 1: driver: boom\nmore"}
+	driver := evidence.Record{Key: evidence.Key{Test: "TestQ/p"}, Kind: "driver", Detail: "seed 1: driver: boom\nmore"}
 	for _, c := range []struct {
 		rec  RunRecord
 		want string
@@ -76,7 +76,7 @@ func TestCouldNotRunReasons(t *testing.T) {
 		}
 	}
 	// A case prints no Replay line, so its replay reruns its own test.
-	caseRecord := evidence.Record{Test: "TestQ/p/0", Kind: "violation", Detail: "violation", History: "1"}
+	caseRecord := evidence.Record{Key: evidence.Key{Test: "TestQ/p/0"}, Kind: "violation", Detail: "violation", History: "1"}
 	e := exploration(RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ/p/0", State: Failed, Evidence: &caseRecord}}})
 	if len(e.Failures) != 1 || !reflect.DeepEqual(e.Failures[0].Replay, Replay{Package: "./q", Test: "TestQ/p/0"}) || e.Failures[0].Property != "TestQ/p/0" {
 		t.Fatalf("%+v", e)
@@ -88,7 +88,7 @@ func TestCouldNotRunReasons(t *testing.T) {
 func TestRepeatedFailureKeepsTheLastReplay(t *testing.T) {
 	violation := func(test, property string) TestRecord {
 		return TestRecord{Package: "q", Name: test, State: Failed,
-			Evidence: &evidence.Record{Test: test, Kind: "violation", Property: property, History: "H"}}
+			Evidence: &evidence.Record{Key: evidence.Key{Test: test}, Kind: "violation", Property: property, History: "H"}}
 	}
 	e := exploration(RunRecord{Tests: []TestRecord{violation("TestA", "P"), violation("TestB", "Q"), violation("TestC", "P")}})
 	var got []string
@@ -342,7 +342,7 @@ func TestWorkspaceTakesAnyPathAndModule(t *testing.T) {
 	}
 }
 
-// Evidence the runner cannot trust (here two records for one test) makes the
+// Evidence the runner cannot trust (here two final records of one unit) makes the
 // run unusable rather than quietly dropping a record.
 func TestDuplicateEvidenceCannotRun(t *testing.T) {
 	tree := t.TempDir()
@@ -358,7 +358,7 @@ import (
 
 func TestTwice(t *testing.T) {
 	for _, name := range []string{"a.json", "b.json"} {
-		if err := os.WriteFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), name), []byte(` + "`" + `{"Test":"TestTwice","Kind":""}` + "`" + `), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), name), []byte(` + "`" + `{"Test":"TestTwice","Phase":"final","Kind":""}` + "`" + `), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -375,7 +375,7 @@ func TestTwice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if why := couldNotRun(recs["x"]); !strings.Contains(why, `unreadable evidence: duplicate evidence for "TestTwice"`) {
+	if why := couldNotRun(recs["x"]); !strings.Contains(why, `unreadable evidence: two final records of TestTwice`) {
 		t.Fatalf("couldNotRun = %q, record %+v", why, recs["x"])
 	}
 }

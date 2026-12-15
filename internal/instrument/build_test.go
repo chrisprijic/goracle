@@ -177,9 +177,13 @@ func TestTypedOverlay(t *testing.T) {
 		if id != "" {
 			continue
 		}
-		records, err := evidence.Read(evidenceDir)
+		units, _, err := evidence.Read(evidenceDir)
 		if err != nil {
 			t.Fatal(err)
+		}
+		records := make(map[string]evidence.Record)
+		for _, u := range units {
+			records[u.Test] = u
 		}
 		if r := records["TestTelemetry/count/once"]; len(r.Hits) == 0 || r.Work == 0 || r.Clocked {
 			t.Fatalf("bad telemetry: %+v", r)

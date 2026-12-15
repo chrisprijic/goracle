@@ -24,6 +24,10 @@ import (
 
 var outcomes = []string{"pass", "violate", "crash", "slow", "work"}
 
+// A package-level initializer reaches the site "startup" before any unit
+// starts, so no unit's hits hold it.
+var _ = site.Active("startup")
+
 // driver does what its history names. It reaches the site "hit" first.
 func driver(ctx context.Context, h string, observe goracle.Observe) error {
 	site.Active("hit")
@@ -113,7 +117,7 @@ func TestConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, id := range []string{"first", "second"} {
 		own := func() error {
-			b, err := os.ReadFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), "active"))
+			b, err := os.ReadFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), "active.json"))
 			var active struct{ Test string }
 			if err == nil {
 				err = json.Unmarshal(b, &active)
