@@ -144,10 +144,8 @@ func moduleDir(ctx context.Context) (string, error) {
 // installed binary may since have been removed.
 func locateModule(ctx context.Context, source, path, version string) (string, error) {
 	if filepath.IsAbs(source) {
-		if mod, err := os.ReadFile(filepath.Join(source, "go.mod")); err == nil {
-			if m := moduleDirective.FindSubmatch(mod); m != nil && string(m[1]) == path {
-				return source, nil
-			}
+		if m, err := readMod(ctx, filepath.Join(source, "go.mod")); err == nil && m.Path == path {
+			return source, nil
 		}
 	}
 	if version == "" || version == "(devel)" {

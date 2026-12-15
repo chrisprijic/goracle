@@ -217,17 +217,24 @@ exec env -u GOTOOLCHAIN_INTERNAL_SWITCH_COUNT -u GOTOOLCHAIN_INTERNAL_SWITCH_VER
 	}
 }
 
-// A go.work names each folder quoted, so a path with a space is one path,
-// and names the toolchain's go version when neither module has a go line.
+// A go.work names each folder quoted, so a path with a space is one path.
+// Its go line is the newer one of the two go.mod files, as the go command
+// reads them, a comment included, or the toolchain's when neither has one.
 func TestWorkspaceTakesAnyPathAndModule(t *testing.T) {
-	fw, tree := filepath.Join(t.TempDir(), "frame work"), t.TempDir()
-	writeFiles(t, fw, map[string]string{"go.mod": "module example.com/fw\n", "fw.go": "package fw\n"})
-	writeFiles(t, tree, map[string]string{"go.mod": "module example.com/lib\n", "q/q_oracle_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(*testing.T) {}\n"})
-	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
-		Framework: fw, TestLimit: time.Minute, ScratchDir: filepath.Join(t.TempDir(), "scratch space")}
-	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
-	if err != nil || len(recs["x"].Tests) != 1 || recs["x"].Tests[0].State != Passed {
-		t.Fatalf("%+v %v", recs, err)
+	toolchain, err := toolchainGo(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, goLines := range [][2]string{{"", ""}, {"\ngo 1.26\n", "\ngo " + toolchain + " // required by q\n"}} {
+		fw, tree := filepath.Join(t.TempDir(), "frame work"), t.TempDir()
+		writeFiles(t, fw, map[string]string{"go.mod": "module example.com/fw\n" + goLines[0], "fw.go": "package fw\n"})
+		writeFiles(t, tree, map[string]string{"go.mod": "module example.com/lib\n" + goLines[1], "q/q_oracle_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(*testing.T) {}\n"})
+		o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+			Framework: fw, TestLimit: time.Minute, ScratchDir: filepath.Join(t.TempDir(), "scratch space")}
+		recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+		if err != nil || len(recs["x"].Tests) != 1 || recs["x"].Tests[0].State != Passed {
+			t.Fatalf("go lines %q: %+v %v", goLines, recs, err)
+		}
 	}
 }
 

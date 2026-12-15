@@ -166,7 +166,7 @@ For each run, the runner builds a scratch module. It copies the staged files to 
 go test -json -count=1 -timeout=0 [-run PATTERN] ./PKG
 ```
 
-The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. A staged `go.mod` takes the place of the tree's. The `go.work` version is the higher of the tree's and the framework's, or the go command's own when neither `go.mod` has a `go` line. Each `use` path is quoted, so a path may hold spaces. When the tree is the framework module, the framework is not added a second time.
+The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. A staged `go.mod` takes the place of the tree's. The `go.work` version is the higher `go` line of the scratch module and the framework, or the go command's own when neither `go.mod` has one. The runner reads each `go.mod` with `go mod edit -json`, as the go command parses it, comments included. Each `use` path is quoted, so a path may hold spaces. When the tree is the framework module, the framework is not added a second time.
 
 Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run events, and a parent's clock restarts when one of its subtests ends. A package with no test end for the limit plus 60 seconds is stopped.
 
