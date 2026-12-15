@@ -110,11 +110,12 @@ func appendJSON(path string, v any) error {
 
 // selectReplay keeps only the unit a saved token or a path replay selects.
 // A token selects the unit it names by test, file, property and raw name,
-// and a token that names this property but none of its units fails. A path
-// replay checks its unit last, as upstream's assertReplayUnit does
-// (oracle-property.ts lines 962 to 981). A path replay of another property
-// skips every unit. A path replay of an enumerated property skips them too:
-// it has no random unit to replay.
+// and a token that names this property but none of its units fails. The
+// token of a case replays on the case route, and any other token on the
+// fixed history route. A path replay checks its unit last, as upstream's
+// assertReplayUnit does (oracle-property.ts lines 962 to 981). A path
+// replay of another property skips every unit. A path replay of an
+// enumerated property skips them too: it has no random unit to replay.
 func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 	if s := col.config.saved; s != nil {
 		targeted := s.Test == col.t.Name() && s.File == col.file && s.Property == p.spec.ID
@@ -125,7 +126,9 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 			units[i].run = nil
 			if targeted && units[i].raw == s.Unit {
 				units[i].run = func(_ *testing.T, u *unitState) error { return p.replaySaved(u, s) }
-				units[i].route = evidence.FixedHistory
+				if units[i].route != evidence.Case {
+					units[i].route = evidence.FixedHistory
+				}
 			}
 		}
 		return nil

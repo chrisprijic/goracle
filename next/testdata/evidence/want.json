@@ -69,6 +69,13 @@
     ]
   },
   {
+    "Args": ["-run", "^TestEvidence$"],
+    "Token": {"Version": 2, "Test": "TestEvidence", "File": "next/testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "violate", "History": "violate", "Enters": [], "Origin": "case violate"},
+    "Records": {
+      "TestEvidence/cases/violate": {"Route": "case", "Histories": 1, "Kind": "violation"}
+    }
+  },
+  {
     "Args": ["-run", "^TestWitness$"],
     "Env": ["GORACLE_SEED=1", "GORACLE_PATH=1:0", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
     "Witnesses": [],

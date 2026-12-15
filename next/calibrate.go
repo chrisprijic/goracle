@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -268,16 +269,15 @@ func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates 
 		switch {
 		case j.err != nil:
 			return fail(" on %q: %w", s.name, j.err)
-		case j.verdict == nil:
 		case cal.rejects(j.verdict):
 			return nil
-		default:
+		case j.verdict != nil && len(notes) < 3:
 			notes = append(notes, fmt.Sprintf("%q %s", s.name, cal.outcome(j.verdict)))
 		}
 	}
 	seen := ""
 	if len(notes) > 0 {
-		seen = "; " + strings.Join(notes[:min(3, len(notes))], ", ")
+		seen = "; " + strings.Join(notes, ", ")
 	}
 	return fail(" found no history whose clean trace passes and where the check reports %s%s. Add a passing fixed or constructed history that reaches the state its wrong answer changes.", cal.owed(), seen)
 }
@@ -286,9 +286,8 @@ func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates 
 // plan. ok is false when the corruption does not apply.
 func corrupt[P any](u *unitState, change func(Trace, P) (Trace, bool), plan P, tr Trace) (got Trace, ok bool, err error) {
 	got, err = callback(u, "corrupt", func() Trace {
-		var t Trace
-		t, ok = change(cloneTrace(tr), plan)
-		return t
+		got, ok = change(cloneTrace(tr), plan)
+		return got
 	})
 	return got, ok, err
 }
@@ -323,14 +322,15 @@ func (c Calibration[P]) outcome(v *Violation) string {
 	return fmt.Sprintf("reported law %q", v.Law)
 }
 
-// owed is the law and difference c requires. A literal pattern, as
-// Contains builds, reads as upstream's text requirement.
+// owed is the law and difference c requires. A pattern that is quoted
+// text and nothing else, as Contains builds, reads as upstream's text
+// requirement.
 func (c Calibration[P]) owed() string {
 	owed := fmt.Sprintf("law %q", c.Law)
 	if c.Difference == nil {
 		return owed
 	}
-	if text, literal := c.Difference.LiteralPrefix(); literal {
+	if text, _ := c.Difference.LiteralPrefix(); c.Difference.String() == regexp.QuoteMeta(text) {
 		return owed + fmt.Sprintf(" with a difference that contains %q", text)
 	}
 	return owed + fmt.Sprintf(" with a difference that matches %q", c.Difference)
