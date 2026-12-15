@@ -39,8 +39,8 @@ func OneOf[T any](arbs ...Arbitrary[T]) Arbitrary[T] {
 	}
 }
 
-// Ptr draws nil or a pointer to a fresh value of elem, each half the time.
-// A pointer shrinks to nil first, then through elem. It takes back nil and
+// Ptr draws nil one time in six and otherwise a pointer to a fresh value of
+// elem, as fast-check's option does. A pointer shrinks to nil first, then through elem. It takes back nil and
 // a pointer whose target elem takes back. Around an elem that can draw nil,
 // such as another Ptr, it draws non-nil pointers to nil, which are not
 // data: a history holding one is replayed by path but never saved.
@@ -62,7 +62,7 @@ func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
 	}
 	return Arbitrary[*T]{
 		draw: func(r *rand.Rand, bias int) Tree[*T] {
-			if r.IntN(2) == 0 {
+			if r.IntN(6) == 0 {
 				return leaf[*T](nil)
 			}
 			return node(elem.draw(r, bias))

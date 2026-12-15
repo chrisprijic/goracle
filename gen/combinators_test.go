@@ -41,7 +41,7 @@ func TestOneOfShrinksWithinTheBranchThatDrew(t *testing.T) {
 	}
 }
 
-func TestPtrShrinksToNilThenThroughItsTarget(t *testing.T) {
+func TestPtrDrawsNilOneTimeInSixAndShrinksToNil(t *testing.T) {
 	p := gen.Ptr(gen.Integer(0, 9))
 	seven := 7
 	kids := children(mustBack(t, p, &seven))
@@ -55,13 +55,14 @@ func TestPtrShrinksToNilThenThroughItsTarget(t *testing.T) {
 	if _, err := p.TakeBack(&ten); err == nil {
 		t.Fatal("an out-of-range target was taken back")
 	}
-	var drewNil, drewPtr bool
-	for i := range 64 {
-		v := p.Draw(stream(4, i), i).Value()
-		drewNil, drewPtr = drewNil || v == nil, drewPtr || v != nil
+	nils := 0
+	for i := range 6000 {
+		if p.Draw(stream(4, i), i).Value() == nil {
+			nils++
+		}
 	}
-	if !drewNil || !drewPtr {
-		t.Fatal("Ptr draws only one of nil and a pointer")
+	if nils < 840 || nils > 1160 {
+		t.Fatalf("Ptr drew nil %d times in 6000, want about 1000", nils)
 	}
 }
 
