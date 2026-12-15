@@ -13,9 +13,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/examples/queryids"
 	"github.com/chrisprijic/goracle/gen"
-	goracle "github.com/chrisprijic/goracle/next"
 )
 
 func record(observe goracle.Observe, checkpoint string, ids []string) error {

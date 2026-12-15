@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle"
 )
 
 // elsewhere runs production code off the driver goroutine and joins it.

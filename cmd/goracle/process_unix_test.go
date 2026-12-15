@@ -35,7 +35,7 @@ import (
 	"strconv"
 	"testing"
 
-	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle"
 )
 
 func TestDouble(t *testing.T) {

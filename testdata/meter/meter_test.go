@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle"
 )
 
 func TestWork(t *testing.T) {

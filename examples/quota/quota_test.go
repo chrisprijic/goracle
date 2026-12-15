@@ -13,9 +13,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/examples/quota"
 	"github.com/chrisprijic/goracle/gen"
-	goracle "github.com/chrisprijic/goracle/next"
 )
 
 type result struct {

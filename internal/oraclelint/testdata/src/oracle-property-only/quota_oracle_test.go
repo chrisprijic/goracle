@@ -37,10 +37,6 @@ func TestRunOne(t *testing.T) {
 	}
 }
 
-func TestCampaign(t *testing.T) {
-	goracle.RunCampaign(t, "custom", "generated", []string{"quota.go"}, nil)
-}
-
 func FuzzRaw(f *testing.F) {
 	f.Add(1)
 	f.Fuzz(func(t *testing.T, n int) {})

@@ -1,0 +1,47 @@
+[
+  {
+    "Args": ["-json", "-run", "^Test(CheckPastTimeout|DriverReturnsAfterTimeout|ShrinkPastTimeout)$/^keep$/^fixed_seed_1:_generated$"],
+    "Tests": [
+      {"Test": "TestCheckPastTimeout", "Result": "fail"},
+      {"Test": "TestDriverReturnsAfterTimeout", "Result": "fail"},
+      {"Test": "TestShrinkPastTimeout", "Result": "fail"},
+      {"Test": "TestShrinkPastTimeout/keep", "Result": "fail"},
+      {"Test": "TestShrinkPastTimeout/keep/fixed_seed_1:_generated", "Result": "fail"}
+    ],
+    "Output": [
+      "deadline: TestCheckPastTimeout did not finish within its Timeout of 50ms, so its result is discarded: context deadline exceeded",
+      "goracle: deadline: TestDriverReturnsAfterTimeout passed its Timeout of 50ms while its driver runs. The unit waits for the driver to return",
+      "History: 0",
+      "deadline: TestDriverReturnsAfterTimeout did not finish within its Timeout of 50ms, so its result is discarded: context deadline exceeded\n",
+      "History: 0\n",
+      "keep: fixed seed 1: generated did not finish within its Timeout of 1s, so its result is discarded: context deadline exceeded\n",
+      "Shrink attempt: 891\n",
+      "The unit found this failure before its Timeout:\n",
+      "keep: fixed seed 1: generated failed at path 3:4:0, shrunk 2 time(s) from history 3.\n",
+      "Counterexample: 907\n",
+      "too big\n",
+      "Replay: GORACLE_SEED=1 GORACLE_PATH=3:4:0 GORACLE_PROPERTY='keep' GORACLE_UNIT='random seed: generated' goracle replay -run '^TestShrinkPastTimeout$/^keep$/^random_seed:_generated$' testdata/deadline/deadline_test.go\n",
+      "Saved: GORACLE_REPLAY="
+    ],
+    "Absent": ["violated at checkpoint \"late\"", "TestCheckPastTimeout passed its Timeout", "RunOne returned before its driver did", "panic", "Rejected reduction"],
+    "Replays": true
+  },
+  {
+    "Args": ["-timeout", "3s", "-run", "^TestShrinkHangs$/^keep$/^fixed_seed_1:_generated$"],
+    "Output": [
+      "goracle: keep: fixed seed 1: generated passed its Timeout of 1s while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.\nShrink attempt: 891\nThe unit found this failure before its Timeout:\nkeep: fixed seed 1: generated failed at path 3:4:0, shrunk 2 time(s) from history 3.\nCounterexample: 907\ntoo big\nOriginal failure: too big\n",
+      "Replay: GORACLE_SEED=1 GORACLE_PATH=3:4:0 GORACLE_PROPERTY='keep' GORACLE_UNIT='random seed: generated' goracle replay -run '^TestShrinkHangs$/^keep$/^random_seed:_generated$' testdata/deadline/deadline_test.go\n",
+      "Saved: GORACLE_REPLAY=",
+      "panic: test timed out after 3s"
+    ],
+    "Absent": ["Rejected reduction"],
+    "Replays": true
+  },
+  {
+    "Args": ["-run", "^TestShrinkPastTimeout$/^keep$/^fixed_seed_1:_generated$"],
+    "Records": {
+      "TestShrinkPastTimeout/keep/fixed_seed_1:_generated": {"Route": "fixed seed", "Seed": 1, "Kind": "timeout", "Law": ""}
+    },
+    "Output": ["did not finish within its Timeout", "The unit found this failure before its Timeout:\n", "Counterexample: 907\n"]
+  }
+]

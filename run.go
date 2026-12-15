@@ -1,254 +1,172 @@
 package goracle
 
 import (
-	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
-	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
-func appendJSON(path string, value any) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	return errors.Join(json.NewEncoder(f).Encode(value), f.Close())
+// Declaration is a property that Run collects: a ResolvedProperty, so also
+// a Property, or a non-nil pointer to one. Run rejects a nil interface and
+// a typed nil pointer before any call, and a struct that embeds a property,
+// whose promoted method would otherwise satisfy this interface.
+type Declaration interface {
+	collect(c *collection, as reflect.Type) (*registration, error)
 }
 
-func testFile() string {
-	var pcs [32]uintptr
-	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs[:])])
-	for {
-		frame, more := frames.Next()
-		if strings.HasSuffix(frame.File, "_test.go") {
-			return filepath.Base(frame.File)
-		}
-		if !more {
-			return ""
-		}
-	}
-}
-
-type declarationKey struct{ file, id string }
-
-var registrations sync.Map
-
-func registerProperty(t *testing.T, file, id string) {
+// Run collects declarations under the zero Config. It checks every
+// declaration and reports the first problem of each before any unit runs,
+// then registers one subtest per declaration ID, with one subtest per unit.
+// Call it from the test's own goroutine, never inside a unit. A test may
+// call Run more than once, and independent tests may call t.Parallel.
+//
+// The goracle command steers Run through its variables. With
+// GORACLE_TARGET_FILE set, a Run called from another test file does
+// nothing. With GORACLE_MANIFEST set, Run appends one JSON line per
+// declaration to that file, checks every declaration as usual and
+// registers no subtest. With GORACLE_EVIDENCE_DIR set, each unit writes
+// its evidence record there. With <prefix>_REPLAY_WITNESS set, a unit
+// that a path or token replay selects appends one witness line to that
+// file once it has judged its history in time.
+func Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
-	key := declarationKey{file, id}
-	previous, loaded := registrations.LoadOrStore(key, t.Name())
-	if loaded && previous != t.Name() {
-		t.Fatalf("duplicate oracle property %q in %s, already registered in %s", id, file, previous)
-	}
-	entry := struct {
-		test *testing.T
-		key  declarationKey
-	}{t, key}
-	if _, active := registrations.LoadOrStore(entry, true); active {
-		t.Fatalf("duplicate oracle property %q in %s", id, file)
-	}
-	t.Cleanup(func() { registrations.Delete(entry) })
+	Config{}.run(t, callerFile(), declarations)
 }
 
-// Run registers one subtest per case, campaign stream, self-check and discovery seed.
-// Set GORACLE_MANIFEST to collect declarations without invoking drivers.
-func (prop Property[H, V]) Run(t *testing.T) {
+// Run collects declarations under this configuration, with the replay
+// selection read from the process environment, as the package-level Run
+// does.
+func (c Config) Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
-	p := prop.newRun()
-	cfg, err := configFor(p.ID)
+	c.run(t, callerFile(), declarations)
+}
+
+// collection is one Run call: its test, the test file it was called from,
+// its snapshot of the configuration, and the final names of the IDs it
+// checked so far.
+type collection struct {
+	t      *testing.T
+	file   string
+	config RunConfig
+	ids    map[string]string
+}
+
+// registration is one checked declaration, its units in order, and the
+// part of their evidence records that the declaration decides.
+type registration struct {
+	id      string
+	timeout time.Duration
+	units   []unit
+	record  evidence.Record
+}
+
+// unit is one subtest. raw is upstream's spelling, which UNIT matches.
+type unit struct {
+	raw   string
+	route evidence.Route
+	// run is the unit's body under the selection in force. Nil skips it.
+	run func(t *testing.T, u *unitState) error
+	// replay replays one history of a random unit's stream by path. Nil
+	// for every other unit.
+	replay func(t *testing.T, u *unitState) error
+}
+
+func (c Config) run(t *testing.T, file string, declarations []Declaration) {
+	t.Helper()
+	config, err := c.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.prepare(); err != nil {
-		t.Fatal(err)
-	}
-	if p.Timeout == 0 {
-		p.Timeout = 120 * time.Second
-	}
-	file := testFile()
-	if target := os.Getenv(string(protocol.TargetFile)); target != "" && target != file {
+	if config.target != "" && config.target != file {
 		return
 	}
-	registerProperty(t, file, p.ID)
-	if out := os.Getenv(string(protocol.Manifest)); out != "" {
-		var histories any = len(p.Fixed)
-		if p.Arbitrary != nil {
-			histories = map[string]int{"runs": p.Runs}
+	col := &collection{t: t, file: file, config: config, ids: make(map[string]string)}
+	var regs []*registration
+	for _, d := range declarations {
+		if v := reflect.ValueOf(d); !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
+			t.Errorf("goracle: unknown declaration %T", d)
+			continue
 		}
-		err = appendJSON(out, map[string]any{"id": p.ID, "file": file, "test": t.Name(), "authority": p.Law.Authority, "histories": histories, "owns": p.Owns})
+		r, err := d.collect(col, reflect.TypeOf(d))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		regs = append(regs, r)
+	}
+	if len(regs) < len(declarations) {
+		return
+	}
+	claim(t, col.ids)
+	if config.manifest != "" {
+		return
+	}
+	// The goracle command lists the tests it wants evidence from. Without
+	// the list, every unit runs.
+	var selected []string
+	if config.evidence != "" {
+		b, err := os.ReadFile(filepath.Join(config.evidence, "selected"))
+		if err == nil {
+			err = json.Unmarshal(b, &selected)
+		} else if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		return
 	}
-	if cfg.Skips(p.ID) {
-		return
-	}
-	var witness *evidence.Witness
-	if token := os.Getenv(string(protocol.Replay)); token != "" {
-		w, err := evidence.Decode(token)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if w.File != "" && w.File != file || w.Property != "" && w.Property != p.ID {
-			return
-		}
-		witness = &w
-		cfg.Path, cfg.Unit, cfg.Calibration = "", "", ""
-	}
-	dir := os.Getenv(string(protocol.EvidenceDir))
-	discover := p.discovery != nil && p.discovery.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
-	var units []unit[H, V]
-	if p.Arbitrary != nil || len(p.Fixed) > 0 {
-		if units, err = p.units(cfg); err != nil {
-			t.Fatal(err)
-		}
-	} else if !discover {
-		t.Fatalf("%s has no fixed histories for replay or evidence, add DiscoveryHistories.Fixed", p.ID)
-	}
-	selected := selectedTests(t, dir)
-	t.Run(p.ID, func(t *testing.T) {
-		total := 0
-		reach := map[string]int{}
-		for _, u := range units {
-			if witness != nil && witness.Unit != "" && witness.Unit != u.name {
-				continue
+	for _, r := range regs {
+		t.Run(subname(r.id), func(t *testing.T) {
+			named(t, r.id)
+			for _, u := range r.units {
+				t.Run(subname(u.raw), func(t *testing.T) {
+					named(t, u.raw)
+					if u.run == nil {
+						t.Skip("goracle: the replay selects another unit")
+					}
+					if selected != nil && !slices.Contains(selected, t.Name()) {
+						t.Skip("goracle: the goracle command selects other tests")
+					}
+					if err := col.runUnit(t, r, u); err != nil {
+						t.Error(err)
+					}
+				})
 			}
-			t.Run(u.name, func(t *testing.T) {
-				if !selected(t.Name()) || witness != nil && witness.Test != t.Name() {
-					return
-				}
-				c := p.campaign()
-				r := evidence.Record{Test: t.Name(), Property: p.ID, Unit: u.name, Route: u.route, Seed: u.seed, File: file, Owns: p.Owns, Ratio: uint64(math.Round(p.WorkRatio * 100))}
-				r.Authority, r.Statement, r.Limits = p.Law.Authority, p.Law.Statement, p.Law.Limits
-				r.Comparison = "contract"
-				if p.Relation != nil {
-					r.Comparison = "history-relation"
-				}
-				r.Kind = "interrupted"
-				defer beginCapture(t, dir, &r)()
-				var e example[H]
-				if witness != nil {
-					r.Route, r.Seed = FixedHistoryRoute, witness.Seed
-					if err := data.Decode(witness.History, &e.history); err != nil {
-						t.Fatal(err)
-					}
-					if b, err := data.EncodeTyped(e.history); err != nil || !bytes.Equal(b, witness.History) {
-						t.Fatal("saved history no longer matches this property's input type")
-					}
-					e.name, e.enters = "replay", witness.Enters
-					e = c.inspect(e, false)
-				} else {
-					if strings.HasPrefix(u.name, "random seed: ") {
-						t.Logf("%s=%d", protocol.SeedTag, u.seed)
-					}
-					e = u.run(c)
-				}
-				if p.Timeout > 0 && time.Since(c.start) > p.Timeout {
-					e.failure = failure(TimeoutError, "test exceeded %s", p.Timeout)
-				}
-				r.Kind = ""
-				r.Digest = hex.EncodeToString(c.digest.Sum(nil))
-				r.Path = cfg.Path
-				r.Reach, r.Histories = c.reach, c.count
-				if u.route != CalibrationRoute {
-					total += c.count
-					for state, n := range c.reach {
-						reach[state] += n
-					}
-				}
-				if e.failure != nil {
-					r.Path = e.path
-					r.Kind, r.Law, r.Checkpoint = string(e.failure.Kind), e.failure.Law, e.failure.Checkpoint
-					r.Detail = e.describe(&r, p.Law)
-					t.Error(r.Detail)
-				}
-				recordWitness(cfg, r)
-				t.Logf("%d histories, reach %v", c.count, c.reach)
-			})
-		}
-		if len(units) > 0 {
-			t.Logf("%d histories, reach %v", total, reach)
-		}
-		if discover {
-			p.discover(t, cfg)
-		}
-	})
+		})
+	}
 }
 
-func (e example[H]) describe(r *evidence.Record, law Law) string {
-	msg := fmt.Sprintf("%s: %v", e.name, e.failure)
-	if law.Statement != "" {
-		msg += "\n" + law.Statement
+// named fails t when Go named it other than final(raw), because a subtest
+// of the same test took that name first. A printed command would then
+// select that other subtest.
+func named(t *testing.T, raw string) {
+	name := t.Name()
+	if got := name[strings.LastIndexByte(name, '/')+1:]; got != final(raw) {
+		t.Fatalf("%s ran as the subtest %s, not %s: a subtest of the same test took its name first", raw, got, final(raw))
 	}
-	if e.report != nil {
-		msg += "\n" + e.report.Error()
-	}
-	if r.Route == CalibrationRoute || e.failure.Kind == GeneratorError || e.failure.Kind == DataError || e.failure.Kind == TimeoutError {
-		return msg
-	}
-	if b, err := data.EncodeTyped(e.history); err == nil {
-		w := evidence.Witness{Version: 1, Test: r.Test, File: r.File, Unit: r.Unit, Property: r.Property, Seed: r.Seed, Path: e.path, History: b, Enters: e.enters}
-		r.Token, r.History = w.Token(), string(b)
-		module := reflect.TypeFor[Law]().PkgPath()
-		msg += fmt.Sprintf("\ncounterexample: %s\nreplay: go run %s/cmd/goracle replay -case %s", b, module, r.Token)
-	}
-	return msg
 }
 
-// Fuzz feeds the same generator with Go's native byte corpus. Go owns
-// minimization and persists failures under testdata/fuzz.
-func (prop Property[H, V]) Fuzz(f *testing.F) {
-	f.Helper()
-	if os.Getenv(string(protocol.Manifest)) != "" || os.Getenv(string(protocol.Replay)) != "" {
-		f.Skip("collecting or replaying one property")
+// callerFile is the test file of the Run call, as a printed command names
+// it. A build with -trimpath records the file by its import path, so it is
+// found by its base name in the working directory, where go test runs.
+func callerFile() string {
+	_, path, _, ok := runtime.Caller(2)
+	wd, err := os.Getwd()
+	if !ok || err != nil {
+		return path
 	}
-	p := prop.newRun()
-	cfg, err := configFor(p.ID)
-	if err != nil {
-		f.Fatal(err)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(wd, filepath.Base(path))
 	}
-	if cfg.Path != "" {
-		f.Skip("path replay")
-	}
-	if err := p.prepare(); err != nil {
-		f.Fatal(err)
-	}
-	if p.Arbitrary == nil {
-		f.Fatal("Fuzz requires GeneratedHistories")
-	}
-	for _, s := range append([]uint64{0}, p.FixedSeeds...) {
-		tape := &Tape{source: stream(s, "")}
-		if e := p.draw(tape, ConstructedHistory[H]{}); e.failure != nil {
-			f.Fatal(e.failure)
-		}
-		f.Add(tape.data)
-	}
-	f.Fuzz(func(t *testing.T, b []byte) {
-		e := p.draw(&Tape{data: b}, ConstructedHistory[H]{})
-		if e.failure != nil {
-			t.Fatal(e.failure)
-		}
-		if err := p.runOne(e.history, nil, nil).failure; err != nil {
-			t.Fatalf("%s: %v\nhistory: %#v", p.ID, err, e.history)
-		}
-	})
+	return evidence.TestFile(path, wd)
 }
-
-// RegisterReplayType lets a saved interface value decode in a new process.
-// Register the concrete type in test setup before the property runs.
-func RegisterReplayType[T any]() { data.Register[T]() }

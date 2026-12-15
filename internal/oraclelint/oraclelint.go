@@ -169,11 +169,10 @@ func frameworkOf() framework {
 // roles classifies a file. An oracle file declares a goracle.Property
 // literal, or is a test file named oracle_test.go or *_oracle_test.go,
 // where the setup skill puts oracles. The framework's own package tests
-// the machinery, so it holds no oracle files, and neither does the runner
-// in next until it replaces the root package.
+// the machinery, so it holds no oracle files.
 func (l *loader) roles(f *File) kind {
 	var k kind
-	if p := l.importPath(f.Pkg.Dir); p == l.framework.path || p == l.framework.path+"/next" {
+	if p := l.importPath(f.Pkg.Dir); p == l.framework.path {
 		if f.Test {
 			return testFile
 		}

@@ -41,10 +41,6 @@ func checkOraclePropertyOnly(p *pass) {
 				return true
 			}
 		}
-		if _, ok := p.member(f, ce.Fun, p.framework.path, "RunCampaign"); ok {
-			p.report(ce.Pos(), "rawCampaign", types.ExprString(ce.Fun))
-			return true
-		}
 		sel, ok := ce.Fun.(*ast.SelectorExpr)
 		if !ok {
 			return true

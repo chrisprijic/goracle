@@ -43,7 +43,7 @@ import (
 	"testing"
 	"time"
 
-	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle"
 )
 
 func check(t *testing.T) {

@@ -13,9 +13,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/examples/search"
 	"github.com/chrisprijic/goracle/gen"
-	goracle "github.com/chrisprijic/goracle/next"
 )
 
 type query struct {

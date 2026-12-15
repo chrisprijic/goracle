@@ -2,5 +2,4 @@ quota_oracle_test.go:23:12 rawCampaign `q.Check`
 quota_oracle_test.go:29:2 rawCampaign `rapid.Check`
 quota_oracle_test.go:32:37 rawCampaign `prop.ForAll`
 quota_oracle_test.go:35:12 rawEvaluate `p.RunOne`
-quota_oracle_test.go:41:2 rawCampaign `goracle.RunCampaign`
-quota_oracle_test.go:46:2 rawFuzz `f.Fuzz`
+quota_oracle_test.go:42:2 rawFuzz `f.Fuzz`

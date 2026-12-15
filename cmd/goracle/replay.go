@@ -20,9 +20,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
-	goracle "github.com/chrisprijic/goracle/next"
 )
 
 const replayUsage = `Usage of goracle replay:

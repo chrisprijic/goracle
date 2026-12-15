@@ -6,8 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/gen"
-	goracle "github.com/chrisprijic/goracle/next"
 )
 
 // ORACLES_FIXTURE picks the variant of the property that a gap check test

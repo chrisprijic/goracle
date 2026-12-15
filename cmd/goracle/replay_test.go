@@ -31,7 +31,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
-	goracle "github.com/chrisprijic/goracle/next"
+	"github.com/chrisprijic/goracle"
 )
 
 var amounts = gen.Integer(0, 3)
@@ -73,7 +73,7 @@ func spending(t *testing.T) {
 	goracle.Run(t, admits("team/spending", goracle.Generated[int]{Arbitrary: amounts, Runs: 50}))
 }
 `
-	spendB = "package spend\n\nimport (\n\t\"testing\"\n\n\tgoracle \"github.com/chrisprijic/goracle/next\"\n)\n" + spendRuns
+	spendB = "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n" + spendRuns
 )
 
 // TestReplayGuard runs the lines a real failure prints, in a shell, with
