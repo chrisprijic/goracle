@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
@@ -49,7 +50,7 @@ type RunConfig struct {
 	multiplier int
 	replay     Replay
 	// saved is the token GORACLE_REPLAY holds, if it holds one.
-	saved *token
+	saved *evidence.Token
 }
 
 // Replay is a replay selection: upstream's OracleReplayConfig plus the
@@ -136,9 +137,11 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 		return RunConfig{}, fmt.Errorf(`%s must be "true" or "false"`, protocol.DrawnSeed)
 	}
 	if v, _ := lookup(string(protocol.Replay)); v != "" {
-		if r.saved, err = readToken(v); err != nil {
+		tok, err := evidence.ParseToken(v)
+		if err != nil {
 			return RunConfig{}, fmt.Errorf("%s: %w", protocol.Replay, err)
 		}
+		r.saved = &tok
 	}
 	r.replay.Calibration, _ = lookup(name(protocol.Calibration))
 	seed, hasSeed := lookup(name(protocol.Seed))

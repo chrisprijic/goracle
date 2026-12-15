@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/data"
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 // enumeratedUnits checks and names each case in index order, then returns
@@ -45,7 +46,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 				published[i] = j.reached
 			}
 			if _, err := p.decide(j, s); err != nil {
-				return col.rerunnable(t, err, p.saved(col, t, s.value, token{Unit: s.name, Origin: "case " + s.name}))
+				return col.rerunnable(t, err, p.saved(col, t, s.value, evidence.Token{Unit: s.name, Origin: "case " + s.name}))
 			}
 			return nil
 		}})

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
@@ -158,6 +159,6 @@ func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, 
 	if name != origin {
 		origin = "constructed " + name
 	}
-	fmt.Fprintf(&b, "\n%s", c.saved(c.col, t, f.last.value, token{Unit: raw, Seed: &f.seed, Path: f.path, Enters: f.last.enters, Origin: origin}))
+	fmt.Fprintf(&b, "\n%s", c.saved(c.col, t, f.last.value, evidence.Token{Unit: raw, Seed: &f.seed, Path: f.path, Enters: f.last.enters, Origin: origin}))
 	return fmt.Errorf("%s%w%s", head, f.err, b.String())
 }
