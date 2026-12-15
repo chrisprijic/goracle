@@ -25,9 +25,6 @@ type Stats struct {
 	Seq uint64
 	// Work counts site evaluations.
 	Work uint64
-	// Cut is true when the work passed the window's limit. A driver that
-	// recovers the cut and returns cleanly still ends cut.
-	Cut bool
 	// Clocked is true when the window made an opaque call, or when a
 	// goroutine outlived it or an earlier window of the process, so its
 	// work may follow a clock.
@@ -120,7 +117,7 @@ func Begin(limit uint64, beforeCut func(Stats)) uint64 {
 func End() Stats {
 	window.Lock()
 	window.open = false
-	s := window.unit.stats(window.seq, window.limit)
+	s := window.unit.stats(window.seq)
 	saved := window.saved
 	window.Unlock()
 	if saved != nil {
@@ -148,7 +145,7 @@ func Release() {
 func Startup() Stats {
 	window.Lock()
 	defer window.Unlock()
-	return window.startup.stats(0, 0)
+	return window.startup.stats(0)
 }
 
 // Hit records one evaluation of site id, which changes a value under the
@@ -204,15 +201,15 @@ func Tick(opaque bool) {
 	saved = make(chan struct{})
 	window.saved = saved
 	defer close(saved)
-	cut, s := window.beforeCut, t.stats(window.seq, limit)
+	cut, s := window.beforeCut, t.stats(window.seq)
 	window.Unlock()
 	cut(s)
 	panic(BudgetExceeded{limit})
 }
 
-func (t *tally) stats(seq, limit uint64) Stats {
+func (t *tally) stats(seq uint64) Stats {
 	s := Stats{
-		Seq: seq, Work: t.work, Cut: limit > 0 && t.work > limit, Clocked: t.clocked,
+		Seq: seq, Work: t.work, Clocked: t.clocked,
 		Hits: make(map[string]bool, len(t.marks)), Infected: map[string]bool{}, Branches: map[string]uint8{}, Operands: map[string][]string{},
 	}
 	for id, m := range t.marks {

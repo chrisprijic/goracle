@@ -9,7 +9,7 @@ import (
 
 // The cut runs the BeforeCut function once, outside the lock so that it
 // may record a hit, which deadlocked before. A driver that recovers the
-// cut panics again at its next tick, and the window still ends cut.
+// cut panics again at its next tick, which the window still counts.
 func TestCutIsLatched(t *testing.T) {
 	cuts, ended := make(chan Stats, 2), make(chan Stats)
 	go func() {
@@ -30,10 +30,10 @@ func TestCutIsLatched(t *testing.T) {
 	}()
 	select {
 	case s := <-ended:
-		if c := <-cuts; c.Work != 2 || !c.Cut || len(cuts) != 0 {
+		if c := <-cuts; c.Work != 2 || len(cuts) != 0 {
 			t.Errorf("BeforeCut saw %+v, and ran %d more times", c, len(cuts))
 		}
-		if s.Work != 3 || !s.Cut {
+		if s.Work != 3 {
 			t.Errorf("the window ended with %+v", s)
 		}
 	case <-time.After(10 * time.Second):

@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -37,9 +38,11 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	}
 	// The active record names the unit when its process ends inside it.
 	// Each change to it is written whole under mu, so a cut on another
-	// goroutine and the unit's own first write land in either order.
+	// goroutine and the unit's own first write land in either order. mu
+	// also guards the unit's deadline, which the cut reads.
 	var mu sync.Mutex
-	active, cut := rec, false
+	var deadline time.Time
+	active := rec
 	active.Phase = evidence.Active
 	publish := func(change func(*evidence.Record)) error {
 		mu.Lock()
@@ -51,11 +54,16 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	// a unit that another goroutine starts never replaces them.
 	seq := meter.Begin(limit, func(stats meter.Stats) {
 		// The cut may end the process, so a failed write has no one to
-		// tell. The active record then still names the unit.
+		// tell. The active record then still names the unit. A cut at or
+		// past the unit's deadline records its timeout, since the unit
+		// discards what it does after its deadline.
 		_ = publish(func(a *evidence.Record) {
-			cut = true
-			bounded(a)
 			a.Seq, a.Work, a.Clocked = stats.Seq, stats.Work, stats.Clocked
+			if !deadline.IsZero() && !time.Now().Before(deadline) {
+				a.Kind = "timeout"
+				return
+			}
+			bounded(a)
 		})
 	})
 	defer meter.Release()
@@ -68,12 +76,19 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	s.early = func(v *ViolationError) {
 		mu.Lock()
 		defer mu.Unlock()
-		if !cut {
+		if active.Kind == "" {
 			early = evidence.Record{Key: rec.Key, Phase: evidence.Verdict, Seq: seq, Property: rec.Property, Route: rec.Route, Kind: "violation", Law: v.Violation.Law, Checkpoint: v.Violation.Checkpoint}.Write(dir)
 		}
 	}
 	s.digest = newDigest()
-	err := s.run(body)
+	err := s.run(func(s *unitState) error {
+		mu.Lock()
+		deadline = s.deadline
+		mu.Unlock()
+		return body(s)
+	})
+	// End waits for a cut to be saved, so active holds what the cut
+	// decided.
 	stats := meter.End()
 	out := rec
 	out.Phase, out.Seq = evidence.Final, seq
@@ -87,15 +102,17 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		out.Kind, out.Detail = "crash", err.Error()
 	}
 	switch v := s.verdict; {
-	case stats.Cut:
+	case active.Kind == "violation":
 		bounded(&out)
-	case s.timedOut:
+	case active.Kind == "timeout", s.timedOut:
 		out.Kind = "timeout"
 	case v != nil:
 		out.Kind, out.Law, out.Checkpoint, out.History, out.Difference = "violation", v.Violation.Law, v.Violation.Checkpoint, v.History, v.Violation.Difference
 		if x := v.Violation.Values; x != nil {
 			out.Difference += "\nActual: " + data.Display(x.Actual) + "\nExpected: " + data.Display(x.Expected)
 		}
+	case s.deadlock:
+		out.Kind, out.Law, out.Difference = "violation", "no progress", out.Detail
 	}
 	startup := meter.Startup()
 	return errors.Join(err, early, out.Write(dir), evidence.Record{Phase: evidence.Startup, Hits: startup.Hits, Infected: startup.Infected, Branches: startup.Branches}.Write(dir))

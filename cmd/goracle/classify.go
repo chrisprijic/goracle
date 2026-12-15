@@ -134,7 +134,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 				outcome = "unregistered-kill"
 			case a.Law == "reach agreement":
 				outcome = "agreement-only-kill"
-			case (a.Law == "bounded work" || a.Law == "no progress") && a.Clocked:
+			case a.Law == "bounded work" && a.Clocked:
 				outcome = "indeterminate"
 			default:
 				outcome = "killed"

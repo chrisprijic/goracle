@@ -118,6 +118,8 @@ func TestSurvivorEvidence(t *testing.T) {
 		{"extra-work", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 110 }},
 		{"killed", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 111 }},
 		{"indeterminate", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "bounded work", true }},
+		// A deadlock is a state, which no clock explains.
+		{"killed", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "no progress", true }},
 		{"dead-code", func(_, _ *evidence.Record, m *mutation) { m.Evidence = "dead code" }},
 		{"outside-annotation", func(_, _ *evidence.Record, m *mutation) { m.Outside = "negative number" }},
 	} {

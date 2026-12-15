@@ -93,6 +93,45 @@ func TestLeftBehind(t *testing.T) {
 	goracle.Run(t, p)
 }
 
+// A cut after the unit's deadline is its timeout, and a cut in time stays
+// a cut when the unit then runs past its deadline. A controlled clock that
+// deadlocks, as one does when its callback leaves a goroutine blocked, is
+// no progress, also behind the driver's own error, unless the driver
+// recorded a broken law first.
+func TestEnds(t *testing.T) {
+	p := property("ends", goracle.Enumerated[string]{Cases: []string{"late", "cut", "deadlock", "violate"}})
+	p.Timeout = 50 * time.Millisecond
+	p.Driver = func(ctx context.Context, h string, observe goracle.Observe) error {
+		switch h {
+		case "late":
+			<-ctx.Done()
+			for {
+				site.Tick(false)
+			}
+		case "cut":
+			func() {
+				defer func() { recover() }()
+				for {
+					site.Tick(false)
+				}
+			}()
+			<-ctx.Done()
+		case "deadlock", "violate":
+			if h == "violate" {
+				observe("out", "wrong")
+			}
+			err := goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+				go func() { <-make(chan struct{}) }()
+				return nil
+			})
+			return fmt.Errorf("the clock stopped: %w", err)
+		}
+		observe("out", h)
+		return nil
+	}
+	goracle.Run(t, p)
+}
+
 // The driver returns the error of another property that breaks its law,
 // so the unit fails as a crash, never with that property's law.
 func TestNested(t *testing.T) {

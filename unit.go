@@ -3,6 +3,7 @@ package goracle
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -40,6 +41,9 @@ type unitState struct {
 	// verdict is the violation the unit accepted as its failure, if its
 	// failure is a broken law.
 	verdict *ViolationError
+	// deadlock says the failure the unit accepted, if it is no broken law,
+	// holds a *ClockDeadlockError.
+	deadlock bool
 	// early, in a unit that keeps evidence, writes the first verdict the
 	// unit accepts in time, before the shrink begins.
 	early func(*ViolationError)
@@ -102,6 +106,7 @@ func (u *unitState) held(history func() string) string {
 // may wrap another property's violation.
 func (u *unitState) accept(k kind, err error) {
 	if !strings.HasPrefix(string(k), "law:") {
+		_, u.deadlock = errors.AsType[*ClockDeadlockError](err)
 		return
 	}
 	v := err.(*ViolationError)

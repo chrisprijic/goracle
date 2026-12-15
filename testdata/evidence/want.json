@@ -43,6 +43,17 @@
     "Output": ["panic: work exceeded 100 operations"]
   },
   {
+    "Args": ["-run", "^TestEnds$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {
+      "TestEnds/ends/late": {"Kind": "timeout", "Law": "", "Work": 101},
+      "TestEnds/ends/cut": {"Kind": "violation", "Law": "bounded work", "Work": 101},
+      "TestEnds/ends/deadlock": {"Kind": "violation", "Law": "no progress"},
+      "TestEnds/ends/violate": {"Kind": "violation", "Law": "out"},
+      "TestEnds/ends/determinism": {"Route": "calibration"}
+    }
+  },
+  {
     "Args": ["-run", "^TestConcurrent$"],
     "Records": {
       "TestConcurrent/first/pass": {"Kind": ""},
