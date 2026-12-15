@@ -58,7 +58,9 @@ type Generated[H any] struct {
 	// the limit error. The zero Arbitrary is rejected.
 	Arbitrary gen.Arbitrary[H]
 	// Runs is each campaign's base count of generated draws, before the runs
-	// multiplier. Zero draws none; negative is rejected.
+	// multiplier. It must be at least 1. Go cannot tell 0 from a field left
+	// out, and upstream requires the field. Run reads it, and RunOne does
+	// not.
 	Runs int
 	// FixedSeeds are the seeds of the fixed-seed campaigns, in order. A
 	// repeated seed repeats unit names and is rejected. Lint requires

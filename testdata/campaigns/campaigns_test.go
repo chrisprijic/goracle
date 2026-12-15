@@ -22,12 +22,12 @@ const runSeed = 20261214
 
 // at is the value that whole draws give at position i of the stream at
 // seed, which the runner seeds as rand.NewPCG(seed, i).
-func at(seed uint64, i int) uint64 { return rand.New(rand.NewPCG(seed, uint64(i))).Uint64() }
+func at(seed uint64, i int) uint64 { return rand.New(rand.NewPCG(seed, uint64(i))).Uint64() % 200 }
 
-// whole draws a uint64 from the stream, never shrinks, and takes back every
-// value but 0.
+// whole draws a number below 200 from the stream, so a generated history
+// passes below200. It never shrinks, and takes back every value but 0.
 var whole = gen.Custom(
-	func(r *rand.Rand) uint64 { return r.Uint64() },
+	func(r *rand.Rand) uint64 { return r.Uint64() % 200 },
 	func(uint64) iter.Seq[uint64] { return func(func(uint64) bool) {} },
 	func(v uint64) bool { return v != 0 })
 
@@ -74,7 +74,7 @@ func TestDrawnBase(t *testing.T) {
 
 func TestDiscardedBuild(t *testing.T) {
 	goracle.Run(t, below200("discarded", goracle.Generated[uint64]{
-		Arbitrary: whole, FixedSeeds: []uint64{7}, Bases: 1, DrawnBases: 1,
+		Arbitrary: whole, Runs: 1, FixedSeeds: []uint64{7}, Bases: 1, DrawnBases: 1,
 		Constructed: []goracle.ConstructedHistory[uint64]{{Name: "c", Build: func(h uint64) uint64 {
 			if h == at(runSeed, 0) {
 				panic("the run seed's first base")
@@ -84,23 +84,24 @@ func TestDiscardedBuild(t *testing.T) {
 	}))
 }
 
-// TestOneBase fails on base 0 at seed 7, so its Replay line runs at seed
-// 7, where the build of base 1 panics. The replay builds base 0 alone.
+// TestOneBase builds to 200 or more, so it fails on base 0 at seed 7, and
+// its Replay line runs at seed 7, where the build of base 1 panics. The
+// replay builds base 0 alone.
 func TestOneBase(t *testing.T) {
 	goracle.Run(t, below200("one", goracle.Generated[uint64]{
-		Arbitrary: whole, FixedSeeds: []uint64{7}, Bases: 1, DrawnBases: 1,
+		Arbitrary: whole, Runs: 1, FixedSeeds: []uint64{7}, Bases: 1, DrawnBases: 1,
 		Constructed: []goracle.ConstructedHistory[uint64]{{Name: "c", Build: func(h uint64) uint64 {
 			if h == at(7, 1) {
 				panic("base 1 at seed 7")
 			}
-			return h
+			return h + 200
 		}}},
 	}))
 }
 
 func TestBuildsBeforeChecks(t *testing.T) {
 	goracle.Run(t, below200("builds", goracle.Generated[uint64]{
-		Arbitrary: whole, Bases: 2,
+		Arbitrary: whole, Runs: 1, Bases: 2,
 		Constructed: []goracle.ConstructedHistory[uint64]{{Name: "c", Build: func(h uint64) uint64 {
 			switch h {
 			case at(runSeed, 0):
@@ -115,7 +116,7 @@ func TestBuildsBeforeChecks(t *testing.T) {
 
 func TestBuildTimeout(t *testing.T) {
 	p := below200("slow", goracle.Generated[int]{
-		Arbitrary: gen.Integer(200, 255), FixedSeeds: []uint64{1}, Bases: 1,
+		Arbitrary: gen.Integer(0, 199), Runs: 1, FixedSeeds: []uint64{1}, Bases: 1,
 		Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Build: func(h int) int {
 			time.Sleep(150 * time.Millisecond)
 			return h
@@ -141,6 +142,7 @@ func TestTakeBackPanics(t *testing.T) {
 			func(*rand.Rand) int { return 1 },
 			func(int) iter.Seq[int] { return func(func(int) bool) {} },
 			func(int) bool { panic("no take back") }),
+		Runs:  1,
 		Fixed: []goracle.FixedHistory[int]{{Name: "f", History: 1}},
 	}))
 }
@@ -148,6 +150,7 @@ func TestTakeBackPanics(t *testing.T) {
 func TestMapWithFixed(t *testing.T) {
 	goracle.Run(t, below200("mapped", goracle.Generated[int]{
 		Arbitrary: gen.Map(gen.Integer(0, 99), func(h int) int { return h * 2 }),
+		Runs:      1,
 		Fixed:     []goracle.FixedHistory[int]{{Name: "f", History: 4}},
 	}))
 }

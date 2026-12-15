@@ -4,7 +4,7 @@
     "Manifest": [
       {"id": "cases", "file": "testdata/collect/collect_test.go", "test": "TestCollect", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": 3},
       {"id": "drawn", "file": "testdata/collect/collect_test.go", "test": "TestCollect", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": {"runs": 7}},
-      {"id": "late", "file": "testdata/collect/collect_test.go", "test": "TestLate", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": {"runs": 0}},
+      {"id": "late", "file": "testdata/collect/collect_test.go", "test": "TestLate", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": {"runs": 1}},
       {"id": "other", "file": "testdata/collect/other_test.go", "test": "TestOther", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": 1}
     ],
     "Tests": [

@@ -108,7 +108,7 @@ func TestRejected(t *testing.T) {
 // other base, so the unit stays at 40.
 func TestReachAtBase(t *testing.T) {
 	goracle.Run(t, below("enters", 100, goracle.Generated[int]{
-		Arbitrary: gen.Integer(0, 99), FixedSeeds: []uint64{11}, Bases: 2,
+		Arbitrary: gen.Integer(0, 99), Runs: 1, FixedSeeds: []uint64{11}, Bases: 2,
 		States:      []goracle.State{{Name: "s"}},
 		Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"s"}, Build: func(h int) int { return h % 2 * 40 }}},
 	}))

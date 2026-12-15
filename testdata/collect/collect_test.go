@@ -39,6 +39,7 @@ func TestCollect(t *testing.T) {
 func TestLate(t *testing.T) {
 	goracle.Run(t, property("late", goracle.Generated[int]{
 		Arbitrary: gen.Integer(0, 9),
+		Runs:      1,
 		Fixed:     []goracle.FixedHistory[int]{{Name: "big", History: 99}},
 	}))
 }

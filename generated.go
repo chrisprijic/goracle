@@ -68,8 +68,8 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			return fail("constructed history %q: its bases and drawn bases do not fit in an int", b.Name)
 		}
 	}
-	if g.Runs < 0 {
-		return fail("Runs must be a whole number of at least 0, each campaign's count of generated histories; it is %d", g.Runs)
+	if g.Runs < 1 {
+		return fail("Runs must be at least 1, each campaign's count of generated histories; it is %d. Set it, or use Enumerated to run only named histories", g.Runs)
 	}
 	var err error
 	if c.runs, err = col.config.Runs(g.Runs); err != nil {

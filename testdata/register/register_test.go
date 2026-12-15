@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
 )
 
 var law = goracle.Law{Statement: "s", Authority: "a", Limits: "x"}
@@ -65,6 +66,9 @@ func TestCollisions(t *testing.T) {
 	goracle.Run(t, labeled(" ", "c"))
 	goracle.Run(t, labeled("units", "x y", "x_y"))
 	goracle.Run(t, labeled("reserved", "reach"))
+	unset := labeled("unset", "c")
+	unset.Histories = goracle.Generated[string]{Arbitrary: gen.Constant("c")}
+	goracle.Run(t, unset)
 	goracle.Config{Registry: []string{"a"}}.Run(t, labeled("b", "c"))
 	t.Run("taken", func(*testing.T) {})
 	goracle.Run(t, labeled("taken", "c"))

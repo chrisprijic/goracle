@@ -54,7 +54,7 @@ func generated(id string, calibrations ...goracle.Calibration[int]) goracle.Prop
 	return goracle.Property[int, any]{
 		ID: id, Law: law, Owns: []string{"x.go"},
 		Histories: goracle.Generated[int]{
-			Arbitrary: gen.Integer(0, 199), FixedSeeds: []uint64{1}, Bases: 1,
+			Arbitrary: gen.Integer(0, 199), Runs: 1, FixedSeeds: []uint64{1}, Bases: 1,
 			States:      []goracle.State{{Name: "big"}},
 			Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"big"}, Build: func(h int) int { return h%100 + 100 }}},
 			Fixed:       []goracle.FixedHistory[int]{{Name: "low", History: 1}, {Name: "claims big", History: 2, Enters: []string{"big"}}},
@@ -147,7 +147,7 @@ func TestFixedQualified(t *testing.T) {
 	p := generated("fixed", goracle.Calibration[int]{Name: "c", Law: "l", Fault: goracle.Corrupt(func(tr goracle.Trace, _ int) (goracle.Trace, bool) {
 		return tr, true
 	})})
-	p.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 199), Fixed: []goracle.FixedHistory[int]{{Name: "f", History: 7}}}
+	p.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 199), Runs: 1, Fixed: []goracle.FixedHistory[int]{{Name: "f", History: 7}}}
 	p.Driver = func(_ context.Context, h int, observe goracle.Observe) error {
 		if h != 7 {
 			h = -1
@@ -177,7 +177,7 @@ func mutated(id string, mutant goracle.Driver[uint64]) goracle.Property[uint64, 
 	return goracle.Property[uint64, any]{
 		ID: id, Law: law, Owns: []string{"x.go"},
 		Histories: goracle.Generated[uint64]{
-			Arbitrary: whole, FixedSeeds: []uint64{5}, Bases: 1,
+			Arbitrary: whole, Runs: 1, FixedSeeds: []uint64{5}, Bases: 1,
 			Constructed: []goracle.ConstructedHistory[uint64]{{Name: "c0", Build: identity}, {Name: "c", Build: identity}},
 		},
 		Model: func(uint64, goracle.Trace) any { return nil },

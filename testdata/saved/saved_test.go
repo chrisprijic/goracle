@@ -60,7 +60,7 @@ func TestUnregistered(t *testing.T) {
 
 func TestBuilt(t *testing.T) {
 	goracle.Run(t, observing("built", goracle.Generated[int]{
-		Arbitrary: gen.Integer(0, 100), Bases: 1,
+		Arbitrary: gen.Integer(0, 100), Runs: 1, Bases: 1,
 		States:      []goracle.State{{Name: "s"}},
 		Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"s"}, Build: func(h int) int { return h / 2 }}},
 		Fixed:       []goracle.FixedHistory[int]{{Name: "f", History: 100, Enters: []string{"s"}}},
@@ -98,6 +98,7 @@ func TestLost(t *testing.T) {
 	long := strings.Repeat("a", 100<<10)
 	goracle.Run(t, observing("lost", goracle.Generated[string]{
 		Arbitrary: gen.ConstantFrom("", long),
+		Runs:      1,
 		Measured:  []goracle.State{{Name: "\xff"}},
 		Fixed:     []goracle.FixedHistory[string]{{Name: "state", Enters: []string{"\xff"}}, {Name: "long", History: long}},
 	}, func(string) any { return true }))

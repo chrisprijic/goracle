@@ -64,12 +64,19 @@
       "builds: constructed history \"c\", base 1 at seed 20261214: build panicked: the second build\n",
       "slow: fixed seed 1: c did not finish within its Timeout of 50ms, so its result is discarded: context deadline exceeded",
       "draws: history 0 at seed 1: draw panicked: no draw\n",
+      "campaigns.TestDrawPanics.func1(",
       "takes: fixed history 0 (\"f\"): take back panicked: no take back\n",
+      "campaigns.TestTakeBackPanics.func3(",
       "mapped: fixed history 0 (\"f\"): the arbitrary cannot take it back, so its failures could not shrink: gen.Map: it has no inverse; use gen.MapBack. Either the arbitrary cannot draw it, or it passes through a part that cannot map it back, such as gen.Map without an inverse or gen.Chain",
       "late: fixed seed 1: generated did not finish within its Timeout of 50ms, so its result is discarded",
       "deep: history 0 at seed 1: history: the value is deeper or larger than the framework's encoding limit"
     ],
     "Absent": ["Rerun:", "Replay:", "builds: constructed history \"c\", base 0", "violated at checkpoint", "slow fixed seed 1: c reach", "late fixed seed 1: generated reach", "the driver ran"]
+  },
+  {
+    "Args": ["-run", "^TestBuildTimeout$/^slow$/^fixed_seed_1:_c$"],
+    "Output": ["slow: fixed seed 1: c did not finish within its Timeout of 50ms, so its result is discarded"],
+    "Absent": ["driver called"]
   },
   {
     "Args": ["-json", "-run", "^TestPathReplay$"],

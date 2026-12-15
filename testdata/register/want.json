@@ -43,6 +43,7 @@
       "goracle: a property has the blank ID \" \", which no replay can select.",
       "units: units \"x y\" and \"x_y\" both run as the subtest x_y.",
       "reserved: label \"reach\" names a framework unit",
+      "unset: Runs must be at least 1, each campaign's count of generated histories; it is 0. Set it, or use Enumerated to run only named histories",
       "unknown oracle property: b\n",
       "taken ran as the subtest taken#01, not taken",
       "c ran as the subtest c#01, not c"
