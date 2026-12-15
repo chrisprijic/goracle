@@ -3,19 +3,20 @@ package gen
 import (
 	"fmt"
 	"iter"
-	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strconv"
+	"unsafe"
+
+	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // StructField is one field of a Struct, built by Field.
 type StructField[T any] struct {
-	index []int  // the steps from T to the field: field or element numbers
-	name  string // the field in Go syntax, such as Lines or Inner.Pair[1]
-	draw  func(*rand.Rand) fieldTree[T]
-	back  func(*T) (fieldTree[T], error)
+	part
+	draw func(*rand.Rand) fieldTree[T]
+	back func(*T) (fieldTree[T], error)
 }
 
 // fieldTree is one field's drawn tree: it sets the field, and its children
@@ -30,21 +31,21 @@ type fieldTree[T any] struct {
 //	gen.Field(func(q *query) *int { return &q.Key }, gen.Integer(0, 9))
 //
 // get must return a pointer to a field of its argument, or to an element of
-// an array in it, without following a pointer, and do nothing else; Field
-// panics otherwise.
+// an array in it, without following a pointer. Field calls it once, on a
+// zero T, and every later read and write uses the field it found, so get
+// cannot choose a field by the value. Field panics when get points
+// anywhere else, and when several zero-sized fields of one type share the
+// address it returns.
 func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
 	must(a, "gen.Field: a")
 	if get == nil {
 		panic("gen.Field: nil get")
 	}
-	index, name, ok := place(get)
-	if !ok {
-		panic("gen.Field: get must return a pointer to a field or array element of its argument")
-	}
+	p, at := place(get)
 	var conv func(Tree[F]) fieldTree[T]
 	conv = func(t Tree[F]) fieldTree[T] {
 		return fieldTree[T]{
-			set: func(dst *T) { *get(dst) = t.value },
+			set: func(dst *T) { *at(dst) = t.value },
 			kids: func(yield func(fieldTree[T]) bool) {
 				for c := range t.Shrinks() {
 					if !yield(conv(c)) {
@@ -55,13 +56,12 @@ func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
 		}
 	}
 	return StructField[T]{
-		index: index,
-		name:  name,
-		draw:  func(r *rand.Rand) fieldTree[T] { return conv(a.Draw(r)) },
+		part: p,
+		draw: func(r *rand.Rand) fieldTree[T] { return conv(a.Draw(r)) },
 		back: func(v *T) (fieldTree[T], error) {
-			t, err := a.TakeBack(*get(v))
+			t, err := a.TakeBack(*at(v))
 			if err != nil {
-				return fieldTree[T]{}, within(err, name)
+				return fieldTree[T]{}, within(err, p.name)
 			}
 			return conv(t), nil
 		},
@@ -125,7 +125,7 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 			}
 			rv := reflect.ValueOf(&v).Elem()
 			for _, p := range free {
-				if !zero(follow(rv, p.index)) {
+				if !data.IsZero(follow(rv, p.index)) {
 					return Tree[T]{}, within(refuse("gen.Struct", "no Field binds it and it is not zero"), p.name)
 				}
 			}
@@ -134,64 +134,73 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 	}
 }
 
-// place finds where get points inside a T, as the steps to that place and
-// its name in Go syntax. It reports false when get points anywhere else or
-// panics, as it does when it follows a nil pointer of the zero T.
-func place[T, F any](get func(*T) *F) (index []int, name string, ok bool) {
-	defer func() {
-		if recover() != nil {
-			ok = false
-		}
-	}()
+// place finds the field of a zero T that get points into, and returns it
+// with the function that reaches the same field of any T. Pointer
+// arithmetic reaches it because the field is at a fixed offset and may be
+// unexported, which reflection cannot set.
+func place[T, F any](get func(*T) *F) (part, func(*T) *F) {
+	const outside = "gen.Field: get must return a pointer to a field or array element of its argument"
 	base := new(T)
-	at := get(base)
-	if at == nil {
-		return nil, "", false
-	}
-	start, p := reflect.ValueOf(base).Pointer(), reflect.ValueOf(at).Pointer()
+	at := func() (at *F) {
+		// get may follow a nil pointer of the zero T.
+		defer func() { recover() }()
+		return get(base)
+	}()
+	start, p := uintptr(unsafe.Pointer(base)), uintptr(unsafe.Pointer(at))
 	t, f := reflect.TypeFor[T](), reflect.TypeFor[F]()
-	if p < start || p+f.Size() > start+t.Size() {
-		return nil, "", false
+	if at == nil || p < start || p+f.Size() > start+t.Size() {
+		panic(outside)
 	}
-	return locate(t, f, p-start)
+	off := p - start
+	found := locate(t, f, off, part{}, nil)
+	switch {
+	case len(found) == 0:
+		panic(outside)
+	case len(found) > 1:
+		panic("gen.Field: " + found[0].name + " and " + found[1].name + " are zero-sized fields of one type at one address, so get cannot tell them apart")
+	}
+	return found[0], func(v *T) *F { return (*F)(unsafe.Add(unsafe.Pointer(v), off)) }
 }
 
-// locate descends from t through struct fields and array elements to the
-// value of type f at offset off.
-func locate(t, f reflect.Type, off uintptr) (index []int, name string, ok bool) {
-	for t != f || off != 0 {
-		switch t.Kind() {
-		case reflect.Struct:
-			i := -1
-			for j := range t.NumField() {
-				if sf := t.Field(j); sf.Offset <= off && off+f.Size() <= sf.Offset+sf.Type.Size() {
-					i = j
-					break
-				}
-			}
-			if i < 0 {
-				return nil, "", false
-			}
+// locate appends to found every place inside at, of type t, that holds a
+// value of type f at offset off, through struct fields and array elements.
+// Only zero-sized values can share an offset, and two places are enough to
+// show that, so it reads at most two elements of an array of them.
+func locate(t, f reflect.Type, off uintptr, at part, found []part) []part {
+	if t == f {
+		return append(found, at)
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		for i := range t.NumField() {
 			sf := t.Field(i)
-			index, name, t, off = append(index, i), join(name, sf.Name), sf.Type, off-sf.Offset
-		case reflect.Array:
-			i := 0
-			if size := t.Elem().Size(); size > 0 {
-				i = int(off / size)
-				off -= uintptr(i) * size
+			if holds(sf.Offset, sf.Type.Size(), off, f.Size()) {
+				found = locate(sf.Type, f, off-sf.Offset, part{append(slices.Clone(at.index), i), join(at.name, sf.Name)}, found)
 			}
-			if i >= t.Len() {
-				return nil, "", false
+		}
+	case reflect.Array:
+		first, end, size := 0, min(t.Len(), 2), t.Elem().Size()
+		if size > 0 {
+			first = int(off / size)
+			end = min(first+1, t.Len())
+		}
+		for i := first; i < end; i++ {
+			if o := uintptr(i) * size; holds(o, size, off, f.Size()) {
+				found = locate(t.Elem(), f, off-o, part{append(slices.Clone(at.index), i), at.name + "[" + strconv.Itoa(i) + "]"}, found)
 			}
-			index, name, t = append(index, i), name+"["+strconv.Itoa(i)+"]", t.Elem()
-		default:
-			return nil, "", false
 		}
 	}
-	return index, name, true
+	return found
 }
 
-// part is a piece of T that no Field binds.
+// holds reports whether size bytes at offset o can contain n bytes at
+// offset off. A zero-sized value at the end of another is outside it.
+func holds(o, size, off, n uintptr) bool {
+	return o <= off && off+n <= o+size && (off < o+size || size == 0)
+}
+
+// part is a place inside T: the steps to it, field or element numbers, and
+// its name in Go syntax, such as Inner.Pair[1].
 type part struct {
 	index []int
 	name  string
@@ -234,30 +243,6 @@ func join(name, field string) string {
 		return field
 	}
 	return name + "." + field
-}
-
-// zero is reflect's IsZero, except that -0 is not zero, because it is
-// different data.
-func zero(v reflect.Value) bool {
-	switch v.Kind() {
-	case reflect.Float32, reflect.Float64:
-		return math.Float64bits(v.Float()) == 0
-	case reflect.Array:
-		for i := range v.Len() {
-			if !zero(v.Index(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if !zero(v.Field(i)) {
-				return false
-			}
-		}
-		return true
-	}
-	return v.IsZero()
 }
 
 // follow takes the steps index from v through fields and elements.

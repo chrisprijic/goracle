@@ -49,6 +49,30 @@ func TestIntegerShrinksTowardZeroWithinItsRange(t *testing.T) {
 	}
 }
 
+// A child carries the last value tried before it, which passed, so its own
+// children close the gap to that value instead of starting again from zero,
+// as fast-check's shrinkInteger does. A full-width threshold took 1,036
+// judgments when every child started again.
+func TestIntegerShrinksAfterDraw(t *testing.T) {
+	judged := 0
+	fails := func(v uint64) bool { judged++; return v >= 1<<63 }
+	tree, _ := failing(t, gen.Integer[uint64](0, math.MaxUint64), fails)
+	judged = 0
+	if got, _ := shrink(tree, fails); got.Value() != 1<<63 || judged > 100 {
+		t.Fatalf("shrank to %d after %d judgments", got.Value(), judged)
+	}
+	// 4 shrinks to 0, 2 and 3. Then 3, one step from its bound 2, tries 2
+	// once more without a bound, which shrinks again from zero.
+	three, _ := replay(mustBack(t, gen.Integer(0, 10), 4), []int{2})
+	if got := children(three); !slices.Equal(got, []int{2}) {
+		t.Fatalf("3 bounded by 2 shrinks to %v, want [2]", got)
+	}
+	two, _ := replay(three, []int{0})
+	if got := children(two); !slices.Equal(got, []int{0, 1}) {
+		t.Fatalf("the retried bound shrinks to %v, want [0 1]", got)
+	}
+}
+
 func TestIntegerDrawsTheWholeRange(t *testing.T) {
 	seen := map[int8]bool{}
 	small := gen.Integer[int8](-128, 127)

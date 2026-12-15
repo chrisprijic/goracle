@@ -76,6 +76,37 @@ func TestStructTakeBackNamesTheField(t *testing.T) {
 	}
 }
 
+type marked struct {
+	Count int
+	Mark  struct{}
+}
+
+type twoMarks struct {
+	First, Second struct{}
+	Count         int
+}
+
+// Field calls get once, on a zero value, so a getter that picks its field
+// by the value cannot move the field later. A zero-sized field is found by
+// its type, even where the field before it ends.
+func TestFieldResolvesGetOnce(t *testing.T) {
+	type pick struct{ A, B int }
+	picked := gen.Struct(gen.Field(func(p *pick) *int {
+		if p.A == 0 {
+			return &p.A
+		}
+		return &p.B
+	}, gen.Integer(0, 1)))
+	if _, err := picked.TakeBack(pick{A: 9}); err == nil || err.Error() != "gen.Integer at A: 9 is outside [0, 1]" {
+		t.Fatalf("a getter that moves took back {A:9}: %v", err)
+	}
+	marks := gen.Struct(
+		gen.Field(func(m *marked) *int { return &m.Count }, gen.Integer(0, 3)),
+		gen.Field(func(m *marked) *struct{} { return &m.Mark }, gen.Constant(struct{}{})),
+	)
+	mustBack(t, marks, marked{Count: 2})
+}
+
 func TestFieldMustPointIntoItsArgument(t *testing.T) {
 	for name, build := range map[string]func(){
 		"outside":       func() { gen.Field(func(*basket) *int { return new(int) }, gen.Integer(0, 1)) },
@@ -84,6 +115,9 @@ func TestFieldMustPointIntoItsArgument(t *testing.T) {
 			gen.Struct(gen.Field(count, gen.Integer(0, 1)), gen.Field(func(b *basket) *totals { return &b.Totals }, gen.Constant(totals{})))
 		},
 		"twice": func() { gen.Struct(gen.Field(rush, gen.Bool()), gen.Field(rush, gen.Bool())) },
+		"ambiguous": func() {
+			gen.Field(func(m *twoMarks) *struct{} { return &m.Second }, gen.Constant(struct{}{}))
+		},
 	} {
 		if msg := panics(build); msg == nil || !strings.HasPrefix(msg.(string), "gen.") {
 			t.Errorf("%s: got panic %v", name, msg)

@@ -17,8 +17,14 @@ type integral interface {
 }
 
 // Integer draws integers in [min, max] uniformly, for every width of every
-// integer type. A value shrinks to the value of the range nearest zero, then
-// to points halfway closer to itself. It takes back any value in range. It
+// integer type. It shrinks as fast-check's integer does. A value with no
+// bound, drawn or taken back, shrinks to the value of the range nearest
+// zero, then to points halfway closer to itself. Each child is bounded by
+// the value tried just before it, which a walk that takes the first failing
+// child saw pass, so the child's own children halve the gap to that bound
+// instead of starting again from zero. One step from its bound, a child
+// tries the bound once more, without a bound, in case another part of the
+// history changed. It takes back any value in range, with no bound. It
 // panics when min > max.
 func Integer[T integral](min, max T) Arbitrary[T] {
 	if min > max {
@@ -38,39 +44,48 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 		target = max
 	}
 	lo, hi, goal := to(min), to(max), to(target)
-	var node func(u uint64) Tree[T]
-	node = func(u uint64) Tree[T] {
+	// node is the tree of u, whose children approach toward: goal, or the
+	// bound when bounded is true (fast-check's shrinkInteger and
+	// IntegerArbitrary.shrink).
+	var node func(u, toward uint64, bounded bool) Tree[T]
+	node = func(u, toward uint64, bounded bool) Tree[T] {
 		return Tree[T]{value: from(u), kids: func(yield func(Tree[T]) bool) {
-			if u == goal || !yield(node(goal)) {
-				return
+			gap := u - toward
+			if u < toward {
+				gap = toward - u
 			}
-			if u > goal {
-				for d := (u - goal) / 2; d > 0; d /= 2 {
-					if !yield(node(u - d)) {
-						return
-					}
-				}
-				return
-			}
-			for d := (goal - u) / 2; d > 0; d /= 2 {
-				if !yield(node(u + d)) {
+			if bounded {
+				if gap == 1 {
+					yield(node(toward, goal, false))
 					return
 				}
+				gap /= 2
+			}
+			last, known := toward, bounded
+			for d := gap; d > 0; d /= 2 {
+				next := u - d
+				if u < toward {
+					next = u + d
+				}
+				if !yield(node(next, last, known)) {
+					return
+				}
+				last, known = next, true
 			}
 		}}
 	}
 	return Arbitrary[T]{
 		draw: func(r *rand.Rand) Tree[T] {
 			if hi-lo == math.MaxUint64 {
-				return node(r.Uint64())
+				return node(r.Uint64(), goal, false)
 			}
-			return node(lo + r.Uint64N(hi-lo+1))
+			return node(lo+r.Uint64N(hi-lo+1), goal, false)
 		},
 		back: func(v T) (Tree[T], error) {
 			if u := to(v); u < lo || u > hi {
 				return Tree[T]{}, refuse("gen.Integer", text(v)+" is outside ["+text(min)+", "+text(max)+"]")
 			}
-			return node(to(v)), nil
+			return node(to(v), goal, false), nil
 		},
 	}
 }

@@ -56,7 +56,7 @@ func formOf(t reflect.Type) *form {
 // decodes back unchanged is left out, so an empty non-nil slice or a -0
 // stays.
 func (f field) omits(v reflect.Value) bool {
-	return (f.omitZero || f.omitEmpty && empty(v)) && isZero(v)
+	return (f.omitZero || f.omitEmpty && empty(v)) && IsZero(v)
 }
 
 // empty is encoding/json's isEmptyValue for the kinds where it can differ

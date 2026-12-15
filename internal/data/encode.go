@@ -356,7 +356,7 @@ func keyText(k reflect.Value) string {
 func (e *encoder) structValue(v reflect.Value) error {
 	f := formOf(v.Type())
 	for _, h := range f.hidden {
-		if hv, ok := fieldAt(v, h.index); ok && !isZero(hv) {
+		if hv, ok := fieldAt(v, h.index); ok && !IsZero(hv) {
 			return &Error{Path: fieldPath(v.Type(), h.index), Reason: h.reason}
 		}
 	}
@@ -406,22 +406,22 @@ func (e *encoder) opaque(v reflect.Value) error {
 	return nil
 }
 
-// isZero is reflect.Value.IsZero, except that -0 is not zero, because it
+// IsZero is reflect.Value.IsZero, except that -0 is not zero, because it
 // encodes differently from 0.
-func isZero(v reflect.Value) bool {
+func IsZero(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Float32, reflect.Float64:
 		return math.Float64bits(v.Float()) == 0
 	case reflect.Array:
 		for i := range v.Len() {
-			if !isZero(v.Index(i)) {
+			if !IsZero(v.Index(i)) {
 				return false
 			}
 		}
 		return true
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if !isZero(v.Field(i)) {
+			if !IsZero(v.Field(i)) {
 				return false
 			}
 		}
