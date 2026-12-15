@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/data"
-	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // calibration is one calibration unit: an authored Calibration, or a
@@ -78,7 +78,7 @@ func (p *property[H, P, E]) calibrationUnits(col *collection, pick func(sel Sele
 			}
 			run = func(_ *testing.T, u *unitState) error { return p.bound(u, cal, pr) }
 		}
-		units = append(units, unit{raw: "calibration: " + cal.Name, route: evidence.Calibration, run: run})
+		units = append(units, unit{raw: "calibration: " + cal.Name, route: route.Calibration, run: run})
 	}
 	return units, nil
 }

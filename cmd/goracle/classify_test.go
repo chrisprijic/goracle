@@ -5,19 +5,20 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 type owned bool
 
 func (g owned) Owns(_ []string, _, _ string) bool { return bool(g) }
 
-func checkRecord(name string, route evidence.Route) evidence.Record {
+func checkRecord(name string, route route.Route) evidence.Record {
 	return evidence.Record{Test: name, Route: route, Digest: "a", Hits: map[string]bool{"m": true}, Work: 100}
 }
 func TestJudgingEligibility(t *testing.T) {
-	a := checkRecord("A", evidence.Case)
-	b := checkRecord("B", evidence.FixedSeed)
-	c := checkRecord("C", evidence.RandomSeed)
+	a := checkRecord("A", route.Case)
+	b := checkRecord("B", route.FixedSeed)
+	c := checkRecord("C", route.RandomSeed)
 	b.Kind = "driver"
 	d := c
 	d.Digest = "b"
@@ -49,18 +50,18 @@ func TestJudgingEligibility(t *testing.T) {
 }
 func TestRouteIsEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		route           evidence.Route
+		route           route.Route
 		kind, law, want string
 	}{
-		{evidence.Case, "violation", "balance", "killed"},
-		{evidence.FixedSeed, "violation", "balance", "killed"},
-		{evidence.FixedHistory, "violation", "bounded work", "killed"},
-		{evidence.RandomSeed, "violation", "balance", "random-only-kill"},
-		{evidence.Case, "violation", "reach agreement", "agreement-only-kill"},
-		{evidence.Calibration, "violation", "balance", "framework-error"},
+		{route.Case, "violation", "balance", "killed"},
+		{route.FixedSeed, "violation", "balance", "killed"},
+		{route.FixedHistory, "violation", "bounded work", "killed"},
+		{route.RandomSeed, "violation", "balance", "random-only-kill"},
+		{route.Case, "violation", "reach agreement", "agreement-only-kill"},
+		{route.Calibration, "violation", "balance", "framework-error"},
 		{"", "violation", "balance", "unregistered-kill"},
-		{evidence.FixedSeed, "driver", "", "crashed"},
-		{evidence.FixedSeed, "timeout", "", "timeout"},
+		{route.FixedSeed, "driver", "", "crashed"},
+		{route.FixedSeed, "timeout", "", "timeout"},
 	} {
 		a := checkRecord("random seed: fake", tc.route)
 		b := baseline{rows: records{a.Test: a}}
@@ -73,7 +74,7 @@ func TestRouteIsEvidence(t *testing.T) {
 }
 
 func TestSurvivorEvidence(t *testing.T) {
-	a := checkRecord("T", evidence.FixedSeed)
+	a := checkRecord("T", route.FixedSeed)
 	for _, tc := range []struct {
 		want string
 		edit func(*evidence.Record, *evidence.Record, *mutation)

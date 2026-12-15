@@ -83,6 +83,15 @@ func TestLeftBehind(t *testing.T) {
 	goracle.Run(t, p)
 }
 
+// The driver returns the error of another property that breaks its law,
+// so the unit fails as a crash, never with that property's law.
+func TestNested(t *testing.T) {
+	inner := property("inner", goracle.Enumerated[string]{Cases: []string{"violate"}})
+	outer := property("outer", goracle.Enumerated[string]{Cases: []string{"violate"}})
+	outer.Driver = func(_ context.Context, h string, _ goracle.Observe) error { return inner.RunOne(t, h) }
+	goracle.Run(t, outer)
+}
+
 // Its draws are "pass" and "violate", which shrinks to "pass".
 func TestWitness(t *testing.T) {
 	goracle.Run(t, property("both", goracle.Generated[string]{

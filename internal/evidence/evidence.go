@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/chrisprijic/goracle/route"
 )
 
 type Record struct {
 	Test                       string
 	File, Property, Unit, Path string
-	Route                      Route
+	Route                      route.Route
 	Seed                       uint64
 	Histories                  int
 	Checkpoint                 string
@@ -30,6 +32,9 @@ type Record struct {
 	Statement                  string `json:",omitempty"`
 	Limits                     string `json:",omitempty"`
 	History                    string `json:",omitempty"`
+	// Difference is the broken law's difference, with both sides of its
+	// comparison when the violation has them.
+	Difference string `json:",omitempty"`
 	// Replay is what the failure's Replay line selects, if it prints one.
 	Replay *Replay `json:",omitempty"`
 }

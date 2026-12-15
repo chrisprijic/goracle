@@ -243,7 +243,8 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 		d = draw[H]{sample: s, tree: child}
 	}
 	d.replay = c.replayLine(t, name, seed, path)
-	if _, _, err := c.try(u, d); err != nil {
+	if _, k, err := c.try(u, d); err != nil {
+		u.accept(k, err)
 		return c.report(t, u, "random seed: "+name, name, false, failure[H]{at: steps[0], path: path, last: d, err: err, seed: seed})
 	}
 	return nil

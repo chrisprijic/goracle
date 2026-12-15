@@ -106,6 +106,20 @@ func TestShrinkPastTimeout(t *testing.T) {
 	goracle.Run(t, keep(func(ctx context.Context) { <-ctx.Done() }))
 }
 
+// The same, with a broken law in place of the driver error: from 900 on
+// the driver records an observation that Exact owes none of.
+func TestLawPastTimeout(t *testing.T) {
+	p := keep(func(ctx context.Context) { <-ctx.Done() })
+	driver := p.Driver
+	p.Driver = func(ctx context.Context, h int, observe goracle.Observe) error {
+		if driver(ctx, h, observe) != nil {
+			observe("big", h)
+		}
+		return nil
+	}
+	goracle.Run(t, p)
+}
+
 // A shrink attempt blocks for good, so only go test -timeout ends it. The
 // notice at the deadline is then the only report of the failure found.
 func TestShrinkHangs(t *testing.T) {

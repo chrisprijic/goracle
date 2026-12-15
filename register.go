@@ -13,6 +13,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // collect checks p in upstream's order (oracle-property.ts lines 875 to
@@ -126,8 +127,8 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 			units[i].run = nil
 			if targeted && units[i].raw == s.Unit {
 				units[i].run = func(_ *testing.T, u *unitState) error { return p.replaySaved(u, s) }
-				if units[i].route != evidence.Case {
-					units[i].route = evidence.FixedHistory
+				if units[i].route != route.Case {
+					units[i].route = route.FixedHistory
 				}
 			}
 		}
@@ -157,7 +158,7 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 	for i := range units {
 		u := &units[i]
 		if targeted && u.replay != nil && u.raw == *r.Unit {
-			u.run, u.route = u.replay, evidence.FixedHistory
+			u.run, u.route = u.replay, route.FixedHistory
 		} else {
 			u.run = nil
 		}

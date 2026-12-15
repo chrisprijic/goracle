@@ -26,7 +26,8 @@ type Failure struct {
 	Property, Law string
 	// History is the shrunk counterexample as the framework printed it.
 	History string
-	// Difference is the violation's own line: the checkpoint and the difference.
+	// Difference is the violation's difference, with both sides of its
+	// comparison when it has them.
 	Difference string
 	Replay     Replay
 }

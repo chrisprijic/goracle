@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,7 +25,6 @@ type unitState struct {
 	deadline       time.Time     // zero when there is none
 	ctx            context.Context
 
-	route evidence.Route
 	// seed is the seed of the stream the unit draws from or replays, and
 	// path the history it replays, if it replays one.
 	seed *uint64
@@ -34,6 +34,9 @@ type unitState struct {
 	// replay is what the Replay line of the failure the unit reports
 	// selects, once it reports one.
 	replay *evidence.Replay
+	// verdict is the violation the unit accepted as its failure, if its
+	// failure is a broken law.
+	verdict *ViolationError
 	// digest hashes every recording of a unit that keeps evidence. It is
 	// nil otherwise.
 	digest *digest
@@ -85,6 +88,16 @@ func (u *unitState) held(history func() string) string {
 		s = "\n" + label + ": " + history() + s
 	}
 	return s
+}
+
+// accept takes err, which failed with kind k, as the unit's failure. A
+// law's failure is the *ViolationError that decide made, and the record
+// takes its law from that, never from an error a driver returned, which
+// may wrap another property's violation.
+func (u *unitState) accept(k kind, err error) {
+	if strings.HasPrefix(string(k), "law:") {
+		u.verdict = err.(*ViolationError)
+	}
 }
 
 // find publishes the report of the failure a shrink holds.

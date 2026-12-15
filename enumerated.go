@@ -7,6 +7,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // enumeratedUnits checks and names each case in index order, then returns
@@ -39,20 +40,21 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	published := make(map[int]reach, len(cases))
 	var units []unit
 	for i, s := range cases {
-		units = append(units, unit{raw: s.name, route: evidence.Case, run: func(t *testing.T, u *unitState) error {
+		units = append(units, unit{raw: s.name, route: route.Case, run: func(t *testing.T, u *unitState) error {
 			published[i] = nil
 			j := p.exec(u, s, p.spec.Driver, nil)
 			if j.err == nil && !u.expired() {
 				published[i] = j.reached
 			}
-			if _, err := p.decide(j, s); err != nil {
+			if k, err := p.decide(j, s); err != nil {
+				u.accept(k, err)
 				return col.rerunnable(t, err, p.saved(col, t, s.value, evidence.Token{Unit: s.name, Origin: "case " + s.name}))
 			}
 			return nil
 		}})
 	}
 	if p.declared != nil {
-		units = append(units, unit{raw: "reach", route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
+		units = append(units, unit{raw: "reach", route: route.Calibration, run: func(_ *testing.T, u *unitState) error {
 			return p.enumeratedReach(u, cases, published)
 		}})
 	}
@@ -68,7 +70,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	for i := 0; i < len(cases); i += max(1, (len(cases)+7)/8) {
 		sampled = append(sampled, cases[i])
 	}
-	return append(units, unit{raw: "determinism", route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
+	return append(units, unit{raw: "determinism", route: route.Calibration, run: func(_ *testing.T, u *unitState) error {
 		return p.determinism(u, sampled)
 	}}), nil
 }

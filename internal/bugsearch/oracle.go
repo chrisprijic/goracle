@@ -33,12 +33,10 @@ const RunsMultiplier = 50
 // failing test, as upstream's replayOf and replayEnv do (prefix/run.ts
 // lines 147 to 172 and 220 to 236).
 func failureOf(pkg string, r evidence.Record) Failure {
-	f := Failure{Property: r.Property, Law: r.Law, Replay: Replay{Package: "./" + pkg, Test: r.Test}}
+	f := Failure{Property: r.Property, Law: r.Law, History: r.History, Difference: r.Difference, Replay: Replay{Package: "./" + pkg, Test: r.Test}}
 	if f.Property == "" {
 		f.Property = r.Test
 	}
-	f.Difference, _, _ = strings.Cut(r.Detail, "\n")
-	f.History = r.History
 	if s := r.Replay; s != nil {
 		p := protocol.Prefix{}
 		f.Replay.Test = s.Test

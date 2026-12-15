@@ -50,6 +50,16 @@ func (e *ViolationError) Error() string {
 	return b.String()
 }
 
+// difference is the violation's difference, with both sides of its
+// comparison when it has them, as the evidence record keeps it.
+func (e *ViolationError) difference() string {
+	d := e.Violation.Difference
+	if x := e.Violation.Values; x != nil {
+		d += "\nActual: " + data.Display(x.Actual) + "\nExpected: " + data.Display(x.Expected)
+	}
+	return d
+}
+
 // writeValues prints both sides of a comparison and marks the first byte
 // where their encodings differ, which on one-line encodings is the diff.
 // It compares the whole encodings, not the text shown, so it can say that

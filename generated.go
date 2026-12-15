@@ -16,6 +16,7 @@ import (
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // campaigns is a generated property as Run registered it: what its units
@@ -151,14 +152,14 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	var units []unit
 	for _, seed := range g.FixedSeeds {
 		for k, name := range names {
-			units = append(units, unit{raw: fmt.Sprintf("fixed seed %d: %s", seed, name), route: evidence.FixedSeed, run: func(t *testing.T, u *unitState) error {
+			units = append(units, unit{raw: fmt.Sprintf("fixed seed %d: %s", seed, name), route: route.FixedSeed, run: func(t *testing.T, u *unitState) error {
 				return c.campaign(t, u, name, k, seed, true)
 			}})
 		}
 	}
-	random := evidence.RandomSeed
+	random := route.RandomSeed
 	if col.config.fixedSeed {
-		random = evidence.FixedSeed
+		random = route.FixedSeed
 	}
 	for k, name := range names {
 		units = append(units, unit{
@@ -172,8 +173,9 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	}
 	for _, f := range g.Fixed {
 		d := draw[H]{sample: sample[H]{value: f.History, data: true, name: "fixed history: " + f.Name}, enters: f.Enters, what: fmt.Sprintf("fixed history %q", f.Name)}
-		units = append(units, unit{raw: d.name, route: evidence.FixedHistory, run: func(t *testing.T, u *unitState) error {
-			if _, _, err := c.try(u, d); err != nil {
+		units = append(units, unit{raw: d.name, route: route.FixedHistory, run: func(t *testing.T, u *unitState) error {
+			if _, k, err := c.try(u, d); err != nil {
+				u.accept(k, err)
 				return col.rerunnable(t, err, p.saved(col, t, f.History, evidence.Token{Unit: d.name, Enters: f.Enters, Origin: "fixed " + f.Name}))
 			}
 			return nil
@@ -182,12 +184,12 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	units = append(units, calibrations...)
 	for _, f := range g.Fixed {
 		s := sample[H]{value: f.History, data: true, name: "fixed history: " + f.Name}
-		units = append(units, unit{raw: "determinism: " + s.name, route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
+		units = append(units, unit{raw: "determinism: " + s.name, route: route.Calibration, run: func(_ *testing.T, u *unitState) error {
 			return p.determinism(u, []sample[H]{s})
 		}})
 	}
 	for k, name := range names[:len(g.Constructed)] {
-		units = append(units, unit{raw: "determinism: constructed history: " + name, route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
+		units = append(units, unit{raw: "determinism: constructed history: " + name, route: route.Calibration, run: func(_ *testing.T, u *unitState) error {
 			b, err := c.built(u, k, c.first, 0, 1)
 			if err != nil {
 				return err
@@ -197,7 +199,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 		}})
 	}
 	for i := range 3 {
-		units = append(units, unit{raw: fmt.Sprintf("determinism: generated %d", i), route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
+		units = append(units, unit{raw: fmt.Sprintf("determinism: generated %d", i), route: route.Calibration, run: func(_ *testing.T, u *unitState) error {
 			d, err := c.drawAt(u, c.first, i)
 			if err != nil {
 				return err

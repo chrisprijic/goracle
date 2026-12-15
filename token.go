@@ -73,7 +73,8 @@ func (p *property[H, P, E]) replaySaved(u *unitState, s *evidence.Token) error {
 	}
 	source, name, _ := strings.Cut(s.Origin, " ")
 	d := draw[H]{sample: sample[H]{value: h, data: true}, enters: s.Enters, what: fmt.Sprintf("%s history %q", source, name)}
-	if _, _, err := p.try(u, d); err != nil {
+	if _, k, err := p.try(u, d); err != nil {
+		u.accept(k, err)
 		return fmt.Errorf("%s: %s failed on its saved history.\nCounterexample: %s\n%w", p.spec.ID, s.Unit, d.text(), err)
 	}
 	return nil

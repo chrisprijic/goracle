@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // Declaration is a property that Run collects: a ResolvedProperty, so also
@@ -73,7 +74,7 @@ type registration struct {
 // unit is one subtest. raw is upstream's spelling, which UNIT matches.
 type unit struct {
 	raw   string
-	route evidence.Route
+	route route.Route
 	// run is the unit's body under the selection in force. Nil skips it.
 	run func(t *testing.T, u *unitState) error
 	// replay replays one history of a random unit's stream by path. Nil

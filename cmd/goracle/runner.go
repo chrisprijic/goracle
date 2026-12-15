@@ -21,6 +21,7 @@ import (
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/ownership"
 	"github.com/chrisprijic/goracle/internal/protocol"
+	"github.com/chrisprijic/goracle/route"
 )
 
 type runner struct {
@@ -217,6 +218,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	case active.Kind == "violation":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
 		active.Kind, active.Law, active.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
+		active.Difference = active.Detail
 	default:
 		x.Status = "crashed"
 		active.Detail = cmp.Or(string(fatal.Find(out)), x.Log)
@@ -361,7 +363,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	b.findings = []evidence.Record{}
 	for _, name := range names(all.Records) {
 		clean := all.Records[name]
-		if clean.Kind == "violation" && clean.Route != evidence.Calibration && clean.Law != "reach agreement" {
+		if clean.Kind == "violation" && clean.Route != route.Calibration && clean.Law != "reach agreement" {
 			b.findings = append(b.findings, clean)
 		}
 		got, ok := b.rows[name]

@@ -36,6 +36,7 @@
       "Actual:   true\n",
       "History: {\"P\":[]}\n",
       "Saved: GORACLE_REPLAY=",
+      "boxed violated at checkpoint \"a\" (law: l).\n",
       "no saved token: V: type github.com/chrisprijic/goracle/testdata/saved.point cannot be built from its name in this process; rerun with the Rerun line\n",
       "built: constructed history \"c\" did not enter s; it entered no declared state.",
       "Saved: GORACLE_REPLAY=",

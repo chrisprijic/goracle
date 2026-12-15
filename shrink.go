@@ -57,6 +57,7 @@ type failure[H any] struct {
 func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, report func(failure[H]) error) (reported error) {
 	f := first
 	hold := func() {
+		u.accept(k, f.err)
 		reported = report(f)
 		u.find(reported.Error())
 	}

@@ -18,7 +18,7 @@ import (
 // GORACLE_EVIDENCE_DIR set, the unit also keeps the record the goracle
 // command classifies, derived from the facts the unit gathered as it ran.
 func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
-	s := &unitState{property: r.id, name: u.raw, timeout: r.timeout, route: u.route}
+	s := &unitState{property: r.id, name: u.raw, timeout: r.timeout}
 	body := func(s *unitState) error {
 		err := u.run(t, s)
 		col.witness(t, s, err)
@@ -44,6 +44,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	limit := col.config.workLimit
 	bounded := func(rec *evidence.Record) {
 		rec.Kind, rec.Law, rec.Checkpoint, rec.Detail = "violation", "bounded work", "work", site.BudgetExceeded{Limit: limit}.Error()
+		rec.Difference = rec.Detail
 	}
 	site.Begin(limit)
 	site.BeforeCut(func(stats site.Stats) {
@@ -70,14 +71,13 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	if err != nil {
 		out.Kind, out.Detail = "crash", err.Error()
 	}
-	var v *ViolationError
-	switch {
+	switch v := s.verdict; {
 	case limit > 0 && stats.Work > limit:
 		bounded(&out)
 	case s.timedOut:
 		out.Kind = "timeout"
-	case errors.As(err, &v):
-		out.Kind, out.Law, out.Checkpoint, out.History = "violation", v.Violation.Law, v.Violation.Checkpoint, v.History
+	case v != nil:
+		out.Kind, out.Law, out.Checkpoint, out.History, out.Difference = "violation", v.Violation.Law, v.Violation.Checkpoint, v.History, v.difference()
 	}
 	return errors.Join(err, out.Write(dir), os.Remove(active))
 }

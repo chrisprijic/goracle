@@ -18,7 +18,10 @@ func ev(action, test, output string) testEvent {
 	return testEvent{Action: action, Package: "example.com/lib/q", Test: test, Output: output}
 }
 
-const violationDetail = "allowed: fixed seed 1: generated failed at path 3.\nCounterexample: 0\nviolation law \"admission\" at \"allowed\": observation 0: got true, want false"
+const (
+	violationDetail = "allowed: fixed seed 1: generated failed at path 3.\nCounterexample: 0\nviolation law \"admission\" at \"allowed\": observation 0: got true, want false"
+	difference      = "the observed value differs from the owed value\nActual: true\nExpected: false"
+)
 
 func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 	events := []testEvent{
@@ -30,7 +33,7 @@ func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 	}
 	seeded := "TestQ/allowed/fixed_seed_1:_generated"
 	records := map[string]evidence.Record{
-		seeded: {Test: seeded, Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0",
+		seeded: {Test: seeded, Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0", Difference: difference,
 			Replay: &evidence.Replay{Test: "TestQ/allowed/random_seed:_generated", Unit: "random seed: generated", Seed: 1, Path: "3"}},
 		"TestQ/clamp": {Test: "TestQ/clamp", Property: "clamp"},
 	}
@@ -40,7 +43,7 @@ func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 	}
 	e := exploration(rec)
 	want := []Failure{{Property: "allowed", Law: "admission", History: "0",
-		Difference: "allowed: fixed seed 1: generated failed at path 3.",
+		Difference: difference,
 		Replay: Replay{Package: "./q", Test: "TestQ/allowed/random_seed:_generated",
 			Env: map[string]string{"GORACLE_SEED": "1", "GORACLE_PATH": "3", "GORACLE_PROPERTY": "allowed", "GORACLE_UNIT": "random seed: generated"}}}}
 	if e.CouldNotRun != "" || !reflect.DeepEqual(e.Failures, want) {
