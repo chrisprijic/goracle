@@ -30,10 +30,12 @@ func TestEndWithoutBegin(t *testing.T) {
 }
 
 // The function that BeforeCut registers runs outside the lock, so it may
-// reach a site. It deadlocked before.
+// reach a site. It deadlocked before. The test waits for the unit to end,
+// so the next test can begin one.
 func TestCutOutsideLock(t *testing.T) {
-	done := make(chan uint64, 1)
+	done, ended := make(chan uint64, 1), make(chan struct{})
 	go func() {
+		defer close(ended)
 		Begin(1)
 		defer End()
 		BeforeCut(func(s Stats) {
@@ -50,6 +52,7 @@ func TestCutOutsideLock(t *testing.T) {
 	}()
 	select {
 	case work := <-done:
+		<-ended
 		if work != 2 {
 			t.Fatalf("cut at work %d", work)
 		}

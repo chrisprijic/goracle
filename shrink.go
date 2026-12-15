@@ -118,13 +118,13 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 func (c *campaigns[H, P, E]) replayLine(t *testing.T, name string, seed uint64, path string) func() string {
 	return func() string {
 		r, prefix := replayOf(t, name, seed, path), c.col.config.prefix
-		env := []setting{
-			{name: prefix.Name(protocol.Seed), value: strconv.FormatUint(r.Seed, 10)},
-			{name: prefix.Name(protocol.Path), value: r.Path},
-			{name: prefix.Name(protocol.Property), value: c.spec.ID, quote: true},
-			{name: prefix.Name(protocol.Unit), value: r.Unit, quote: true},
+		env := []evidence.Setting{
+			{Name: prefix.Name(protocol.Seed), Value: strconv.FormatUint(r.Seed, 10)},
+			{Name: prefix.Name(protocol.Path), Value: r.Path},
+			{Name: prefix.Name(protocol.Property), Value: c.spec.ID, Quote: true},
+			{Name: prefix.Name(protocol.Unit), Value: r.Unit, Quote: true},
 		}
-		return newCommand(env, pattern(r.Test), c.col.file).lines("Replay")
+		return evidence.NewCommand(env, evidence.Pattern(r.Test), c.col.file).Lines("Replay")
 	}
 }
 
@@ -166,7 +166,7 @@ func (c *campaigns[H, P, E]) report(t *testing.T, u *unitState, raw, name string
 		fmt.Fprintf(&b, "\nGeneration diagnostic: the shrink stopped at the history above: %v", f.broken)
 	}
 	if fixed {
-		fmt.Fprintf(&b, "\n%s", newCommand(nil, pattern(t.Name()), c.col.file).lines("Rerun"))
+		fmt.Fprintf(&b, "\n%s", evidence.NewCommand(nil, evidence.Pattern(t.Name()), c.col.file).Lines("Rerun"))
 	}
 	r := replayOf(t, name, f.seed, f.path)
 	u.replay = &r

@@ -179,7 +179,7 @@ func TestUpstream(t *testing.T) {
 					t.Fatalf("%s printed no Replay line", r.Of)
 				}
 				if i > 0 {
-					line[1] = seedSetting.ReplaceAllString(line[1], "GORACLE_SEED="+strconv.FormatUint(r.Env.Seed, 10))
+					line[1] = seedSetting.ReplaceAllString(line[1], "${1}"+strconv.FormatUint(r.Env.Seed, 10))
 				}
 				root, _ := printedDir(t, "testdata/ports")
 				replayed := childUnits(replay(t, cleanEnv(), root, line[1]))
@@ -284,8 +284,10 @@ type childUnit struct {
 }
 
 var (
-	replayLine     = regexp.MustCompile(`(?m)^\s*Replay: (.*)$`)
-	seedSetting    = regexp.MustCompile(`\bGORACLE_SEED=\d+`)
+	// The Replay line a shell runs: POSIX, or on Windows the PowerShell
+	// line, which sets the seed in quotes.
+	replayLine     = regexp.MustCompile(`(?m)^\s*Replay(?: \(PowerShell\))?: (.*)$`)
+	seedSetting    = regexp.MustCompile(`\b(GORACLE_SEED='?)\d+`)
 	violated       = regexp.MustCompile(`violated at checkpoint "([^"]*)"(?: \(law: ([^)]*)\))?\.`)
 	counterexample = regexp.MustCompile(`(?m)Counterexample: (.*)$`)
 	calibrated     = regexp.MustCompile(`: calibration ".*"`)

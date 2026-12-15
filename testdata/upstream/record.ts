@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -8,15 +8,13 @@ import { scenarios } from './scenarios/catalog.ts'
 import type { Field, Scenario } from './scenarios/catalog.ts'
 import type { Observed } from './setup.ts'
 
-const upstreamCommit = `ef99779`
 // Pins the run seed that random units and drawn bases use; an ordinary run
 // draws it from Math.random.
 const runSeed = 20261214
 
 const root = dirname(fileURLToPath(import.meta.url))
-const { values: args } = parseArgs({
-  options: { out: { type: `string`, default: join(root, `recorded.json`) } },
-})
+const { values: args } = parseArgs({ options: { commit: { type: `string` } } })
+const out = join(root, `recorded.json`)
 
 interface Failure {
   name?: string
@@ -269,17 +267,13 @@ const versionOf = (name: string) =>
     ) as { version: string }
   ).version
 
-if (!existsSync(join(root, `upstream/packages/oracles/src/index.ts`)))
-  throw new Error(
-    `No upstream copy: see README.md, "Regenerate", for the git archive and install steps.`,
-  )
 const tests = await run(
   scenarios.map(({ file }) => file),
   { ORACLE_SEED: String(runSeed) },
 )
 const recorded = {
   upstream: {
-    commit: upstreamCommit,
+    commit: args.commit,
     fastCheck: versionOf(`fast-check`),
     vitest: versionOf(`vitest`),
   },
@@ -288,7 +282,7 @@ const recorded = {
 }
 for (const scenario of scenarios)
   recorded.scenarios.push(await record(scenario, tests))
-writeFileSync(args.out, `${format(recorded)}\n`)
+writeFileSync(out, `${format(recorded)}\n`)
 process.stderr.write(
-  `recorded ${recorded.scenarios.length} scenarios, ${tests.length} tests, to ${args.out}\n`,
+  `recorded ${recorded.scenarios.length} scenarios, ${tests.length} tests, to ${out}\n`,
 )

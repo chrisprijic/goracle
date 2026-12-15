@@ -1,0 +1,3 @@
+# Check out every file as committed, so a Windows checkout keeps LF
+# line endings and the tests read the same bytes on every system.
+* -text

@@ -133,9 +133,11 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	}
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
+			t.Helper()
 			named(t, r.id)
 			for _, u := range r.units {
 				t.Run(subname(u.raw), func(t *testing.T) {
+					t.Helper()
 					named(t, u.raw)
 					if u.run == nil {
 						t.Skip("goracle: the replay selects another unit")
@@ -159,6 +161,7 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 // of the same test took that name first. A printed command would then
 // select that other subtest.
 func named(t *testing.T, raw string) {
+	t.Helper()
 	name := t.Name()
 	if got := name[strings.LastIndexByte(name, '/')+1:]; got != final(raw) {
 		t.Fatalf("%s ran as the subtest %s, not %s: a subtest of the same test took its name first", raw, got, final(raw))

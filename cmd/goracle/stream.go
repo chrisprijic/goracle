@@ -63,16 +63,6 @@ func gapLine(m result) string {
 // test is left out and blocks nothing.
 func failing(reason string) bool { return reason != "" && reason != "nondeterministic" }
 
-var plainWord = regexp.MustCompile(`^[\w./-]+$`)
-
-// shellWord is a word that a POSIX shell reads back as it is.
-func shellWord(word string) string {
-	if plainWord.MatchString(word) {
-		return word
-	}
-	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
-}
-
 // baselineLines are the baseline's lines, which lead the stream and the
 // summary alike: each oracle test file's result, and for a failing file its
 // first failing test, with the law and counterexample of a law violation
@@ -117,14 +107,20 @@ func baselineLines(rep report) []string {
 		// A campaign's failure replays its history under the check's
 		// prefix, which goracle replay announces. Any other failure reruns
 		// its test at the check's seed, under the prefix its Config reads
-		// when no prefix is announced.
+		// when no prefix is announced. The runner's own command builder
+		// writes the line, so Windows gets a PowerShell line and a cmd line.
 		if first.File != "" {
-			test, env := first.Test, fmt.Sprintf("%s_SEED=%d", first.Prefix, rep.Options.Seed)
+			test, env := first.Test, []evidence.Setting{{Name: first.Prefix + "_SEED", Value: strconv.FormatUint(rep.Options.Seed, 10)}}
 			if r := first.Replay; r != nil {
 				p := rep.Options.EnvPrefix
-				test, env = r.Test, fmt.Sprintf("%s_SEED=%d %s_PATH=%s %s_PROPERTY=%s %s_UNIT=%s", p, r.Seed, p, r.Path, p, shellWord(first.Property), p, shellWord(r.Unit))
+				test, env = r.Test, []evidence.Setting{
+					{Name: p + "_SEED", Value: strconv.FormatUint(r.Seed, 10)},
+					{Name: p + "_PATH", Value: r.Path},
+					{Name: p + "_PROPERTY", Value: first.Property, Quote: true},
+					{Name: p + "_UNIT", Value: r.Unit, Quote: true},
+				}
 			}
-			lines = append(lines, fmt.Sprintf("  replay: %s goracle replay -run %s %s", env, shellWord(evidence.Pattern(test)), shellWord(first.File)))
+			lines = append(lines, evidence.NewCommand(env, evidence.Pattern(test), first.File).Lines("  replay"))
 		}
 	}
 	for _, name := range rep.Omitted {

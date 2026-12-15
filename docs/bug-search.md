@@ -24,9 +24,11 @@ Options shared by all commands:
 
 | Option | Default |
 | --- | --- |
-| `--bench DIR` | `bench` in the goracle module the binary was built from, located as for `BUG_SEARCH_FRAMEWORK` |
+| `--bench DIR` | none, required |
 | `--cache DIR` | `BUG_SEARCH_CACHE`, else `$XDG_CACHE_HOME/bug-search`, else `~/.cache/bug-search` |
 | `--keys DIR` | `BUG_SEARCH_KEYS`, else `~/.local/share/bug-search/keys` |
+
+`--bench` names the folder of repo manifests. goracle ships none. Upstream's 70 are in `packages/bug-search/bench` of a [TanStack/oracles](https://github.com/TanStack/oracles) checkout. A command run without `--bench` stops and says so.
 
 `prefix` options:
 
@@ -229,12 +231,10 @@ The cache stores each batch as `judge-in-<id>.json` and `judge-out-<id>.json`. E
 
 Numeric variables must be positive integers written in digits.
 
-A binary built with `-trimpath`, or one whose source folder is gone, finds the goracle module, and with it the default bench, in the module cache under the version the binary records. It downloads that version with `go mod download` when missing, as upstream reads its bench from its own installed package (config.ts:11). This needs a version that a module proxy serves, such as a release installed with `go install github.com/chrisprijic/goracle/cmd/goracle@VERSION`. A local build records `(devel)` or a pseudo-version of the checkout's commit, and a module proxy serves neither `(devel)`, a `+dirty` version, nor a commit that was never pushed. Give such a build the checkout:
+A binary built with `-trimpath`, or one whose source folder is gone, finds the goracle module in the module cache under the version the binary records. It downloads that version with `go mod download` when missing. This needs a version that a module proxy serves, such as a release installed with `go install github.com/chrisprijic/goracle/cmd/goracle@VERSION`. A local build records `(devel)` or a pseudo-version of the checkout's commit, and a module proxy serves neither `(devel)`, a `+dirty` version, nor a commit that was never pushed. Give such a build the checkout:
 
 ```sh
-GORACLE=/path/to/goracle   # a goracle checkout
-goracle bug-search verify NAME --bench "$GORACLE/bench"
-BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --bench "$GORACLE/bench"
+BUG_SEARCH_FRAMEWORK=/path/to/goracle goracle bug-search prefix NAME --oracle DIR --bench BENCH
 ```
 
 `Ctrl-C` and `SIGTERM` kill every child process group, release the run's lock, remove its scratch folders, a partial clone included, and exit 130 or 143 without a message. The rename of `snap.done.json` into place is the commit point of a snapshot, as the link is for a tree. A stop that comes before it publishes nothing and removes the temporary marker, even when the seal and the marker were written. A stop that comes after it leaves the snapshot published. A second signal exits at once.
@@ -248,17 +248,25 @@ BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --be
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, read every second, plus a stall limit. A test that ends past its limit times out the run, as in vitest. |
 | The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. Staged files enter it as UTF-8 text. | The run key names the go settings each job runs under and every file of the framework module, since the toolchain builds the framework into each test binary under those settings. Staged files enter it by the sha256 of their bytes, so a change to a byte that is not valid UTF-8 counts. |
+| Ships its 70 manifests and reads them by default from its own package folder (config.ts lines 10 to 13). | Ships no manifests, so `--bench` is required. Upstream's are read from a TanStack/oracles checkout. |
 | Starts wherever Node runs. | Runs on Linux, macOS, the BSDs and illumos, the Unix systems with `flock`, and refuses to start on others. |
 | A run creates the snapshot lock file with its pid and removes it at the end. A waiting run takes over a lock whose pid is dead, so two waiters can take over at once and both hold it. | A run holds a `flock` on the lock file, which the kernel drops when the run ends or dies. No run takes over a lock, and the file is never removed. The pid in it only names the holder in the waiting message. |
 | A judge request shows expected and actual values. | A judge request shows the law, property, history and violation, so its text, and with it its cache key, usually differs from upstream's. A verdict is shared between the two runners when the fields its key covers match: the repro path below the run folder, the finding, the first 1,500 code points of the repro and the candidates. |
 
-The oracle language of this port is Go, so `prefix` stages only Go oracle files. Every shipped manifest is a JavaScript library whose oracles are `*.oracle.property.test.*` files, so `prefix` cannot score any of them today. Score those with the upstream runner. What works here on the shipped bench:
+The oracle language of this port is Go, so `prefix` stages only Go oracle files. Every upstream manifest is a JavaScript library whose oracles are `*.oracle.property.test.*` files, so `prefix` cannot score any of them today. Score those with the upstream runner. What works here on upstream's bench:
 
 - `snapshot` builds the 68 manifests without live fixes. The two with live fixes, `emittery` and `nanostores`, also need private patches under `<keys>/<name>/live/`.
 - `verify` checks a repo's key when you have the private key, with its `.mjs` repros run by `node` as upstream runs them.
 - `prefix` scores Go oracle files against repos whose manifests and keys you add. See [Adding a benchmark repo](#adding-a-benchmark-repo).
 
-The `bench` directory holds all 70 upstream manifests at revision `ef99779`, with their `NOTES.md` files and `.gitattributes`. Treat each setup command as third-party code. Inspect it before running a snapshot.
+The port was checked against upstream's manifests at revision `ef99779`:
+
+```sh
+git clone https://github.com/TanStack/oracles
+goracle bug-search snapshot NAME --bench oracles/packages/bug-search/bench
+```
+
+Treat each setup command as third-party code. Inspect it before running a snapshot.
 
 ## Contamination policy
 
@@ -270,13 +278,13 @@ A model that saw a fix in its training data can "find" the bug from memory. The 
 
 Keep old keys for comparisons with earlier runs, but do not use them to measure a model whose training cutoff is after their fixes.
 
-Across the 70 shipped manifests, 42 classes are weak and 10 are contaminated. Report scores both with and without these classes. No command splits the score for you.
+Across upstream's 70 manifests at `ef99779`, 42 classes are weak and 10 are contaminated. Report scores both with and without these classes. No command splits the score for you.
 
 ## Adding a benchmark repo
 
 This is upstream's process (`packages/bug-search/docs/adding-a-benchmark.md`) with this port's commands. A benchmark repo is a snapshot of a library from before a set of real bug fixes, plus an answer key of those fixes. The key must be exact: every class needs a repro that fails before the maintainer's fix and passes after it, under the scorer's exact conditions.
 
-You write `bench/<name>/manifest.json` (see [Bench manifests](#bench-manifests)) and, optionally, `bench/<name>/NOTES.md` with anything a later reader must know and nothing about the bugs. The key goes in the private keys folder, never in this repository (see [Answer keys](#answer-keys)).
+You write `<bench>/<name>/manifest.json` in your bench folder (see [Bench manifests](#bench-manifests)) and, optionally, `<bench>/<name>/NOTES.md` with anything a later reader must know and nothing about the bugs. The key goes in the private keys folder, never in this repository (see [Answer keys](#answer-keys)).
 
 ### Safety rules
 

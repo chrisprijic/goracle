@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/chrisprijic/goracle/route"
@@ -84,12 +83,4 @@ func Read(dir string) (map[string]Record, error) {
 		records[r.Test] = r
 	}
 	return records, nil
-}
-
-func Pattern(test string) string {
-	parts := strings.Split(test, "/")
-	for i, s := range parts {
-		parts[i] = "^" + regexp.QuoteMeta(s) + "$"
-	}
-	return strings.Join(parts, "/")
 }
