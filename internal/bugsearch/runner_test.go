@@ -285,6 +285,42 @@ func TestTestPastItsLimitTimesOut(t *testing.T) {
 	}
 }
 
+// A job announces the GORACLE prefix it sets, so an oracle under another
+// prefix fails with the runner's message instead of running a campaign
+// that ignores the job's seed.
+func TestOtherPrefixCannotRun(t *testing.T) {
+	fw, err := FrameworkDir(t.Context(), OSEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := t.TempDir()
+	writeFiles(t, tree, map[string]string{"go.mod": fixtureGoMod, "q/q_oracle_test.go": `package q
+
+import (
+	"context"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+)
+
+func TestQ(t *testing.T) {
+	goracle.Config{EnvPrefix: "SHOP"}.Run(t, goracle.Property[int, any]{
+		ID: "q", Law: goracle.Law{Statement: "s", Authority: "a", Limits: "l"}, Owns: []string{"q.go"},
+		Histories: goracle.Enumerated[int]{Cases: []int{0}},
+		Model:     func(int, goracle.Trace) any { return nil },
+		Driver:    func(context.Context, int, goracle.Observe) error { return nil },
+		Check:     func(int, goracle.Trace, any) *goracle.Violation { return nil },
+	})
+}
+`})
+	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, ScratchDir: t.TempDir()}
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+	if r := recs["x"]; err != nil || couldNotRun(r) != "q TestQ: failed with no law violation" || !strings.Contains(r.Tests[0].Output, "the configured prefix SHOP differs from GORACLE_RUNNING_PREFIX") {
+		t.Fatalf("%+v %v", recs["x"], err)
+	}
+}
+
 // A go.work names each folder quoted, so a path with a space is one path.
 // Its go line is the newer one of the two go.mod files, as the go command
 // reads them, a comment included, or the toolchain's when neither has one.

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // The lines a check prints, in upstream's forms (stream.mjs, and
@@ -102,21 +103,31 @@ func baselineLines(rep report) []string {
 		failed++
 		first := failures[0]
 		reason := rep.Excluded[first.Test]
-		detail, _, _ := strings.Cut(first.Detail, "\n")
 		if first.Law == "" {
+			detail, _, _ := strings.Cut(first.Detail, "\n")
 			reason = cmp.Or(detail, reason)
 		}
 		lines = append(lines, streamLine("baseline", fmt.Sprintf("fail %s: %d of %s failed", name, len(failures), tests)),
 			"  failing: "+codeSpan(first.Test)+": "+codeSpan(oneLine(reason)))
 		if first.Law != "" {
-			lines = append(lines, "  law: "+codeSpan(first.Law)+" at "+codeSpan(first.Checkpoint)+": "+codeSpan(oneLine(detail)))
+			lines = append(lines, "  law: "+codeSpan(first.Law)+" at "+codeSpan(first.Checkpoint)+": "+codeSpan(oneLine(first.Difference)))
 		}
 		if first.History != "" {
 			lines = append(lines, "  counterexample: "+codeSpan(oneLine(first.History)))
 		}
-		// The check ran every test at its seed, so the rerun sets it.
+		// A campaign's failure replays its history under the check's
+		// prefix. Any other failure reruns its test at the check's seed. A
+		// rerun announces no prefix, so a zero Config reads the seed under
+		// GORACLE and a Config with the check's prefix under that.
 		if first.File != "" {
-			lines = append(lines, fmt.Sprintf("  replay: %s_SEED=%d goracle replay -run %s %s", rep.Options.EnvPrefix, rep.Options.Seed, shellWord(evidence.Pattern(first.Test)), shellWord(first.File)))
+			p, test := rep.Options.EnvPrefix, first.Test
+			env := fmt.Sprintf("%s_SEED=%d", protocol.DefaultPrefix, rep.Options.Seed)
+			if r := first.Replay; r != nil {
+				test, env = r.Test, fmt.Sprintf("%s_SEED=%d %s_PATH=%s %s_PROPERTY=%s %s_UNIT=%s", p, r.Seed, p, r.Path, p, shellWord(first.Property), p, shellWord(r.Unit))
+			} else if p != protocol.DefaultPrefix {
+				env = fmt.Sprintf("%s_SEED=%d %s", p, rep.Options.Seed, env)
+			}
+			lines = append(lines, fmt.Sprintf("  replay: %s goracle replay -run %s %s", env, shellWord(evidence.Pattern(test)), shellWord(first.File)))
 		}
 	}
 	for _, name := range rep.Omitted {
