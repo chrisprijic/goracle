@@ -37,6 +37,23 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
+	// A stop is taken from here on. One that comes before the log is open
+	// waits for the note line, then ends the run with its stop line, as
+	// upstream's early stop does (index.mjs lines 874 to 905).
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(interrupt)
+	stopped := make(chan os.Signal, 1)
+	go func() {
+		select {
+		case <-ctx.Done():
+		case sig := <-interrupt:
+			stopped <- sig
+			cancel()
+		}
+	}()
 	if o.out == "" {
 		if o.out, err = os.MkdirTemp("", "goracle-gaps-"); err != nil {
 			return end(stdout, stderr, "", err)
@@ -55,26 +72,15 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 	defer log.Close()
 	stream := io.MultiWriter(stderr, log)
 	fmt.Fprintf(io.MultiWriter(stdout, stream), "goracle gaps: note log %s\n", oneLine(log.Name()))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(interrupt)
-	stopped := make(chan os.Signal, 1)
-	go func() {
-		select {
-		case <-ctx.Done():
-		case sig := <-interrupt:
-			stopped <- sig
-			cancel()
-		}
-	}()
 	var code int
-	if o.daemon {
+	switch {
+	case ctx.Err() != nil:
+		// Stopped before the note: nothing ran.
+	case o.daemon:
 		// The daemon writes into the directory this run claimed (index.mjs
 		// lines 708 to 724).
 		code = reuse.Dispatch(ctx, o.pkg, append(slices.Clone(args), "--out", o.out), stdout, stream, func() int { return o.check(ctx, stdout, stream) })
-	} else {
+	default:
 		code = o.check(ctx, stdout, stream)
 	}
 	select {
