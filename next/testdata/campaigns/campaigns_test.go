@@ -137,3 +137,18 @@ func TestMapWithFixed(t *testing.T) {
 func TestPathReplay(t *testing.T) {
 	goracle.Run(t, below200("g", goracle.Generated[int]{Arbitrary: gen.Integer(0, 255), Runs: 20, FixedSeeds: []uint64{1}}))
 }
+
+func TestCheckTimeout(t *testing.T) {
+	p := below200("late", goracle.Generated[int]{Arbitrary: gen.Integer(200, 255), Runs: 1, FixedSeeds: []uint64{1}})
+	check := p.Check
+	p.Check = func(h int, tr goracle.Trace, expected bool) *goracle.Violation {
+		time.Sleep(100 * time.Millisecond)
+		return check(h, tr, expected)
+	}
+	p.Timeout = 50 * time.Millisecond
+	goracle.Run(t, p)
+}
+
+func TestSlashID(t *testing.T) {
+	goracle.Run(t, below200("team/spending", goracle.Generated[int]{Arbitrary: gen.Integer(200, 255), Runs: 1, FixedSeeds: []uint64{1}}))
+}
