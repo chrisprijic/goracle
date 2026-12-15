@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -57,13 +58,13 @@ func (c Config) Run(t *testing.T, declarations ...Declaration) {
 }
 
 // collection is one Run call: its test, the test file it was called from,
-// its snapshot of the configuration, and the final names of the IDs it
-// checked so far.
+// the prefix its Config reads outside the goracle command, its snapshot of
+// the configuration, and the final names of the IDs it checked so far.
 type collection struct {
-	t      *testing.T
-	file   string
-	config RunConfig
-	ids    map[string]string
+	t            *testing.T
+	file, prefix string
+	config       RunConfig
+	ids          map[string]string
 }
 
 // registration is one checked declaration, its units in order, and the
@@ -95,7 +96,7 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	if config.target != "" && config.target != file {
 		return
 	}
-	col := &collection{t: t, file: file, config: config, ids: make(map[string]string)}
+	col := &collection{t: t, file: file, prefix: cmp.Or(c.EnvPrefix, protocol.DefaultPrefix), config: config, ids: make(map[string]string)}
 	var regs []*registration
 	for _, d := range declarations {
 		if v := reflect.ValueOf(d); !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {

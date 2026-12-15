@@ -37,6 +37,9 @@ type Record struct {
 	Difference string `json:",omitempty"`
 	// Replay is what the failure's Replay line selects, if it prints one.
 	Replay *Replay `json:",omitempty"`
+	// Prefix is the replay prefix the declaration reads outside the
+	// goracle command: its Config's EnvPrefix, or GORACLE.
+	Prefix string
 }
 
 // Replay is what a Replay line selects: the history at Path in the stream

@@ -112,9 +112,9 @@ func TestUnchangedCodeFindings(t *testing.T) {
 
 // Each failing oracle file's replay line reproduces its first failure, a
 // case, a fixed seed unit or a random unit, under the default prefix and
-// under another one. A rerun line also sets the seed under GORACLE, which
-// a zero Config reads when no prefix is announced. Each law line holds the
-// difference and both values.
+// under another one. A rerun line sets the seed under the prefix its
+// Config reads, GORACLE for a zero Config, and no other, which TestD's
+// Config retires. Each law line holds the difference and both values.
 func TestBaselineReplayLines(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the printed replay lines need a POSIX shell")
@@ -127,8 +127,8 @@ func TestBaselineReplayLines(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	oracle := func(test, histories string) string {
-		return "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n\nfunc " + test + "(t *testing.T) { goracle.Run(t, admits(" + histories + ")) }\n"
+	oracle := func(test, run, histories string) string {
+		return "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n\nfunc " + test + "(t *testing.T) { " + run + "(t, admits(" + histories + ")) }\n"
 	}
 	files := map[string]string{
 		"go.mod":   "module example.org/spend\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\n\nreplace github.com/chrisprijic/goracle => " + strconv.Quote(root) + "\n",
@@ -157,9 +157,9 @@ func admits(id string, histories goracle.Histories[int]) goracle.Property[int, g
 	}
 }
 `,
-		"a_test.go": oracle("TestA", `"a", goracle.Enumerated[int]{Cases: []int{1, 0}}`),
-		"b_test.go": oracle("TestB", `"b", goracle.Generated[int]{Arbitrary: draws, Runs: 20, FixedSeeds: []uint64{1}}`),
-		"c_test.go": oracle("TestC", `"c", goracle.Generated[int]{Arbitrary: draws, Runs: 20}`),
+		"a_test.go": oracle("TestA", "goracle.Run", `"a", goracle.Enumerated[int]{Cases: []int{1, 0}}`),
+		"b_test.go": oracle("TestB", "goracle.Run", `"b", goracle.Generated[int]{Arbitrary: draws, Runs: 20, FixedSeeds: []uint64{1}}`),
+		"c_test.go": oracle("TestC", "goracle.Run", `"c", goracle.Generated[int]{Arbitrary: draws, Runs: 20}`),
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -173,14 +173,19 @@ func admits(id string, histories goracle.Histories[int]) goracle.Property[int, g
 		t.Fatalf("%v %s", err, out)
 	}
 	for _, prefix := range []string{"GORACLE", "SHOP"} {
+		other := map[string]string{"GORACLE": "SHOP", "SHOP": "GORACLE"}[prefix]
+		config := "goracle.Config{EnvPrefix: " + strconv.Quote(prefix) + ", RetiredVariables: []string{" + strconv.Quote(other+"_SEED") + "}}.Run"
+		if err := os.WriteFile(filepath.Join(dir, "d_test.go"), []byte(oracle("TestD", config, `"d", goracle.Enumerated[int]{Cases: []int{1, 0}}`)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		gaps := exec.Command(filepath.Join(bin, "goracle"), "gaps", "--package", dir, "--source", "spend.go", "--no-store", "--env-prefix", prefix, "--out", filepath.Join(dir, prefix))
 		gaps.Env = env
 		log, _ := gaps.Output()
 		lines := regexp.MustCompile(`(?m)^  replay: (.*)$`).FindAllSubmatch(log, -1)
-		if len(lines) != 3 || !strings.Contains(string(lines[0][1]), "GORACLE_SEED=1 goracle replay ") || len(regexp.MustCompile(`(?m)^  law: .*: \x60 observation 0 differs from the owed observation\\nActual: `).FindAll(log, -1)) != 3 {
-			t.Fatalf("%s: want three replay and law lines\n%s", prefix, log)
+		if len(lines) != 4 || !strings.Contains(string(lines[0][1]), "GORACLE_SEED=1 goracle replay ") || len(regexp.MustCompile(`(?m)^  law: .*: \x60 observation 0 differs from the owed observation\\nActual: `).FindAll(log, -1)) != 4 {
+			t.Fatalf("%s: want four replay and law lines\n%s", prefix, log)
 		}
-		for i, want := range []string{"failed: 1 of 1 test in a_test.go: TestA/a/0", "property failed: b in b_test.go, seed 1, path ", "property failed: c in c_test.go, seed "} {
+		for i, want := range []string{"failed: 1 of 1 test in a_test.go: TestA/a/0", "property failed: b in b_test.go, seed 1, path ", "property failed: c in c_test.go, seed ", "failed: 1 of 1 test in d_test.go: TestD/d/0"} {
 			sh := exec.Command("sh", "-c", string(lines[i][1]))
 			sh.Dir, sh.Env = dir, env
 			out, _ := sh.CombinedOutput()

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
-	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // The lines a check prints, in upstream's forms (stream.mjs, and
@@ -116,16 +115,14 @@ func baselineLines(rep report) []string {
 			lines = append(lines, "  counterexample: "+codeSpan(oneLine(first.History)))
 		}
 		// A campaign's failure replays its history under the check's
-		// prefix. Any other failure reruns its test at the check's seed. A
-		// rerun announces no prefix, so a zero Config reads the seed under
-		// GORACLE and a Config with the check's prefix under that.
+		// prefix, which goracle replay announces. Any other failure reruns
+		// its test at the check's seed, under the prefix its Config reads
+		// when no prefix is announced.
 		if first.File != "" {
-			p, test := rep.Options.EnvPrefix, first.Test
-			env := fmt.Sprintf("%s_SEED=%d", protocol.DefaultPrefix, rep.Options.Seed)
+			test, env := first.Test, fmt.Sprintf("%s_SEED=%d", first.Prefix, rep.Options.Seed)
 			if r := first.Replay; r != nil {
+				p := rep.Options.EnvPrefix
 				test, env = r.Test, fmt.Sprintf("%s_SEED=%d %s_PATH=%s %s_PROPERTY=%s %s_UNIT=%s", p, r.Seed, p, r.Path, p, shellWord(first.Property), p, shellWord(r.Unit))
-			} else if p != protocol.DefaultPrefix {
-				env = fmt.Sprintf("%s_SEED=%d %s", p, rep.Options.Seed, env)
 			}
 			lines = append(lines, fmt.Sprintf("  replay: %s goracle replay -run %s %s", env, shellWord(evidence.Pattern(test)), shellWord(first.File)))
 		}
