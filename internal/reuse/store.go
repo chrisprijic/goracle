@@ -192,14 +192,14 @@ func writeAtomic(name string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), name)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		if _, serr := os.Stat(name); serr == nil {
+		if err = os.Rename(f.Name(), name); err == nil {
 			return nil
 		}
+		if _, serr := os.Stat(name); serr == nil {
+			err = nil
+		}
 	}
+	os.Remove(f.Name())
 	return err
 }
 
