@@ -1,11 +1,11 @@
 package bugsearch
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,65 +35,45 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// lockMark is what this process writes in a lock: a lock with this pid and
-// other text is a dead run's, since pids come back.
-var lockMark = fmt.Sprintf("%d %s", os.Getpid(), randomHex(8))
-
-// lockHolder reads a lock: the pid of its holder and whether the lock is
-// still held. A lock still being written is empty and held. One that names
-// no process id, which is a positive 32-bit number, is a dead run's.
-func lockHolder(text string) (pid int, held bool) {
-	if text == "" {
-		return 0, true
-	}
-	field, _, _ := strings.Cut(text, " ")
-	n, err := strconv.ParseInt(field, 10, 32)
-	switch {
-	case err != nil || n <= 0:
-		return 0, false
-	case int(n) == os.Getpid():
-		return int(n), text == lockMark
-	}
-	return int(n), alive(int(n))
-}
-
-// lockRepo takes <cache>/locks/<name>.snapshot.lock, waiting while a live run
-// holds it (saying so once) and taking over a lock whose holder is gone. The
-// wait ends with ctx, with its cause.
+// lockRepo takes <cache>/locks/<name>.snapshot.lock: a kernel lock on the
+// open file, which the kernel drops when the run closes it or dies, so a
+// dead run's lock is free at once. A run waiting for it says once which pid
+// holds it, as the holder wrote it there, and the wait ends with ctx, with
+// its cause. The file is never removed: a run that unlinked it could leave
+// a waiter locking a file that no later run opens.
 func lockRepo(ctx context.Context, cache, name string, log func(string)) (func(), error) {
 	lock := filepath.Join(cache, "locks", name+".snapshot.lock")
 	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
 		return nil, err
 	}
-	told := false
-	for {
-		f, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if err == nil {
-			_, werr := f.WriteString(lockMark)
-			err = errors.Join(werr, f.Close())
-			if err == nil {
-				return func() { _ = os.Remove(lock) }, nil
-			}
-			// A lock left empty would read as held by a run still writing it.
-			_ = os.Remove(lock)
-		}
-		if !os.IsExist(err) {
+	f, err := os.OpenFile(lock, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("%s: cannot take the snapshot lock %s: %w", name, lock, err)
+	}
+	for told := false; ; told = true {
+		ok, err := tryLock(f)
+		if err != nil {
+			_ = f.Close()
 			return nil, fmt.Errorf("%s: cannot take the snapshot lock %s: %w", name, lock, err)
 		}
-		data, _ := os.ReadFile(lock)
-		holder, held := lockHolder(string(data))
-		if !held {
-			_ = os.Remove(lock)
-		} else if !told {
-			log(fmt.Sprintf("%s: waiting for another snapshot run (pid %d) to end", name, holder))
-			told = true
+		if ok {
+			break
+		}
+		if !told {
+			holder, _ := os.ReadFile(lock)
+			log(fmt.Sprintf("%s: waiting for another snapshot run (pid %s) to end", name, cmp.Or(string(holder), "unknown")))
 		}
 		select {
 		case <-ctx.Done():
+			_ = f.Close()
 			return nil, context.Cause(ctx)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+	// The pid only names the holder to a waiting run.
+	_ = f.Truncate(0)
+	_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())), 0)
+	return func() { _ = f.Close() }, nil
 }
 
 // SnapshotOptions configures one snapshot run.
@@ -178,12 +158,14 @@ func snapshotLocked(ctx context.Context, repo *Repo, o SnapshotOptions) (Snapsho
 	if err != nil {
 		return "", err
 	}
-	// A stopped run publishes nothing, even one whose seal finished.
-	if err := context.Cause(ctx); err != nil {
+	marker := tmpName(repo.Done)
+	defer os.Remove(marker)
+	if err := os.WriteFile(marker, data, 0o644); err != nil {
 		return "", err
 	}
-	marker := tmpName(repo.Done)
-	if err := os.WriteFile(marker, data, 0o644); err != nil {
+	// The rename is the commit point: a stopped run publishes nothing, even
+	// one whose seal and marker are written.
+	if err := context.Cause(ctx); err != nil {
 		return "", err
 	}
 	return Created, os.Rename(marker, repo.Done)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"go.ymotongpoo.com/pbt"
 )
 
@@ -93,7 +94,7 @@ func TestPBTDiscovery(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	t.Setenv(evidence.Dir, dir)
+	t.Setenv(string(protocol.EvidenceDir), dir)
 	checks = nil
 	p.ID = "fixed-evidence"
 	p.Run(t)

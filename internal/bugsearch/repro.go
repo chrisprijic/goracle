@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // A repro is <keyReproDir>/<ID>.go or <ID>.mjs and takes the tree under test
@@ -80,7 +82,7 @@ type ReproRunner func(ctx context.Context, repo *Repo, repro, root string) (Exit
 // sets TMPDIR to a folder under the cache.
 func reproEnv(tmpDir string) []string {
 	return environ(func(name string) bool {
-		return name == "NODE_OPTIONS" || strings.HasPrefix(name, "VITEST") || strings.HasPrefix(name, "GORACLE_")
+		return name == "NODE_OPTIONS" || strings.HasPrefix(name, "VITEST") || strings.HasPrefix(name, protocol.DefaultPrefix+"_")
 	}, "TMPDIR="+tmpDir)
 }
 

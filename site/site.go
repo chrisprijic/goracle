@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // Stats is what one unit recorded: its work, whether a clock or a goroutine
@@ -31,7 +33,7 @@ func (e BudgetExceeded) Error() string { return fmt.Sprintf("work exceeded %d op
 
 var startup = Stats{Hits: map[string]bool{}, Infected: map[string]bool{}, Branches: map[string]uint8{}, Operands: map[string][]string{}}
 
-var active = os.Getenv("GORACLE_MUTANT")
+var active = os.Getenv(string(protocol.Mutant))
 var window struct {
 	sync.Mutex
 	stats    *Stats

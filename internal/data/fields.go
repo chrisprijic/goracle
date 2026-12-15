@@ -11,12 +11,14 @@ import (
 )
 
 // form is a struct type's JSON form: the fields encoding/json writes, in its
-// order, and the fields it leaves out, which must hold zero values so that
-// leaving them out loses nothing.
+// order, the fields it leaves out, which must hold zero values so that
+// leaving them out loses nothing, and the embedded pointers those fields
+// pass through, which a non-nil value must show by writing a field.
 type form struct {
 	fields []field
 	byName map[string]int
 	hidden []hidden
+	embeds [][]int
 }
 
 type field struct {
@@ -40,7 +42,8 @@ func formOf(t reflect.Type) *form {
 		return f.(*form)
 	}
 	fields := jsonFields(t)
-	f := &form{fields: fields, byName: make(map[string]int, len(fields)), hidden: hiddenFields(t, fields)}
+	f := &form{fields: fields, byName: make(map[string]int, len(fields))}
+	f.hidden, f.embeds = hiddenFields(t, fields)
 	for i, fl := range fields {
 		f.byName[fl.name] = i
 	}
@@ -53,7 +56,7 @@ func formOf(t reflect.Type) *form {
 // decodes back unchanged is left out, so an empty non-nil slice or a -0
 // stays.
 func (f field) omits(v reflect.Value) bool {
-	return (f.omitZero || f.omitEmpty && empty(v)) && isZero(v)
+	return (f.omitZero || f.omitEmpty && empty(v)) && IsZero(v)
 }
 
 // empty is encoding/json's isEmptyValue for the kinds where it can differ
@@ -203,8 +206,9 @@ func validName(s string) bool {
 }
 
 // hiddenFields lists every field that the JSON form neither writes nor
-// passes through to reach an embedded field.
-func hiddenFields(t reflect.Type, fields []field) []hidden {
+// passes through to reach an embedded field, and every embedded pointer the
+// form passes through.
+func hiddenFields(t reflect.Type, fields []field) (out []hidden, embeds [][]int) {
 	written := map[string]bool{}
 	passed := map[string]bool{}
 	for _, f := range fields {
@@ -213,7 +217,6 @@ func hiddenFields(t reflect.Type, fields []field) []hidden {
 			passed[fmt.Sprint(f.index[:n])] = true
 		}
 	}
-	var out []hidden
 	var walk func(t reflect.Type, prefix []int)
 	walk = func(t reflect.Type, prefix []int) {
 		for i := range t.NumField() {
@@ -221,14 +224,17 @@ func hiddenFields(t reflect.Type, fields []field) []hidden {
 			index := append(slices.Clone(prefix), i)
 			key := fmt.Sprint(index)
 			switch {
-			case written[key]:
-			case passed[key] && sf.Type.Kind() == reflect.Pointer && !sf.IsExported():
-				// Decode cannot allocate an unexported embedded pointer.
+			case (written[key] || passed[key]) && sf.Type.Kind() == reflect.Pointer && !sf.IsExported():
+				// Reflection can neither set nor allocate an unexported
+				// embedded pointer, tagged or not, so Clone would drop it
+				// and Decode could not rebuild it.
 				out = append(out, hidden{index, "a non-nil unexported embedded pointer is not data"})
+			case written[key]:
 			case passed[key]:
 				et := sf.Type
 				if et.Kind() == reflect.Pointer {
 					et = et.Elem()
+					embeds = append(embeds, index)
 				}
 				walk(et, index)
 			case !sf.IsExported():
@@ -241,7 +247,19 @@ func hiddenFields(t reflect.Type, fields []field) []hidden {
 		}
 	}
 	walk(t, nil)
-	return out
+	return out, embeds
+}
+
+// writesThrough reports whether v writes a field through the embedded
+// pointer at p.
+func (f *form) writesThrough(v reflect.Value, p []int) bool {
+	return slices.ContainsFunc(f.fields, func(fl field) bool {
+		if len(fl.index) <= len(p) || !slices.Equal(fl.index[:len(p)], p) {
+			return false
+		}
+		fv, ok := fieldAt(v, fl.index)
+		return ok && !fl.omits(fv)
+	})
 }
 
 // fieldAt follows an index path, reporting false at a nil embedded pointer,

@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !(darwin || dragonfly || freebsd || illumos || linux || netbsd || openbsd)
 
 package bugsearch
 
@@ -10,11 +10,11 @@ import (
 )
 
 // errPlatform refuses every command before it starts: setup commands run
-// with sh, a limit stops a whole process group, and trees are linked and
-// sealed with Unix symlinks and file modes.
-var errPlatform = errors.New("bug-search runs on Unix systems only, not on " + runtime.GOOS)
+// with sh, a limit stops a whole process group, a snapshot run holds a
+// flock, and trees are linked and sealed with Unix symlinks and file modes.
+var errPlatform = errors.New("bug-search runs on Unix systems with flock only, not on " + runtime.GOOS)
 
 func ownGroup(*exec.Cmd)                    {}
 func killGroup(int)                         {}
-func alive(int) bool                        { return true }
+func tryLock(*os.File) (bool, error)        { return false, errPlatform }
 func signalOf(*os.ProcessState) (int, bool) { return 0, false }

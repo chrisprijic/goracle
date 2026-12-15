@@ -1,4 +1,4 @@
-//go:build unix
+//go:build darwin || dragonfly || freebsd || illumos || linux || netbsd || openbsd
 
 package bugsearch
 
@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-// errPlatform is nil: bug-search runs on Unix systems.
+// errPlatform is nil: bug-search runs on Unix systems with flock.
 var errPlatform error
 
 // ownGroup makes cmd the leader of a new process group, so killGroup stops
@@ -18,10 +18,14 @@ func ownGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: t
 
 func killGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) }
 
-// alive reports whether pid names a live process, one this user may signal or not.
-func alive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+// tryLock takes the exclusive flock of f without waiting and reports
+// whether it got it. Each open of a file locks apart, even in one process.
+func tryLock(f *os.File) (bool, error) {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // signalOf is the number of the signal that ended a process, when one did.

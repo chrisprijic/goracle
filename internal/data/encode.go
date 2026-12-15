@@ -28,6 +28,9 @@ type encoder struct {
 	buf   []byte
 	open  map[ref]bool
 	depth int
+	// names maps each type name the value's tags wrote to its type, so one
+	// value cannot hold two function-local types of one name.
+	names map[string]reflect.Type
 }
 
 // value appends the encoding of v. It reads v only through reflection, so it
@@ -36,7 +39,7 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 	e.depth++
 	defer func() { e.depth-- }()
 	if e.depth > maxDepth {
-		return fail("data nested deeper than " + strconv.Itoa(maxDepth) + " levels is not supported")
+		return errTooDeep
 	}
 	if !v.IsValid() {
 		e.buf = append(e.buf, "null"...)
@@ -53,8 +56,11 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 			e.buf = append(e.buf, "null"...)
 			return nil
 		}
-		if _, ok := stdErrors[v.Type()]; ok {
+		if stdErrors[v.Type()] {
 			return e.opaque(v.Elem())
+		}
+		if encodesNull(v.Elem()) {
+			return fail("a non-nil pointer to a nil value is not data: its encoding cannot tell it from a nil pointer")
 		}
 		return e.enter(ref{v.Pointer(), v.Type(), 0}, func() error { return e.value(v.Elem(), quoted) })
 	case reflect.Interface:
@@ -94,6 +100,15 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 	default:
 		return fail("an unsafe.Pointer is not data")
 	}
+}
+
+// encodesNull reports whether v encodes as null.
+func encodesNull(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map:
+		return v.IsNil()
+	}
+	return false
 }
 
 // enter runs body with r marked open, so that meeting r again inside body is
@@ -191,8 +206,16 @@ func (e *encoder) iface(v reflect.Value) error {
 	if v.NumMethod() == 0 && natural(inner) {
 		return e.value(inner, false)
 	}
+	name := typeName(inner.Type())
+	if t, ok := e.names[name]; ok && t != inner.Type() {
+		return fail("two types share the name " + name + ", which reflection cannot tell apart")
+	}
+	if e.names == nil {
+		e.names = make(map[string]reflect.Type)
+	}
+	e.names[name] = inner.Type()
 	e.buf = append(e.buf, `{"$type":`...)
-	e.buf = appendString(e.buf, typeName(inner.Type()))
+	e.buf = appendString(e.buf, name)
 	e.buf = append(e.buf, `,"$value":`...)
 	if err := e.value(inner, false); err != nil {
 		return err
@@ -340,21 +363,20 @@ func keyText(k reflect.Value) string {
 func (e *encoder) structValue(v reflect.Value) error {
 	f := formOf(v.Type())
 	for _, h := range f.hidden {
-		if hv, ok := fieldAt(v, h.index); ok && !isZero(hv) {
+		if hv, ok := fieldAt(v, h.index); ok && !IsZero(hv) {
 			return &Error{Path: fieldPath(v.Type(), h.index), Reason: h.reason}
 		}
 	}
 	e.buf = append(e.buf, '{')
-	first := true
+	start := len(e.buf)
 	for _, fl := range f.fields {
 		fv, ok := fieldAt(v, fl.index)
 		if !ok || fl.omits(fv) {
 			continue
 		}
-		if !first {
+		if len(e.buf) > start {
 			e.buf = append(e.buf, ',')
 		}
-		first = false
 		e.buf = appendString(e.buf, fl.name)
 		e.buf = append(e.buf, ':')
 		if err := e.value(fv, fl.quoted); err != nil {
@@ -362,6 +384,13 @@ func (e *encoder) structValue(v reflect.Value) error {
 		}
 	}
 	e.buf = append(e.buf, '}')
+	// Decode allocates an embedded pointer only for a field written through
+	// it, so a non-nil one that contributed nothing would come back nil.
+	for _, p := range f.embeds {
+		if ptr, ok := fieldAt(v, p); ok && !ptr.IsNil() && !f.writesThrough(v, p) {
+			return &Error{Path: fieldPath(v.Type(), p), Reason: "a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil"}
+		}
+	}
 	return nil
 }
 
@@ -384,22 +413,22 @@ func (e *encoder) opaque(v reflect.Value) error {
 	return nil
 }
 
-// isZero is reflect.Value.IsZero, except that -0 is not zero, because it
+// IsZero is reflect.Value.IsZero, except that -0 is not zero, because it
 // encodes differently from 0.
-func isZero(v reflect.Value) bool {
+func IsZero(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Float32, reflect.Float64:
 		return math.Float64bits(v.Float()) == 0
 	case reflect.Array:
 		for i := range v.Len() {
-			if !isZero(v.Index(i)) {
+			if !IsZero(v.Index(i)) {
 				return false
 			}
 		}
 		return true
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if !isZero(v.Field(i)) {
+			if !IsZero(v.Field(i)) {
 				return false
 			}
 		}

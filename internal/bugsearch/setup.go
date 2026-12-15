@@ -3,11 +3,9 @@ package bugsearch
 import (
 	"context"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -22,14 +20,7 @@ func setupTimeoutSec(repo *Repo, env Env) (float64, error) {
 		return repo.SetupTimeoutSec, nil
 	}
 	v := env("BUG_SEARCH_SETUP_TIMEOUT_SEC")
-	if v == "" {
-		return DefaultSetupTimeoutSec, nil
-	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || n <= 0 || math.IsInf(n, 0) || math.IsNaN(n) {
-		return 0, fmt.Errorf("BUG_SEARCH_SETUP_TIMEOUT_SEC must be a positive number, got %s", v)
-	}
-	return n, nil
+	return parsePositive(v, v != "", "BUG_SEARCH_SETUP_TIMEOUT_SEC", DefaultSetupTimeoutSec)
 }
 
 var (

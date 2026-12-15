@@ -18,6 +18,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 func appendJSON(path string, value any) error {
@@ -79,11 +80,11 @@ func (prop Property[H, V]) Run(t *testing.T) {
 		p.Timeout = 120 * time.Second
 	}
 	file := testFile()
-	if target := os.Getenv("GORACLE_TARGET_FILE"); target != "" && target != file {
+	if target := os.Getenv(string(protocol.TargetFile)); target != "" && target != file {
 		return
 	}
 	registerProperty(t, file, p.ID)
-	if out := os.Getenv("GORACLE_MANIFEST"); out != "" {
+	if out := os.Getenv(string(protocol.Manifest)); out != "" {
 		var histories any = len(p.Fixed)
 		if p.Arbitrary != nil {
 			histories = map[string]int{"runs": p.Runs}
@@ -98,7 +99,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 		return
 	}
 	var witness *evidence.Witness
-	if token := os.Getenv(evidence.Replay); token != "" {
+	if token := os.Getenv(string(protocol.Replay)); token != "" {
 		w, err := evidence.Decode(token)
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +110,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 		witness = &w
 		cfg.Path, cfg.Unit, cfg.Calibration = "", "", ""
 	}
-	dir := os.Getenv(evidence.Dir)
+	dir := os.Getenv(string(protocol.EvidenceDir))
 	discover := p.discovery != nil && p.discovery.Runs > 0 && witness == nil && cfg.Path == "" && cfg.Calibration == "" && dir == ""
 	var units []unit[H, V]
 	if p.Arbitrary != nil || len(p.Fixed) > 0 {
@@ -146,14 +147,14 @@ func (prop Property[H, V]) Run(t *testing.T) {
 					if err := data.Decode(witness.History, &e.history); err != nil {
 						t.Fatal(err)
 					}
-					if b, err := data.Encode(&e.history); err != nil || !bytes.Equal(b, witness.History) {
+					if b, err := data.EncodeTyped(e.history); err != nil || !bytes.Equal(b, witness.History) {
 						t.Fatal("saved history no longer matches this property's input type")
 					}
 					e.name, e.enters = "replay", witness.Enters
 					e = c.inspect(e, false)
 				} else {
 					if strings.HasPrefix(u.name, "random seed: ") {
-						t.Logf("GORACLE_SEED=%d", u.seed)
+						t.Logf("%s=%d", protocol.SeedTag, u.seed)
 					}
 					e = u.run(c)
 				}
@@ -200,7 +201,7 @@ func (e example[H]) describe(r *evidence.Record, law Law) string {
 	if r.Route == CalibrationRoute || e.failure.Kind == GeneratorError || e.failure.Kind == DataError || e.failure.Kind == TimeoutError {
 		return msg
 	}
-	if b, err := data.Encode(&e.history); err == nil {
+	if b, err := data.EncodeTyped(e.history); err == nil {
 		w := evidence.Witness{Version: 1, Test: r.Test, File: r.File, Unit: r.Unit, Property: r.Property, Seed: r.Seed, Path: e.path, History: b, Enters: e.enters}
 		r.Token, r.History = w.Token(), string(b)
 		module := reflect.TypeFor[Law]().PkgPath()
@@ -213,7 +214,7 @@ func (e example[H]) describe(r *evidence.Record, law Law) string {
 // minimization and persists failures under testdata/fuzz.
 func (prop Property[H, V]) Fuzz(f *testing.F) {
 	f.Helper()
-	if os.Getenv("GORACLE_MANIFEST") != "" || os.Getenv(evidence.Replay) != "" {
+	if os.Getenv(string(protocol.Manifest)) != "" || os.Getenv(string(protocol.Replay)) != "" {
 		f.Skip("collecting or replaying one property")
 	}
 	p := prop.newRun()
