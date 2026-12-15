@@ -89,11 +89,11 @@ func TestUnchangedCodeFindings(t *testing.T) {
 				cmd.Env = append(os.Environ(), "GOWORK=off")
 				return cmd.CombinedOutput()
 			}
-			if out, err := replay(); err == nil || !strings.Contains(string(out), witness.Law) {
+			if out, err := replay(); err == nil || !strings.Contains(string(out), witness.Law) || !strings.Contains(string(out), "\ngoracle replay: property failed: "+witness.Property+" in ") {
 				t.Fatalf("failed to reproduce %s: %v %s", witness.Law, err, out)
 			}
 			write("queryids.go", src)
-			if out, err := replay(); err != nil {
+			if out, err := replay(); err != nil || !strings.Contains(string(out), "\ngoracle replay: passed: "+witness.Property+" in ") {
 				t.Fatalf("replay after repair: %v %s", err, out)
 			}
 		})

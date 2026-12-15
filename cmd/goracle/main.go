@@ -44,7 +44,7 @@ func dispatch(args []string) int {
 	case "lint":
 		return runLint(args[1:], os.Stdout, os.Stderr)
 	case "replay":
-		return runReplay(args[1:])
+		return runReplay(args[1:], os.Stdout, os.Stderr)
 	case "bug-search":
 		return bugsearch.Main(args[1:], os.Stdout, os.Stderr, bugsearch.OSEnv)
 	case "init":
