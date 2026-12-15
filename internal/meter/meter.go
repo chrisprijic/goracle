@@ -29,6 +29,9 @@ type Stats struct {
 	// goroutine outlived it or an earlier window of the process, so its
 	// work may follow a clock.
 	Clocked bool
+	// Leaked is true for the first window of the process that a goroutine
+	// outlived.
+	Leaked bool
 	// Hits records the sites reached.
 	Hits map[string]bool
 	// Infected records the sites where the mutation would change a value.
@@ -128,7 +131,7 @@ func End() Stats {
 	}
 	for wait := time.Microsecond; !leaked && runtime.NumGoroutine() > routines; wait *= 2 {
 		if wait > ending {
-			leaked = true
+			leaked, s.Leaked = true, true
 		} else {
 			time.Sleep(wait)
 		}

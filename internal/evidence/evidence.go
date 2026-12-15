@@ -74,6 +74,10 @@ type Record struct {
 	// Prefix is the replay prefix the declaration reads outside the
 	// goracle command: its Config's EnvPrefix, or GORACLE.
 	Prefix string
+	// Leaked says a goroutine outlived the unit, the first unit of its
+	// process that one outlived. It may run in every later unit, so their
+	// work is Clocked.
+	Leaked bool `json:",omitempty"`
 }
 
 // Replay is what a Replay line selects: the history at Path in the stream

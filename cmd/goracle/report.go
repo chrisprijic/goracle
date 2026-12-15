@@ -253,6 +253,9 @@ func (r report) write(dir string) error {
 			state = why
 		}
 		fmt.Fprintf(&md, "\n- `%s` (%s) %s\n", record.Test, record.Route, state)
+		if record.Leaked {
+			fmt.Fprintf(&md, "\n`%s` left a goroutine running, so work limits are off for the later units of its test process, and this check neither reuses nor stores results. Join every goroutine a unit starts, and call CloseIdleConnections on an HTTP client that outlives the unit.\n", record.Test)
+		}
 		if record.Detail != "" {
 			fmt.Fprintf(&md, "\n```text\n%s\n```\n", record.Detail)
 		}

@@ -261,6 +261,19 @@ func TestOffDriverFailures(t *testing.T) {
 	if v := row(clocked, "Drain", "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
 	}
+	// A unit that leaves a goroutine running turns off work limits for
+	// the rest of its process, which the summary says once, naming the
+	// unit. An opaque call in a unit's own code, as Spawn makes, prints
+	// nothing of it.
+	t.Setenv("WORKER_FIXTURE", "leak")
+	gaps("leak", "--no-store", "--only", "worker.go:5:14")
+	for mode, want := range map[string]int{"spawn": 0, "leak": 1} {
+		summary, _ := os.ReadFile(filepath.Join(temp, mode, "summary.md"))
+		n := strings.Count(string(summary), "`TestTotal/total/pair` left a goroutine running")
+		if n != want || want > 0 && !strings.Contains(string(summary), "CloseIdleConnections") {
+			t.Errorf("%s: the summary names the leaking unit %d times, want %d\n%s", mode, n, want, summary)
+		}
+	}
 	t.Setenv("WORKER_FIXTURE", "broken")
 	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, filepath.Join(temp, "broken", "summary.md")+"\n") {
 		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)

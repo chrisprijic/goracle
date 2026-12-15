@@ -104,7 +104,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	if s.seed != nil {
 		out.Seed = *s.seed
 	}
-	out.Work, out.Clocked = stats.Work, stats.Clocked
+	out.Work, out.Clocked, out.Leaked = stats.Work, stats.Clocked, stats.Leaked
 	out.Hits, out.Infected, out.Branches, out.Operands = stats.Hits, stats.Infected, stats.Branches, stats.Operands
 	if err != nil {
 		out.Kind, out.Detail = "crash", err.Error()
