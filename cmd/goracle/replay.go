@@ -260,7 +260,7 @@ func (q replay) run(ctx context.Context, stdout, stderr io.Writer) (int, error) 
 		channel = filepath.Join(dir, "witness.jsonl")
 		cmd.Env = append(cmd.Env, q.prefix+"_"+string(protocol.ReplayWitness)+"="+channel)
 	}
-	events := &testEvents{out: stdout, results: map[string]string{}, units: map[string]bool{}}
+	events := &testEvents{out: stdout, results: map[string]string{}, marked: map[string]bool{}}
 	cmd.Stdout, cmd.Stderr = events, stderr
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
@@ -281,7 +281,7 @@ func (q replay) run(ctx context.Context, stdout, stderr io.Writer) (int, error) 
 	failing := max(status, 1)
 	say := func(format string, args ...any) { fmt.Fprintf(stdout, "goracle replay: "+format+"\n", args...) }
 	if q.want == nil {
-		ran, failed, err := q.ran(events.results, events.units)
+		ran, failed, err := q.ran(events.results, events.marked)
 		if err != nil {
 			return 0, err
 		}
@@ -333,10 +333,10 @@ func (q replay) run(ctx context.Context, stdout, stderr io.Writer) (int, error) 
 // ran reads a rerun's results: the tests at the pattern's depth, as
 // upstream counts the tests of the file Vitest reports (index.mjs lines 318
 // to 363). A test is the file's when the file declares its top-level test,
-// or when it is a unit the runner marked, which it does only for the
-// target file's units. Parents and skips never count, and a test that
+// or when the runner marked it, which it does only for the target file's
+// declarations and units. Parents and skips never count, and a test that
 // started and did not finish failed.
-func (q replay) ran(results map[string]string, units map[string]bool) (int, []string, error) {
+func (q replay) ran(results map[string]string, marked map[string]bool) (int, []string, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), q.path, nil, parser.SkipObjectResolution)
 	if err != nil {
 		return 0, nil, err
@@ -351,7 +351,7 @@ func (q replay) ran(results map[string]string, units map[string]bool) (int, []st
 	ran, failed := 0, []string(nil)
 	for _, test := range slices.Sorted(maps.Keys(results)) {
 		root, _, _ := strings.Cut(test, "/")
-		if result := results[test]; strings.Count(test, "/") == depth && (declared[root] || units[test]) && result != "skip" {
+		if result := results[test]; strings.Count(test, "/") == depth && (declared[root] || marked[test]) && result != "skip" {
 			ran++
 			if result == "fail" {
 				failed = append(failed, test)
@@ -396,12 +396,12 @@ func (q replay) witnessed(channel string) (reached, failed bool, err error) {
 
 // testEvents reads go test -json output as it arrives: it prints the
 // output each event carries, keeps how far each test got, and which tests
-// the runner marked as units of the target file.
+// the runner marked as the target file's.
 type testEvents struct {
 	out     io.Writer
 	partial []byte
 	results map[string]string
-	units   map[string]bool
+	marked  map[string]bool
 }
 
 func (e *testEvents) Write(p []byte) (int, error) {
@@ -435,7 +435,7 @@ func (e *testEvents) line(b []byte) {
 		}
 	case "attr":
 		if ev.Key == string(protocol.TargetFile) {
-			e.units[ev.Test] = true
+			e.marked[ev.Test] = true
 		}
 	}
 }

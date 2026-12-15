@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/instrument"
 	"github.com/chrisprijic/goracle/internal/ownership"
 )
@@ -44,9 +45,8 @@ func Hidden() int { h := dep.New(); return h.N }
 `
 
 const tester = `package sample
-import ("testing";"os";"github.com/chrisprijic/goracle/site")
+import ("context";"testing";"os";"github.com/chrisprijic/goracle")
 func TestSemantics(t *testing.T){
- site.Begin(0)
  if !ready||!bool(Compare(1,2))||bool(Compare(2,2))||Count(3)!=5||!bool(Ready(false))||!Empty(nil)||Literal(5)!=5{t.Fatal("changed evaluation")}
  if n,ok:=Forward();n!=1||!ok{t.Fatal("changed pair")}
  if Record()!=(Response{true,3}){t.Fatal("changed record")}
@@ -56,9 +56,16 @@ func TestSemantics(t *testing.T){
  if steps!=0 && os.Getenv("GORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
  Called()
  if os.Getenv("GORACLE_MUTANT")=="" && (steps!=1||!Once(true)||steps!=2){t.Fatal("repeated side effect")}
- st:=site.End()
- if len(st.Hits)==0||st.Work==0||st.Clocked{t.Fatalf("bad telemetry: %+v",st)}
- site.Begin(0);_ = Time(); if !site.End().Clocked{t.Fatal("wall clock not detected")}
+}
+func TestTelemetry(t *testing.T){
+ unit:=func(id string,f func()) goracle.Property[int,goracle.Trace]{
+  return goracle.Property[int,goracle.Trace]{ID:id,Law:goracle.Law{Statement:"s",Authority:"a",Limits:"l"},Owns:[]string{"sample.go"},
+   Histories:goracle.Enumerated[int]{Cases:[]int{0}},Label:func(int)string{return "once"},
+   Model:func(int,goracle.Trace)goracle.Trace{return goracle.Trace{{Checkpoint:"done",Value:0}}},
+   Driver:func(_ context.Context,_ int,observe goracle.Observe)error{f();observe("done",0);return nil},
+   Check:goracle.Exact[int]}
+ }
+ goracle.Run(t,unit("count",func(){Count(3)}),unit("clock",func(){Time()}))
 }
 `
 
@@ -160,11 +167,29 @@ func TestTypedOverlay(t *testing.T) {
 		t.Fatalf("%v: %s\n%s", err, out, code)
 	}
 	for _, id := range []string{"", logical} {
+		evidenceDir := t.TempDir()
 		cmd := exec.Command(filepath.Join(dir, "run.test"))
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GORACLE_MUTANT="+id)
+		cmd.Env = append(os.Environ(), "GORACLE_MUTANT="+id, "GORACLE_EVIDENCE_DIR="+evidenceDir)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s %v: %s", id, err, out)
+		}
+		if id != "" {
+			continue
+		}
+		units, _, err := evidence.Read(evidenceDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records := make(map[string]evidence.Record)
+		for _, u := range units {
+			records[u.Test] = u.Record
+		}
+		if r := records["TestTelemetry/count/once"]; len(r.Hits) == 0 || r.Work == 0 || r.Clocked {
+			t.Fatalf("bad telemetry: %+v", r)
+		}
+		if !records["TestTelemetry/clock/once"].Clocked {
+			t.Fatal("wall clock not detected")
 		}
 	}
 	if s, err := os.ReadFile(filepath.Join(dir, "sample.go")); err != nil || string(s) != production {

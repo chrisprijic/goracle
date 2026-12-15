@@ -31,6 +31,7 @@ func TestCompiledCommand(t *testing.T) {
 		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
 		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
+		"label": "not-judged",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			dir := filepath.Join(temp, mode)
@@ -38,7 +39,7 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" {
 				cmd.Args = append(cmd.Args, "--ordinary")
 			}
-			cmd.Env = append(os.Environ(), "GORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, "marker"))
+			cmd.Env = append(os.Environ(), "GORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, mode+".marker"))
 			if mode == "strong" {
 				cmd.Env = append(cmd.Env, "GOFLAGS=-cover=true")
 			}
@@ -76,11 +77,20 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
 				t.Fatalf("no ordinary catches: %+v", found[0])
 			}
-			if (mode == "sibling" || mode == "broken") != got.Provisional {
+			if (mode == "sibling" || mode == "broken" || mode == "label") != got.Provisional {
 				t.Errorf("provisional=%t", got.Provisional)
 			}
 			if want == "killed" && found[0].Law != "strict" {
 				t.Fatalf("wrong law: %s", data)
+			}
+			// The report shows the failure with what replays it. The labels
+			// differ on Windows, the variables do not.
+			summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
+			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}}[want]
+			for _, line := range lines {
+				if !strings.Contains(string(summary), line) {
+					t.Errorf("the report lacks %q: %v\n%s", line, err, summary)
+				}
 			}
 		})
 	}
@@ -251,8 +261,103 @@ func TestOffDriverFailures(t *testing.T) {
 	if v := row(clocked, "Drain", "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
 	}
+	// A unit that leaves a goroutine running turns off work limits for
+	// the rest of its process, which the summary says once, naming the
+	// unit. An opaque call in a unit's own code, as Spawn makes, prints
+	// nothing of it.
+	t.Setenv("WORKER_FIXTURE", "leak")
+	gaps("leak", "--no-store", "--only", "worker.go:5:14")
+	for mode, want := range map[string]int{"spawn": 0, "leak": 1} {
+		summary, _ := os.ReadFile(filepath.Join(temp, mode, "summary.md"))
+		n := strings.Count(string(summary), "`TestTotal/total/pair` left a goroutine running")
+		if n != want || want > 0 && !strings.Contains(string(summary), "CloseIdleConnections") {
+			t.Errorf("%s: the summary names the leaking unit %d times, want %d\n%s", mode, n, want, summary)
+		}
+	}
 	t.Setenv("WORKER_FIXTURE", "broken")
 	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, filepath.Join(temp, "broken", "summary.md")+"\n") {
 		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)
+	}
+}
+
+// A law broken or a work limit passed before a hang or an exit kills the
+// mutant, though the unit never ends.
+func TestVerdictOutlivesTheUnit(t *testing.T) {
+	for end, law := range map[string]string{"hang": "next", "exit": "next", "cut hang": "bounded work", "cut exit": "bounded work"} {
+		t.Setenv("EARLY_END", end)
+		dir := filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/early", "--source", "early.go", "--test-timeout", "3000", "--out", dir}, &output, &output); code != 0 {
+			t.Fatalf("%s: %d: %s", end, code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Results) == 0 {
+			t.Fatalf("%s: no mutants: %s", end, output.String())
+		}
+		for _, v := range r.Results {
+			if v.Outcome != "killed" || v.Law != law {
+				t.Errorf("%s: %s %q: %s", end, v.Outcome, v.Law, v.Detail)
+			}
+		}
+	}
+}
+
+// A custom unit's failure counts on the route it was found on, whatever
+// route the unit registers after it. A failure kept before the runner
+// panics or ends the process still kills, and a fault unit never does.
+func TestCustomCredit(t *testing.T) {
+	changes := t.TempDir()
+	body := `[
+ {"id":"wrong","find":"return n","replace":"return n + 1","source":"foreign.go","author":"test","intent":"leave one"},
+ {"id":"spin","find":"n--","replace":"n++","source":"foreign.go","author":"test","intent":"never end"}
+ ]`
+	if err := os.WriteFile(filepath.Join(changes, "changes.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ steps, wrong, spin string }{
+		{"fixed", "killed drains", "killed bounded work"},
+		{"random", "random-only-kill drains", "random-only-kill bounded work"},
+		{"reduce", "killed drains", ""},
+		{"panic", "killed drains", "killed bounded work"},
+		{"fault", "framework-error", "framework-error"},
+	} {
+		t.Setenv("FOREIGN", tc.steps)
+		only := "authored:wrong,authored:spin"
+		if tc.spin == "" {
+			only = "authored:wrong"
+		}
+		dir := filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/foreign", "--source", "foreign.go", "--mutants", changes, "--only", only, "--test-timeout", "3000", "--out", dir}, &output, &output); code != 0 {
+			t.Fatalf("%s: %d: %s", tc.steps, code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"authored:wrong": tc.wrong, "authored:spin": tc.spin}
+		if tc.spin == "" {
+			delete(want, "authored:spin")
+		}
+		for _, v := range r.Results {
+			if got := strings.TrimSpace(v.Outcome + " " + v.Law); got != want[v.ID] {
+				t.Errorf("%s: %s is %q, want %q: %s", tc.steps, v.ID, got, want[v.ID], v.Detail)
+			}
+			delete(want, v.ID)
+		}
+		if len(want) > 0 {
+			t.Errorf("%s: no result for %v: %s", tc.steps, want, output.String())
+		}
 	}
 }

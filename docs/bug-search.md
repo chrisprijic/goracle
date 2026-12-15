@@ -176,7 +176,7 @@ Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run ev
 
 ### Evidence contract
 
-The runner sets `GORACLE_EVIDENCE_DIR` and `GORACLE_RUNNING_PREFIX=GORACLE`, and reads the framework's `internal/evidence.Record` files (only `*.json`). An oracle whose `Config` names another prefix fails with the runner's message, so its run cannot stand.
+The runner sets `GORACLE_EVIDENCE_DIR` and `GORACLE_RUNNING_PREFIX=GORACLE`, and reads each unit's final `internal/evidence.Record`. An oracle whose `Config` names another prefix fails with the runner's message, so its run cannot stand.
 
 | Run | Environment |
 | --- | --- |

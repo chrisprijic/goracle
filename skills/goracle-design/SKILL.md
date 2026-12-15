@@ -292,9 +292,9 @@ Techniques: [histories](references/techniques.md#histories).
   - It records only data, in order, from one goroutine. It joins every
     goroutine it starts (`sync.WaitGroup`, closed channels) before it
     returns.
-  - It controls time and order: a `goracle.NewClock` passed to production instead of
-    `time.Sleep` or `time.Now`, and `goracle.ScheduleFrom` for orders stored
-    in the history. It waits on events, never the wall clock.
+  - It controls time and order: it runs production inside
+    `goracle.UseClock`, where `time.Sleep` and `time.Now` are virtual, and
+    uses `goracle.ScheduleFrom` for orders stored in the history. It waits on events, never the wall clock.
   - It bounds its own work, and releases what it created with `defer`.
   - It identifies error kinds with `errors.Is` and `errors.As`, never by
     comparing message text the contract does not promise.

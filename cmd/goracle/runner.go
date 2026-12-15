@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,7 +142,9 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		ctx, cancel = context.WithTimeout(ctx, r.backstop)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.run="+filter)
+	// As under go test, an os.Exit(0) in a test panics, so a process that
+	// exits 0 ended every unit it started.
+	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.paniconexit0", "-test.run="+filter)
 	actions := filepath.Join(dir, "inputs")
 	if !r.noStore {
 		cmd.Args = append(cmd.Args, "-test.testlogfile="+actions)
@@ -188,11 +191,29 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	if r.ctx.Err() != nil {
 		return execution{}, r.ctx.Err()
 	}
-	records, err := evidence.Read(dir)
+	units, startup, err := evidence.Read(dir)
 	if err != nil {
 		return execution{}, err
 	}
-	x := execution{Records: records, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	x := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	// A process that dies inside a unit leaves the unit's active record. It
+	// stands in for the final record that the unit did not write.
+	var active *evidence.Record
+	for _, u := range units {
+		x.Verdicts[u.Test] = u.Verdicts
+		rec := u.Record
+		if rec.Phase == evidence.Active {
+			active = &rec
+			continue
+		}
+		// Code that runs outside every unit, such as a package's
+		// initializers, reaches every unit of the process, as upstream's
+		// file background does (oracle-gaps/capture-setup.mjs lines 647 to
+		// 650).
+		maps.Copy(rec.Hits, startup.Hits)
+		maps.Copy(rec.Infected, startup.Infected)
+		x.Records[rec.Test] = rec
+	}
 	if runErr == nil {
 		return x, nil
 	}
@@ -203,27 +224,28 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
-	// A process that dies inside a unit leaves the unit's active record. It
-	// stands in for the record that the unit did not write.
-	var active evidence.Record
-	b, err := os.ReadFile(filepath.Join(dir, "active"))
-	inUnit := err == nil && json.Unmarshal(b, &active) == nil && active.Test != ""
-	switch {
-	case ctx.Err() != nil:
+	// A cut that the active record saved stands even when the backstop
+	// ends the process after it, as upstream reads a spin row from a copy
+	// that never returned (oracle-gaps/check.mjs lines 1411 to 1413).
+	if ctx.Err() != nil {
 		x.Status = "timeout"
-		return x, nil
-	case !inUnit:
+		if active == nil || active.Kind == "" {
+			return x, nil
+		}
+	}
+	switch {
+	case active == nil:
 		x.Status = "crashed"
 		return x, nil
-	case active.Kind == "violation":
+	case active.Kind != "":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
 		active.Kind, active.Law, active.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
 		active.Difference = active.Detail
 	default:
 		x.Status = "crashed"
-		active.Detail = cmp.Or(string(fatal.Find(out)), x.Log)
+		active.Kind, active.Detail = "crash", cmp.Or(string(fatal.Find(out)), x.Log)
 	}
-	x.Records[active.Test] = active
+	x.Records[active.Test] = *active
 	return x, nil
 }
 
@@ -356,7 +378,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
 	b.seconds = seconds
 	for name := range b.rows {
-		if _, ok := all.Records[name]; !ok {
+		if plain, ok := all.Records[name]; !ok || plain.Key != b.rows[name].Key {
 			b.excluded[name] = "missing from plain baseline"
 		}
 	}
@@ -388,7 +410,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			}
 		}
 		if !reached {
-			b.rows[root] = evidence.Record{Test: root, Kind: "broken", Owns: entries, Detail: passes[0].Log}
+			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Log}
 			b.excluded[root] = "broken test"
 		}
 	}

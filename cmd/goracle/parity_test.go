@@ -98,6 +98,7 @@ func TestUpstreamVerdicts(t *testing.T) {
 					if row.Kind != "excluded" {
 						eligible = append(eligible, name)
 					}
+					row.Key = base.rows[name].Key
 					run.Records[name] = row
 				}
 				v := base.classify(result{}, eligible, run)

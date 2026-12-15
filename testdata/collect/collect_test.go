@@ -31,7 +31,16 @@ func TestCollect(t *testing.T) {
 	goracle.Run(t,
 		property("cases", goracle.Enumerated[int]{Cases: []int{1, 2, 3}}),
 		property("drawn", goracle.Generated[int]{Arbitrary: gen.Integer(0, 9), Runs: 7}),
+		goracle.Custom{
+			ID: "foreign", Law: goracle.Law{Statement: "s", Authority: "the spec", Limits: "x"}, Owns: []string{"x.go"},
+			Units: []goracle.CustomUnit{{Name: "main", Run: foreign}, {Name: "witness", Fault: "off by one", Run: foreign}},
+		},
 	)
+}
+
+func foreign(context.Context, *goracle.Campaign) error {
+	fmt.Println("driver called")
+	return nil
 }
 
 // TestLate holds a fixed history its arbitrary cannot draw, which

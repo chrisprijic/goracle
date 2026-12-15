@@ -27,19 +27,24 @@ import (
 // replay and collection rules apply; RunOne serves external generators.
 func (p ResolvedProperty[H, P, E]) RunOne(t *testing.T, h H) error {
 	c, err := p.compile()
+	if err == nil {
+		err = p.differences()
+	}
 	if err != nil {
 		return err
 	}
-	if err := p.differences(); err != nil {
-		return err
-	}
+	return c.runOne(t, h)
+}
+
+// runOne is RunOne once the property compiled.
+func (c *property[H, P, E]) runOne(t *testing.T, h H) error {
 	s := sample[H]{value: h}
 	if _, err := data.EncodeTyped(h); err == nil {
 		s.data = true
 	} else if c.cases != nil || errors.Is(err, data.ErrLimit) {
 		return dataError("history", err)
 	}
-	u := &unitState{property: p.ID, name: t.Name(), timeout: p.Timeout}
+	u := &unitState{t: t, property: c.spec.ID, name: t.Name(), timeout: c.spec.Timeout}
 	return u.run(func(u *unitState) error {
 		_, err := c.decide(c.exec(u, s, c.spec.Driver, nil), s)
 		return err

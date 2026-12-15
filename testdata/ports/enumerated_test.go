@@ -206,3 +206,76 @@ func Test_CAL(t *testing.T) {
 		},
 	})
 }
+
+// spin waits on a ticker until its context ends: work that never goes quiet.
+func spin(ctx context.Context) error {
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+func Test_CLOCK(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "CLOCK", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{0, 1, 2, 3, 4}},
+		Model:     func(int, goracle.Trace) any { return 1 },
+		Driver: func(ctx context.Context, h int, observe goracle.Observe) error {
+			return goracle.UseClock(ctx, goracle.ClockOptions{MaxTime: time.Second}, func(ctx context.Context) error {
+				if h == 0 {
+					time.Sleep(10 * time.Millisecond)
+					observe("a", 1)
+					return nil
+				}
+				first := 1
+				if h == 2 {
+					first = 2
+				}
+				observe("a", first)
+				err := spin(ctx)
+				switch h {
+				case 3:
+					observe("a", 2)
+				case 4:
+					return errors.New("driver failed after the spin")
+				}
+				return err
+			})
+		},
+		Check: lastEquals[int],
+	})
+	orders := []struct {
+		choices []uint64
+		order   []string
+	}{
+		{nil, []string{"write 1", "write 2", "read"}},
+		{[]uint64{1, 0}, []string{"read", "write 1", "write 2"}},
+		{[]uint64{0, 1, 5}, []string{"write 1", "read", "write 2"}},
+	}
+	goracle.Run(t, goracle.Property[int, []string]{
+		ID: "CLOCK schedule", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{0, 1, 2}},
+		Model:     func(h int, _ goracle.Trace) []string { return orders[h].order },
+		Driver: func(ctx context.Context, h int, observe goracle.Observe) error {
+			s := goracle.ScheduleFrom(ctx, orders[h].choices)
+			value := 0
+			s.Schedule(func() { value = 1 }, "write 1", "")
+			s.Schedule(func() { value = 2 }, "write 2", "")
+			s.Schedule(func() { observe("a", value) }, "read", "")
+			s.WaitIdle()
+			observe("order", s.Released())
+			return nil
+		},
+		Check: func(_ int, tr goracle.Trace, expected []string) *goracle.Violation {
+			if v := goracle.Differs[any]("order", "order", tr[len(tr)-1].Value, expected); v != nil {
+				return v
+			}
+			return goracle.Differs[any]("a", "l", tr[0].Value, 2)
+		},
+	})
+}

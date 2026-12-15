@@ -1,161 +1,33 @@
 // Package site is the runtime for goracle gaps build overlays.
-// Its functions are called by generated Go expressions.
+// Its functions are called by generated Go expressions. Each records its
+// evaluation in the process's work meter and applies the process's
+// mutation when it names the site.
 package site
 
 import (
 	"cmp"
 	"fmt"
-	"maps"
-	"os"
 	"reflect"
-	"runtime"
-	"slices"
-	"sync"
 
-	"github.com/chrisprijic/goracle/internal/protocol"
+	"github.com/chrisprijic/goracle/internal/meter"
 )
 
-// Stats is what one unit recorded: its work, whether a clock or a goroutine
-// made its work unreliable, the sites it reached and infected, the branch
-// outcomes it saw, and the first operands of each comparison.
-type Stats struct {
-	Work           uint64
-	Clocked        bool
-	Hits, Infected map[string]bool
-	Branches       map[string]uint8
-	Operands       map[string][]string
-}
-
-// BudgetExceeded is the panic that cuts a unit whose work passed its limit.
-type BudgetExceeded struct{ Limit uint64 }
-
-func (e BudgetExceeded) Error() string { return fmt.Sprintf("work exceeded %d operations", e.Limit) }
-
-var startup = Stats{Hits: map[string]bool{}, Infected: map[string]bool{}, Branches: map[string]uint8{}, Operands: map[string][]string{}}
-
-var active = os.Getenv(string(protocol.Mutant))
-var window struct {
-	sync.Mutex
-	stats    *Stats
-	limit    uint64
-	cut      func(Stats)
-	routines int
-	started  bool
-}
-
-// Begin opens a unit with a work limit, 0 for none. Units do not overlap.
-func Begin(limit uint64) {
-	window.Lock()
-	defer window.Unlock()
-	if window.stats != nil {
-		panic("overlapping goracle gaps units")
-	}
-	window.limit = limit
-	window.cut = nil
-	window.routines = runtime.NumGoroutine()
-	window.started = true
-	window.stats = &Stats{Hits: maps.Clone(startup.Hits), Infected: maps.Clone(startup.Infected), Branches: maps.Clone(startup.Branches), Operands: maps.Clone(startup.Operands)}
-	for id, o := range window.stats.Operands {
-		window.stats.Operands[id] = slices.Clone(o)
-	}
-}
-
-// End closes the unit that Begin opened and returns what it recorded.
-func End() Stats {
-	window.Lock()
-	defer window.Unlock()
-	s := window.stats
-	if s == nil {
-		panic("goracle gaps: site.End without site.Begin")
-	}
-	window.stats = nil
-	if runtime.NumGoroutine() > window.routines {
-		s.Clocked = true
-	}
-	return *s
-}
-
-// BeforeCut registers f to run once, before the panic that cuts the open unit
-// at its work limit. On a goroutine with no recover that panic ends the
-// process, so f is the last chance to save the verdict. f runs outside the
-// lock with a copy of the unit's stats, so it may reach sites itself.
-func BeforeCut(f func(Stats)) {
-	window.Lock()
-	defer window.Unlock()
-	window.cut = f
-}
-
 // Tick counts a function entry or loop pass. An opaque operation disqualifies
-// this unit from deterministic work comparisons.
-func Tick(opaque bool) {
-	window.Lock()
-	s := window.stats
-	if s == nil {
-		window.Unlock()
-		return
-	}
-	s.Clocked = s.Clocked || opaque
-	s.Work++
-	limit := window.limit
-	if limit == 0 || s.Work <= limit {
-		window.Unlock()
-		return
-	}
-	cut := window.cut
-	window.cut = nil
-	stats := s.clone()
-	window.Unlock()
-	if cut != nil {
-		cut(stats)
-	}
-	panic(BudgetExceeded{limit})
-}
-
-// clone copies the stats with their maps, so the copy can be read while
-// the unit goes on recording.
-func (s *Stats) clone() Stats {
-	c := *s
-	c.Hits, c.Infected, c.Branches, c.Operands = maps.Clone(s.Hits), maps.Clone(s.Infected), maps.Clone(s.Branches), maps.Clone(s.Operands)
-	return c
-}
-
-// hit records that the unit reached site id, and reports whether id is the
-// active mutant. operands, when given, shows a comparison's operands. The
-// first pair each unit sees is kept, in a run with no mutant active, as
-// upstream keeps the first pair of each test (capture-setup.mjs line 809).
-func hit(id string, infected bool, branch uint8, operands func() string) bool {
-	window.Lock()
-	defer window.Unlock()
-	s := window.stats
-	if !window.started {
-		s = &startup
-	}
-	if s != nil {
-		s.Hits[id] = true
-		if infected {
-			s.Infected[id] = true
-		}
-		if branch != 0 {
-			s.Branches[id] |= branch
-		}
-		if operands != nil && active == "" && s.Operands[id] == nil {
-			s.Operands[id] = []string{operands()}
-		}
-	}
-	return active == id
-}
+// this unit from deterministic work comparisons. Past the unit's work limit
+// it panics, which cuts the unit.
+func Tick(opaque bool) { meter.Tick(opaque) }
 
 // Active records that site id was reached and reports whether it is the
 // active mutant.
-func Active(id string) bool { return hit(id, false, 0, nil) }
+func Active(id string) bool { return meter.Hit(id, false, 0, nil) }
 
 // Infect is Active for a mutant that changes a value wherever it is reached,
 // so that reaching it records an infection.
-func Infect(id string) bool { return hit(id, true, 0, nil) }
+func Infect(id string) bool { return meter.Hit(id, true, 0, nil) }
 
 // Flip negates v when id is the active mutant. Reaching it infects.
 func Flip[B ~bool](id string, v B) B {
-	if hit(id, true, 0, nil) {
+	if meter.Hit(id, true, 0, nil) {
 		return !v
 	}
 	return v
@@ -168,8 +40,8 @@ func Branch[B ~bool](yes, no string, v B) B {
 	if v {
 		branch = 2
 	}
-	force := hit(yes, !bool(v), branch, nil)
-	if hit(no, bool(v), branch, nil) {
+	force := meter.Hit(yes, !bool(v), branch, nil)
+	if meter.Hit(no, bool(v), branch, nil) {
 		return false
 	}
 	if force {
@@ -180,7 +52,7 @@ func Branch[B ~bool](yes, no string, v B) B {
 
 // Order compares once in the original type. Ties distinguish the two operators.
 func Order[T cmp.Ordered](id, op string, x, y T) bool {
-	swapped := hit(id, x == y, 0, func() string { return scalar(x) + ", " + scalar(y) })
+	swapped := meter.Hit(id, x == y, 0, func() string { return scalar(x) + ", " + scalar(y) })
 	switch op {
 	case "<":
 		if swapped {
@@ -258,7 +130,7 @@ type number interface {
 // Arithmetic computes x + y or x - y, swapped when id is the active mutant.
 // It infects where the swap changes the value.
 func Arithmetic[T number](id string, add bool, x, y T) T {
-	if hit(id, x+y != x-y, 0, nil) {
+	if meter.Hit(id, x+y != x-y, 0, nil) {
 		add = !add
 	}
 	if add {

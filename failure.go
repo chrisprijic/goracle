@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/chrisprijic/goracle/internal/data"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // A history fails with one of these errors. RunOne returns them; a unit
@@ -147,8 +148,8 @@ func (e *DataError) Error() string {
 // PanicError is a panic the runner recovered from a callback.
 type PanicError struct {
 	// Phase names the callback: driver, resolve, model, check, predict,
-	// reached, build, corrupt, label, draw, take back, shrink, describe or
-	// custom.
+	// reached, build, corrupt, label, draw, take back, shrink, describe,
+	// custom, or clock for the function UseClock or ClockTest runs.
 	Phase string
 	// Value is the value passed to panic.
 	Value any
@@ -227,4 +228,63 @@ func (e *ReachError) Error() string {
 		entered = "no declared state"
 	}
 	return fmt.Sprintf("%s: %s did not enter %s; it entered %s. A history must reach every state its declaration names.", e.Property, e.History, missing, entered)
+}
+
+// FailureEvidence is one failing history of a custom campaign.
+type FailureEvidence struct {
+	// Fingerprint is the marked law and checkpoint, or the type and message
+	// of the primary error without any captured stack, as JSON.
+	Fingerprint string
+	// Trace is the history's description, taken before it ran.
+	Trace string
+	// Err is the failure.
+	Err error
+	// attempt numbers the Campaign.Run call that failed, from 1, and route
+	// is the route in force when it started.
+	attempt int
+	route   route.Route
+	// primary is the error the verdict and the printed failure come from,
+	// and mark a copy of its *CheckpointFailure, if it has one, so a
+	// change to Err changes no verdict.
+	primary error
+	mark    *CheckpointFailure
+}
+
+// FailureReport is a custom campaign's first failure and its last
+// reproduction, with every reduction that failed another way, upstream's
+// OracleFailureReport. Campaign.Run returns a snapshot: its slice is fresh
+// and changing it changes nothing the runner keeps.
+type FailureReport struct {
+	// Original is the first failure, which fixes the fingerprint.
+	Original FailureEvidence
+	// Reduced is the last accepted reproduction, Original at first.
+	Reduced FailureEvidence
+	// NonReproducing lists every failure with another fingerprint, in the
+	// order Campaign.Run kept them. A passing attempt adds nothing.
+	NonReproducing []FailureEvidence
+}
+
+// Error prints upstream's message: the original fingerprint, the original
+// and reduced traces, and the fingerprints of the rejected reductions
+// (oracle-failure-fidelity.ts lines 71 to 77).
+func (r *FailureReport) Error() string {
+	s := fmt.Sprintf("Oracle reduction reproduced the original failure %s\nOriginal trace: %s\nReduced trace: %s", r.Original.Fingerprint, r.Original.Trace, r.Reduced.Trace)
+	if len(r.NonReproducing) > 0 {
+		fps := make([]string, len(r.NonReproducing))
+		for i, f := range r.NonReproducing {
+			fps[i] = f.Fingerprint
+		}
+		s += "\nNon-reproducing reductions: " + strings.Join(fps, "; ")
+	}
+	return s
+}
+
+// Unwrap returns the reduced error, then the original when a later attempt
+// reproduced it. Rejected reductions are left out, so they cannot satisfy
+// errors.As. Read NonReproducing for them.
+func (r *FailureReport) Unwrap() []error {
+	if r.Reduced.attempt == r.Original.attempt {
+		return []error{r.Original.Err}
+	}
+	return []error{r.Reduced.Err, r.Original.Err}
 }

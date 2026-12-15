@@ -75,17 +75,17 @@ with a construction and frequency with the reach counts.
 **Control the event, not the call's return.** An operation can have several
 boundaries: request sent, response delivered, writes applied, result
 visible, call returned. The driver controls and observes the ones the law
-depends on. Hold delivery with a channel the driver owns or a
-`goracle.NewClock`, record what is visible while it is held, release it, and record
-again at the promised checkpoint. Waiting for a goroutine to return does not
+depends on. Hold delivery with a channel the driver owns or a task on a
+`goracle.ScheduleFrom` scheduler, record what is visible while it is held,
+release it, and record again at the promised checkpoint. Waiting for a goroutine to return does not
 hold the event that goroutine already applied.
 
 **Check that timing helpers establish their premises.** A helper such as
 "wait until the worker is blocked" must prove it: assert the premise from a
 counter or a probe, or add a calibration only a history meeting the premise
 can reject (ORC-006). A helper that sleeps proves nothing.
-`goracle.WithinTurns` counts scheduler yields; it promises nothing about
-goroutine scheduling.
+`goracle.Settled` proves only that the bubble of `goracle.UseClock` went
+quiet. It says nothing about work blocked outside the bubble.
 
 **One law can need two schedules.** "Success waits for every obligation" and
 "a rejection does not wait for unrelated work" need different holds: hold

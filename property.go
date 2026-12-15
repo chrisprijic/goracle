@@ -47,7 +47,7 @@ type Trace []Observation
 // nothing. A value past the codec's limits latches a framework-limit setup
 // error the same way. A call after the driver returned panics at the call
 // site, because the driver must join every goroutine it starts, unless the
-// unit's wall timeout has already passed; then the call is ignored.
+// unit timed out; then the call is ignored.
 type Observe func(checkpoint string, value any)
 
 // Driver runs one plan through production and records what the contract

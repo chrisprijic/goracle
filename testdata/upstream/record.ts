@@ -6,6 +6,7 @@ import { startVitest } from 'vitest/node'
 import type { TestCase, TestModule } from 'vitest/node'
 import { scenarios } from './scenarios/catalog.ts'
 import type { Field, Scenario } from './scenarios/catalog.ts'
+import type { Fidelity } from './scenarios/fidelity.test.ts'
 import type { Observed } from './setup.ts'
 
 // Pins the run seed that random units and drawn bases use; an ordinary run
@@ -282,7 +283,11 @@ const recorded = {
 }
 for (const scenario of scenarios)
   recorded.scenarios.push(await record(scenario, tests))
-writeFileSync(out, `${format(recorded)}\n`)
+// Custom campaigns' failure fidelity, one sequence of calls per test.
+const fidelity: Array<Fidelity> = (await run([`fidelity.test.ts`], {})).map(
+  (test) => test.meta().fidelity!,
+)
+writeFileSync(out, `${format({ ...recorded, fidelity })}\n`)
 process.stderr.write(
   `recorded ${recorded.scenarios.length} scenarios, ${tests.length} tests, to ${out}\n`,
 )

@@ -26,8 +26,7 @@ import (
 // collects a history's calls and never shows them to the model or the check.
 // Report is safe for concurrent use. A call after its history's driver
 // returned panics where it happens, because every call must belong to one
-// history, unless the unit's wall timeout already passed; then it is
-// ignored.
+// history, unless the unit timed out; then it is ignored.
 func Report(ctx context.Context, name string, entered bool) {
 	if record := probehook.From(ctx); record != nil {
 		record(name, entered)

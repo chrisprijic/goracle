@@ -67,6 +67,16 @@ func TestAllowed(t *testing.T) {
 		}
 	case "file":
 		p.Owns = []string{"threshold.go"}
+	case "label":
+		// Only the first process, which is the plain baseline run, labels
+		// the case with a space. Go writes that space as the underscore
+		// the later runs use, so the plain run's unit is another unit
+		// under the same test name.
+		label := "zero_one"
+		if os.Mkdir(os.Getenv("ORACLES_MARKER"), 0o700) == nil {
+			label = "zero one"
+		}
+		p.Label = func(int) string { return label }
 	case "crash":
 		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
 			if Allowed(n) {

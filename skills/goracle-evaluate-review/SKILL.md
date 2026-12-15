@@ -111,7 +111,7 @@ Do not accept or reject a behavioral claim from reading code alone.
 | Wrong product behavior | A failing oracle history, or a focused probe on the same path. |
 | A check that passes when it should fail | A calibration or faulty driver that the check accepts. |
 | Missing generator coverage | Reach counts, or a sample showing the regime never occurs. |
-| Concurrency or lifecycle | Controlled channels, `NewClock`, or `ScheduleFrom`, not timing alone; `-race` when goroutines share memory. |
+| Concurrency or lifecycle | Controlled channels, `UseClock`, or `ScheduleFrom`, not timing alone; `-race` when goroutines share memory. |
 | Work or performance | Deterministic counts, not elapsed time. |
 | Docs or maintainability | Direct source evidence and a focused check. |
 

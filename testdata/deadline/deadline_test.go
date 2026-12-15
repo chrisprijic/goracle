@@ -107,9 +107,14 @@ func TestShrinkPastTimeout(t *testing.T) {
 }
 
 // The same, with a broken law in place of the driver error: from 900 on
-// the driver records an observation that Exact owes none of.
+// the driver records an observation that Exact owes none of. The attempt
+// returns a while after the deadline, because a driver that returns right
+// at it may get no notice, and the output here is the notice's.
 func TestLawPastTimeout(t *testing.T) {
-	p := keep(func(ctx context.Context) { <-ctx.Done() })
+	p := keep(func(ctx context.Context) {
+		<-ctx.Done()
+		time.Sleep(200 * time.Millisecond)
+	})
 	driver := p.Driver
 	p.Driver = func(ctx context.Context, h int, observe goracle.Observe) error {
 		if driver(ctx, h, observe) != nil {
