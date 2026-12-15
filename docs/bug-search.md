@@ -215,12 +215,20 @@ The cache stores each batch as `judge-in-<id>.json` and `judge-out-<id>.json`. E
 | --- | --- | --- |
 | `BUG_SEARCH_CACHE` | see `--cache` | Runtime state. |
 | `BUG_SEARCH_KEYS` | see `--keys` | The answer keys. |
-| `BUG_SEARCH_FRAMEWORK` | the binary's module | The goracle module that oracles import. By default it is the source folder the binary was built from. A binary built with `-trimpath`, or one whose folder is gone, uses its release in the module cache and downloads it with `go mod download` when missing. |
+| `BUG_SEARCH_FRAMEWORK` | the binary's module | The goracle module that oracles import. By default it is the source folder the binary was built from, else the binary's release in the module cache (see below). |
 | `BUG_SEARCH_REPRO_PROCS` | no cap | The most repro processes at once. |
 | `BUG_SEARCH_SETUP_TIMEOUT_SEC` | 900 | The setup limit when the manifest sets none. |
 | `AR_JUDGE_PARALLEL` | 6 | The most judge batches at once. |
 
 Numeric variables must be positive integers written in digits.
+
+A binary built with `-trimpath`, or one whose source folder is gone, finds the goracle module, and with it the default bench, in the module cache under the version the binary records. It downloads that version with `go mod download` when missing, as upstream reads its bench from its own installed package (config.ts:11). This needs a version that a module proxy serves, such as a release installed with `go install github.com/chrisprijic/goracle/cmd/goracle@VERSION`. A local build records `(devel)` or a pseudo-version of the checkout's commit, and a module proxy serves neither `(devel)`, a `+dirty` version, nor a commit that was never pushed. Give such a build the checkout:
+
+```sh
+GORACLE=/path/to/goracle   # a goracle checkout
+goracle bug-search verify NAME --bench "$GORACLE/bench"
+BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --bench "$GORACLE/bench"
+```
 
 `Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, a partial clone included, and exit 130 or 143 without a message. A stopped run publishes no snapshot or tree that it had not published before the signal, even when its seal had finished. A second signal exits at once.
 
