@@ -67,7 +67,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 			d = bases[i]
 		} else {
 			var err error
-			if d, err = c.drawAt(seed, i); err != nil {
+			if d, err = c.drawAt(u, seed, i); err != nil {
 				return err
 			}
 		}
@@ -174,9 +174,10 @@ func (c *campaigns[H, P, E]) build(u *unitState, k int, seed uint64, from, to in
 	return draws, 0, nil
 }
 
-// drawAt is draw i of the generated stream at seed.
-func (c *campaigns[H, P, E]) drawAt(seed uint64, i int) (draw[H], error) {
-	tree, err := guard("draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed, i), i) })
+// drawAt is draw i of the generated stream at seed. Past the unit's
+// deadline it draws nothing.
+func (c *campaigns[H, P, E]) drawAt(u *unitState, seed uint64, i int) (draw[H], error) {
+	tree, err := callback(u, "draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed, i), i) })
 	var s sample[H]
 	if err == nil {
 		s, err = sampleOf(tree.Value())
@@ -221,7 +222,7 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 		d = bases[0]
 	} else {
 		var err error
-		if d, err = c.drawAt(seed, steps[0]); err != nil {
+		if d, err = c.drawAt(u, seed, steps[0]); err != nil {
 			return err
 		}
 	}

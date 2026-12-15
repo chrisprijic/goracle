@@ -74,7 +74,6 @@ var accepted = map[difference]string{
 // waiting names, for each recorded scenario that has no Go port yet, the
 // runner feature it waits for.
 var waiting = map[string]string{
-	"I":     "calibrations",
 	"PROBE": "probe controls",
 }
 

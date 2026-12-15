@@ -166,6 +166,23 @@ func Test_D(t *testing.T) {
 	})
 }
 
+func Test_I(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "I", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{0, 1, 2}},
+		Model:     func(h int, _ goracle.Trace) any { return h },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			if h == 0 {
+				h = 9
+			}
+			observe("a", h)
+			return nil
+		},
+		Check:        lastEquals[int],
+		Calibrations: []goracle.Calibration[int]{{Name: "plus one", Law: "l", Fault: goracle.Corrupt(plusOne[int])}},
+	})
+}
+
 func Test_CAL(t *testing.T) {
 	goracle.Run(t, goracle.Property[int, any]{
 		ID: "CAL", Law: law, Owns: owns,

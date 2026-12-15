@@ -26,6 +26,9 @@ type campaigns[H, P, E any] struct {
 	runs int
 	// bases is Generated.Bases, or five.
 	bases int
+	// first is the first fixed seed, or 0. Registration's builds, the
+	// determinism units and calibration candidates draw at it.
+	first uint64
 	// runSeed selects the run seed and prints its line, once, when the
 	// first unit that needs it asks.
 	runSeed func() uint64
@@ -115,16 +118,15 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			return fail("fixed history %d (%q): %w", i, f.Name, err)
 		}
 	}
-	var first uint64
 	if len(g.FixedSeeds) > 0 {
-		first = g.FixedSeeds[0]
+		c.first = g.FixedSeeds[0]
 	}
 	for k := range g.Constructed {
-		if _, err := c.built(untimed, k, first, 0, 1); err != nil {
+		if _, err := c.built(untimed, k, c.first, 0, 1); err != nil {
 			return nil, err
 		}
 	}
-	calibrations, err := p.calibrationUnits(c.pick)
+	calibrations, err := p.calibrationUnits(c.pick, c.candidates)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +182,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	}
 	for k, name := range names[:len(g.Constructed)] {
 		units = append(units, unit{raw: "determinism: constructed history: " + name, run: func(_ *testing.T, u *unitState) error {
-			b, err := c.built(u, k, first, 0, 1)
+			b, err := c.built(u, k, c.first, 0, 1)
 			if err != nil {
 				return err
 			}
@@ -190,7 +192,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	}
 	for i := range 3 {
 		units = append(units, unit{raw: fmt.Sprintf("determinism: generated %d", i), run: func(_ *testing.T, u *unitState) error {
-			d, err := c.drawAt(first, i)
+			d, err := c.drawAt(u, c.first, i)
 			if err != nil {
 				return err
 			}

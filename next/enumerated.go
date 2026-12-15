@@ -55,7 +55,10 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 			return p.enumeratedReach(u, cases, published)
 		}})
 	}
-	calibrations, err := p.calibrationUnits(func(sel Selector, _ string) (premise[H], error) { return pickCase(cases, sel) })
+	calibrations, err := p.calibrationUnits(
+		func(sel Selector, _ string) (premise[H], error) { return pickCase(cases, sel) },
+		func(*unitState) ([]sample[H], error) { return cases, nil },
+	)
 	if err != nil {
 		return nil, err
 	}

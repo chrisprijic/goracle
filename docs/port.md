@@ -61,6 +61,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - A calibration's `Difference` is a Go regular expression, and `Contains` builds one that matches text literally. A failure names a literal pattern as text the difference must contain, as upstream names a string.
 - A calibration's corruption returns a trace whose every value must be data, or the unit fails. Upstream judges whatever the corruption returns.
 - A bound calibration whose clean run breaks the law prints that violation in full. Upstream names only its law.
+- A calibration without a history searches candidates, as upstream's does, and its corruption receives a copy of the clean trace, as a bound one's does. Upstream's search hands the corruption the recorded trace itself. When a candidate fails to build, resolve, record or judge, the failure names the calibration and the candidate. Upstream throws the bare error.
 
 ## Cross-checking upstream
 

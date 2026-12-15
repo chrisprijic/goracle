@@ -3,8 +3,10 @@ package goracle
 import (
 	"cmp"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/data"
@@ -21,26 +23,42 @@ type premise[H any] struct {
 // calibrationUnits checks the calibrations in upstream's order
 // (oracle-property.ts lines 2116 to 2201) and returns a unit per
 // calibration, named "calibration: <name>". pick resolves a bound
-// calibration's selector to its premise at registration.
-func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration string) (premise[H], error)) ([]unit, error) {
+// calibration's selector to its premise at registration. An unbound one
+// searches what candidates lists when its unit runs.
+func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration string) (premise[H], error), candidates func(*unitState) ([]sample[H], error)) ([]unit, error) {
 	if err := p.spec.differences(); err != nil {
 		return nil, err
 	}
-	var units []unit
+	var searching []string
 	for _, cal := range p.spec.Calibrations {
 		if cal.History.kind == unbound {
-			continue
+			searching = append(searching, `"`+cal.Name+`"`)
 		}
-		pr, err := pick(cal.History, cal.Name)
-		if err != nil {
-			return nil, fmt.Errorf("%s: calibration history selector for %q: %w", p.spec.ID, cal.Name, err)
+	}
+	if len(searching) > 0 {
+		if _, warned := warnedSearch.LoadOrStore(p.spec.ID, true); !warned {
+			fmt.Fprintf(os.Stderr, "%s: calibrations %s have no history binding; using transitional candidate search. Bind their histories before search is removed.\n", p.spec.ID, strings.Join(searching, ", "))
 		}
-		units = append(units, unit{raw: "calibration: " + cal.Name, run: func(_ *testing.T, u *unitState) error {
-			return p.bound(u, cal, pr)
-		}})
+	}
+	var units []unit
+	for _, cal := range p.spec.Calibrations {
+		run := func(_ *testing.T, u *unitState) error { return p.search(u, cal, candidates) }
+		if cal.History.kind != unbound {
+			pr, err := pick(cal.History, cal.Name)
+			if err != nil {
+				return nil, fmt.Errorf("%s: calibration history selector for %q: %w", p.spec.ID, cal.Name, err)
+			}
+			run = func(_ *testing.T, u *unitState) error { return p.bound(u, cal, pr) }
+		}
+		units = append(units, unit{raw: "calibration: " + cal.Name, run: run})
 	}
 	return units, nil
 }
+
+// warnedSearch holds each property ID whose unbound calibrations a
+// warning named, so a property warns once per process, as upstream does
+// (oracle-property.ts line 2180).
+var warnedSearch sync.Map
 
 // bound runs cal on its premise pr, as upstream's runBoundCalibration does
 // (oracle-property.ts lines 1992 to 2098). The clean run must record
@@ -101,6 +119,80 @@ func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H
 		return fail(fmt.Sprintf("but the check %s. It must report %s.", cal.outcome(v), cal.owed()), nil)
 	}
 	return nil
+}
+
+// search runs cal on the first candidate that can be its premise, as
+// upstream's transitional search does (oracle-property.ts lines 2203 to
+// 2267). A candidate qualifies when the property's driver records it
+// without an error and the check passes it. A corruption applies before
+// that test, and the first qualifying candidate it applies to decides. A
+// mutant moves on past a candidate where the check passes it, and the
+// first rejection passes. A build, resolve, recording or judgment error
+// fails the unit.
+func (p *property[H, P, E]) search(u *unitState, cal Calibration[P], candidates func(*unitState) ([]sample[H], error)) error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("%s: calibration %q"+format, append([]any{p.spec.ID, cal.Name}, args...)...)
+	}
+	list, err := candidates(u)
+	if err != nil {
+		return fail(": %w", err)
+	}
+	var notes []string
+	for _, s := range list {
+		plan, err := p.plan(u, s)
+		if err != nil {
+			return fail(" on %q: %w", s.name, err)
+		}
+		rec := record(u, p.spec.Driver, plan, s.describe)
+		if rec.err != nil {
+			return fail(" on %q: %w", s.name, rec.err)
+		}
+		var got Trace
+		if cal.Fault.corrupt != nil {
+			var applies bool
+			if got, applies, err = corrupt(u, cal.Fault.corrupt, plan, rec.trace); err != nil {
+				return fail(" on %q: %w", s.name, err)
+			}
+			if !applies {
+				continue
+			}
+		}
+		if rec.driverErr != nil {
+			continue
+		}
+		clean := p.judge(u, plan, rec)
+		if clean.err != nil {
+			return fail(" on %q: %w", s.name, clean.err)
+		}
+		if clean.verdict != nil {
+			continue
+		}
+		if cal.Fault.corrupt != nil {
+			v, err := p.judgeCorruption(u, plan, got, rec.probes)
+			if err != nil {
+				return fail(" on %q: %w", s.name, err)
+			}
+			if cal.rejects(v) {
+				return nil
+			}
+			return fail(" corrupted the trace of %q, but the check %s. It must report %s.", s.name, cal.outcome(v), cal.owed())
+		}
+		j := p.exec(u, s, cal.Fault.driver)
+		switch {
+		case j.err != nil:
+			return fail(" on %q: %w", s.name, j.err)
+		case j.verdict == nil:
+		case cal.rejects(j.verdict):
+			return nil
+		default:
+			notes = append(notes, fmt.Sprintf("%q %s", s.name, cal.outcome(j.verdict)))
+		}
+	}
+	seen := ""
+	if len(notes) > 0 {
+		seen = "; " + strings.Join(notes[:min(3, len(notes))], ", ")
+	}
+	return fail(" found no history whose clean trace passes and where the check reports %s%s. Add a passing fixed or constructed history that reaches the state its wrong answer changes.", cal.owed(), seen)
 }
 
 // corrupt applies change to a copy of the clean trace tr, given the clean
@@ -167,6 +259,34 @@ func calibrationSeed(id, name string) int32 {
 		h = (h ^ uint32(r)) * 16777619
 	}
 	return int32(h)
+}
+
+// candidates are what an unbound calibration searches, built in upstream's
+// order (oracle-property.ts lines 2866 to 2902): the fixed histories, one
+// built history per construction from the first fixed seed plus its
+// index, then 100 draws at the first fixed seed.
+func (c *campaigns[H, P, E]) candidates(u *unitState) ([]sample[H], error) {
+	var list []sample[H]
+	for _, f := range c.grammar.Fixed {
+		list = append(list, sample[H]{value: f.History, data: true, name: "fixed history: " + f.Name})
+	}
+	for k, b := range c.grammar.Constructed {
+		d, err := c.built(u, k, c.first, 0, 1)
+		if err != nil {
+			return nil, err
+		}
+		d[0].name = "constructed history: " + b.Name
+		list = append(list, d[0].sample)
+	}
+	for i := range 100 {
+		d, err := c.drawAt(u, c.first, i)
+		if err != nil {
+			return nil, err
+		}
+		d.name = fmt.Sprintf("sample %d", i)
+		list = append(list, d.sample)
+	}
+	return list, nil
 }
 
 // text is sel as Go spells it, for messages.

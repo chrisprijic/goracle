@@ -1,25 +1,13 @@
 [
   {
-    "Args": ["-json", "-run", "^Test(Bound|Selectors)$"],
+    "Args": ["-json", "-run", "^Test(Bound|Selectors)$//^calibration:"],
     "Tests": [
       {"Test": "TestBound", "Result": "fail"},
       {"Test": "TestBound/bound", "Result": "fail"},
-      {"Test": "TestBound/bound/fixed_seed_1:_c", "Result": "pass"},
-      {"Test": "TestBound/bound/fixed_seed_1:_generated", "Result": "pass"},
-      {"Test": "TestBound/bound/random_seed:_c", "Result": "pass"},
-      {"Test": "TestBound/bound/random_seed:_generated", "Result": "pass"},
-      {"Test": "TestBound/bound/fixed_history:_low", "Result": "pass"},
-      {"Test": "TestBound/bound/fixed_history:_claims_big", "Result": "fail"},
       {"Test": "TestBound/bound/calibration:_on_fixed", "Result": "pass"},
       {"Test": "TestBound/bound/calibration:_on_built", "Result": "pass"},
       {"Test": "TestBound/bound/calibration:_unentered", "Result": "fail"},
       {"Test": "TestBound/bound/calibration:_no_change", "Result": "fail"},
-      {"Test": "TestBound/bound/determinism:_fixed_history:_low", "Result": "pass"},
-      {"Test": "TestBound/bound/determinism:_fixed_history:_claims_big", "Result": "pass"},
-      {"Test": "TestBound/bound/determinism:_constructed_history:_c", "Result": "pass"},
-      {"Test": "TestBound/bound/determinism:_generated_0", "Result": "pass"},
-      {"Test": "TestBound/bound/determinism:_generated_1", "Result": "pass"},
-      {"Test": "TestBound/bound/determinism:_generated_2", "Result": "pass"},
       {"Test": "TestSelectors", "Result": "fail"}
     ],
     "Output": [
@@ -30,6 +18,49 @@
       "kind: calibration history selector for \"first\": At(0) requires an enumerated source\n",
       "absent: calibration history selector for \"gone\": Fixed(\"nope\") must identify exactly one history (found 0)\n",
       "empty: calibration \"any\": Difference \"\" matches an empty difference, so it checks nothing\n"
+    ],
+    "Absent": ["have no history binding"]
+  },
+  {
+    "Args": ["-json", "-run", "^Test(FirstQualified|UnqualifiedNotData|FixedQualified|MutantSearch)$//^calibration:"],
+    "Tests": [
+      {"Test": "TestFirstQualified", "Result": "fail"},
+      {"Test": "TestFirstQualified/first", "Result": "fail"},
+      {"Test": "TestFirstQualified/first/calibration:_c", "Result": "fail"},
+      {"Test": "TestUnqualifiedNotData", "Result": "pass"},
+      {"Test": "TestUnqualifiedNotData/not_data", "Result": "pass"},
+      {"Test": "TestUnqualifiedNotData/not_data/calibration:_c", "Result": "pass"},
+      {"Test": "TestFixedQualified", "Result": "fail"},
+      {"Test": "TestFixedQualified/fixed", "Result": "fail"},
+      {"Test": "TestFixedQualified/fixed/calibration:_c", "Result": "fail"},
+      {"Test": "TestMutantSearch", "Result": "fail"},
+      {"Test": "TestMutantSearch/built", "Result": "pass"},
+      {"Test": "TestMutantSearch/built/calibration:_c", "Result": "pass"},
+      {"Test": "TestMutantSearch/sample", "Result": "pass"},
+      {"Test": "TestMutantSearch/sample/calibration:_c", "Result": "pass"},
+      {"Test": "TestMutantSearch/nowhere", "Result": "fail"},
+      {"Test": "TestMutantSearch/nowhere/calibration:_c", "Result": "fail"}
+    ],
+    "Output": [
+      "first: calibration \"c\" corrupted the trace of \"1\", but the check passed it. It must report law \"l\".\n",
+      "fixed: calibration \"c\" corrupted the trace of \"fixed history: f\", but the check passed it. It must report law \"l\".\n",
+      "nowhere: calibration \"c\" found no history whose clean trace passes and where the check reports law \"l\"; \"constructed history: c0\" reported law \"m\", \"constructed history: c\" reported law \"m\", \"sample 0\" reported law \"m\". Add a passing fixed or constructed history that reaches the state its wrong answer changes.\n"
+    ]
+  },
+  {
+    "Args": ["-json", "-run", "^TestWarn//^calibration:"],
+    "Tests": [
+      {"Test": "TestWarnFirst", "Result": "pass"},
+      {"Test": "TestWarnFirst/warned", "Result": "pass"},
+      {"Test": "TestWarnFirst/warned/calibration:_a", "Result": "pass"},
+      {"Test": "TestWarnFirst/warned/calibration:_b", "Result": "pass"},
+      {"Test": "TestWarnSecond", "Result": "pass"},
+      {"Test": "TestWarnSecond/warned", "Result": "pass"},
+      {"Test": "TestWarnSecond/warned/calibration:_a", "Result": "pass"},
+      {"Test": "TestWarnSecond/warned/calibration:_b", "Result": "pass"}
+    ],
+    "Once": [
+      "warned: calibrations \"a\", \"b\" have no history binding; using transitional candidate search. Bind their histories before search is removed.\n"
     ]
   }
 ]
