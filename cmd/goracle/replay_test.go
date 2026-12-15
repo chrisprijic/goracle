@@ -200,3 +200,35 @@ func printed(t *testing.T, dir string, env []string) map[string]map[string]strin
 	}
 	return lines
 }
+
+// A witness counts only for the selected property, seed and path in the
+// target file, after at least one run, and under a token only for the
+// unit of the token's test. The runner skips Run calls of other files, so
+// the module above never writes the witnesses this test forges.
+func TestWitnessMatch(t *testing.T) {
+	seed := uint64(1)
+	channel := filepath.Join(t.TempDir(), "witness.jsonl")
+	match := `{"property":"p","seed":1,"path":"0","numRuns":1,"failed":true,"file":"a_test.go","test":"TestA/p/u","unit":"u"}`
+	for _, c := range []struct {
+		line           string
+		token, reached bool
+	}{
+		{match, false, true},
+		{strings.Replace(match, "a_test.go", "b_test.go", 1), false, false},
+		{strings.Replace(match, `"numRuns":1`, `"numRuns":0`, 1), false, false},
+		{strings.Replace(match, `"seed":1`, `"seed":null`, 1), false, false},
+		{match, true, true},
+		{strings.Replace(match, "TestA/", "TestB/", 1), true, false},
+	} {
+		if err := os.WriteFile(channel, []byte(c.line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		q := replay{target: "a_test.go", want: &witness{Property: "p", Seed: &seed, Path: "0"}}
+		if c.token {
+			q.token, q.want.Test, q.want.Unit = "token", "TestA", "u"
+		}
+		if reached, failed, err := q.witnessed(channel); err != nil || reached != c.reached || failed != c.reached {
+			t.Errorf("token %t, %s: reached %t, failed %t, %v", c.token, c.line, reached, failed, err)
+		}
+	}
+}
