@@ -33,10 +33,10 @@ None of these functions calls a method on the value it reads. `MarshalJSON`, `Un
 | Structs | Every field in the `encoding/json` form is data, and every other field holds its zero value. |
 | Complex numbers, channels, funcs, `unsafe.Pointer` | Never. |
 
-A struct's JSON form follows `encoding/json`: exported fields, `json` tag names, promoted fields of embedded structs, and its rules for conflicting names. A field outside that form must be zero, because leaving it out of the encoding would lose it. Such fields include unexported fields, fields tagged `json:"-"`, fields that another field hides, and unexported embedded pointers. An unexported embedded pointer must be nil even when a `json` tag names it, because reflection can neither allocate nor set it, so `Clone` would drop it and `Decode` could not rebuild it. A zero `sync.Mutex` is data. A `time.Time` from `time.Now()` is not:
+A struct's JSON form follows `encoding/json`: exported fields, `json` tag names, promoted fields of embedded structs, and its rules for conflicting names. A field outside that form must be zero, because leaving it out of the encoding would lose it. Such fields include unexported fields, fields tagged `json:"-"`, fields that another field hides, and unexported embedded pointers. An unexported embedded pointer must be nil even when a `json` tag names it, because reflection can neither allocate nor set it, so `Clone` would drop it and `Decode` could not rebuild it. A zero `sync.Mutex` is data, and so is a zero `time.Time`. Any other `time.Time` is not, and its error says what to record instead:
 
 ```text
-At.wall: a nonzero unexported field is not data
+At: time.Time is not data; record UnixNano() or a duration instead
 ```
 
 A non-nil embedded pointer must write at least one promoted field. `Decode` allocates an embedded pointer only when it reads a field through it, so a non-nil one whose fields are all omitted would come back nil:

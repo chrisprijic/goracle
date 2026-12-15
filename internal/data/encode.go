@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -383,6 +384,9 @@ func (e *encoder) structValue(v reflect.Value) error {
 	f := formOf(v.Type())
 	for _, h := range f.hidden {
 		if hv, ok := fieldAt(v, h.index); ok && !IsZero(hv) {
+			if v.Type() == reflect.TypeFor[time.Time]() {
+				return fail("time.Time is not data; record UnixNano() or a duration instead")
+			}
 			return &Error{Path: fieldPath(v.Type(), h.index), Reason: h.reason}
 		}
 	}

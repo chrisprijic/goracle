@@ -129,7 +129,7 @@ func (e *ModelError) Unwrap() []error {
 // instead, as upstream treats an encoding limit.
 type DataError struct {
 	// Path locates the value with its role, and for an observation its
-	// index and checkpoint, such as `observation 3 ("result").At.wall` or
+	// index and checkpoint, such as `observation 3 ("result").At` or
 	// `case 2[1]`.
 	Path string
 	// Reason says why the part is not data. It never calls a method of the

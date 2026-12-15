@@ -170,7 +170,6 @@ func TestCloneRejectsWhatIsNotDataWithItsPath(t *testing.T) {
 		{"pointer cycle", cyclic, "Next"},
 		{"map cycle", selfMap, `["self"]`},
 		{"slice cycle", selfSlice, "[0]"},
-		{"time.Time keeps its data unexported", struct{ At time.Time }{time.Now()}, "At.wall"},
 		{"nonzero json:\"-\" field", hiddenTag{X: 1}, "X"},
 		{"unexported embedded pointer", embedsPointer{&inner{1}}, "inner"},
 		{"complex number", map[string]complex128{"z": 1i}, `["z"]`},
@@ -189,6 +188,13 @@ func TestCloneRejectsWhatIsNotDataWithItsPath(t *testing.T) {
 				t.Fatalf("Encode accepted what Clone rejected")
 			}
 		})
+	}
+}
+
+func TestTimeIsNotData(t *testing.T) {
+	_, err := data.Encode(struct{ Log []any }{[]any{time.Now()}})
+	if want := "Log[0]: time.Time is not data; record UnixNano() or a duration instead"; err == nil || err.Error() != want {
+		t.Fatalf("Encode = %v, want %s", err, want)
 	}
 }
 
