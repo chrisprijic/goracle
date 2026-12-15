@@ -24,7 +24,7 @@ var (
 // every level, such as []example.com/quota.Op or
 // struct { X *html/template.Template }. Distinct types get distinct names,
 // except function-local types of one name, which reflection cannot tell
-// apart. nameOf refuses those.
+// apart. The encoder refuses a value that holds two of those.
 func typeName(t reflect.Type) string {
 	if t == nil {
 		return "nil"
@@ -119,22 +119,6 @@ func signature(t reflect.Type) string {
 	return s + " (" + strings.Join(out, ", ") + ")"
 }
 
-// names maps every type name this process wrote as an identity, or
-// registered, to its type.
-var names sync.Map
-
-// nameOf returns typeName(t) to write as t's identity, in a type tag or a
-// frame. It refuses a name that already stood for another type in this
-// process, as two function-local types of one name do, because the name
-// would then identify neither.
-func nameOf(t reflect.Type) (string, error) {
-	name := typeName(t)
-	if known, _ := names.LoadOrStore(name, t); known != t {
-		return "", fail("the type name " + name + " already stands for another type in this process")
-	}
-	return name, nil
-}
-
 // named holds the types that Decode can build from a name. Go cannot look a
 // type up by name at run time, so this is the predeclared types, error, and
 // the standard library errors in stdErrors.
@@ -146,11 +130,10 @@ var registered sync.Map
 // Register adds a concrete interface member to this process's replay vocabulary.
 func Register[T any]() {
 	t := reflect.TypeFor[T]()
-	name, err := nameOf(t)
-	if err != nil {
-		panic("ambiguous replay type: " + err.Error())
+	name := typeName(t)
+	if old, loaded := registered.LoadOrStore(name, t); loaded && old != t {
+		panic("ambiguous replay type " + name)
 	}
-	registered.Store(name, t)
 }
 
 // resolve parses a name that typeName wrote. It builds pointer, slice,

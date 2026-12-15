@@ -277,8 +277,9 @@ func secondID() any {
 }
 
 // Types that Go prints alike are still different data. A name carries the
-// full package path at every level, and a name that two function-local
-// types share is refused instead of trusted for either.
+// full package path at every level. Reflection cannot tell two
+// function-local types of one name apart, so one value may not hold both,
+// but each is data on its own, as when two tests each declare a local type.
 func TestTypeNamesIdentifyOneType(t *testing.T) {
 	a, b := struct{ R *mrand.Rand }{}, struct{ R *rand.Rand }{}
 	fa, _ := data.Frame("x", a)
@@ -286,15 +287,20 @@ func TestTypeNamesIdentifyOneType(t *testing.T) {
 	if bytes.Equal(fa, fb) || data.Equal([]any{a}, []any{b}) {
 		t.Fatalf("two types share the frame %q", fa)
 	}
-	if _, err := data.Encode([]any{firstID()}); err != nil {
-		t.Fatal(err)
+	for _, v := range []any{firstID(), secondID()} {
+		if _, err := data.Frame("x", v); err != nil {
+			t.Fatal(err)
+		}
 	}
-	_, err := data.Encode([]any{secondID()})
-	if pathOf(t, err) != "[0]" || !strings.Contains(err.Error(), "another type") {
-		t.Fatalf("a second local type named ID: %v", err)
+	_, err := data.Encode([]any{firstID(), secondID()})
+	if pathOf(t, err) != "[1]" || !strings.Contains(err.Error(), "two types") {
+		t.Fatalf("one value with two local types named ID: %v", err)
 	}
-	if data.Equal([]any{firstID()}, []any{secondID()}) {
-		t.Fatal("two local types named ID compare equal")
+	if eq, err := data.EqualChecked([]any{firstID()}, []any{secondID()}); eq || err != nil {
+		t.Fatalf("two local types named ID: EqualChecked = %v, %v; want false and no error", eq, err)
+	}
+	if !data.Equal([]any{secondID()}, []any{secondID()}) {
+		t.Fatal("a local type named ID differs from itself")
 	}
 }
 

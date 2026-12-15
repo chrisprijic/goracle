@@ -28,6 +28,9 @@ type encoder struct {
 	buf   []byte
 	open  map[ref]bool
 	depth int
+	// names maps each type name the value's tags wrote to its type, so one
+	// value cannot hold two function-local types of one name.
+	names map[string]reflect.Type
 }
 
 // value appends the encoding of v. It reads v only through reflection, so it
@@ -203,10 +206,14 @@ func (e *encoder) iface(v reflect.Value) error {
 	if v.NumMethod() == 0 && natural(inner) {
 		return e.value(inner, false)
 	}
-	name, err := nameOf(inner.Type())
-	if err != nil {
-		return err
+	name := typeName(inner.Type())
+	if t, ok := e.names[name]; ok && t != inner.Type() {
+		return fail("two types share the name " + name + ", which reflection cannot tell apart")
 	}
+	if e.names == nil {
+		e.names = make(map[string]reflect.Type)
+	}
+	e.names[name] = inner.Type()
 	e.buf = append(e.buf, `{"$type":`...)
 	e.buf = appendString(e.buf, name)
 	e.buf = append(e.buf, `,"$value":`...)
