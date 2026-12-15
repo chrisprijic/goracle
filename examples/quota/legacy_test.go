@@ -64,15 +64,17 @@ func runLegacy(_ context.Context, c *goracle.Campaign) error {
 	r := rand.New(rand.NewPCG(*p.Seed, 0))
 	if p.Path != "" {
 		// A path replay judges its one history once and never shrinks.
-		draw, steps, err := parsePath(p.Path)
-		if err != nil {
-			return err
-		}
+		// Config already read each step as an unsigned int.
+		steps := strings.Split(p.Path, ":")
+		draw, _ := strconv.Atoi(steps[0])
 		for range draw {
 			r.IntN(15)
 		}
 		amount := r.IntN(15) - 2
-		for range steps {
+		for _, child := range steps[1:] {
+			if child != "0" {
+				return fmt.Errorf("legacy-quota: path %q names child %s, and each step has one child", p.Path, child)
+			}
 			if amount == 0 {
 				return fmt.Errorf("legacy-quota: path %q steps past zero", p.Path)
 			}
@@ -102,21 +104,6 @@ func runLegacy(_ context.Context, c *goracle.Campaign) error {
 		return fmt.Errorf("legacy-quota: replay path %q at seed %d", strconv.Itoa(i)+strings.Repeat(":0", steps), *p.Seed)
 	}
 	return nil
-}
-
-// parsePath reads "i" or "i:0:...:0". Config already checked the numeric
-// grammar, and the owner checks what the indices mean.
-func parsePath(path string) (draw, steps int, err error) {
-	parts := strings.Split(path, ":")
-	if draw, err = strconv.Atoi(parts[0]); err != nil || draw < 0 {
-		return 0, 0, fmt.Errorf("legacy-quota: path %q has no draw index", path)
-	}
-	for _, child := range parts[1:] {
-		if child != "0" {
-			return 0, 0, fmt.Errorf("legacy-quota: path %q names child %s, and each step has one child", path, child)
-		}
-	}
-	return draw, len(parts) - 1, nil
 }
 
 func towardZero(n int) int {

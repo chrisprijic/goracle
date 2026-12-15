@@ -15,14 +15,17 @@ import (
 // bytes feed the arbitrary's random draws, eight per value, and a fixed
 // stream continues after them, so an input always draws the same history.
 // For an enumerated source the bytes pick a case. A failure fails the fuzz
-// test with the judged history, which belongs in Generated.Fixed once
-// understood. Go keeps the corpus and minimizes a failing input, and its
+// test with the judged history. Once understood, that history belongs in
+// Generated.Fixed only when it printed whole, within 2,000 bytes, and the
+// arbitrary takes it back. Otherwise the corpus entry keeps it, or RunOne
+// judges it. Go keeps the corpus and minimizes a failing input, and its
 // minimizer keeps any smaller input that fails, which may fail another
 // way. Fuzz writes no evidence and earns no mutation credit. It skips
 // itself under a manifest or gap run of the goracle command, under a saved
 // replay, and under a path replay of the default prefix or the prefix the
-// goracle command set. A project with its own prefix checks its Config
-// first: if skip, _ := run.SkipsReplay(p.ID); skip { f.Skip() }.
+// goracle command set. A project with its own prefix reads its Config
+// first and skips during every path replay, its own ID's too, since Fuzz
+// replays no path: if skip, _ := run.SkipsReplay(); skip { f.Skip() }.
 func (p ResolvedProperty[H, P, E]) Fuzz(f *testing.F) {
 	f.Helper()
 	run, err := Config{}.Read()
