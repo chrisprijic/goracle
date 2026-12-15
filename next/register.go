@@ -46,9 +46,6 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if err != nil {
 		return nil, err
 	}
-	if err := p.differences(); err != nil {
-		return nil, err
-	}
 	seen := make(map[string]string, len(units))
 	for _, u := range units {
 		if prev, ok := seen[final(u.raw)]; ok {

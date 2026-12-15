@@ -9,9 +9,9 @@ import (
 )
 
 // enumeratedUnits checks and names each case in index order, then returns
-// a unit per case, the reach unit when the domain is closed, and the
-// determinism unit, as upstream's enumeratedTests does (oracle-property.ts
-// lines 1019 to 1097).
+// a unit per case, the reach unit when the domain is closed, the
+// calibrations and the determinism unit, as upstream's enumeratedTests does
+// (oracle-property.ts lines 1019 to 1097).
 func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	id := p.spec.ID
 	cases := make([]sample[H], len(p.cases.Cases))
@@ -40,7 +40,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	for i, s := range cases {
 		units = append(units, unit{raw: s.name, run: func(t *testing.T, u *unitState) error {
 			published[i] = nil
-			j := p.exec(u, s)
+			j := p.exec(u, s, p.spec.Driver)
 			if j.err == nil && !u.expired() {
 				published[i] = j.reached
 			}
@@ -55,6 +55,11 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 			return p.enumeratedReach(u, cases, published)
 		}})
 	}
+	calibrations, err := p.calibrationUnits(func(sel Selector, _ string) (premise[H], error) { return pickCase(cases, sel) })
+	if err != nil {
+		return nil, err
+	}
+	units = append(units, calibrations...)
 	var sampled []sample[H]
 	for i := 0; i < len(cases); i += max(1, (len(cases)+7)/8) {
 		sampled = append(sampled, cases[i])
@@ -76,7 +81,7 @@ func (p *property[H, P, E]) enumeratedReach(u *unitState, cases []sample[H], pub
 	for i, s := range cases {
 		reached, started := published[i]
 		if !started {
-			if j := p.exec(u, s); j.err == nil {
+			if j := p.exec(u, s, p.spec.Driver); j.err == nil {
 				reached = j.reached
 			}
 			if err := p.undeclared(reached, s); err != nil {

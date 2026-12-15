@@ -1,0 +1,246 @@
+package goracle
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chrisprijic/goracle/internal/data"
+)
+
+// premise is the history a bound calibration runs: its name in messages,
+// the states its clean run must enter, and how to get a fresh copy of it.
+type premise[H any] struct {
+	name   string
+	enters []string
+	build  func(u *unitState) (sample[H], error)
+}
+
+// calibrationUnits checks the calibrations in upstream's order
+// (oracle-property.ts lines 2116 to 2201) and returns a unit per
+// calibration, named "calibration: <name>". pick resolves a bound
+// calibration's selector to its premise at registration.
+func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration string) (premise[H], error)) ([]unit, error) {
+	if err := p.spec.differences(); err != nil {
+		return nil, err
+	}
+	var units []unit
+	for _, cal := range p.spec.Calibrations {
+		if cal.History.kind == unbound {
+			continue
+		}
+		pr, err := pick(cal.History, cal.Name)
+		if err != nil {
+			return nil, fmt.Errorf("%s: calibration history selector for %q: %w", p.spec.ID, cal.Name, err)
+		}
+		units = append(units, unit{raw: "calibration: " + cal.Name, run: func(_ *testing.T, u *unitState) error {
+			return p.bound(u, cal, pr)
+		}})
+	}
+	return units, nil
+}
+
+// bound runs cal on its premise pr, as upstream's runBoundCalibration does
+// (oracle-property.ts lines 1992 to 2098). The clean run must record
+// without a driver error, pass, and enter pr's states. Then the fault must
+// apply, and the check must reject it under cal's law.
+func (p *property[H, P, E]) bound(u *unitState, cal Calibration[P], pr premise[H]) error {
+	fail := func(reason string, err error) error {
+		if err == nil {
+			return fmt.Errorf("%s: calibration %q on %s: %s", p.spec.ID, cal.Name, pr.name, reason)
+		}
+		return fmt.Errorf("%s: calibration %q on %s: %s: %w", p.spec.ID, cal.Name, pr.name, reason, err)
+	}
+	s, err := pr.build(u)
+	var plan P
+	if err == nil {
+		s.name = pr.name
+		plan, err = p.plan(u, s)
+	}
+	if err != nil {
+		return fail("selected clean run failed while building or resolving", err)
+	}
+	rec := record(u, p.spec.Driver, plan, s.describe)
+	if err := cmp.Or(rec.err, rec.driverErr); err != nil {
+		return fail("selected clean run failed", err)
+	}
+	clean := p.judge(u, plan, rec)
+	if _, err := p.decide(clean, s); err != nil {
+		return fail("selected clean run failed", err)
+	}
+	if missing := slices.DeleteFunc(slices.Clone(pr.enters), func(s string) bool { return slices.Contains(clean.reached, s) }); len(missing) > 0 {
+		return fail("selected history did not enter "+strings.Join(missing, ", "), nil)
+	}
+	var v *Violation
+	if cal.Fault.corrupt != nil {
+		got, ok, err := corrupt(u, cal.Fault.corrupt, plan, rec.trace)
+		switch {
+		case err != nil:
+			return fail("selected corruption failed", err)
+		case !ok:
+			return fail("selected corruption did not apply", nil)
+		}
+		if v, err = p.judgeCorruption(u, plan, got, rec.probes); err != nil {
+			return fail("selected mutant judgment failed", err)
+		}
+	} else {
+		s, err := pr.build(u)
+		if err != nil {
+			return fail("selected mutant run failed", err)
+		}
+		s.name = pr.name
+		j := p.exec(u, s, cal.Fault.driver)
+		if j.err != nil {
+			return fail("selected mutant run failed", j.err)
+		}
+		v = j.verdict
+	}
+	if !cal.rejects(v) {
+		return fail(fmt.Sprintf("but the check %s. It must report %s.", cal.outcome(v), cal.owed()), nil)
+	}
+	return nil
+}
+
+// corrupt applies change to a copy of the clean trace tr, given the clean
+// plan. ok is false when the corruption does not apply.
+func corrupt[P any](u *unitState, change func(Trace, P) (Trace, bool), plan P, tr Trace) (got Trace, ok bool, err error) {
+	got, err = callback(u, "corrupt", func() Trace {
+		var t Trace
+		t, ok = change(cloneTrace(tr), plan)
+		return t
+	})
+	return got, ok, err
+}
+
+// judgeCorruption checks every value of a corrupted trace as data, then
+// judges the trace with the clean run's probe record.
+func (p *property[H, P, E]) judgeCorruption(u *unitState, plan P, got Trace, probes map[string]bool) (*Violation, error) {
+	for i, o := range got {
+		if _, err := data.Encode(o.Value); err != nil {
+			return nil, dataError(fmt.Sprintf("corruption observation %d (%q)", i, o.Checkpoint), err)
+		}
+	}
+	j := p.judge(u, plan, recording{trace: got, probes: probes})
+	return j.verdict, j.err
+}
+
+// rejects reports whether v is the violation c owes: its law, with a
+// difference that c.Difference matches when set. The checkpoint does not
+// count (oracle-property.ts lines 1961 to 1988).
+func (c Calibration[P]) rejects(v *Violation) bool {
+	return v != nil && v.Law == c.Law && (c.Difference == nil || c.Difference.MatchString(v.Difference))
+}
+
+// outcome is what the check made of the fault, as upstream prints it.
+func (c Calibration[P]) outcome(v *Violation) string {
+	switch {
+	case v == nil:
+		return "passed it"
+	case v.Law == c.Law:
+		return fmt.Sprintf("reported difference %q under law %q", v.Difference, v.Law)
+	}
+	return fmt.Sprintf("reported law %q", v.Law)
+}
+
+// owed is the law and difference c requires. A literal pattern, as
+// Contains builds, reads as upstream's text requirement.
+func (c Calibration[P]) owed() string {
+	owed := fmt.Sprintf("law %q", c.Law)
+	if c.Difference == nil {
+		return owed
+	}
+	if text, literal := c.Difference.LiteralPrefix(); literal {
+		return owed + fmt.Sprintf(" with a difference that contains %q", text)
+	}
+	return owed + fmt.Sprintf(" with a difference that matches %q", c.Difference)
+}
+
+// calibrationSeed is upstream's calibrationSeed (oracle-property.ts line
+// 1865): 32-bit FNV-1a over the code points, not the bytes, of the
+// property ID, a NUL and the calibration's name, read as a signed number.
+// It does not move when histories or calibrations are added or reordered.
+func calibrationSeed(id, name string) int32 {
+	h := uint32(2166136261)
+	for _, r := range id + "\x00" + name {
+		h = (h ^ uint32(r)) * 16777619
+	}
+	return int32(h)
+}
+
+// text is sel as Go spells it, for messages.
+func (sel Selector) text() string {
+	switch sel.kind {
+	case fixed:
+		return fmt.Sprintf("Fixed(%q)", sel.name)
+	case constructed:
+		return fmt.Sprintf("Constructed(%q)", sel.name)
+	case indexed:
+		return fmt.Sprintf("At(%d)", sel.index)
+	}
+	return fmt.Sprintf("Labeled(%q)", sel.name)
+}
+
+// only is the index of the one of n histories that sel names: the one at
+// its index, or the one name(i) equals its name.
+func (sel Selector) only(n int, name func(i int) string) (int, error) {
+	var found []int
+	for i := range n {
+		if sel.kind == indexed && i == sel.index || sel.kind != indexed && name(i) == sel.name {
+			found = append(found, i)
+		}
+	}
+	if len(found) != 1 {
+		return 0, fmt.Errorf("%s must identify exactly one history (found %d)", sel.text(), len(found))
+	}
+	return found[0], nil
+}
+
+// pickCase is the case sel selects, by index or by its cached label.
+func pickCase[H any](cases []sample[H], sel Selector) (premise[H], error) {
+	if sel.kind != indexed && sel.kind != labeled {
+		return premise[H]{}, fmt.Errorf("%s requires a generated source", sel.text())
+	}
+	i, err := sel.only(len(cases), func(i int) string { return cases[i].name })
+	if err != nil {
+		return premise[H]{}, err
+	}
+	s := cases[i]
+	return premise[H]{name: "enumerated history: " + s.name, build: func(*unitState) (sample[H], error) { return s, nil }}, nil
+}
+
+// pick is the fixed history or the construction sel selects for the
+// calibration named calibration. A construction builds its history from
+// draw 0 of the stream at the calibration's seed, afresh for each run.
+func (c *campaigns[H, P, E]) pick(sel Selector, calibration string) (premise[H], error) {
+	g := c.grammar
+	switch sel.kind {
+	case fixed:
+		i, err := sel.only(len(g.Fixed), func(i int) string { return g.Fixed[i].Name })
+		if err != nil {
+			return premise[H]{}, err
+		}
+		f := g.Fixed[i]
+		s := sample[H]{value: f.History, data: true}
+		return premise[H]{name: "fixed history: " + f.Name, enters: f.Enters, build: func(*unitState) (sample[H], error) { return s, nil }}, nil
+	case constructed:
+		k, err := sel.only(len(g.Constructed), func(k int) string { return g.Constructed[k].Name })
+		if err != nil {
+			return premise[H]{}, err
+		}
+		seed := calibrationSeed(c.spec.ID, calibration)
+		return premise[H]{
+			name:   fmt.Sprintf("constructed history: %s (seed %d)", sel.name, seed),
+			enters: g.Constructed[k].Enters,
+			build: func(u *unitState) (sample[H], error) {
+				d, _, err := c.build(u, k, uint64(int64(seed)), 0, 1)
+				if err != nil {
+					return sample[H]{}, err
+				}
+				return d[0].sample, nil
+			},
+		}, nil
+	}
+	return premise[H]{}, fmt.Errorf("%s requires an enumerated source", sel.text())
+}

@@ -80,16 +80,17 @@ type judged struct {
 // again.
 type reach []string
 
-// exec resolves and records one history and judges the recording, ranked
-// as upstream's runOne and judge rank it (oracle-property.ts lines 1605 to
-// 1823): a resolve panic, then a latched observation, then the model, then
-// a driver or callback error, then the verdict.
-func (p *property[H, P, E]) exec(u *unitState, s sample[H]) judged {
+// exec resolves one history, records it with driver and judges the
+// recording, ranked as upstream's runOne and judge rank it
+// (oracle-property.ts lines 1605 to 1823): a resolve panic, then a latched
+// observation, then the model, then a driver or callback error, then the
+// verdict.
+func (p *property[H, P, E]) exec(u *unitState, s sample[H], driver Driver[P]) judged {
 	plan, err := p.plan(u, s)
 	if err != nil {
 		return judged{err: err, kind: kindSetup}
 	}
-	rec := record(u, p.spec.Driver, plan, s.describe)
+	rec := record(u, driver, plan, s.describe)
 	if rec.err != nil {
 		if _, ok := rec.err.(*DataError); ok {
 			return judged{err: rec.err, kind: kindData}

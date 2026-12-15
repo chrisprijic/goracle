@@ -37,7 +37,7 @@ func TestADriverErrorOfModelErrorTypeFailsAsSetup(t *testing.T) {
 	var k kind
 	_ = run(t, p, func(c *property[int, int, Trace], u *unitState) error {
 		s := sample[int]{value: 0, data: true}
-		k, _ = c.decide(c.exec(u, s), s)
+		k, _ = c.decide(c.exec(u, s, c.spec.Driver), s)
 		return nil
 	})
 	if k != kindSetup {

@@ -75,7 +75,6 @@ var accepted = map[difference]string{
 // runner feature it waits for.
 var waiting = map[string]string{
 	"I":     "calibrations",
-	"CAL":   "calibrations",
 	"PROBE": "probe controls",
 }
 
@@ -103,14 +102,16 @@ func ints(history json.RawMessage) []int {
 	return h
 }
 
-// sentinels match, in the scenarios where a driver error competes with
-// another failure, the text of the error that upstream's message shows.
-// Every kind there is setup or law, so only this text tells which error
-// won, and the Go failure must show the same.
+// sentinels match text of upstream's message that each failed unit's Go
+// failure must show too. Where a driver error competes with another
+// failure, every kind is setup or law, so only the error's text tells
+// which error won. In CAL the kind is calibration, and only the text
+// tells what the check reported and what the calibration owed.
 var sentinels = map[string]*regexp.Regexp{
 	"B":   regexp.MustCompile(`REAL DRIVER ERROR: db closed`),
 	"B2":  regexp.MustCompile(`REAL DRIVER ERROR: db closed`),
 	"REJ": regexp.MustCompile(`connection reset after \d+`),
+	"CAL": regexp.MustCompile(`but the check .*`),
 }
 
 // TestUpstream runs testdata/ports, the Go half of every ported scenario,
@@ -232,7 +233,7 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map
 			}
 			order = c.order
 			g = c.outcome(w)
-			if re := sentinels[s.ID]; re != nil {
+			if re := sentinels[s.ID]; re != nil && w.Result == "fail" {
 				if want := re.FindString(strings.Join(append(w.Message, w.Cause), "\n")); want == "" || !strings.Contains(c.text, want) {
 					t.Errorf("%s: %s: the failure lacks %q, the error upstream's message shows", w.Property, w.Unit, want)
 				}
@@ -303,6 +304,7 @@ var (
 	seedSetting    = regexp.MustCompile(`\bGORACLE_SEED=\d+`)
 	violated       = regexp.MustCompile(`violated at checkpoint "([^"]*)"(?: \(law: ([^)]*)\))?\.`)
 	counterexample = regexp.MustCompile(`(?m)Counterexample: (.*)$`)
+	calibrated     = regexp.MustCompile(`: calibration ".*"`)
 )
 
 // outcome reads the unit's failure text as the recording reads upstream's
@@ -324,6 +326,8 @@ func (c *childUnit) outcome(w recorded) recorded {
 	switch m := violated.FindStringSubmatch(text); {
 	case strings.Contains(text, "did not finish within its Timeout"):
 		g.Kind = "timeout"
+	case calibrated.MatchString(text):
+		g.Kind = "calibration"
 	case m != nil:
 		g.Kind, g.Checkpoint, g.Law = "law", m[1], m[2]
 		if g.Law == "" {

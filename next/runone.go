@@ -40,7 +40,7 @@ func (p ResolvedProperty[H, P, E]) RunOne(t *testing.T, h H) error {
 		return dataError("history", err)
 	}
 	return runUnit(p.ID, t.Name(), p.Timeout, func(u *unitState) error {
-		_, err := c.decide(c.exec(u, s), s)
+		_, err := c.decide(c.exec(u, s, c.spec.Driver), s)
 		return err
 	})
 }

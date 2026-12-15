@@ -58,6 +58,9 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - A shrink keeps the first failure's kind, and a history that enters an undeclared state fails with a kind of its own. Upstream checks undeclared states outside its kind filter, so there a smaller history that enters one replaces a law failure (recorded scenario STRAY).
 - A failed campaign unit also prints the first three smaller histories that failed another way, in the order the shrink tried them, and how many more there were. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
 - A failed case, fixed history or campaign unit also prints a Saved line. It sets `GORACLE_REPLAY` to a token that holds the failing history as data and names the unit by test, file, property and name, so a replay judges that one history once and skips every other unit. A history whose data encoding does not decode back to the same bytes, such as one that holds a func, prints `no saved token` and the reason instead. So does a token that does not read back exactly as written, such as one that owes a state whose name is not valid UTF-8, and a token longer than 120 KiB, which a command line on Linux cannot carry. Upstream has no tokens.
+- A calibration's `Difference` is a Go regular expression, and `Contains` builds one that matches text literally. A failure names a literal pattern as text the difference must contain, as upstream names a string.
+- A calibration's corruption returns a trace whose every value must be data, or the unit fails. Upstream judges whatever the corruption returns.
+- A bound calibration whose clean run breaks the law prints that violation in full. Upstream names only its law.
 
 ## Cross-checking upstream
 

@@ -39,8 +39,8 @@ func stream(s uint64, i int) *rand.Rand { return rand.New(rand.NewPCG(s, uint64(
 // generatedUnits checks a generated source in upstream's order
 // (oracle-property.ts lines 2490 to 2668), then returns its units in
 // generatedTests' order (lines 2903 to 2914): the campaign units of each
-// fixed seed, then of the run seed, a unit per fixed history, then the
-// determinism units.
+// fixed seed, then of the run seed, a unit per fixed history, the
+// calibrations, then the determinism units.
 func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	g, id := p.grammar, p.spec.ID
 	fail := func(format string, args ...any) ([]unit, error) {
@@ -124,6 +124,10 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			return nil, err
 		}
 	}
+	calibrations, err := p.calibrationUnits(c.pick)
+	if err != nil {
+		return nil, err
+	}
 	c.runSeed = sync.OnceValue(func() uint64 {
 		var seed uint64
 		if s := col.config.replay.Seed; s != nil {
@@ -167,6 +171,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			return nil
 		}})
 	}
+	units = append(units, calibrations...)
 	for _, f := range g.Fixed {
 		s := sample[H]{value: f.History, data: true, name: "fixed history: " + f.Name}
 		units = append(units, unit{raw: "determinism: " + s.name, run: func(_ *testing.T, u *unitState) error {

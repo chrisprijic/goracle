@@ -165,3 +165,27 @@ func Test_D(t *testing.T) {
 		Check: pass[int, int],
 	})
 }
+
+func Test_CAL(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, any]{
+		ID: "CAL", Law: law, Owns: owns,
+		Histories: goracle.Enumerated[int]{Cases: []int{1, 2}},
+		Model:     func(h int, _ goracle.Trace) any { return h },
+		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			observe("a", h)
+			return nil
+		},
+		Check: func(_ int, tr goracle.Trace, expected any) *goracle.Violation {
+			return goracle.Differs("a", "value", tr[0].Value, expected)
+		},
+		Calibrations: []goracle.Calibration[int]{
+			{Name: "catch", Law: "value", History: goracle.At(0), Fault: goracle.Corrupt(plusOne[int])},
+			{Name: "miss", Law: "value", History: goracle.At(0), Fault: goracle.Corrupt(func(tr goracle.Trace, _ int) (goracle.Trace, bool) { return tr, true })},
+			{Name: "wrong law", Law: "order", History: goracle.At(1), Fault: goracle.Mutant(func(_ context.Context, h int, observe goracle.Observe) error {
+				observe("a", h+1)
+				return nil
+			})},
+			{Name: "wrong difference", Law: "value", Difference: goracle.Contains("too large"), History: goracle.At(0), Fault: goracle.Corrupt(plusOne[int])},
+		},
+	})
+}

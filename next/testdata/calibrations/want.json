@@ -1,0 +1,35 @@
+[
+  {
+    "Args": ["-json", "-run", "^Test(Bound|Selectors)$"],
+    "Tests": [
+      {"Test": "TestBound", "Result": "fail"},
+      {"Test": "TestBound/bound", "Result": "fail"},
+      {"Test": "TestBound/bound/fixed_seed_1:_c", "Result": "pass"},
+      {"Test": "TestBound/bound/fixed_seed_1:_generated", "Result": "pass"},
+      {"Test": "TestBound/bound/random_seed:_c", "Result": "pass"},
+      {"Test": "TestBound/bound/random_seed:_generated", "Result": "pass"},
+      {"Test": "TestBound/bound/fixed_history:_low", "Result": "pass"},
+      {"Test": "TestBound/bound/fixed_history:_claims_big", "Result": "fail"},
+      {"Test": "TestBound/bound/calibration:_on_fixed", "Result": "pass"},
+      {"Test": "TestBound/bound/calibration:_on_built", "Result": "pass"},
+      {"Test": "TestBound/bound/calibration:_unentered", "Result": "fail"},
+      {"Test": "TestBound/bound/calibration:_no_change", "Result": "fail"},
+      {"Test": "TestBound/bound/determinism:_fixed_history:_low", "Result": "pass"},
+      {"Test": "TestBound/bound/determinism:_fixed_history:_claims_big", "Result": "pass"},
+      {"Test": "TestBound/bound/determinism:_constructed_history:_c", "Result": "pass"},
+      {"Test": "TestBound/bound/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestBound/bound/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestBound/bound/determinism:_generated_2", "Result": "pass"},
+      {"Test": "TestSelectors", "Result": "fail"}
+    ],
+    "Output": [
+      "bound: calibration \"unentered\" on fixed history: claims big: selected history did not enter big\n",
+      "bound: calibration \"no change\" on constructed history: c (seed 583777606): selected corruption did not apply\n",
+      "cases: calibration history selector for \"built\": Constructed(\"c\") requires a generated source\n",
+      "outside: calibration history selector for \"far\": At(1) must identify exactly one history (found 0)\n",
+      "kind: calibration history selector for \"first\": At(0) requires an enumerated source\n",
+      "absent: calibration history selector for \"gone\": Fixed(\"nope\") must identify exactly one history (found 0)\n",
+      "empty: calibration \"any\": Difference \"\" matches an empty difference, so it checks nothing\n"
+    ]
+  }
+]

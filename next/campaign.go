@@ -124,24 +124,32 @@ func (c *campaigns[H, P, E]) constructedBases(u *unitState, k int, seed, drawnFr
 }
 
 // built builds bases from up to but not including to of construction k
-// from the stream at seed plus k, in buildBases' three passes
-// (oracle-property.ts lines 1847 to 1860): draw every base, build every
-// history, then check every history as data and take it back. The first
-// failure fails the unit before any history runs, so it has no path to
-// replay. Past the unit's deadline it starts no draw, build or take-back.
+// from the stream at seed plus k. The first failure fails the unit before
+// any history runs, so it has no path to replay.
 func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, from, to int) ([]draw[H], error) {
-	b := c.grammar.Constructed[k]
-	fail := func(i int, err error) ([]draw[H], error) {
-		return nil, fmt.Errorf("%s: constructed history %q, base %d at seed %d: %w", c.spec.ID, b.Name, from+i, seed, err)
+	draws, i, err := c.build(u, k, seed+uint64(k), from, to)
+	if err != nil {
+		return nil, fmt.Errorf("%s: constructed history %q, base %d at seed %d: %w", c.spec.ID, c.grammar.Constructed[k].Name, from+i, seed, err)
 	}
+	return draws, nil
+}
+
+// build builds bases from up to but not including to of construction k
+// from the stream at seed, in buildBases' three passes (oracle-property.ts
+// lines 1847 to 1860): draw every base, build every history, then check
+// every history as data and take it back. On failure it returns the
+// failing base's offset from from. Past the unit's deadline it starts no
+// draw, build or take-back.
+func (c *campaigns[H, P, E]) build(u *unitState, k int, seed uint64, from, to int) ([]draw[H], int, error) {
+	b := c.grammar.Constructed[k]
 	bases := make([]sample[H], to-from)
 	for i := range bases {
-		tree, err := callback(u, "draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed+uint64(k), from+i), from+i) })
+		tree, err := callback(u, "draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed, from+i), from+i) })
 		if err == nil {
 			bases[i], err = sampleOf(tree.Value())
 		}
 		if err != nil {
-			return fail(i, err)
+			return nil, i, err
 		}
 	}
 	draws := make([]draw[H], len(bases))
@@ -153,17 +161,17 @@ func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, from, to in
 			return b.Build(base.value)
 		})
 		if err != nil {
-			return fail(i, err)
+			return nil, i, err
 		}
 		draws[i] = draw[H]{sample: sample[H]{value: h, data: true}, enters: b.Enters, what: fmt.Sprintf("constructed history %q", b.Name)}
 	}
 	for i := range draws {
 		var err error
 		if draws[i].tree, err = c.takeBack(u, draws[i].value); err != nil {
-			return fail(i, err)
+			return nil, i, err
 		}
 	}
-	return draws, nil
+	return draws, 0, nil
 }
 
 // drawAt is draw i of the generated stream at seed.
@@ -183,7 +191,7 @@ func (c *campaigns[H, P, E]) drawAt(seed uint64, i int) (draw[H], error) {
 // enter the states it owes. It returns the states a passing history
 // reached.
 func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
-	j := p.exec(u, d.sample)
+	j := p.exec(u, d.sample, p.spec.Driver)
 	if k, err := p.decide(j, d.sample); err != nil {
 		return nil, k, err
 	}

@@ -41,3 +41,11 @@ func observeA[P any](value any) goracle.Driver[P] {
 		return nil
 	}
 }
+
+// plusOne adds one to every value of a trace of ints.
+func plusOne[P any](tr goracle.Trace, _ P) (goracle.Trace, bool) {
+	for i := range tr {
+		tr[i].Value = tr[i].Value.(int) + 1
+	}
+	return tr, true
+}
