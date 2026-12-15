@@ -18,8 +18,9 @@ const (
 	Calibration Route = "calibration"
 )
 
-// Register names the actual route before execution, upstream's oracleRoute.
-// The last registration before the first recorded history wins. Call it
+// Register sets the route in force for the runs that start after it,
+// upstream's oracleRoute. Each run keeps the route in force at its start,
+// and a failure keeps the route of the run that produced it. Call it
 // through Report, which does nothing when no harness supplied one, as
 // upstream's oracleRoute does outside a harness.
 type Register func(source Route)

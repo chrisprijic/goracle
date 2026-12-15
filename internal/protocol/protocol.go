@@ -7,11 +7,11 @@
 //     pastes them. Their names derive from the configured prefix, default
 //     GORACLE: <prefix>_SEED, _PATH, _PROPERTY, _UNIT, _RUNS_MULTIPLIER,
 //     _CALIBRATION, _REPLAY_WITNESS, _REPLAY_WITNESS_MODE.
-//   - Tool variables are what the goracle command sets for a test binary it
-//     starts, and the seed log tag tooling reads. Their names are fixed
-//     whatever the prefix, as upstream keeps ORACLE_MANIFEST and the
-//     ORACLE_SEED tag fixed, so the command finds them before it knows a
-//     project's prefix.
+//   - Tool variables are what the goracle command sets for a test binary or
+//     a daemon it starts, or reads to find its cache, and the seed log tag
+//     tooling reads. Their names are fixed whatever the prefix, as upstream
+//     keeps ORACLE_MANIFEST and the ORACLE_SEED tag fixed, so the command
+//     finds them before it knows a project's prefix.
 package protocol
 
 import (
@@ -89,9 +89,8 @@ func (p Prefix) Name(k Key) string { return cmp.Or(p.value, DefaultPrefix) + "_"
 // Tool is a fixed tool variable.
 type Tool string
 
-// The tool variables the goracle command sets for a test binary. Absent and
-// empty both mean unset, so the command removes a variable it does not use
-// instead of setting it empty.
+// The tool variables. Absent and empty both mean unset, so the command
+// removes a variable it does not use instead of setting it empty.
 const (
 	// Manifest makes the run collect-only: each registration appends one
 	// JSON line to this file and runs no history.
@@ -115,9 +114,15 @@ const (
 	// Mutant names the mutation an instrumented build switches on. Empty is
 	// the unmodified program.
 	Mutant Tool = "GORACLE_MUTANT"
+	// GapsCache names the directory that holds goracle gaps' state for
+	// every package. Unset, it is oracle-gaps under os.UserCacheDir.
+	GapsCache Tool = "GORACLE_GAPS_CACHE"
+	// GapsDaemon marks a process goracle gaps started to serve as a
+	// package's daemon. Its value is the package directory.
+	GapsDaemon Tool = "GORACLE_GAPS_DAEMON"
 )
 
-var tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant}
+var tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant, GapsCache, GapsDaemon}
 
 // Tag is a fixed log tag tooling reads from a test binary's output.
 type Tag string

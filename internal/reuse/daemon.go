@@ -17,11 +17,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // daemonEnv marks a process started to serve as a package's daemon. Its value
 // is the package directory.
-const daemonEnv = "GORACLE_GAPS_DAEMON"
+const daemonEnv = string(protocol.GapsDaemon)
 
 // Timing of the daemon and its clients. Tests shorten them.
 var (
@@ -96,8 +98,8 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 // environment, working directory, and standard streams. ctx ends when the
 // client leaves, and run then stops and writes nothing more.
 func ServeIfRequested(run func(ctx context.Context, args []string, stdout, stderr io.Writer) int) bool {
-	pkg, ok := os.LookupEnv(daemonEnv)
-	if !ok {
+	pkg := os.Getenv(daemonEnv)
+	if pkg == "" {
 		return false
 	}
 	os.Unsetenv(daemonEnv)

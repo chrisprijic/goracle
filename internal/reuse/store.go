@@ -21,11 +21,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-// CacheEnv names the directory that holds every package's state. Unset, the
-// root is oracle-gaps under os.UserCacheDir.
-const CacheEnv = "GORACLE_GAPS_CACHE"
+	"github.com/chrisprijic/goracle/internal/protocol"
+)
 
 const (
 	// keepUnused is how long an entry no check has read or written survives.
@@ -62,12 +60,12 @@ func stateOf(pkg string) (state, error) {
 }
 
 func cacheRoot() (string, error) {
-	if dir := os.Getenv(CacheEnv); dir != "" {
+	if dir := os.Getenv(string(protocol.GapsCache)); dir != "" {
 		return filepath.Abs(dir)
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("no cache directory for the evidence store (set %s): %w", CacheEnv, err)
+		return "", fmt.Errorf("no cache directory for the evidence store (set %s): %w", protocol.GapsCache, err)
 	}
 	return filepath.Join(dir, "oracle-gaps"), nil
 }
