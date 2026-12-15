@@ -83,3 +83,15 @@ A `Graph` is safe for concurrent use. It memoizes each unit's reference tree on 
 - Every struct field named `Owns` with a string-slice type is a declaration, including a type that only holds data, such as an evidence record that a test compares.
 - `f(g())` with a multi-valued `g` binds no parameters.
 - Export data comes from the `go` command on `PATH`. A toolchain newer than the one that built the analysis can write export data that the analysis cannot read.
+
+## Package declarations
+
+The public package `declarations` gives the declarations as plain data, for a tool that lists or checks a package's owners without running its tests. `declarations.Read(dir)` returns `Declarations`, whose `Tests` maps each top-level test to its entries and whose `Problems` lists what could not be read, each a `Problem` with the test, position, and reason.
+
+Upstream's `declarations.mjs` exports three functions.
+
+| Upstream | Go |
+| --- | --- |
+| `readDeclarations(ts, file)`, line 302 | `declarations.Read(dir)`. It reads the package rather than one file, since an `Owns` value can reach a test through another test file of the package. It has no list of property calls. Upstream's lint rules read that list, and the Go lint rule `oracle/owns` reads the syntax itself. |
+| `cliTypeScript()`, line 362 | None. Go's parser and type checker are in the standard library, so there is no compiler copy to choose. |
+| `declarationsOf(path, text, ts)`, line 381 | None. Upstream keeps the last parse for two lint rules that read the same file in turn. A Go analyzer gets the parsed package from `go/analysis`, so there is nothing to keep. |

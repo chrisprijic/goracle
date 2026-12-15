@@ -66,7 +66,7 @@ func Analyze(dir string) (*Graph, error) {
 		return nil, fmt.Errorf("ownership: the production code of %s does not type-check: %w", target.ImportPath, errs[0])
 	}
 	u := newUniverse()
-	g := &Graph{syntax: map[string]Source{}, files: map[string][]*unit{}, absent: map[string]string{}, trees: map[*unit]map[string]bool{}}
+	g := &Graph{syntax: map[string]Source{}, files: map[string][]*unit{}, absent: map[string]string{}, ld: ld, trees: map[*unit]map[string]bool{}}
 	for i, name := range target.GoFiles {
 		g.syntax[name] = Source{files[i], ld.fset, prod.info, prod.pkg}
 		g.files[name] = nil

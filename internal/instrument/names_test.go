@@ -158,11 +158,11 @@ func TestOverlayNames(t *testing.T) {
 			t.Error("named a bool type that its package does not export")
 		}
 		switch {
-		case s.Operator == "field-drop" && (s.From == "node" || s.From == "leaf"):
+		case s.Operator == "field-drop" && (s.Original == "node" || s.Original == "leaf"):
 			aliased++
 		case s.Function == "Unexported" && s.Operator == "value-zero":
 			t.Error("named a type that its package does not export")
-		case s.Function == "C" && s.From == "mk(v)":
+		case s.Function == "C" && s.Original == "mk(v)":
 			t.Error("named a local type through another type's alias")
 		}
 	}

@@ -151,7 +151,7 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		}
 		op := x.Tok.String()
 		id := f.add(x, x.TokPos, "arithmetic-swap", op, swap[op])
-		f.replace(x, fmt.Sprintf("if %s.Active(%s){%s %s %s}else{%s}", a, id, f.original(x.Lhs[0]), swap[op], f.original(x.Rhs[0]), f.code(x)))
+		f.replace(x, fmt.Sprintf("if %s.Infect(%s){%s %s %s}else{%s}", a, id, f.original(x.Lhs[0]), swap[op], f.original(x.Rhs[0]), f.code(x)))
 	case *ast.CallExpr:
 		f.call(x, parent)
 	case *ast.KeyValueExpr:

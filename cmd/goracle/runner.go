@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/ownership"
 )
 
 type runner struct {
@@ -28,14 +30,18 @@ type runner struct {
 	mu           sync.Mutex
 	backstop     time.Duration
 	omitted      []string
+	judgedOnly   string // the --diff-base note, which summary.md repeats
 }
 
 func (r *runner) say(kind, format string, args ...any) {
+	r.print(streamLine(kind, fmt.Sprintf(format, args...)))
+}
+
+// print writes a whole line of the stream, which no other line splits.
+func (r *runner) print(line string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	msg := fmt.Sprintf(format, args...)
-	msg = strings.ReplaceAll(strings.ReplaceAll(msg, "\n", "\\n"), "\r", "\\r")
-	fmt.Fprintf(r.output, "goracle gaps: %s %s\n", kind, msg)
+	fmt.Fprintln(r.output, line)
 }
 
 func (r *runner) compile(changed map[string][]byte) (string, error) {
@@ -73,7 +79,7 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 	cmd := exec.CommandContext(r.ctx, "go", append(args, ".")...)
 	cmd.Dir = r.pkg
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("compile: %w\n%s", err, out)
+		return "", fmt.Errorf("go test -c: %w\n%s", err, out)
 	}
 	if _, err := os.Stat(binary); err != nil {
 		return "", fmt.Errorf("package has no test binary: %w", err)
@@ -102,6 +108,7 @@ func rootsOf(tests []string) string {
 	return "^(" + strings.Join(names(roots), "|") + ")$"
 }
 
+var testEvent = regexp.MustCompile(`^\s*(=== (RUN|CONT|PAUSE|NAME)|--- (PASS|FAIL|SKIP):) `)
 var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
@@ -111,12 +118,15 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		return execution{}, err
 	}
 	defer os.RemoveAll(dir)
-	backstop := r.backstop
-	if backstop == 0 {
-		backstop = r.hang + r.timeout
-	}
-	ctx, cancel := context.WithTimeout(r.ctx, min(backstop, r.timeout))
+	// Every run has the per-test limit, which a watch of the test events
+	// restarts each time a test starts or ends. A mutant's run also has the
+	// backstop, which the baseline's time sets, so the baseline has none.
+	ctx, cancel := context.WithCancel(r.ctx)
 	defer cancel()
+	if r.backstop > 0 {
+		ctx, cancel = context.WithTimeout(ctx, r.backstop)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.run="+filter)
 	actions := filepath.Join(dir, "inputs")
 	if !r.noStore {
@@ -132,6 +142,8 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	}
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
+	w := &watch{limit: time.AfterFunc(r.timeout, cancel), every: r.timeout}
+	cmd.Stdout, cmd.Stderr = w, w
 	start := time.Now()
 	done := make(chan struct{})
 	go func() {
@@ -146,8 +158,16 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 			}
 		}
 	}()
-	out, runErr := cmd.CombinedOutput()
+	runErr := cmd.Run()
+	reap(cmd)
+	w.limit.Stop()
 	close(done)
+	// The test process exited 0, and a process it started kept its output
+	// open past the wait delay. reap has ended that process.
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr = nil
+	}
+	out := w.out.Bytes()
 	r.mu.Lock()
 	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
 	r.mu.Unlock()
@@ -175,7 +195,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	b, err := os.ReadFile(filepath.Join(dir, "active"))
 	inUnit := err == nil && json.Unmarshal(b, &active) == nil && active.Test != ""
 	switch {
-	case ctx.Err() != nil || bytes.Contains(out, []byte("panic: test timed out after")):
+	case ctx.Err() != nil:
 		x.Status = "timeout"
 		return x, nil
 	case !inUnit:
@@ -192,11 +212,89 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	return x, nil
 }
 
-func (r *runner) baseline(plain, instrumented string, graph interface{ Declarations() map[string][]string }) (baseline, []string, error) {
-	decl := graph.Declarations()
-	all, err := r.execute(plain, "", "^Test", 0)
+// A watch holds a test binary's output. Each line that starts or ends a
+// test restarts the per-test limit.
+type watch struct {
+	mu    sync.Mutex
+	out   bytes.Buffer
+	next  int // where the line after the last whole one starts
+	limit *time.Timer
+	every time.Duration
+}
+
+func (w *watch) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.out.Write(p)
+	for {
+		rest := w.out.Bytes()[w.next:]
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		if testEvent.Match(rest[:i]) {
+			w.limit.Reset(w.every)
+		}
+		w.next += i + 1
+	}
+}
+
+func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, selected []mutation) (baseline, []string, error) {
+	decl := g.Declarations()
+	// The ordinary tests are the listed tests that declare no Owns and record
+	// nothing in the plain run.
+	var listed []string
+	if r.ordinary {
+		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
+		cmd.Dir = r.pkg
+		list, err := cmd.Output()
+		if err != nil {
+			return baseline{}, nil, err
+		}
+		for _, name := range strings.Fields(string(list)) {
+			if _, ok := decl[name]; strings.HasPrefix(name, "Test") && !ok {
+				listed = append(listed, name)
+			}
+		}
+	}
+	filter := "^Test"
+	if len(r.only) > 0 || r.gapsOf != "" {
+		// A run that names its mutants runs only their owner tests, and the
+		// ordinary tests with --ordinary (check.mjs:3024-3045). A test whose
+		// Owns the analysis could not read may own one, so it runs too. When
+		// no test owns them, every test runs, and they are unowned.
+		run := map[string]bool{}
+		for root, entries := range decl {
+			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
+				run[root] = true
+			}
+		}
+		if len(run) > 0 {
+			for root := range decl {
+				if !run[root] {
+					delete(decl, root)
+				}
+			}
+			for _, p := range g.Problems() {
+				if p.Test != "" {
+					run[p.Test] = true
+				}
+			}
+			for _, name := range listed {
+				run[name] = true
+			}
+			filter = rootsOf(names(run))
+		}
+	}
+	// The baseline has no backstop, so a test past the per-test limit ends the
+	// process and leaves the tests after it unrun.
+	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s with no mutant active", r.timeout)
+	all, err := r.execute(plain, "", filter, 0)
 	if err != nil {
 		return baseline{}, nil, err
+	}
+	if all.Status == "timeout" {
+		return baseline{}, nil, slow
 	}
 	tests := map[string]bool{}
 	for name := range all.Records {
@@ -207,42 +305,41 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 		tests[root] = true
 	}
 	if len(tests) == 0 {
-		return baseline{}, nil, fmt.Errorf("no owning Go tests registered")
+		return baseline{}, nil, refuse("Declare Owns on a goracle property that names code in --source, then check again.", "no test of the package declares an owner")
 	}
 	var ordinary []string
-	if r.ordinary {
-		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
-		cmd.Dir = r.pkg
-		list, err := cmd.Output()
-		if err != nil {
-			return baseline{}, nil, err
-		}
-		for _, name := range strings.Fields(string(list)) {
-			if strings.HasPrefix(name, "Test") && !tests[name] && !slices.Contains(all.Failed, name) {
-				ordinary = append(ordinary, name)
-			}
+	for _, name := range listed {
+		if !tests[name] && !slices.Contains(all.Failed, name) {
+			ordinary = append(ordinary, name)
 		}
 	}
 	var passes [2]execution
+	var seconds [2]float64
 	start := time.Now()
 	for i := range passes {
+		began := time.Now()
 		x, err := r.execute(instrumented, "", rootsOf(names(tests)), 0)
+		seconds[i] = time.Since(began).Seconds()
 		if err != nil {
 			return baseline{}, nil, err
 		}
+		if x.Status == "timeout" {
+			return baseline{}, nil, slow
+		}
 		passes[i] = x
 	}
+	// The backstop is the base plus 300 times one pass's time, as upstream's is
+	// plus 300 times a file's time. Go runs a package in one process, so the
+	// time is the package's.
 	r.backstop = r.hang + 150*time.Since(start)
 	for _, pass := range passes {
-		if pass.Status == "timeout" || pass.Status != "" && len(pass.Failed) == 0 {
-			return baseline{}, nil, fmt.Errorf("incomplete baseline (%s): %s", pass.Status, pass.Log)
+		if pass.Status != "" && len(pass.Failed) == 0 {
+			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
 		}
 	}
-	b, err := compareRuns(passes[0], passes[1])
-	if err != nil {
-		return b, nil, err
-	}
+	b := compareRuns(passes[0], passes[1])
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
+	b.seconds = seconds
 	for name := range b.rows {
 		if _, ok := all.Records[name]; !ok {
 			b.excluded[name] = "missing from plain baseline"
@@ -261,7 +358,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 			continue
 		}
 		if (b.excluded[name] == "" || got.Kind != "" && passes[1].Records[name].Kind == got.Kind) && (clean.Digest != got.Digest || clean.Kind != got.Kind) {
-			return b, nil, fmt.Errorf("instrumentation changed the baseline for %s", name)
+			return b, nil, refuse("Keep "+name+" independent of the source text of --source files. If it is, report this as a goracle gaps bug.", "instrumentation changed the baseline for %s", name)
 		}
 	}
 	for root, entries := range decl {
@@ -281,7 +378,7 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 		}
 	}
 	if len(b.rows) == 0 {
-		return b, nil, fmt.Errorf("no completed property: %s", passes[0].Log)
+		return b, nil, refuse("Make at least one owning property run to its end with no mutant active, then check again.", "no completed property: %s", passes[0].Log)
 	}
 	return b, ordinary, nil
 }
