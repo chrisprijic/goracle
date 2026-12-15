@@ -59,7 +59,8 @@ type TestRecord struct {
 
 // RunRecord is one job's result.
 type RunRecord struct {
-	// TimedOut: a limit stopped a package before it ended.
+	// TimedOut: a test ran past its limit, or a limit stopped a package
+	// before it ended.
 	TimedOut bool `json:"timedOut"`
 	// Reported: every package reported its end.
 	Reported   bool     `json:"reported"`
@@ -153,11 +154,14 @@ func (o OracleRun) Run(ctx context.Context, jobs []OracleJob) (map[string]RunRec
 	return out, nil
 }
 
-// toolchains is the go version each job runs under, by id: the one the go
-// command picks for the go line of the job's go.work, in the jobs'
-// environment. It runs no job, so the run cache can key on it.
-func (o OracleRun) toolchains(ctx context.Context, jobs []OracleJob) (map[string]string, error) {
-	dir, toolchain, err := o.scratch(ctx, "toolchain-")
+// goSettings are the go settings each job runs under, by id: the go version
+// the go command picks for the go line of the job's go.work, and every
+// setting that differs from its default in the jobs' environment and the
+// user's go env file, as `go env -changed` lists them. GOFLAGS, CGO_ENABLED,
+// GOARCH and the others decide what a job compiles. It runs no job, so the
+// run cache can key on them.
+func (o OracleRun) goSettings(ctx context.Context, jobs []OracleJob) (map[string]string, error) {
+	dir, toolchain, err := o.scratch(ctx, "settings-")
 	if err != nil {
 		return nil, err
 	}
@@ -184,10 +188,16 @@ func (o OracleRun) toolchains(ctx context.Context, jobs []OracleJob) (map[string
 			if err := os.WriteFile(work, []byte("go "+line+"\n"), 0o644); err != nil {
 				return nil, err
 			}
-			if picked[line], err = output(ctx, "go env GOVERSION", "go", []string{"env", "GOVERSION"},
-				RunOptions{Dir: dir, Env: oracleEnv("GOWORK=" + work)}); err != nil {
+			in := RunOptions{Dir: dir, Env: oracleEnv("GOWORK=" + work)}
+			v, err := output(ctx, "go env GOVERSION", "go", []string{"env", "GOVERSION"}, in)
+			if err != nil {
 				return nil, err
 			}
+			changed, err := output(ctx, "go env -changed", "go", []string{"env", "-json", "-changed"}, in)
+			if err != nil {
+				return nil, err
+			}
+			picked[line] = v + "\n" + changed
 		}
 		out[j.ID] = picked[line]
 	}
@@ -360,10 +370,14 @@ type testEvent struct {
 
 func isEnd(action string) bool { return action == "pass" || action == "fail" || action == "skip" }
 
-// testClock tracks running tests: a test's clock restarts when one of its subtests ends.
+// testClock tracks running tests against the test limit: a test's clock
+// restarts when one of its subtests ends, and a test that ends past the
+// limit keeps the clock over it.
 type testClock struct {
 	sync.Mutex
-	active map[string]time.Time
+	limit   time.Duration
+	active  map[string]time.Time
+	overran bool
 }
 
 func (c *testClock) event(e testEvent, now time.Time) {
@@ -374,6 +388,9 @@ func (c *testClock) event(e testEvent, now time.Time) {
 	case e.Action == "run":
 		c.active[e.Test] = now
 	case isEnd(e.Action):
+		if at, ok := c.active[e.Test]; ok && now.Sub(at) > c.limit {
+			c.overran = true
+		}
 		delete(c.active, e.Test)
 		for p := e.Test; strings.Contains(p, "/"); {
 			p = p[:strings.LastIndex(p, "/")]
@@ -384,11 +401,15 @@ func (c *testClock) event(e testEvent, now time.Time) {
 	}
 }
 
-func (c *testClock) over(now time.Time, limit time.Duration) bool {
+// over: a test ran past the limit, whether it has ended or not.
+func (c *testClock) over(now time.Time) bool {
 	c.Lock()
 	defer c.Unlock()
+	if c.overran {
+		return true
+	}
 	for _, at := range c.active {
-		if now.Sub(at) > limit {
+		if now.Sub(at) > c.limit {
 			return true
 		}
 	}
@@ -410,7 +431,7 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 		set = append(set, k+"="+job.Env[k])
 	}
 	env := oracleEnv(set...)
-	clock := &testClock{active: map[string]time.Time{}}
+	clock := &testClock{limit: o.TestLimit, active: map[string]time.Time{}}
 	// Only the stdout copy appends events, and they are read after it ends.
 	var events []testEvent
 	r, err := runCapture(ctx, "go", append(args, pkg), RunOptions{
@@ -424,13 +445,16 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 			events = append(events, e)
 			return e.Test != "" && isEnd(e.Action)
 		},
-		Watch: func(now time.Time) bool { return clock.over(now, o.TestLimit) },
+		Watch: clock.over,
 	})
 	if err != nil {
 		return RunRecord{}, err
 	}
 	ev, err := evidence.Read(evDir)
 	rec := packageRecord(strings.TrimPrefix(pkg, "./"), events, r, ev)
+	// A test that ran past its limit times the run out, even one that
+	// ended before the clock was next read.
+	rec.TimedOut = rec.TimedOut || clock.over(time.Now())
 	if err != nil {
 		rec.Unhandled = append(rec.Unhandled, fmt.Sprintf("%s: unreadable evidence: %v", pkg, err))
 	}

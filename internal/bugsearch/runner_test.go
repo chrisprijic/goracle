@@ -100,16 +100,16 @@ func TestPackageRecordBuildFailureAndUnfinishedRuns(t *testing.T) {
 }
 
 func TestTestClockRestartsOnSubtestEnds(t *testing.T) {
-	c := &testClock{active: map[string]time.Time{}}
+	c := &testClock{limit: 60 * time.Second, active: map[string]time.Time{}}
 	t0 := time.Unix(0, 0)
 	c.event(ev("run", "TestQ", ""), t0)
 	c.event(ev("run", "TestQ/a", ""), t0)
 	c.event(ev("pass", "TestQ/a", ""), t0.Add(50*time.Second))
 	c.event(ev("run", "TestQ/b", ""), t0.Add(50*time.Second))
-	if c.over(t0.Add(100*time.Second), 60*time.Second) {
+	if c.over(t0.Add(100 * time.Second)) {
 		t.Fatal("a parent whose subtests keep ending timed out")
 	}
-	if !c.over(t0.Add(111*time.Second), 60*time.Second) {
+	if !c.over(t0.Add(111 * time.Second)) {
 		t.Fatal("a test running past its limit did not time out")
 	}
 }
@@ -148,7 +148,7 @@ func TestChildEnvironmentsKeepForeignOracleVariables(t *testing.T) {
 
 func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
 	job := OracleJob{ID: "explore 0", Tree: "/c/trees/lib-1234/sha", Env: map[string]string{"GORACLE_SEED": "1"}}
-	files := [][2]string{{"q/a_oracle_test.go", "x"}}
+	files := [][2]string{{"q/a_oracle_test.go", "x"}, {"q/a.bin", "\xfe"}}
 	base := cacheKey(job, files, 60, "seal", "fw", "go1.27.0")
 	renamed := job
 	renamed.ID = "explore 7"
@@ -158,13 +158,14 @@ func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
 	seed := job
 	seed.Env = map[string]string{"GORACLE_SEED": "2"}
 	for name, k := range map[string]string{
-		"file":      cacheKey(job, [][2]string{{"q/a_oracle_test.go", "y"}}, 60, "seal", "fw", "go1.27.0"),
-		"limit":     cacheKey(job, files, 30, "seal", "fw", "go1.27.0"),
-		"seal":      cacheKey(job, files, 60, "other", "fw", "go1.27.0"),
-		"framework": cacheKey(job, files, 60, "seal", "fw2", "go1.27.0"),
-		"toolchain": cacheKey(job, files, 60, "seal", "fw", "go1.27.5"),
-		"seed":      cacheKey(seed, files, 60, "seal", "fw", "go1.27.0"),
-		"test":      cacheKey(OracleJob{Tree: job.Tree, Env: job.Env, Test: "^T$"}, files, 60, "seal", "fw", "go1.27.0"),
+		"file":        cacheKey(job, [][2]string{{"q/a_oracle_test.go", "y"}, files[1]}, 60, "seal", "fw", "go1.27.0"),
+		"binary file": cacheKey(job, [][2]string{files[0], {"q/a.bin", "\xff"}}, 60, "seal", "fw", "go1.27.0"),
+		"limit":       cacheKey(job, files, 30, "seal", "fw", "go1.27.0"),
+		"seal":        cacheKey(job, files, 60, "other", "fw", "go1.27.0"),
+		"framework":   cacheKey(job, files, 60, "seal", "fw2", "go1.27.0"),
+		"go settings": cacheKey(job, files, 60, "seal", "fw", "go1.27.5"),
+		"seed":        cacheKey(seed, files, 60, "seal", "fw", "go1.27.0"),
+		"test":        cacheKey(OracleJob{Tree: job.Tree, Env: job.Env, Test: "^T$"}, files, 60, "seal", "fw", "go1.27.0"),
 	} {
 		if k == base {
 			t.Errorf("a changed %s kept the key", name)
@@ -204,7 +205,7 @@ exec env -u GOTOOLCHAIN_INTERNAL_SWITCH_COUNT -u GOTOOLCHAIN_INTERNAL_SWITCH_VER
 	// the go on PATH, then under go1.98.0.
 	for _, setting := range []string{"auto", "go1.98.0+auto"} {
 		t.Setenv("GOTOOLCHAIN", setting)
-		if p.framework, err = frameworkID(t.Context(), fw); err != nil {
+		if p.framework, err = frameworkID(fw); err != nil {
 			t.Fatal(err)
 		}
 		recs, err := p.cachedRuns(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
@@ -214,6 +215,48 @@ exec env -u GOTOOLCHAIN_INTERNAL_SWITCH_COUNT -u GOTOOLCHAIN_INTERNAL_SWITCH_VER
 	}
 	if data, _ := os.ReadFile(calls); !strings.Contains(string(data), "go1.98.0 test") {
 		t.Fatalf("a record kept under one toolchain was served to a job under go1.98.0; toolchain calls:\n%s", data)
+	}
+}
+
+// A run record is kept for the go settings its job runs under, from the
+// environment or the go env file: a build tag in GOFLAGS compiles other
+// files, so a pass kept without it must not serve.
+func TestRunCacheKeysTheGoSettings(t *testing.T) {
+	fw, tree := t.TempDir(), t.TempDir()
+	writeFiles(t, fw, map[string]string{"go.mod": "module example.com/fw\n", "fw.go": "package fw\n"})
+	oracle := "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {\n\tif broken {\n\t\tt.Fatal(\"broken\")\n\t}\n}\n"
+	writeFiles(t, tree, map[string]string{"go.mod": "module example.com/lib\n", "q/q_oracle_test.go": oracle,
+		"q/broken.go": "//go:build broken\n\npackage q\n\nconst broken = true\n", "q/fine.go": "//go:build !broken\n\npackage q\n\nconst broken = false\n"})
+	goenv := t.TempDir()
+	t.Setenv("GOENV", filepath.Join(goenv, "env"))
+	p := prefixRun{PrefixOptions: PrefixOptions{Repo: &Repo{Manifest: Manifest{Name: "lib"}}, OracleRoot: tree,
+		OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, CacheRoot: t.TempDir()}, files: [][2]string{{"q/q_oracle_test.go", oracle}}}
+	for _, c := range []struct {
+		goflags, envFile string
+		want             TestState
+	}{{"", "", Passed}, {"-tags=broken", "", Failed}, {"", "GOFLAGS=-tags=broken\n", Failed}} {
+		t.Setenv("GOFLAGS", c.goflags)
+		writeFiles(t, goenv, map[string]string{"env": c.envFile})
+		recs, err := p.cachedRuns(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+		if err != nil || len(recs["x"].Tests) != 1 || recs["x"].Tests[0].State != c.want {
+			t.Fatalf("GOFLAGS=%q, go env file %q: %+v %v, want %s", c.goflags, c.envFile, recs, err, c.want)
+		}
+	}
+}
+
+// A test that runs past its limit times its run out, even when it ends
+// before the clock is next read, so its pass is never kept.
+func TestTestPastItsLimitTimesOut(t *testing.T) {
+	fw, tree := t.TempDir(), t.TempDir()
+	writeFiles(t, fw, map[string]string{"go.mod": "module example.com/fw\n", "fw.go": "package fw\n"})
+	writeFiles(t, tree, map[string]string{"go.mod": "module example.com/lib\n",
+		"q/q_oracle_test.go": "package q\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestQ(*testing.T) { time.Sleep(100 * time.Millisecond) }\n"})
+	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Millisecond, ScratchDir: t.TempDir()}
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+	if r := recs["x"]; err != nil || !r.TimedOut || r.cacheable() {
+		t.Fatalf("%+v %v", r, err)
 	}
 }
 
@@ -317,30 +360,30 @@ func TestGoLine(t *testing.T) {
 	}
 }
 
-// The framework id covers every file a build of the framework's packages
-// may compile or embed: every package, cgo and assembly files, and files
-// that build constraints leave out here.
-func TestFrameworkIDCoversEveryCompiledFile(t *testing.T) {
+// The framework id covers every file of its module, whatever a build of it
+// compiles or embeds: here an asset that only a file behind a version
+// constraint embeds. Nested modules and version control folders are no
+// part of the module.
+func TestFrameworkIDCoversTheWholeModule(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod": "module example.com/fw\n\ngo 1.26\n", "fw.go": "package fw\n",
-		"sub/sub.go": "package sub\n\nconst V = 1\n", "fw_cgo.go": "package fw\n\nimport \"C\"\n\nconst C1 = 1\n",
-		"fw.s": "// 1\n", "fw_later.go": "//go:build ignore\n\npackage fw\n\nconst L = 1\n",
+		"old.go":    "//go:build !go1.1\n\npackage fw\n\nimport _ \"embed\"\n\n//go:embed old.txt\nvar Old string\n",
+		"old.txt":   "1",
+		".git/HEAD": "1", "tools/go.mod": "module example.com/fw/tools\n", "tools/tools.go": "package tools\n",
 	})
-	last, err := frameworkID(t.Context(), dir)
+	last, err := frameworkID(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, edit := range [][2]string{
-		{"sub/sub.go", "package sub\n\nconst V = 2\n"},
-		{"fw_cgo.go", "package fw\n\nimport \"C\"\n\nconst C1 = 2\n"},
-		{"fw.s", "// 2\n"},
-		{"fw_later.go", "//go:build ignore\n\npackage fw\n\nconst L = 2\n"},
-	} {
-		writeFiles(t, dir, map[string]string{edit[0]: edit[1]})
-		id, err := frameworkID(t.Context(), dir)
-		if err != nil || id == last {
-			t.Fatalf("an edit of %s kept the id: %v", edit[0], err)
+	for _, edit := range []struct {
+		file, text string
+		counts     bool
+	}{{"old.txt", "2", true}, {".git/HEAD", "2", false}, {"tools/tools.go", "package tools\n\nconst V = 2\n", false}} {
+		writeFiles(t, dir, map[string]string{edit.file: edit.text})
+		id, err := frameworkID(dir)
+		if err != nil || (id != last) != edit.counts {
+			t.Fatalf("an edit of %s changed the id: %v, want %v (%v)", edit.file, id != last, edit.counts, err)
 		}
 		last = id
 	}

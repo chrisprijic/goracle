@@ -168,7 +168,7 @@ go test -json -count=1 -timeout=0 [-run PATTERN] ./PKG
 
 The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. A staged `go.mod` takes the place of the tree's. The `go.work` version is the higher `go` line of the scratch module and the framework, or the go command's own when neither `go.mod` has one. The runner reads each `go.mod` with `go mod edit -json`, as the go command parses it, comments included. Each `use` path is quoted, so a path may hold spaces. When the tree is the framework module, the framework is not added a second time.
 
-Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run events, and a parent's clock restarts when one of its subtests ends. A package with no test end for the limit plus 60 seconds is stopped.
+Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run events, and a parent's clock restarts when one of its subtests ends. The runner reads the clock every second and stops a package with a test past its limit. A test that ends past its limit before that read times out the run too, as a vitest test past its limit fails with a timeout. A package with no test end for the limit plus 60 seconds is stopped.
 
 ### Evidence contract
 
@@ -191,7 +191,11 @@ For each fix of each bug, the oracle explores `fix^`. Each failure it finds repl
 
 `--placebo` repeats this on (`fix^^`, `fix^`). A bug that flips there flips without its fix. A pair is skipped when `fix^` is another fix the key names, or when `fix^` is a root commit.
 
-A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the go version the job runs under, the tree name, the environment, the package and the test. The go version is the one the go command picks for the job's `go.work` in the job's environment, read with `go env GOVERSION` before the cache is consulted. A workspace ignores the `toolchain` line of the framework's own `go.mod`, so that line does not count. The framework id hashes the framework `go.mod` and every file that a build of its packages may compile or embed: Go, cgo, assembly and other source files, embedded files, and files that build constraints leave out, as upstream hashes all of its built files. Editing the oracle or the framework, or running under another toolchain, therefore reruns the jobs.
+A run record is cached when it ended within its limits, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, each by the sha256 of its bytes, the test limit, the seal, the framework id, the go settings the job runs under, the tree name, the environment, the package and the test.
+
+The go settings are the go version that the go command picks for the job's `go.work`, from `go env GOVERSION`, and every setting that `go env -changed` lists in the job's environment. That list covers `GOFLAGS`, `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOEXPERIMENT` and the C compiler settings, whether they come from the environment or from the go env file. Both are read before the cache is consulted. A workspace ignores the `toolchain` line of the framework's own `go.mod`, so that line does not count. Other variables that a test reads do not count, as upstream's key holds only the job's own environment.
+
+The framework id hashes every file of the framework module, except version control folders and nested modules. Which Go files and assets a build compiles or embeds depends on the toolchain and the go settings of each job, so no file is left out. Editing any file of the oracle folder or the framework, changing a go setting, or running under another toolchain therefore reruns the jobs.
 
 ## Judge
 
@@ -239,8 +243,8 @@ BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --be
 | vitest runs `*.oracle.property.test.ts` files. | `go test` runs `*_oracle_test.go` files in a scratch module. |
 | Repros are `.mjs`. | Repros are `.go` or `.mjs`. `.go` is tried first. |
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
-| Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
-| The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. | The run key names the go version each job runs under and every file the framework's packages may compile, since the toolchain builds the framework into each test binary. |
+| Per-test limit from vitest. | Per-test limit from `go test -json` events, read every second, plus a stall limit. A test that ends past its limit times out the run, as in vitest. |
+| The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. Staged files enter it as UTF-8 text. | The run key names the go settings each job runs under and every file of the framework module, since the toolchain builds the framework into each test binary under those settings. Staged files enter it by the sha256 of their bytes, so a change to a byte that is not valid UTF-8 counts. |
 | Starts wherever Node runs. | Runs on Linux, macOS, the BSDs and illumos, the Unix systems with `flock`, and refuses to start on others. |
 | A run creates the snapshot lock file with its pid and removes it at the end. A waiting run takes over a lock whose pid is dead, so two waiters can take over at once and both hold it. | A run holds a `flock` on the lock file, which the kernel drops when the run ends or dies. No run takes over a lock, and the file is never removed. The pid in it only names the holder in the waiting message. |
 | A judge request shows expected and actual values. | A judge request shows the law, property, history and violation. A verdict cached by one runner is never reused by the other, because its key covers the request text. |
