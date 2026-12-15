@@ -57,6 +57,8 @@ func (e *ClockError) Unwrap() error { return e.Later }
 type ClockDeadlockError struct {
 	// Value is what testing/synctest panicked with.
 	Value any
+	// unit is the unit whose driver called UseClock, or nil for ClockTest.
+	unit *unitState
 }
 
 // Error quotes the runtime's message.
@@ -168,7 +170,7 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 			if _, ok := r.(error); !ok {
 				panic(r)
 			}
-			err = &ClockDeadlockError{Value: r}
+			err = &ClockDeadlockError{Value: r, unit: w.unit}
 		}
 	}()
 	s := &scope{w: w, max: cmp.Or(opts.MaxTime, defaultMaxTime)}

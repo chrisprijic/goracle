@@ -99,10 +99,16 @@ func TestLeftBehind(t *testing.T) {
 // units after it still run. A controlled clock that deadlocks, as one does
 // when its callback leaves a goroutine blocked, is no progress, also
 // behind the driver's own error, unless the driver recorded a broken law
-// first.
+// first or the model panics on the trace the deadlock cut short.
 func TestEnds(t *testing.T) {
-	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "violate"}})
+	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "violate", "model"}})
 	p.Timeout = 50 * time.Millisecond
+	p.Model = func(h string, _ goracle.Trace) goracle.Trace {
+		if h == "model" {
+			panic("the model needs the whole trace")
+		}
+		return goracle.Trace{{Checkpoint: "out", Value: h}}
+	}
 	p.Driver = func(ctx context.Context, h string, observe goracle.Observe) error {
 		switch h {
 		case "clock", "late clock":
@@ -129,7 +135,7 @@ func TestEnds(t *testing.T) {
 				}
 			}()
 			<-ctx.Done()
-		case "deadlock", "violate":
+		case "deadlock", "violate", "model":
 			if h == "violate" {
 				observe("out", "wrong")
 			}
@@ -145,13 +151,33 @@ func TestEnds(t *testing.T) {
 	goracle.Run(t, p)
 }
 
-// The driver returns the error of another property that breaks its law,
-// so the unit fails as a crash, never with that property's law.
+// The driver returns the error of another property that breaks its law
+// and then deadlocks on a controlled clock. So the unit fails as a crash,
+// never with that property's law or its deadlock, and so does a custom
+// unit whose campaign fails with that error. A campaign's own clock is a
+// ClockTest, and its deadlock is no progress.
 func TestNested(t *testing.T) {
+	stall := func(context.Context) error {
+		go func() { <-make(chan struct{}) }()
+		return nil
+	}
 	inner := property("inner", goracle.Enumerated[string]{Cases: []string{"violate"}})
+	inner.Driver = func(ctx context.Context, _ string, observe goracle.Observe) error {
+		observe("out", "wrong")
+		return goracle.UseClock(ctx, goracle.ClockOptions{}, stall)
+	}
 	outer := property("outer", goracle.Enumerated[string]{Cases: []string{"violate"}})
 	outer.Driver = func(_ context.Context, h string, _ goracle.Observe) error { return inner.RunOne(t, h) }
-	goracle.Run(t, outer)
+	campaign := func(body func() error) func(context.Context, *goracle.Campaign) error {
+		return func(_ context.Context, c *goracle.Campaign) error {
+			c.Run("violate", nil, body)
+			return nil
+		}
+	}
+	goracle.Run(t, outer, goracle.Custom{ID: "custom", Owns: []string{"x.go"}, Units: []goracle.CustomUnit{
+		{Name: "nested", Run: campaign(func() error { return inner.RunOne(t, "violate") })},
+		{Name: "clock", Run: campaign(func() error { return goracle.ClockTest(t, goracle.ClockOptions{}, stall) })},
+	}})
 }
 
 // Its draws are "pass" and "violate", which shrinks to "pass".

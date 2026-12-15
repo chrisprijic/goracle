@@ -378,7 +378,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
 	b.seconds = seconds
 	for name := range b.rows {
-		if _, ok := all.Records[name]; !ok {
+		if plain, ok := all.Records[name]; !ok || plain.Key != b.rows[name].Key {
 			b.excluded[name] = "missing from plain baseline"
 		}
 	}

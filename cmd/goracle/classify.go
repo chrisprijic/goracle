@@ -153,9 +153,14 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		// cut, a hang or the end of its process came after it, as
 		// upstream's early rows do (oracle-gaps/check.mjs lines 170 to 190).
 		// A record of the same law on the same route stands for it, with
-		// the counterexample.
+		// the counterexample. The unit accepted that law, so no clock
+		// explains the record, even when the law is named bounded work.
 		for _, v := range run.Verdicts[name] {
-			if v.Key == base.Key && (v.Law != a.Law || v.Route != a.Route) {
+			switch {
+			case v.Key != base.Key:
+			case v.Law == a.Law && v.Route == a.Route:
+				a.Clocked = false
+			default:
 				fail(name, v)
 			}
 		}

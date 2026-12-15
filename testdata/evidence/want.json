@@ -52,6 +52,7 @@
       "TestEnds/ends/cut": {"Kind": "violation", "Law": "bounded work", "Work": 101},
       "TestEnds/ends/deadlock": {"Kind": "violation", "Law": "no progress"},
       "TestEnds/ends/violate": {"Kind": "violation", "Law": "out"},
+      "TestEnds/ends/model": {"Kind": "crash", "Law": ""},
       "TestEnds/ends/determinism": {"Route": "calibration"}
     }
   },
@@ -68,7 +69,9 @@
     "Args": ["-run", "^TestNested$"],
     "Records": {
       "TestNested/outer/violate": {"Route": "case", "Kind": "crash", "Law": "", "Checkpoint": ""},
-      "TestNested/outer/determinism": {"Route": "calibration", "Kind": "crash"}
+      "TestNested/outer/determinism": {"Route": "calibration", "Kind": "crash"},
+      "TestNested/custom/nested": {"Kind": "crash", "Law": ""},
+      "TestNested/custom/clock": {"Kind": "violation", "Law": "no progress"}
     }
   },
   {

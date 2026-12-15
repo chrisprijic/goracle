@@ -31,6 +31,7 @@ func TestCompiledCommand(t *testing.T) {
 		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
 		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
+		"label": "not-judged",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			dir := filepath.Join(temp, mode)
@@ -38,7 +39,7 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" {
 				cmd.Args = append(cmd.Args, "--ordinary")
 			}
-			cmd.Env = append(os.Environ(), "GORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, "marker"))
+			cmd.Env = append(os.Environ(), "GORACLE_GAPS_CACHE="+filepath.Join(temp, "cache"), "ORACLES_FIXTURE="+mode, "ORACLES_MARKER="+filepath.Join(temp, mode+".marker"))
 			if mode == "strong" {
 				cmd.Env = append(cmd.Env, "GOFLAGS=-cover=true")
 			}
@@ -76,7 +77,7 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
 				t.Fatalf("no ordinary catches: %+v", found[0])
 			}
-			if (mode == "sibling" || mode == "broken") != got.Provisional {
+			if (mode == "sibling" || mode == "broken" || mode == "label") != got.Provisional {
 				t.Errorf("provisional=%t", got.Provisional)
 			}
 			if want == "killed" && found[0].Law != "strict" {

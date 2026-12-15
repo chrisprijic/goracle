@@ -429,7 +429,11 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: report.Reduced.Trace,
 				Violation: Violation{Law: cf.Law, Checkpoint: cf.Checkpoint, Difference: fmt.Sprint(cf.Cause)}}
 		} else {
-			_, u.deadlock = errors.AsType[*ClockDeadlockError](report.Reduced.Err)
+			// A campaign has no driver, so its own clock is a ClockTest,
+			// whose deadlock names no unit. One that names a unit came from
+			// a property the campaign ran with RunOne.
+			e, ok := errors.AsType[*ClockDeadlockError](report.Reduced.Err)
+			u.deadlock = ok && e.unit == nil
 		}
 		if err == nil || err.Error() == report.Error() {
 			err = report

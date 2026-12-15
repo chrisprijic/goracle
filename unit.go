@@ -46,7 +46,7 @@ type unitState struct {
 	// failure is a broken law.
 	verdict *ViolationError
 	// deadlock says the failure the unit accepted, if it is no broken law,
-	// holds a *ClockDeadlockError.
+	// is its driver's and holds a deadlock of the unit's own clock.
 	deadlock bool
 	// early, in a unit that keeps evidence, writes a verdict the unit
 	// accepts in time on route on, before the shrink begins. reroute names
@@ -109,10 +109,14 @@ func (u *unitState) held(history func() string) string {
 // accept takes err, which failed with kind k, as the unit's failure. A
 // law's failure is the *ViolationError that decide made, and the record
 // takes its law from that, never from an error a driver returned, which
-// may wrap another property's violation.
+// may wrap another property's violation. A deadlock counts only in the
+// driver's own failure and only on this unit's clock. A model that panics
+// after it fails as the model, and a property the driver ran with RunOne
+// deadlocked on a unit of its own.
 func (u *unitState) accept(k kind, err error) {
 	if !strings.HasPrefix(string(k), "law:") {
-		_, u.deadlock = errors.AsType[*ClockDeadlockError](err)
+		e, ok := errors.AsType[*ClockDeadlockError](err)
+		u.deadlock = ok && k == kindSetup && e.unit == u
 		return
 	}
 	v := err.(*ViolationError)

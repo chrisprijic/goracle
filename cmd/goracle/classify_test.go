@@ -94,14 +94,19 @@ func TestCustomRoutes(t *testing.T) {
 // A unit that broke a law on a fixed seed and then passed its work limit
 // is killed by that law, as upstream's early rows make it (check.mjs lines
 // 170 to 190). The cut alone, which a clock may explain, decides nothing.
+// A law of the property's own named bounded work is a broken law, which
+// kills though the unit is clocked.
 func TestVerdictBeforeCutKills(t *testing.T) {
 	a := checkRecord("T", route.FixedSeed)
 	b := baseline{rows: records{"T": a}}
-	verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: "balance", Checkpoint: "total"}
-	a.Kind, a.Law, a.Clocked = "violation", "bounded work", true
-	row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": a}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
-	if row.Outcome != "killed" || row.Law != "balance" || len(row.By) != 1 {
-		t.Fatalf("%+v", row)
+	for _, law := range []string{"balance", "bounded work"} {
+		verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: law, Checkpoint: "total"}
+		final := a
+		final.Kind, final.Law, final.Clocked = "violation", "bounded work", true
+		row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+		if row.Outcome != "killed" || row.Law != law || len(row.By) != 1 {
+			t.Errorf("%s: %+v", law, row)
+		}
 	}
 }
 
