@@ -1,8 +1,6 @@
 package goracle
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -240,7 +238,7 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map
 			{"checkpoint", g.Checkpoint, w.Checkpoint},
 			{"history", string(g.History), string(w.History)},
 		} {
-			if f.got == f.want || slices.Contains(w.Chance, f.name) {
+			if f.got == f.want || f.name != "result" && slices.Contains(w.Chance, f.name) {
 				continue
 			}
 			unit := w.Unit
@@ -358,25 +356,10 @@ func cleanEnv() []string {
 
 // childUnits reads go test -json output into each subtest by name.
 func childUnits(out []byte) map[string]*childUnit {
-	units := make(map[string]*childUnit)
-	lines := bufio.NewScanner(bytes.NewReader(out))
-	lines.Buffer(nil, 1<<20)
-	for lines.Scan() {
-		var e struct{ Action, Test, Output string }
-		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Test == "" {
-			continue
-		}
-		u := units[e.Test]
-		if u == nil {
-			u = &childUnit{order: len(units), result: "unfinished"}
-			units[e.Test] = u
-		}
-		switch e.Action {
-		case "output":
-			u.text += e.Output
-		case "pass", "fail", "skip":
-			u.result = e.Action
-		}
+	tests, outputs := readChild(out)
+	units := make(map[string]*childUnit, len(tests))
+	for i, r := range tests {
+		units[r.Test] = &childUnit{order: i, result: r.Result, text: strings.Join(outputs[r.Test], "")}
 	}
 	return units
 }
