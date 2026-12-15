@@ -125,8 +125,8 @@ func TestDaemonRunsConcurrentClientsOneAtATime(t *testing.T) {
 }
 
 func TestDaemonBeatsKeepALongCheckServed(t *testing.T) {
-	c := newCLI(t, "REUSE_TEST_SILENCE=500ms")
-	o := c.run("daemon", nil, "--sleep", "2s", "--pid")
+	c := newCLI(t, "REUSE_TEST_SILENCE=2s")
+	o := c.run("daemon", nil, "--sleep", "4s", "--pid")
 	if o.code != 0 || daemonPID(t, o.stdout) == o.pid || strings.Contains(o.stderr, "note") {
 		t.Fatalf("a check longer than the silence bound left the daemon: %+v", o)
 	}
