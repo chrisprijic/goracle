@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -111,42 +113,49 @@ func replayResult(r RunRecord, f Failure) ReplayResult {
 }
 
 // cacheKey keys a run record by the oracle files and their contents, the
-// settings, the snapshot's seal, the framework, the tree (its folder and
-// commit) and what the job runs. Never its id.
-func cacheKey(job OracleJob, files [][2]string, testLimitSec float64, seal, framework string) string {
+// settings, the snapshot's seal, the framework, the go version the job runs
+// under, the tree (its folder and commit) and what the job runs. Never its id.
+func cacheKey(job OracleJob, files [][2]string, testLimitSec float64, seal, framework, goVersion string) string {
 	tree := []string{filepath.Base(filepath.Dir(job.Tree)), filepath.Base(job.Tree)}
-	text := jsonText([]any{files, map[string]float64{"timeoutSec": testLimitSec}, seal, framework, tree, job.Env, job.Package, job.Test})
+	text := jsonText([]any{files, map[string]float64{"timeoutSec": testLimitSec}, seal, framework, goVersion, tree, job.Env, job.Package, job.Test})
 	h := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(h[:])
 }
 
-// frameworkID identifies what the runs load: the go version, the
-// framework's go.mod, and every source and embedded file of the framework's
-// packages, as upstream hashes all its built files (run.ts:298-314).
+// frameworkID identifies the framework the runs load: its go.mod and every
+// file a build of its packages may compile or embed, as upstream hashes all
+// its built files (run.ts:298-314). Files that build constraints leave out
+// here count too, since a job may run under another go version.
 func frameworkID(ctx context.Context, dir string) (string, error) {
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
 		return "", err
 	}
-	list, err := output(ctx, "reading the framework at "+dir, "go", []string{"list", "-f", `{{.Dir}}{{range .GoFiles}}|{{.}}{{end}}{{range .EmbedFiles}}|{{.}}{{end}}`, "./..."},
+	list, err := output(ctx, "reading the framework at "+dir, "go", []string{"list", "-json", "./..."},
 		RunOptions{Dir: dir, Env: environ(nil, "GOWORK=off")})
 	if err != nil {
 		return "", err
 	}
-	version, err := output(ctx, "reading the go version at "+dir, "go", []string{"env", "GOVERSION"}, RunOptions{Dir: dir})
-	if err != nil {
-		return "", err
-	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00", version, mod)
-	for _, line := range strings.Split(list, "\n") {
-		parts := strings.Split(line, "|")
-		for _, f := range parts[1:] {
-			data, err := os.ReadFile(filepath.Join(parts[0], f))
+	fmt.Fprintf(h, "%s\x00", mod)
+	for dec := json.NewDecoder(strings.NewReader(list)); dec.More(); {
+		var pkg struct {
+			Dir                                                  string
+			GoFiles, CgoFiles, IgnoredGoFiles, IgnoredOtherFiles []string
+			CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles     []string
+			SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles       []string
+		}
+		if err := dec.Decode(&pkg); err != nil {
+			return "", err
+		}
+		for _, f := range slices.Concat(pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles, pkg.IgnoredOtherFiles,
+			pkg.CFiles, pkg.CXXFiles, pkg.MFiles, pkg.HFiles, pkg.FFiles, pkg.SFiles,
+			pkg.SwigFiles, pkg.SwigCXXFiles, pkg.SysoFiles, pkg.EmbedFiles) {
+			data, err := os.ReadFile(filepath.Join(pkg.Dir, f))
 			if err != nil {
 				return "", err
 			}
-			rel, _ := filepath.Rel(dir, filepath.Join(parts[0], f))
+			rel, _ := filepath.Rel(dir, filepath.Join(pkg.Dir, f))
 			fmt.Fprintf(h, "%s\x00%s\x00", rel, data)
 		}
 	}

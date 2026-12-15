@@ -166,7 +166,7 @@ For each run, the runner builds a scratch module. It copies the staged files to 
 go test -json -count=1 -timeout=0 [-run PATTERN] ./PKG
 ```
 
-The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. The `go.work` version is the higher of the tree's and the framework's. When the tree is the framework module, the framework is not added a second time.
+The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. A staged `go.mod` takes the place of the tree's. The `go.work` version is the higher of the tree's and the framework's, or the go command's own when neither `go.mod` has a `go` line. Each `use` path is quoted, so a path may hold spaces. When the tree is the framework module, the framework is not added a second time.
 
 Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run events, and a parent's clock restarts when one of its subtests ends. A package with no test end for the limit plus 60 seconds is stopped.
 
@@ -191,7 +191,7 @@ For each fix of each bug, the oracle explores `fix^`. Each failure it finds repl
 
 `--placebo` repeats this on (`fix^^`, `fix^`). A bug that flips there flips without its fix. A pair is skipped when `fix^` is another fix the key names, or when `fix^` is a root commit.
 
-A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the tree name, the environment, the package and the test. The framework id hashes `go env GOVERSION`, the framework `go.mod`, and every source and embedded file of every package in the framework module, as upstream hashes all of its built files. Editing the oracle, the framework or the toolchain therefore reruns the jobs.
+A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the go version the job runs under, the tree name, the environment, the package and the test. The go version is the one the go command picks for the job's `go.work` in the job's environment, read with `go env GOVERSION` before the cache is consulted. A workspace ignores the `toolchain` line of the framework's own `go.mod`, so that line does not count. The framework id hashes the framework `go.mod` and every file that a build of its packages may compile or embed: Go, cgo, assembly and other source files, embedded files, and files that build constraints leave out, as upstream hashes all of its built files. Editing the oracle or the framework, or running under another toolchain, therefore reruns the jobs.
 
 ## Judge
 
@@ -232,6 +232,7 @@ Numeric variables must be positive integers written in digits.
 | Repros are `.mjs`. | Repros are `.go` or `.mjs`. `.go` is tried first. |
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
+| The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. | The run key names the go version each job runs under and every file the framework's packages may compile, since the toolchain builds the framework into each test binary. |
 | Starts wherever Node runs. | Runs on Unix systems and refuses to start on others. |
 | A snapshot lock whose first word reads as 0 or less is held, since a signal to such a pid reaches live processes. A lock left empty by a failed write is held for ever. | Only an empty lock is held. A first word that is not a positive 32-bit pid marks a dead run, and a run removes a lock it failed to write, so no corrupt lock blocks later runs. |
 | A judge request shows expected and actual values. | A judge request shows the law, property, history and violation. A verdict cached by one runner is never reused by the other, because its key covers the request text. |
