@@ -54,7 +54,7 @@ go run ./cmd/goracle gaps --package ./examples/quota --source quota.go
 
 [The example](examples/quota/quota_test.go) checks a ten-unit spending limit. The model totals accepted requests. The driver records the decision and remaining balance after each call. One fixed history includes a zero request and an exact spend. A calibration makes the first observation accept zero and requires the check to reject it at the `spend` checkpoint.
 
-The first command checks 211 histories through the property, and 100 more through the custom runner in [legacy_test.go](examples/quota/legacy_test.go). The last command prints the report path. The [binary search example](examples/search/find_oracle_test.go) compares the first matching index with a linear scan. Its driver records runtime panics so the law can reject an out-of-bounds access. It also shows a probe, two forced probe controls and a bound on extra work.
+The first command checks 211 histories in the property's units, 100 more through the custom runner in [legacy_test.go](examples/quota/legacy_test.go), and one fuzz seed. The last command prints the report path. The [binary search example](examples/search/find_oracle_test.go) compares the first matching index with a linear scan. Its driver records runtime panics so the law can reject an out-of-bounds access. It also shows a probe, two forced probe controls and a bound on extra work.
 
 Replay the second generated history in the spending example with a chosen seed.
 

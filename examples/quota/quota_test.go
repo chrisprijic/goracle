@@ -87,3 +87,7 @@ var spending = goracle.Property[history, goracle.Trace]{
 }
 
 func TestSpend(t *testing.T) { goracle.Run(t, spending) }
+
+// FuzzSpend searches for a failing history with go test -fuzz=FuzzSpend.
+// Plain go test judges each corpus entry.
+func FuzzSpend(f *testing.F) { spending.Fuzz(f) }

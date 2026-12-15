@@ -80,6 +80,12 @@ When a unit's `Run` returns, a kept failure fails the unit even when `Run` retur
 
 Production code that a foreign test runner drives imports only [`route`](../route/route.go). The runner hands it `c.RegisterRoute` as a `route.Register` to report the route of each run, and `Parameters.DeclareFixedSeed` marks a seed as fixed.
 
+## Fuzzing
+
+`p.Fuzz(f)` makes a property a native Go fuzz target, as [FuzzSpend](../examples/quota/quota_test.go) does with `func FuzzSpend(f *testing.F) { spending.Fuzz(f) }`. `go test -fuzz=FuzzSpend` searches for a failing input, and plain `go test` judges each entry of the corpus under `testdata/fuzz`. For a generated source the input's bytes feed the arbitrary's draws, eight bytes to a random value, and a fixed stream continues after them, so an entry always draws the same history and fails the same way. For an enumerated source the bytes pick a case. A failure prints the history, which belongs in `Generated.Fixed` once understood.
+
+Go's minimizer keeps any smaller input that still fails, whatever the failure (`minimizeInput` in Go's `internal/fuzz/worker.go`), so a minimized input can fail another way than the input found. Pass `-fuzzminimizetime=0` to keep the input as found. Fuzz writes no evidence and earns no mutation credit. It skips itself while the goracle command collects or checks gaps, and during a saved replay or a path replay under the default prefix or the prefix the goracle command set. Under a project prefix, skip when `run.SkipsReplay(p.ID)` reports true before calling `Fuzz`.
+
 ## Gap reports
 
 See [goracle gaps](gaps.md) for source selection, authored mutations, work limits, caching, daemon operation and exit codes.
