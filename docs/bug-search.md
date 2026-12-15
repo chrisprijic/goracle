@@ -121,7 +121,7 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 | `repos/<name>/full/` | The clone with full history. |
 | `repos/<name>/snap/` | The sealed snapshot. |
 | `repos/<name>/snap.done.json` | The seal marker: url, cutoff, setup, content hash, file digests, seal id. |
-| `locks/<name>.snapshot.lock` | Held while a `snapshot` run works on the repo. |
+| `locks/<name>.snapshot.lock` | Locked with `flock` while a `snapshot` run works on the repo. The file stays. |
 | `trees/<name>-<hash>/<sha>` | A built tree for one fix or parent, published as a symlink. The hash covers the snapshot path, the `treeSetup` as `JSON.stringify` writes it, and the seal, as upstream computes it. |
 | `prefix/<name>/runs/<key>.json` | Cached oracle runs. |
 | `prefix/judge/<name>/` | Judge requests, answers and run folders. |
@@ -129,7 +129,7 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 
 ## Snapshots and sealing
 
-`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. An empty lock is one whose writer has not written its pid yet, so it is held. A lock whose pid is dead, or whose first word is not a process id (a positive 32-bit number), is taken over. A run that cannot write its pid into the lock removes the lock.
+`snapshot` holds a lock per repo: an exclusive `flock` on `locks/<name>.snapshot.lock`, held on the open file until the run ends. A second run waits, tries again every 100 ms, and logs the holder's pid once, as the holder wrote it in the file. The kernel drops the lock when its run ends or dies, so a dead run never blocks a later one and no run takes over another's lock. The file is never removed, because a run that removed it while another waited could let two runs hold the lock at once.
 
 The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The command is reaped as soon as it exits, so a background process that waits for it to be gone can finish. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. Setup and test limits round up to whole milliseconds, as upstream's timers do, so a positive limit never becomes no limit. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
 
@@ -230,7 +230,7 @@ goracle bug-search verify NAME --bench "$GORACLE/bench"
 BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --bench "$GORACLE/bench"
 ```
 
-`Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, a partial clone included, and exit 130 or 143 without a message. A stopped run publishes no snapshot or tree that it had not published before the signal, even when its seal had finished. A second signal exits at once.
+`Ctrl-C` and `SIGTERM` kill every child process group, release the run's lock, remove its scratch folders, a partial clone included, and exit 130 or 143 without a message. The rename of `snap.done.json` into place is the commit point of a snapshot, as the link is for a tree. A stop that comes before it publishes nothing and removes the temporary marker, even when the seal and the marker were written. A stop that comes after it leaves the snapshot published. A second signal exits at once.
 
 ## Deliberate differences
 
@@ -241,8 +241,8 @@ BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --be
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
 | The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. | The run key names the go version each job runs under and every file the framework's packages may compile, since the toolchain builds the framework into each test binary. |
-| Starts wherever Node runs. | Runs on Unix systems and refuses to start on others. |
-| A snapshot lock whose first word reads as 0 or less is held, since a signal to such a pid reaches live processes. A lock left empty by a failed write is held for ever. | Only an empty lock is held. A first word that is not a positive 32-bit pid marks a dead run, and a run removes a lock it failed to write, so no corrupt lock blocks later runs. |
+| Starts wherever Node runs. | Runs on Linux, macOS, the BSDs and illumos, the Unix systems with `flock`, and refuses to start on others. |
+| A run creates the snapshot lock file with its pid and removes it at the end. A waiting run takes over a lock whose pid is dead, so two waiters can take over at once and both hold it. | A run holds a `flock` on the lock file, which the kernel drops when the run ends or dies. No run takes over a lock, and the file is never removed. The pid in it only names the holder in the waiting message. |
 | A judge request shows expected and actual values. | A judge request shows the law, property, history and violation. A verdict cached by one runner is never reused by the other, because its key covers the request text. |
 
 The oracle language of this port is Go, so `prefix` stages only Go oracle files. Every shipped manifest is a JavaScript library whose oracles are `*.oracle.property.test.*` files, so `prefix` cannot score any of them today. Score those with the upstream runner. What works here on the shipped bench:
@@ -356,7 +356,7 @@ Every live commit has the author and committer `bug-search <bug-search@invalid>`
 
 - Each oracle package is one `go test` process. One slow package holds its lane until its own limit.
 - Replay requires the structured history and token in the violation record. A hand-written campaign without a token cannot prove a flip.
-- Unix only. On other systems every command refuses to start, because setup commands run with `sh -c`, a limit kills a whole process group, and trees rely on symlinks and file modes. `tar` and `git` must be present.
+- Unix systems with `flock` only: Linux, macOS, the BSDs and illumos. On other systems every command refuses to start, because setup commands run with `sh -c`, a limit kills a whole process group, a snapshot run holds a `flock`, and trees rely on symlinks and file modes. `tar` and `git` must be present.
 
 ## Tests
 

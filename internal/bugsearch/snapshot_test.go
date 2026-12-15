@@ -3,61 +3,41 @@ package bugsearch
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
+	"sync"
 	"testing"
 )
 
-// writeLock puts text in the lib snapshot lock under cache and returns its path.
-func writeLock(t *testing.T, cache, text string) string {
-	t.Helper()
-	lock := filepath.Join(cache, "locks", "lib.snapshot.lock")
-	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(lock, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return lock
-}
-
-// A lock that names no process is a dead run's: it is taken over at once,
-// as upstream takes over a lock whose pid is not a number
-// (snapshot.ts:66-73). Process ids are positive 32-bit numbers, and a
-// signal sent to 0 or -1, or to a number that wraps to 0, reaches live
-// processes, so such a lock would otherwise be held for ever.
-func TestCorruptLockIsTakenOver(t *testing.T) {
-	for _, text := range []string{"garbage", " ", "0 bad", "-1 bad", "4294967296 bad"} {
+// One run holds a repo's lock at a time, even when many start together on
+// a lock file that a dead run left with any text in it. No holder lets go
+// before the end, so a second holder would overlap the first. A run that
+// finds the lock held stops waiting.
+func TestLockHasOneHolderAtATime(t *testing.T) {
+	for _, left := range []string{"garbage", "0 dead", "2147483647 dead"} {
 		cache := t.TempDir()
-		lock := writeLock(t, cache, text)
-		ctx, cancel := context.WithCancelCause(t.Context())
-		release, err := lockRepo(ctx, cache, "lib", func(l string) { cancel(errors.New(l)) })
-		if err != nil {
-			t.Fatalf("%q: %v", text, err)
+		writeFiles(t, cache, map[string]string{"locks/lib.snapshot.lock": left})
+		start := make(chan struct{})
+		held := make(chan func(), 32)
+		var wg sync.WaitGroup
+		for range cap(held) {
+			wg.Go(func() {
+				ctx, cancel := context.WithCancelCause(t.Context())
+				<-start
+				if release, err := lockRepo(ctx, cache, "lib", func(l string) { cancel(errors.New(l)) }); err == nil {
+					held <- release
+				}
+			})
 		}
-		release()
-		if exists(lock) {
-			t.Fatalf("%q: release left the lock", text)
+		close(start)
+		wg.Wait()
+		close(held)
+		if len(held) != 1 {
+			t.Errorf("%q: %d runs held the lock at once", left, len(held))
 		}
-	}
-}
-
-// A lock this run cannot write is removed, so no later run waits for it.
-// With no room for any file, the lock is made but its mark is never written.
-func TestFailedLockWriteLeavesNoLock(t *testing.T) {
-	cache := t.TempDir()
-	cmd := exec.Command("sh", "-c", `ulimit -f 0 && exec "$@"`, "sh",
-		os.Args[0], "snapshot", "p-map", "--bench", filepath.Join("..", "..", "bench"), "--cache", cache, "--keys", t.TempDir())
-	cmd.Env = append(os.Environ(), "BUGSEARCH_MAIN=1")
-	out, _ := cmd.CombinedOutput()
-	if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "cannot take the snapshot lock") {
-		t.Fatalf("exit %d: %s", code, out)
-	}
-	if exists(filepath.Join(cache, "locks", "p-map.snapshot.lock")) {
-		t.Fatal("the failed write left its lock")
+		for release := range held {
+			release()
+		}
 	}
 }
 
@@ -100,17 +80,32 @@ func TestStoppedSealChangesNothing(t *testing.T) {
 	}
 }
 
-// A wait for a live holder ends with the context and leaves its lock.
+// A run waits while another holds the lock and ends its wait with its
+// context. Once the holder lets go, the next run takes the lock at once.
 func TestLockWaitEndsWithItsContext(t *testing.T) {
 	cache := t.TempDir()
-	held := fmt.Sprintf("%d other-run", os.Getppid())
-	lock := writeLock(t, cache, held)
+	release, err := lockRepo(t.Context(), cache, "lib", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
 	stopped := errors.New("stopped")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	if _, err := lockRepo(ctx, cache, "lib", func(string) { cancel(stopped) }); !errors.Is(err, stopped) {
 		t.Fatalf("got %v, want the context's cause", err)
 	}
-	if data, _ := os.ReadFile(lock); string(data) != held {
-		t.Fatalf("the wait changed the lock: %q", data)
+	release()
+	if err := lockFree(t, cache); err != nil {
+		t.Fatal(err)
 	}
+}
+
+// lockFree takes the lib lock under cache and lets it go, or says who held it.
+func lockFree(t *testing.T, cache string) error {
+	t.Helper()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	release, err := lockRepo(ctx, cache, "lib", func(l string) { cancel(errors.New(l)) })
+	if err == nil {
+		release()
+	}
+	return err
 }
