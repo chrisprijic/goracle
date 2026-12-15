@@ -25,7 +25,7 @@ func Inspect(v any) string {
 	work := 4 * displayLimit
 	in := inspector{open: make(map[ref]bool), work: &work}
 	in.value(reflect.ValueOf(v))
-	return capped(in.buf)
+	return Cap(in.buf)
 }
 
 // inspector writes a value until its text passes displayLimit, so the walk

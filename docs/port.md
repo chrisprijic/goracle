@@ -46,7 +46,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - Default reach takes a value of string kind at checkpoint `reach` as the state's name. Any other value names the state by its data encoding, so no `String` or `Error` method runs. Upstream calls `String(value)`.
 - An observation is a deep copy, except that error values inside it are shared, so `errors.Is` still matches sentinels.
 - `Exact` marks an owed observation that was never recorded. That violation never outranks a driver error, even when an earlier observation has the owed checkpoint. Upstream compares checkpoint names only.
-- Determinism compares two recordings by data equality, so map order never counts.
+- Determinism compares two recordings by data equality, so map order never counts. When the two sides print alike, as `1` and `1.0` do, or differ only past the 2,000 bytes shown, the failure says so.
 - `RunOne` runs under the property's `Timeout`, as a campaign unit does.
 - Upstream fails a test at its timeout. Go cannot stop a goroutine, so a unit waits for its driver to return and then fails, and its failure names the history whose driver ran at the deadline. A driver still running at the deadline gets one notice on standard error at once, and `go test -timeout` ends one that never returns. A driver that returns as soon as its context is cancelled may get no notice, since nothing waits for it.
 - `Run` checks every declaration and reports the first problem of each, then registers nothing if any failed. Upstream throws at the first problem of the first failing call.
@@ -55,7 +55,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - A campaign draws history `i` from its own generator, seeded with the campaign seed and `i`, so it draws other numbers than fast-check does. A Replay line replays Go's own stream.
 - A history that misses a state it must enter names the states it did enter, for a constructed history as for a fixed one.
 - A shrink keeps the first failure's kind, and a history that enters an undeclared state fails with a kind of its own. Upstream checks undeclared states outside its kind filter, so there a smaller history that enters one replaces a law failure (recorded scenario STRAY).
-- A failed campaign unit also prints each smaller history that failed another way, in the order the shrink tried them. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
+- A failed campaign unit also prints the first three smaller histories that failed another way, in the order the shrink tried them, and how many more there were. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
 - A failed case, fixed history or campaign unit also prints a Saved line. It sets `GORACLE_REPLAY` to a token that holds the failing history as data and names the unit by test, file, property and name, so a replay judges that one history once and skips every other unit. A history whose data encoding does not decode back to the same bytes, such as one that holds a func, prints `no saved token` and the reason instead. Upstream has no tokens.
 
 ## Cross-checking upstream

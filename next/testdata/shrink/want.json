@@ -38,6 +38,7 @@
       "Rejected reduction 2: observation 0 (\"a\"): a func is not data\n",
       "Rejected reduction 3: rejected violated at checkpoint \"a\" (law: m).",
       "History: 4\n",
+      "And 1 more rejected reduction(s).\n",
       "Replay: GORACLE_SEED=1 GORACLE_PATH=0 GORACLE_PROPERTY='rejected' ",
       "mapped: fixed seed 1: generated failed at path ",
       "Counterexample: 400\n",

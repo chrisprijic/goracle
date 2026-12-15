@@ -43,6 +43,7 @@ func TestADriverErrorOfModelErrorTypeFailsAsSetup(t *testing.T) {
 }
 
 func TestDeterminismComparesObservationsThenProbes(t *testing.T) {
+	long := strings.Repeat("c", 5000)
 	cases := []struct {
 		name   string
 		driver func(runs int) Driver[int]
@@ -68,6 +69,22 @@ func TestDeterminismComparesObservationsThenProbes(t *testing.T) {
 				return nil
 			}
 		}, `observation 1 ("probes").` + "\nFirst run:  probes {\"Reached\":[\"p#q\"],\"Entered\":[\"p#q\"]}\nSecond run: probes {\"Reached\":[\"p#q\"],\"Entered\":null}"},
+		{"a type", func(runs int) Driver[int] {
+			return func(_ context.Context, _ int, observe Observe) error {
+				var id any = 1
+				if runs == 2 {
+					id = 1.0
+				}
+				observe("id", id)
+				return nil
+			}
+		}, `observation 0 ("id").` + "\nFirst run:  id 1\nSecond run: id 1\nThe values print alike but are a int and a float64.\nHistory: "},
+		{"a long checkpoint", func(runs int) Driver[int] {
+			return func(_ context.Context, _ int, observe Observe) error {
+				observe(long, runs)
+				return nil
+			}
+		}, `observation 0 ("` + long + `").` + "\nFirst run:  " + long[:1997] + "…\nSecond run: " + long[:1997] + "…\nThe runs differ past the text shown.\nHistory: "},
 	}
 	for _, c := range cases {
 		p := base()

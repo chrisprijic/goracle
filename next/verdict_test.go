@@ -79,3 +79,46 @@ func TestViolationErrorPrintsTheLawTheValuesAndTheCause(t *testing.T) {
 		t.Error("the failure does not unwrap to its cause")
 	}
 }
+
+// The mark under two values comes from their whole encodings, never from
+// the text shown, which may be cut or may describe a value that has none.
+func TestViolationErrorComparesWholeEncodings(t *testing.T) {
+	long := strings.Repeat("λ", 1200)
+	for _, c := range []struct {
+		actual, expected any
+		want             string
+	}{
+		{long + "a", long + "b", "the encodings first differ at byte 2401, past the text shown"},
+		{make(chan int), make(chan int), "a side has no encoding, so no first difference is marked"},
+		{1, 1.0, "the encodings are equal; the values are a int and a float64"},
+	} {
+		err := &goracle.ViolationError{Violation: goracle.Violation{Values: &goracle.Values{Actual: c.actual, Expected: c.expected}}}
+		if text := err.Error(); !strings.Contains(text, "\n          "+c.want+"\n") {
+			t.Errorf("%T: the failure lacks %q:\n%s", c.actual, c.want, text)
+		}
+	}
+}
+
+type mute struct{}
+
+func (mute) Error() string { panic("no text") }
+
+// A panic value prints without running into itself or a method that
+// panics.
+func TestPanicErrorPrintsAnyValue(t *testing.T) {
+	self := map[string]any{}
+	self["self"] = self
+	for _, c := range []struct {
+		value any
+		want  string
+	}{
+		{"boom", "driver panicked: boom\n"},
+		{errors.New("db closed"), "driver panicked: db closed\n"},
+		{mute{}, "driver panicked: github.com/chrisprijic/goracle/next_test.mute{}\n"},
+		{self, "<cycle>"},
+	} {
+		if text := (&goracle.PanicError{Phase: "driver", Value: c.value}).Error(); !strings.Contains(text, c.want) {
+			t.Errorf("got %q, want it to hold %q", text, c.want)
+		}
+	}
+}

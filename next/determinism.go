@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"slices"
@@ -52,24 +53,38 @@ func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) err
 type probeRecord struct{ Reached, Entered []string }
 
 // compareRuns returns the first index where the two recordings differ, by
-// checkpoint and by data equality, so map order never counts.
+// checkpoint and by data equality, so map order never counts. It renders
+// only that pair, each side with its checkpoint cut to 2000 bytes as
+// upstream cuts it (oracle-property.ts line 1584), and says why two sides
+// that print alike differ.
 func compareRuns(first, second Trace) *determinismError {
-	for i := range max(len(first), len(second)) {
-		e := &determinismError{index: i, first: "nothing", second: "nothing"}
-		var a, b *Observation
-		if i < len(first) {
-			a = &first[i]
-			e.checkpoint, e.first = a.Checkpoint, a.Checkpoint+" "+data.Display(a.Value)
+	i := 0
+	for i < min(len(first), len(second)) && first[i].Checkpoint == second[i].Checkpoint && data.Equal(first[i].Value, second[i].Value) {
+		i++
+	}
+	if i == len(first) && i == len(second) {
+		return nil
+	}
+	side := func(tr Trace) string {
+		if i == len(tr) {
+			return "nothing"
 		}
-		if i < len(second) {
-			b = &second[i]
-			e.second = b.Checkpoint + " " + data.Display(b.Value)
-		}
-		if a == nil || b == nil || a.Checkpoint != b.Checkpoint || !data.Equal(a.Value, b.Value) {
-			return e
+		return data.Cap(tr[i].Checkpoint + " " + data.Display(tr[i].Value))
+	}
+	e := &determinismError{index: i, first: side(first), second: side(second)}
+	if i < len(first) {
+		e.checkpoint = first[i].Checkpoint
+	}
+	if e.first == e.second {
+		a, b := first[i], second[i]
+		ea, _ := data.Encode(a.Value)
+		eb, _ := data.Encode(b.Value)
+		e.note = "The runs differ past the text shown.\n"
+		if a.Checkpoint == b.Checkpoint && bytes.Equal(ea, eb) {
+			e.note = fmt.Sprintf("The values print alike but are a %T and a %T.\n", a.Value, b.Value)
 		}
 	}
-	return nil
+	return e
 }
 
 // determinismError is two recordings of one plan that differ.
@@ -79,6 +94,8 @@ type determinismError struct {
 	// checkpoint is the first run's checkpoint at index, if it has one.
 	checkpoint    string
 	first, second string
+	// note says why two sides that print alike differ.
+	note string
 }
 
 func (e *determinismError) Error() string {
@@ -86,7 +103,7 @@ func (e *determinismError) Error() string {
 	if e.checkpoint != "" {
 		at += fmt.Sprintf(" (%q)", e.checkpoint)
 	}
-	return fmt.Sprintf("%s: two runs of %q recorded different traces at %s.\nFirst run:  %s\nSecond run: %s\nHistory: %s\n"+
+	return fmt.Sprintf("%s: two runs of %q recorded different traces at %s.\nFirst run:  %s\nSecond run: %s\n%sHistory: %s\n"+
 		"A driver records relations, such as before and after or same and different, instead of clock readings or random IDs.",
-		e.property, e.history, at, e.first, e.second, e.text)
+		e.property, e.history, at, e.first, e.second, e.note, e.text)
 }

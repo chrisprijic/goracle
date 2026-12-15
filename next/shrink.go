@@ -25,9 +25,11 @@ type failure[H any] struct {
 	// failure when there are any.
 	shrinks  int
 	original error
-	// rejected are the reductions that failed another way, in attempt
-	// order.
+	// rejected are the first three reductions that failed another way, in
+	// attempt order, and more counts the rest, so a long walk cannot bury
+	// the failure.
 	rejected []error
+	more     int
 	// broken is the panic that ended the walk, if one did.
 	broken error
 	// seed is the Replay line's SEED, and note the drawn-base note.
@@ -73,8 +75,10 @@ func (c *campaigns[H, P, E]) shrink(t *testing.T, u *unitState, name string, fir
 				f.last, f.err, f.path = d, err, path
 				f.shrinks++
 				tree, accepted = child, true
-			default:
+			case len(f.rejected) < 3:
 				f.rejected = append(f.rejected, err)
+			default:
+				f.more++
 			}
 			if accepted || spent() {
 				break
@@ -106,7 +110,7 @@ func (c *campaigns[H, P, E]) replayLine(t *testing.T, name string, seed uint64, 
 
 // report is f as the unit's failure, in the order upstream prints it: the
 // decisive failure and its history, the first failure when a shrink
-// replaced it, each rejected reduction, the drawn-base note, the panic
+// replaced it, the rejected reductions, the drawn-base note, the panic
 // that ended the walk, then a Rerun line for a fixed-seed unit, the Replay
 // line and the Saved line. A random unit has no Rerun line, because a rerun
 // draws other histories.
@@ -124,6 +128,9 @@ func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, 
 	}
 	for i, err := range f.rejected {
 		fmt.Fprintf(&b, "\nRejected reduction %d: %v", i+1, err)
+	}
+	if f.more > 0 {
+		fmt.Fprintf(&b, "\nAnd %d more rejected reduction(s).", f.more)
 	}
 	if f.note != "" {
 		fmt.Fprintf(&b, "\n%s", f.note)

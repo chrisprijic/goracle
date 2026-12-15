@@ -4,7 +4,7 @@ package shrink
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"iter"
 	"math/rand/v2"
 	"runtime"
@@ -82,7 +82,7 @@ func TestRejected(t *testing.T) {
 			func(v int) iter.Seq[int] {
 				return func(yield func(int) bool) {
 					if v == 10 {
-						_ = yield(1) && yield(2) && yield(3) && yield(4)
+						_ = yield(1) && yield(2) && yield(3) && yield(4) && yield(5)
 					}
 				}
 			},
@@ -91,8 +91,8 @@ func TestRejected(t *testing.T) {
 	})
 	p.Driver = func(_ context.Context, h int, observe goracle.Observe) error {
 		switch h {
-		case 1:
-			return errors.New("driver cannot take 1")
+		case 1, 5:
+			return fmt.Errorf("driver cannot take %d", h)
 		case 3:
 			observe("a", func() {})
 		default:

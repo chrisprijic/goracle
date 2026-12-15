@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -51,21 +52,31 @@ func (e *ViolationError) Error() string {
 
 // writeValues prints both sides of a comparison and marks the first byte
 // where their encodings differ, which on one-line encodings is the diff.
+// It compares the whole encodings, not the text shown, so it can say that
+// a side has no encoding or that the difference lies past the cut.
 func writeValues(b *strings.Builder, v *Values) {
 	actual, expected := data.Display(v.Actual), data.Display(v.Expected)
-	fmt.Fprintf(b, "Actual:   %s\nExpected: %s\n", actual, expected)
-	if actual == expected {
-		fmt.Fprintf(b, "          the encodings are equal; the values are a %T and a %T\n", v.Actual, v.Expected)
-		return
-	}
+	fmt.Fprintf(b, "Actual:   %s\nExpected: %s\n          ", actual, expected)
+	a, errA := data.Encode(v.Actual)
+	e, errE := data.Encode(v.Expected)
 	n := 0
-	for n < min(len(actual), len(expected)) && actual[n] == expected[n] {
+	for n < min(len(a), len(e)) && a[n] == e[n] {
 		n++
 	}
-	for n > 0 && n < len(actual) && !utf8.RuneStart(actual[n]) {
+	for n > 0 && n < len(a) && !utf8.RuneStart(a[n]) {
 		n--
 	}
-	fmt.Fprintf(b, "          %s^ first difference\n", strings.Repeat(" ", utf8.RuneCountInString(actual[:n])))
+	shown := func(text string, enc []byte) bool { return len(text) == len(enc) || n < len(text)-len("…") }
+	switch {
+	case errA != nil || errE != nil:
+		b.WriteString("a side has no encoding, so no first difference is marked\n")
+	case bytes.Equal(a, e):
+		fmt.Fprintf(b, "the encodings are equal; the values are a %T and a %T\n", v.Actual, v.Expected)
+	case shown(actual, a) && shown(expected, e):
+		fmt.Fprintf(b, "%s^ first difference\n", strings.Repeat(" ", utf8.RuneCount(a[:n])))
+	default:
+		fmt.Fprintf(b, "the encodings first differ at byte %d, past the text shown\n", n)
+	}
 }
 
 // Unwrap returns Violation.Cause.
@@ -147,9 +158,28 @@ type PanicError struct {
 	Stack []byte
 }
 
-// Error prints the phase, the panic value and the stack.
+// Error prints the phase, the panic value and the stack. A string prints as
+// is and an error through its Error method, unless that panics. Any other
+// value prints as the runner prints a value that is not data, bounded and
+// with cycles marked, so a value that holds itself cannot crash the report.
 func (e *PanicError) Error() string {
-	return fmt.Sprintf("%s panicked: %v\n\n%s", e.Phase, e.Value, e.Stack)
+	text := ""
+	switch v := e.Value.(type) {
+	case string:
+		text = v
+	case error:
+		func() {
+			defer func() {
+				if recover() != nil {
+					text = data.Inspect(v)
+				}
+			}()
+			text = v.Error()
+		}()
+	default:
+		text = data.Inspect(v)
+	}
+	return fmt.Sprintf("%s panicked: %s\n\n%s", e.Phase, text, e.Stack)
 }
 
 // Unwrap returns Value when it is an error.
