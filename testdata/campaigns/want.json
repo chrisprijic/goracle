@@ -44,7 +44,7 @@
     ],
     "Output": [
       "GORACLE_SEED {\"property\":\"drawn\",\"seed\":20261214}\n",
-      "drawn: fixed seed 7: c failed at path ",
+      "campaigns_test.go:68: drawn: fixed seed 7: c failed at path ",
       "drawn violated at checkpoint \"a\" (law: l).",
       "Drawn base: history ",
       " of constructed history \"c\" drawn from the run's random seed 20261214 (its GORACLE_SEED line), not from seed 7.",
