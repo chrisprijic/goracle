@@ -8,15 +8,6 @@ import (
 	"testing"
 )
 
-// The default bench is the shipped one, whatever the working directory.
-func TestDefaultBenchIsTheModulesOwn(t *testing.T) {
-	t.Chdir(t.TempDir())
-	bench, err := BenchDir(t.Context(), "")
-	if err != nil || !exists(filepath.Join(bench, "p-map", "manifest.json")) {
-		t.Fatalf("bench %q %v", bench, err)
-	}
-}
-
 // serveModule writes path@version with files into a GOPROXY folder.
 func serveModule(t *testing.T, proxy, path, version string, files map[string]string) {
 	t.Helper()
@@ -56,8 +47,8 @@ func serveModule(t *testing.T, proxy, path, version string, files map[string]str
 func TestLocateModuleFallsBackToTheModuleCache(t *testing.T) {
 	proxy := t.TempDir()
 	serveModule(t, proxy, "example.com/fw", "v1.0.0", map[string]string{
-		"go.mod":                  "module example.com/fw\n\ngo 1.26\n",
-		"bench/lib/manifest.json": "{}\n",
+		"go.mod": "module example.com/fw\n\ngo 1.26\n",
+		"fw.go":  "package fw\n",
 	})
 	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy))
 	t.Setenv("GOSUMDB", "off")
@@ -65,11 +56,11 @@ func TestLocateModuleFallsBackToTheModuleCache(t *testing.T) {
 	t.Setenv("GOMODCACHE", t.TempDir())
 	for _, source := range []string{filepath.Join(t.TempDir(), "gone"), "example.com/fw"} {
 		dir, err := locateModule(t.Context(), source, "example.com/fw", "v1.0.0")
-		if err != nil || !exists(filepath.Join(dir, "bench", "lib", "manifest.json")) {
+		if err != nil || !exists(filepath.Join(dir, "fw.go")) {
 			t.Fatalf("from %s: %q %v", source, dir, err)
 		}
 	}
-	if _, err := locateModule(t.Context(), "example.com/fw", "example.com/fw", "(devel)"); err == nil || !strings.Contains(err.Error(), "set BUG_SEARCH_FRAMEWORK and pass --bench") {
+	if _, err := locateModule(t.Context(), "example.com/fw", "example.com/fw", "(devel)"); err == nil || !strings.Contains(err.Error(), "set BUG_SEARCH_FRAMEWORK") {
 		t.Fatalf("a development build without its source: %v", err)
 	}
 }

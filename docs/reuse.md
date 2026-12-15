@@ -61,7 +61,7 @@ Each package has a state directory, `<root>/<key>`. The key is the first 24 hex 
 
 An entry is a header and the data. The header names the format, the SHA-256 of the key, the SHA-256 of the data, and the data length. `Get` checks all three. A truncated, extended, or altered entry, or another key's entry copied over, is a miss. The caller then computes the run again and `Put` replaces the entry.
 
-`Put` writes a temporary file in the entry's directory and renames it over the entry. A reader sees the old entry or the new one, never part of either. Processes need no lock to share a store. Two writers of one key each write a whole entry, and the last rename wins. `Get` updates an entry's modification time at most once a day, and that time is its last use.
+`Put` writes a temporary file in the entry's directory and renames it over the entry. A reader sees the old entry or the new one, never part of either. Processes need no lock to share a store. Two writers of one key each write a whole entry, and the last rename wins. Windows refuses a rename over a file that another process has open or is renaming over at the same moment. The write then gives way, and the entry in place stays: it was stored for the same key. The package file and `daemon.addr` are written the same way. `Get` updates an entry's modification time at most once a day, and that time is its last use.
 
 ## Daemon
 
@@ -112,7 +112,7 @@ A daemon also closes after 30 minutes with no request, and when its socket or `d
 - A write to the package directory by its own tests changes the fingerprint and loses reuse, never correctness.
 - The daemon applies the client's environment and working directory. Other process settings, such as the umask and resource limits, come from the client that started it. Go's default `log` logger keeps the stream it had at startup, so a run's `log` output goes to `daemon.log`.
 - The daemon's `run` must not keep state between calls, such as a global `flag.CommandLine`.
-- On Windows the daemon can kill only itself when its client gives up on it, not the processes it started. A rename over an entry that another process has open can fail there, which loses that write only.
+- On Windows the daemon can kill only itself when its client gives up on it, not the processes it started.
 - Platforms without `flock` or `LockFileEx`, such as Solaris and Plan 9, have no daemon. `Dispatch` runs the check cold.
 - A daemon killed with SIGKILL leaves its socket file. The next daemon for that package removes it, and so does a client that killed the daemon.
 - The store keeps entries for 14 days after last use. A sweep runs at most once a day, from `Open`.

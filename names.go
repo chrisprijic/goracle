@@ -1,9 +1,7 @@
 package goracle
 
 import (
-	"fmt"
 	"maps"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,32 +77,4 @@ func claim(t *testing.T, ids map[string]string) {
 		})
 	}
 	maps.Copy(names, ids)
-}
-
-// shellHex are the characters upstream's rerunPatternOf turns into "."
-// because no shell reads them safely in a printed argument
-// (oracle-property.ts line 2332). Go writes each as an RE2 hex escape, so
-// the pattern stays exact.
-const shellHex = "\"%!‘’‚‛"
-
-// pattern is the -run filter that selects exactly the test named name, a
-// leaf's own t.Name(). Go splits names and patterns at /, so each element
-// is anchored and quoted on its own.
-func pattern(name string) string {
-	elems := strings.Split(name, "/")
-	for i, e := range elems {
-		var b strings.Builder
-		for _, r := range regexp.QuoteMeta(e) {
-			switch {
-			case r < 0x100 && (strings.ContainsRune(shellHex, r) || !strconv.IsPrint(r)):
-				fmt.Fprintf(&b, `\x%02X`, r)
-			case strings.ContainsRune(shellHex, r) || !strconv.IsPrint(r):
-				fmt.Fprintf(&b, `\x{%04X}`, r)
-			default:
-				b.WriteRune(r)
-			}
-		}
-		elems[i] = "^" + b.String() + "$"
-	}
-	return strings.Join(elems, "/")
 }

@@ -32,6 +32,7 @@ func TestMainUsageAndExitCodes(t *testing.T) {
 		{[]string{"snapshot", "-x"}, 1, "", "bug-search: unknown option -x for snapshot"},
 		{[]string{"verify", "--bench"}, 1, "", "bug-search: option --bench needs a value"},
 		{[]string{"verify"}, 1, "", "bug-search: verify takes repo names"},
+		{[]string{"verify", "nope"}, 1, "", "bug-search: no bench folder: pass --bench DIR, such as packages/bug-search/bench"},
 		{[]string{"verify", "nope", "--bench", "/nonexistent"}, 1, "", `bug-search: unknown repo "nope" (known: none)`},
 	} {
 		code, out, errText := runMain(c.args...)

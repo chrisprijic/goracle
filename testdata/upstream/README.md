@@ -23,32 +23,21 @@ Each scenario here is an `oracleProperty` that runs on upstream TanStack Oracles
 | `scenarios/common.ts` | yes, the law, owned files and check shared by scenarios |
 | `setup.ts` | yes, the Vitest setup that captures what upstream reports besides its error |
 | `record.ts` | yes, the runner |
+| `record.sh` | yes, the command that installs upstream, runs `record.ts` and compares |
 | `recorded.json` | yes, the recording |
-| `vitest.config.ts`, `tsconfig.json`, `.prettierrc.json`, `.gitignore` | yes |
-| `upstream/` | no, a `git archive` of upstream with its installed packages |
-| `node_modules` | no, a link to `upstream/packages/oracles/node_modules` |
+| `vitest.config.ts`, `tsconfig.json`, `.prettierrc.json` | yes |
 
-## Regenerate
+## Record
 
-From this directory, `testdata/upstream`, with a clone of upstream at `$UPSTREAM`:
+From the module root:
 
 ```sh
-mkdir upstream
-git -C "$UPSTREAM" archive ef99779 | tar -x -C upstream
-(cd upstream && npx -y pnpm@11.1.0 install --frozen-lockfile --ignore-scripts)
-ln -s upstream/packages/oracles/node_modules node_modules
-node -p "require('./node_modules/fast-check/package.json').version"   # 4.10.2
-node record.ts                    # writes recorded.json
-upstream/node_modules/.bin/tsc -p tsconfig.json
+testdata/upstream/record.sh ef99779 [CHECKOUT]
 ```
 
-Then run `go test -count=1 -run TestUpstream .` from the module root. `node record.ts --out <file>` writes elsewhere. A run takes about 3 seconds for 2,175 tests.
+It takes upstream at the commit from `CHECKOUT`, a clone of upstream, or clones https://github.com/TanStack/oracles when none is given. In a temporary folder it extracts the commit with `git archive`, installs it with `npx -y pnpm@11.1.0 install --frozen-lockfile --ignore-scripts`, type-checks the scenarios with upstream's `tsc`, and runs `record.ts`. Then it compares the recording with `recorded.json`. It prints `no difference from recorded.json at ef99779` and exits 0, or prints the difference as a unified diff, replaces `recorded.json` with the new recording and exits 1. It removes the temporary folder, so it adds no file to the checkout. With a local clone and a warm pnpm store it takes about 10 seconds for 2,175 tests.
 
-Check that a recording is deterministic by recording twice and comparing:
-
-```sh
-node record.ts --out /tmp/a.json && node record.ts --out /tmp/b.json && cmp /tmp/a.json /tmp/b.json
-```
+Run `go test -count=1 -run TestUpstream .` after a recording changes. To move the pinned commit, run the command with the new commit, then update the versions above. A second run that reports no difference shows that the recording is deterministic.
 
 `record.ts` clears every `ORACLE_*` variable before it runs, so a shell that sets `ORACLE_SEED` or `ORACLE_RUNS_MULTIPLIER` records the same file.
 

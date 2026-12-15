@@ -32,7 +32,7 @@ commands
                       which of NAME's known bugs the Go oracle files (*_oracle_test.go) under DIR catch
 
 options
-  --bench DIR   manifests (default: the bench folder of the goracle module)
+  --bench DIR   manifests, such as packages/bug-search/bench in a TanStack/oracles checkout
   --cache DIR   runtime state (also BUG_SEARCH_CACHE; default $XDG_CACHE_HOME/bug-search or ~/.cache/bug-search)
   --keys DIR    the private answer keys (also BUG_SEARCH_KEYS; default ~/.local/share/bug-search/keys)
 `
@@ -262,7 +262,10 @@ func run(ctx context.Context, cmd string, args []string, stdout io.Writer, say, 
 	if err != nil {
 		return 1, err
 	}
-	benchDir, err := BenchDir(ctx, p.values["bench"])
+	if p.values["bench"] == "" {
+		return 1, errors.New("no bench folder: pass --bench DIR, such as packages/bug-search/bench in a checkout of https://github.com/TanStack/oracles")
+	}
+	benchDir, err := filepath.Abs(p.values["bench"])
 	if err != nil {
 		return 1, err
 	}

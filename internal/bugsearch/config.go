@@ -87,19 +87,6 @@ func KeysDir(explicit string, env Env) (string, error) {
 	return filepath.Abs(cmp.Or(explicit, env("BUG_SEARCH_KEYS"), filepath.Join(home(env), ".local", "share", "bug-search", "keys")))
 }
 
-// BenchDir is --bench, else the bench folder of the goracle module this
-// binary was built from, as upstream defaults to its package's own folder.
-func BenchDir(ctx context.Context, explicit string) (string, error) {
-	if explicit != "" {
-		return filepath.Abs(explicit)
-	}
-	dir, err := moduleDir(ctx)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "bench"), nil
-}
-
 // FrameworkDir is the goracle module that oracle files load:
 // BUG_SEARCH_FRAMEWORK, else the module this binary was built from.
 func FrameworkDir(ctx context.Context, env Env) (string, error) {
@@ -124,7 +111,7 @@ func FrameworkDir(ctx context.Context, env Env) (string, error) {
 func moduleDir(ctx context.Context) (string, error) {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return "", errors.New("cannot locate the goracle module: the binary records no build information; set BUG_SEARCH_FRAMEWORK and pass --bench")
+		return "", errors.New("cannot locate the goracle module: the binary records no build information; set BUG_SEARCH_FRAMEWORK")
 	}
 	_, file, _, _ := runtime.Caller(0)
 	return locateModule(ctx, filepath.Join(filepath.Dir(file), "..", ".."), info.Main.Path, info.Main.Version)
@@ -141,7 +128,7 @@ func locateModule(ctx context.Context, source, path, version string) (string, er
 		}
 	}
 	if version == "" || version == "(devel)" {
-		return "", fmt.Errorf("cannot locate the goracle module: the binary's source folder is gone and it names no release of %s; set BUG_SEARCH_FRAMEWORK and pass --bench", path)
+		return "", fmt.Errorf("cannot locate the goracle module: the binary's source folder is gone and it names no release of %s; set BUG_SEARCH_FRAMEWORK", path)
 	}
 	r, err := runCapture(ctx, "go", []string{"mod", "download", "-json", path + "@" + version},
 		RunOptions{Dir: os.TempDir(), Env: environ(nil, "GOWORK=off")})
@@ -150,7 +137,7 @@ func locateModule(ctx context.Context, source, path, version string) (string, er
 	}
 	var got struct{ Dir, Error string }
 	if json.Unmarshal([]byte(r.Stdout), &got) != nil || got.Dir == "" {
-		return "", fmt.Errorf("cannot locate the goracle module: go mod download %s@%s failed: %s; set BUG_SEARCH_FRAMEWORK and pass --bench",
+		return "", fmt.Errorf("cannot locate the goracle module: go mod download %s@%s failed: %s; set BUG_SEARCH_FRAMEWORK",
 			path, version, cmp.Or(got.Error, strings.TrimSpace(r.Stderr)))
 	}
 	return got.Dir, nil

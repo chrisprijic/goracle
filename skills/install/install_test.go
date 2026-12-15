@@ -162,6 +162,7 @@ func TestDryRunAndGlobalPointers(t *testing.T) {
 	repo := consumer(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir reads it on Windows
 	o := defaults(repo)
 	o.into, o.instructions, o.dryRun = "~/.claude/skills", "none", true
 	if out := run(t, o); !strings.Contains(out, "would write "+filepath.Join(home, ".claude/skills")) {
