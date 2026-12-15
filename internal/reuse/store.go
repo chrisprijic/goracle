@@ -133,7 +133,9 @@ func (s *Store) Get(key string) ([]byte, bool) {
 }
 
 // Put stores data under key, replacing any entry the key had. A reader sees
-// the old entry or the new one, never part of either.
+// the old entry or the new one, never part of either. On Windows, where
+// another process reading or replacing the entry at that moment blocks the
+// replacement, the entry in place stays.
 func (s *Store) Put(key string, data []byte) error {
 	sum := digest(key)
 	name := s.file(sum)
@@ -174,6 +176,12 @@ func decodeEntry(b []byte, keySum string) ([]byte, bool) {
 
 // writeAtomic writes a file whole: a temporary file in the same directory,
 // renamed over the name.
+//
+// Windows refuses a rename over a file that another process has open, or
+// is renaming over at the same moment. Each file written here is named for
+// what it holds: an entry for its key, the package file for its package,
+// the address for the package's socket. So a file already in place serves
+// as well as this one, and the write gives way to it.
 func writeAtomic(name string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(name), ".tmp-*")
 	if err != nil {
@@ -188,6 +196,9 @@ func writeAtomic(name string, data []byte) error {
 	}
 	if err != nil {
 		os.Remove(f.Name())
+		if _, serr := os.Stat(name); serr == nil {
+			return nil
+		}
 	}
 	return err
 }
