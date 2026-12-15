@@ -30,7 +30,6 @@ type Scheduler struct {
 	// scope is the controlled clock each release settles, nil outside one.
 	scope    *scope
 	choices  []uint64
-	step     int
 	pending  []task
 	released []string
 }
@@ -75,17 +74,18 @@ func (s *Scheduler) WaitOne() bool {
 		return false
 	}
 	at := 0
-	if s.step < len(s.choices) {
-		var queues []string
-		for _, t := range s.pending {
-			if !slices.Contains(queues, t.queue) {
-				queues = append(queues, t.queue)
+	if len(s.choices) > 0 {
+		seen := make(map[string]bool)
+		var heads []int
+		for i, t := range s.pending {
+			if !seen[t.queue] {
+				seen[t.queue] = true
+				heads = append(heads, i)
 			}
 		}
-		q := queues[s.choices[s.step]%uint64(len(queues))]
-		at = slices.IndexFunc(s.pending, func(t task) bool { return t.queue == q })
+		at = heads[s.choices[0]%uint64(len(heads))]
+		s.choices = s.choices[1:]
 	}
-	s.step++
 	t := s.pending[at]
 	s.pending = slices.Delete(s.pending, at, at+1)
 	s.released = append(s.released, t.label)
