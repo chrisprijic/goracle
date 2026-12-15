@@ -191,8 +191,9 @@ func TestAnalyzeExample(t *testing.T) {
 		t.Error("the example's own entry does not own Quota.Spend")
 	}
 	got := g.Declarations()
-	if want := []string{"quota.go#Quota.Spend"}; len(got) != 1 || !equal(got["TestSpend"], want) {
-		t.Errorf("Declarations() = %v, want TestSpend: %v", got, want)
+	want := []string{"quota.go#Quota.Spend"}
+	if len(got) != 2 || !equal(got["TestSpend"], want) || !equal(got["TestLegacyQuota"], want) {
+		t.Errorf("Declarations() = %v, want TestSpend and TestLegacyQuota: %v", got, want)
 	}
 }
 

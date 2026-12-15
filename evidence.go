@@ -19,12 +19,8 @@ import (
 // GORACLE_EVIDENCE_DIR set, the unit also keeps the record the goracle
 // command classifies, derived from the facts the unit gathered as it ran.
 func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
-	s := &unitState{t: t, property: r.id, name: u.raw, timeout: r.timeout}
-	body := func(s *unitState) error {
-		err := u.run(t, s)
-		col.witness(t, s, err)
-		return err
-	}
+	s := &unitState{t: t, property: r.id, name: u.raw, timeout: r.timeout, route: u.route}
+	body := func(s *unitState) error { return u.run(t, s) }
 	dir := col.config.evidence
 	if dir == "" {
 		return s.run(body)
@@ -91,7 +87,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	// decided.
 	stats := meter.End()
 	out := rec
-	out.Phase, out.Seq = evidence.Final, seq
+	out.Phase, out.Seq, out.Route = evidence.Final, seq, s.route
 	out.Path, out.Histories, out.Replay, out.Digest = s.path, s.histories, s.replay, hex.EncodeToString(s.digest.sum.Sum(nil))
 	if s.seed != nil {
 		out.Seed = *s.seed
@@ -120,13 +116,14 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 
 // witness appends the line a guarded replay counts, as upstream's
 // oracleReplayReporter does (oracle-replay-witness.ts lines 20 to 59 and
-// 111 to 154), once s has judged the history a path or token replays
-// before its deadline. A unit that judged nothing, such as one whose path
-// selects no history, writes none. A failed write never fails the unit,
-// and goes to standard error where upstream drops it.
-func (col *collection) witness(t *testing.T, s *unitState, err error) {
+// 111 to 154), for a unit that a replay selects and that ran numRuns
+// histories at s.seed and s.path before its deadline. A unit that ran
+// none, such as one whose path selects no history, writes none. A failed
+// write never fails the unit, and goes to standard error where upstream
+// drops it.
+func (col *collection) witness(t *testing.T, s *unitState, numRuns int, failed bool) {
 	config := col.config
-	if config.witness == "" || config.saved == nil && config.replay.Path == "" || s.histories == 0 || s.expired() {
+	if config.witness == "" || numRuns == 0 || s.expired() {
 		return
 	}
 	var path *string
@@ -142,8 +139,17 @@ func (col *collection) witness(t *testing.T, s *unitState, err error) {
 		File     string  `json:"file"`
 		Test     string  `json:"test"`
 		Unit     string  `json:"unit"`
-	}{s.property, s.seed, path, s.histories, err != nil, col.file, t.Name(), s.name}
+	}{s.property, s.seed, path, numRuns, failed, col.file, t.Name(), s.name}
 	if err := appendJSON(config.witness, line); err != nil {
 		fmt.Fprintf(os.Stderr, "goracle: %s: %s: %s: %v\n", s.property, s.name, config.prefix.Name(protocol.ReplayWitness), err)
+	}
+}
+
+// witnessed runs a unit that a replay selects, then appends its witness.
+func (col *collection) witnessed(run func(*testing.T, *unitState) error) func(*testing.T, *unitState) error {
+	return func(t *testing.T, u *unitState) error {
+		err := run(t, u)
+		col.witness(t, u, u.histories, err != nil)
+		return err
 	}
 }

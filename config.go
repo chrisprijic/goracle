@@ -1,6 +1,9 @@
 package goracle
 
 import (
+	crand "crypto/rand"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -86,6 +89,10 @@ type Replay struct {
 	Unit *string
 	// Calibration names the fault a custom witness unit replays.
 	Calibration string
+	// declared is a copy of the seed that RunConfig.Replay returned when
+	// the environment chose it, so a campaign built from this selection
+	// runs it as a fixed seed while Seed still holds it.
+	declared *uint64
 }
 
 // Read validates the configuration and reads the process environment into an
@@ -238,6 +245,26 @@ func parseSeed(s string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
 }
 
+// selectSeed returns seed, or a fresh one when seed is nil, and prints
+// the selection's GORACLE_SEED line for id, as upstream's
+// oracleCampaignSeed does (oracle-config.ts lines 162 to 172).
+func selectSeed(id string, seed *uint64) uint64 {
+	var n uint64
+	if seed != nil {
+		n = *seed
+	} else {
+		var b [8]byte
+		crand.Read(b[:])
+		n = binary.LittleEndian.Uint64(b[:])
+	}
+	line, _ := json.Marshal(struct {
+		Property string `json:"property"`
+		Seed     uint64 `json:"seed"`
+	}{id, n})
+	fmt.Printf("%s %s\n", protocol.SeedTag, line)
+	return n
+}
+
 // parsePath reads a path's segments, each a decimal without a sign that
 // fits an int.
 func parsePath(path string) ([]int, error) {
@@ -253,11 +280,17 @@ func parsePath(path string) ([]int, error) {
 }
 
 // Replay returns the selection, with its own copies of the seed and unit.
+// A seed that Read took from the environment, unless GORACLE_DRAWN_SEED is
+// true, stays a fixed seed for Campaign.RandomParameters while Seed still
+// holds it.
 func (r RunConfig) Replay() Replay {
 	c := r.replay
 	if c.Seed != nil {
-		seed := *c.Seed
+		seed, declared := *c.Seed, *c.Seed
 		c.Seed = &seed
+		if r.fixedSeed {
+			c.declared = &declared
+		}
 	}
 	if c.Unit != nil {
 		unit := *c.Unit

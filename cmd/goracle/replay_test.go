@@ -84,6 +84,48 @@ func spending(t *testing.T) {
 }
 `
 	spendB = "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n" + spendRuns
+	// customTests declares main units m1 and m2 and the fault unit f. Each
+	// judges the selected path once and records the replay. The main unit
+	// that SPEND_FAIL names fails.
+	customTests = `package spend
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+)
+
+func judged(name, fault string) goracle.CustomUnit {
+	return goracle.CustomUnit{Name: name, Fault: fault, Run: func(_ context.Context, c *goracle.Campaign) error {
+		p, err := c.Parameters(1)
+		if err != nil {
+			return err
+		}
+		failed := c.Run(p.Path, nil, func() error {
+			return goracle.AtCheckpoint("admits", "allowed", func() error {
+				if os.Getenv("SPEND_FAIL") == name {
+					return errors.New("refused")
+				}
+				return nil
+			})
+		}) != nil
+		c.RecordReplay(p, 1, failed)
+		return nil
+	}}
+}
+
+func TestCustom(t *testing.T) {
+	goracle.Run(t, goracle.Custom{
+		ID:    "custom",
+		Law:   goracle.Law{Statement: "Only a positive request is admitted.", Authority: "Allowed documentation", Limits: "One request."},
+		Owns:  []string{"spend.go#Allowed"},
+		Units: []goracle.CustomUnit{judged("m1", ""), judged("m2", ""), judged("f", "f")},
+	})
+}
+`
 )
 
 // TestReplayGuard runs the lines a real failure prints, in a shell, with
@@ -206,6 +248,16 @@ func TestReplayGuard(t *testing.T) {
 	suite := "goracle replay -run '^TestSuite$/^user_suite$' "
 	guard(suite+"spend/a_test.go", "failed: 1 of 1 test in spend/a_test.go: TestSuite/user_suite", 1)
 	guard(suite+"spend/b_test.go", "never ran: no test in spend/b_test.go matched the pattern", 1)
+
+	// A path replay of a custom declaration runs its main units and the
+	// fault unit that GORACLE_CALIBRATION names. Each main unit witnesses
+	// its run, so the guard fails when either fails. The fault unit runs
+	// and witnesses nothing.
+	write("spend/c_test.go", customTests)
+	custom := "GORACLE_SEED=7 GORACLE_PATH=0 GORACLE_PROPERTY=custom GORACLE_CALIBRATION=f goracle replay -run '^TestCustom$' spend/c_test.go"
+	guard(custom, "passed: custom in spend/c_test.go, seed 7, path 0", 0)
+	guard("SPEND_FAIL=m2 "+custom, "property failed: custom in spend/c_test.go, seed 7, path 0", 1)
+	guard("SPEND_FAIL=f "+custom, "ran custom in spend/c_test.go, seed 7, path 0, but go test exited 1", 1)
 
 	// A line that names the package through a symbolic link runs it under
 	// that name, so its Run calls are in the file the line names.

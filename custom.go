@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -69,13 +70,20 @@ type Campaign struct {
 // campaign is one CustomUnit.Run call's state. mu guards the fields below
 // it.
 type campaign struct {
-	col *collection
-	u   *unitState
+	col   *collection
+	u     *unitState
+	id    string
+	fault bool
 
 	mu sync.Mutex
 	// ended says the unit's Run returned, after which nothing is recorded.
-	ended    bool
+	ended bool
+	// route is the route in force: the last one registered, or the
+	// unit's own until then.
+	route    route.Route
 	attempts int
+	// ran says a body returned, so the campaign judged a history.
+	ran bool
 	// original and reduced are the first failure and its last
 	// reproduction, and rejected every failure with another fingerprint.
 	original, reduced *FailureEvidence
@@ -87,6 +95,94 @@ var errEnded = errors.New("goracle: campaign used after its unit ended")
 
 // Config returns the snapshot the collecting Run read.
 func (c *Campaign) Config() RunConfig { return c.state.col.config }
+
+// RegisterRoute names the route of the histories that follow, as
+// upstream's oracleRoute does per campaign. A Run before any RegisterRoute
+// runs on no route and earns no mutation credit. In a fault unit it changes
+// nothing, since that unit's evidence stays on the calibration route.
+// After the unit ends it does nothing. Foreign production code may receive
+// the method value c.RegisterRoute as a route.Register, importing only the
+// route package.
+func (c *Campaign) RegisterRoute(source route.Route) {
+	s := c.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ended && !s.fault {
+		s.route = source
+	}
+}
+
+// Parameters returns the scaled plan for this ID, as upstream's
+// oraclePropertyOptions does: RandomParameters with base runs times the
+// runs multiplier, and the selection Config().Replay(). It fails only when
+// the scaled runs do not fit in an int.
+func (c *Campaign) Parameters(base int) (route.Parameters, error) {
+	config := c.Config()
+	runs, err := config.Runs(base)
+	if err != nil {
+		return route.Parameters{}, err
+	}
+	return c.RandomParameters(runs, config.Replay()), nil
+}
+
+// RandomParameters returns an unscaled plan from an explicit selection, as
+// upstream's oracleRandomParameters does (oracle-config.ts lines 205 to
+// 252), and prints the selection's GORACLE_SEED line. A nil Seed draws a
+// fresh seed and ignores Path and Property, so the plan stays a random
+// campaign of runs histories. Replay{Seed: &n} runs n as a random seed. A
+// selection from Config().Replay() whose seed is unchanged runs it as a
+// fixed seed when the environment chose it. A path applies only with a
+// seed and when the selection's property is this ID, and then the plan
+// runs that one history. Building parameters registers no route.
+func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
+	s := c.state
+	seed := selectSeed(s.id, replay.Seed)
+	p := route.Parameters{Seed: &seed, Runs: runs}
+	if d := replay.declared; d != nil && replay.Seed != nil && *d == seed {
+		p = p.DeclareFixedSeed(seed)
+	}
+	if replay.Seed != nil && replay.Path != "" && replay.Property == s.id {
+		p.Runs, p.Path = 1, replay.Path
+	}
+	return p
+}
+
+// RecordReplay records a completed run for a guarded replay, as upstream's
+// recordOracleReplay does (oracle-replay-witness.ts lines 81 to 102). It
+// appends a witness with this unit's test file, test name and unit name
+// only during a path replay of this ID, in a main unit whose campaign has
+// run a history, when actual's seed and path are the selection's, and
+// before the unit's deadline. completed counts the finished comparisons,
+// and a path replay finishes one. A failed write is printed to standard
+// error and never fails the unit. After the unit ends it does nothing.
+func (c *Campaign) RecordReplay(actual route.Parameters, completed int, failed bool) {
+	s := c.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.col.config.replay
+	if s.ended || s.fault || !s.ran || r.Path == "" || r.Property != s.id || actual.Seed == nil || *actual.Seed != *r.Seed || actual.Path != r.Path {
+		return
+	}
+	seed := *actual.Seed
+	s.u.seed, s.u.path = &seed, actual.Path
+	s.col.witness(s.u.t, s.u, completed, failed)
+}
+
+// WithFixedHistories adds examples to a plan, as upstream's
+// withOracleFixedHistories does (oracle-config.ts lines 260 to 274): Runs
+// grows by their count, so they never displace a random history, except
+// on a path replay, which stays at one history. The owner runs example i
+// at draw index i. It fails when Runs would not fit in an int.
+func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Parameters, error) {
+	if p.Path != "" {
+		return p, nil
+	}
+	if p.Runs > math.MaxInt-len(examples) {
+		return p, fmt.Errorf("%d runs and %d examples do not fit in an int", p.Runs, len(examples))
+	}
+	p.Runs += len(examples)
+	return p, nil
+}
 
 // Run runs one history's body and keeps the campaign's first failure while
 // the foreign runner shrinks it, as upstream's createOracleFailureFidelity
@@ -135,13 +231,16 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	if panicked != nil {
 		failure = panicked
 	}
-	if failure == nil {
-		return nil
+	var f FailureEvidence
+	if failure != nil {
+		f = FailureEvidence{Fingerprint: fingerprint(failure), Trace: trace, Err: failure, attempt: n}
 	}
-	f := FailureEvidence{Fingerprint: fingerprint(failure), Trace: trace, Err: failure, attempt: n}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ran = true
 	switch {
+	case failure == nil:
+		return nil
 	case s.ended:
 		return errEnded
 	case s.u.expired():
@@ -299,14 +398,14 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 // record, as upstream's assert does (oracle-failure-fidelity.ts lines 117
 // to 135), whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
-	s := &campaign{col: col, u: u}
+	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", route: u.route}
 	err, panicked := guard("custom", func() error { return cu.Run(u.ctx, &Campaign{s}) })
 	if panicked != nil {
 		err = panicked
 	}
 	s.mu.Lock()
 	s.ended = true
-	u.histories = s.attempts
+	u.histories, u.route = s.attempts, s.route
 	var report *FailureReport
 	if s.reduced != nil {
 		report = s.report()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // defaultTimeout is a unit's wall-clock limit when ResolvedProperty.Timeout
@@ -29,6 +30,9 @@ type unitState struct {
 	deadline       time.Time     // zero when there is none
 	ctx            context.Context
 
+	// route is the route the unit's records name: its own, or for a custom
+	// unit the route its campaign registered last.
+	route route.Route
 	// seed is the seed of the stream the unit draws from or replays, and
 	// path the history it replays, if it replays one.
 	seed *uint64

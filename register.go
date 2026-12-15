@@ -154,7 +154,7 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 		for i := range units {
 			units[i].run = nil
 			if targeted && units[i].raw == s.Unit {
-				units[i].run = func(_ *testing.T, u *unitState) error { return p.replaySaved(u, s) }
+				units[i].run = col.witnessed(func(_ *testing.T, u *unitState) error { return p.replaySaved(u, s) })
 				if units[i].route != route.Case {
 					units[i].route = route.FixedHistory
 				}
@@ -186,7 +186,7 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 	for i := range units {
 		u := &units[i]
 		if targeted && u.replay != nil && u.raw == *r.Unit {
-			u.run, u.route = u.replay, route.FixedHistory
+			u.run, u.route = col.witnessed(u.replay), route.FixedHistory
 		} else {
 			u.run = nil
 		}

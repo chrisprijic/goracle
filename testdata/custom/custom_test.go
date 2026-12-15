@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // sequence fails under law a, then under law b, passes, then fails under
@@ -49,6 +50,42 @@ func TestFidelity(t *testing.T) {
 					return fmt.Errorf("describe's panic returned %v", err)
 				}
 				return c.Run(2, nil, func() error { return nil })
+			}},
+		},
+	})
+}
+
+// plan prints the plans a unit builds and replays its selection: Parameters
+// of 3 histories, the same with two examples, and a fresh plan for a path
+// without a seed.
+func plan(_ context.Context, c *goracle.Campaign) error {
+	p, err := c.Parameters(3)
+	if err != nil {
+		return err
+	}
+	c.RegisterRoute(p.Route())
+	with, err := goracle.WithFixedHistories(p, []int{1, 2})
+	if err != nil {
+		return err
+	}
+	fresh := c.RandomParameters(10, goracle.Replay{Property: "plans", Path: "0"})
+	fmt.Printf("plan: %s, %d runs, path %q, %d with examples\n", p.Route(), p.Runs, p.Path, with.Runs)
+	fmt.Printf("fresh: %s, %d runs, path %q, same seed %v\n", fresh.Route(), fresh.Runs, fresh.Path, *fresh.Seed == *p.Seed)
+	c.Run(p.Path, nil, func() error { return nil })
+	c.RecordReplay(p, 1, false)
+	return nil
+}
+
+func TestPlans(t *testing.T) {
+	goracle.Run(t, goracle.Custom{
+		ID:   "plans",
+		Law:  goracle.Law{Statement: "s", Authority: "the spec", Limits: "x"},
+		Owns: []string{"x.go"},
+		Units: []goracle.CustomUnit{
+			{Name: "plan", Run: plan},
+			{Name: "fault", Fault: "off", Run: func(ctx context.Context, c *goracle.Campaign) error {
+				c.RegisterRoute(route.FixedSeed)
+				return plan(ctx, c)
 			}},
 		},
 	})

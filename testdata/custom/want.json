@@ -1,6 +1,6 @@
 [
   {
-    "Args": ["-json"],
+    "Args": ["-json", "-run", "^TestFidelity$"],
     "Tests": [
       {"Test": "TestFidelity", "Result": "fail"},
       {"Test": "TestFidelity/fidelity", "Result": "fail"},
@@ -28,5 +28,65 @@
       "TestFidelity/fidelity/wraps_the_first_report": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
       "TestFidelity/fidelity/describe_panics": {"Kind": "", "Histories": 2}
     }
+  },
+  {
+    "Args": ["-json", "-run", "^TestPlans$"],
+    "Tests": [
+      {"Test": "TestPlans", "Result": "pass"},
+      {"Test": "TestPlans/plans", "Result": "pass"},
+      {"Test": "TestPlans/plans/plan", "Result": "pass"},
+      {"Test": "TestPlans/plans/fault", "Result": "pass"}
+    ],
+    "Output": ["plan: random seed, 3 runs, path \"\", 5 with examples\n", "fresh: random seed, 10 runs, path \"\", same seed false\n"],
+    "Records": {
+      "TestPlans/plans/plan": {"Route": "random seed", "Histories": 1},
+      "TestPlans/plans/fault": {"Route": "calibration", "Histories": 1}
+    }
+  },
+  {
+    "Args": ["-v", "-run", "^TestPlans$"],
+    "Env": ["GORACLE_SEED=7"],
+    "Output": [
+      "GORACLE_SEED {\"property\":\"plans\",\"seed\":7}\n",
+      "plan: fixed seed, 3 runs, path \"\", 5 with examples\n",
+      "fresh: random seed, 10 runs, path \"\", same seed false\n"
+    ],
+    "Records": {
+      "TestPlans/plans/plan": {"Route": "fixed seed"},
+      "TestPlans/plans/fault": {"Route": "calibration"}
+    }
+  },
+  {
+    "Args": ["-v", "-run", "^TestPlans$"],
+    "Env": ["GORACLE_SEED=7", "GORACLE_DRAWN_SEED=true"],
+    "Output": ["plan: random seed, 3 runs, path \"\", 5 with examples\n"]
+  },
+  {
+    "Args": ["-json", "-run", "^TestPlans$"],
+    "Env": ["GORACLE_SEED=7", "GORACLE_PATH=0:1", "GORACLE_PROPERTY=plans", "GORACLE_CALIBRATION=off"],
+    "Tests": [
+      {"Test": "TestPlans", "Result": "pass"},
+      {"Test": "TestPlans/plans", "Result": "pass"},
+      {"Test": "TestPlans/plans/plan", "Result": "pass"},
+      {"Test": "TestPlans/plans/fault", "Result": "pass"}
+    ],
+    "Output": ["plan: fixed history, 1 runs, path \"0:1\", 1 with examples\n", "fresh: random seed, 10 runs, path \"\", same seed false\n"],
+    "Records": {
+      "TestPlans/plans/plan": {"Route": "fixed history", "Seed": 7, "Path": "0:1"},
+      "TestPlans/plans/fault": {"Route": "calibration", "Seed": 0, "Path": ""}
+    },
+    "Witnesses": [
+      {"property": "plans", "seed": 7, "path": "0:1", "numRuns": 1, "failed": false, "file": "testdata/custom/custom_test.go", "test": "TestPlans/plans/plan", "unit": "plan"}
+    ]
+  },
+  {
+    "Args": ["-json", "-run", "^TestPlans$"],
+    "Env": ["GORACLE_SEED=7", "GORACLE_PATH=0:1", "GORACLE_PROPERTY=plans"],
+    "Tests": [
+      {"Test": "TestPlans", "Result": "pass"},
+      {"Test": "TestPlans/plans", "Result": "pass"},
+      {"Test": "TestPlans/plans/plan", "Result": "pass"},
+      {"Test": "TestPlans/plans/fault", "Result": "skip"}
+    ]
   }
 ]

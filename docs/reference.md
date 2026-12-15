@@ -76,7 +76,9 @@ A `Custom` declaration hands its campaigns to a runner of its own, such as a loo
 
 When a unit's `Run` returns, a kept failure fails the unit even when `Run` returned nil. Its final report prints after `Run`'s error, then the law, when the failure was marked, and a Rerun line for the declaration's subtest. A unit with a `Fault` is a calibration witness. It runs in ordinary runs, and during a path replay of its ID only when `<prefix>_CALIBRATION` names its fault.
 
-Production code that a foreign test runner drives imports only [`route`](../route/route.go). The runner hands it a `route.Register` to report the route of each run, and `Parameters.DeclareFixedSeed` marks a seed as fixed.
+`Campaign.Parameters(base)` returns the plan for the ID: `base` histories times `GORACLE_RUNS_MULTIPLIER`, at the seed `GORACLE_SEED` chose or at a fresh one, and it prints the seed. During a path replay of the ID the plan holds the path and one history, and the runner decides what the path means. `RandomParameters(runs, replay)` builds a plan from a selection the runner holds, and `WithFixedHistories(p, examples)` adds a history per example, so examples never displace a random history. `RegisterRoute(p.Route())` names the route of the histories that follow. After a path replay judges its history, `RecordReplay(p, completed, failed)` writes the witness the guard counts. A fault unit writes none, and its route stays the calibration route. The [legacy quota example](../examples/quota/legacy_test.go) draws and shrinks its own histories. Declare a `Custom` outside an oracle file, since lint lets an oracle file register only properties.
+
+Production code that a foreign test runner drives imports only [`route`](../route/route.go). The runner hands it `c.RegisterRoute` as a `route.Register` to report the route of each run, and `Parameters.DeclareFixedSeed` marks a seed as fixed.
 
 ## Gap reports
 
