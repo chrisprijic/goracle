@@ -141,11 +141,7 @@
     {
       "id": "dr",
       "shows": "A fixed-seed construction fails only on a base drawn from the run seed: the Replay line names the run seed, and replaying it fails again.",
-      "source": {
-        "domain": "integer 0..255, 1 base and 40 drawn bases",
-        "runs": 1,
-        "seeds": [1]
-      },
+      "source": {"domain":"integer 0..255, 1 base and 40 drawn bases","runs":1,"seeds":[1]},
       "units": [
         {"property":"dr","unit":"fixed seed 1: c","result":"fail","kind":"law","law":"l","checkpoint":"a","history":200,"shrinks":5,"seed":20261214,"path":"5:3:0:1:0:0","drawnBase":5,"message":["dr violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":["result","shrinks","seed","path","drawnBase"]},
         {"property":"dr","unit":"fixed seed 1: generated","result":"pass","reach":{"s":1},"chance":["result","reach"]},

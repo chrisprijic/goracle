@@ -2,9 +2,12 @@ package goracle
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/probe"
 )
 
@@ -130,5 +133,38 @@ func TestDigestTellsObservationsApartByBoundaryAndType(t *testing.T) {
 			t.Errorf("%s and %s have one digest", name, other)
 		}
 		seen[s] = name
+	}
+}
+
+// A generated source's two lists close the domain when either is non-nil,
+// a state in both is required, and a probe-bound state keeps the slot of
+// its first binding and the probe of its last.
+func TestCompileDeclaresGeneratedStates(t *testing.T) {
+	for _, c := range []struct {
+		required, measured []State
+		declared           map[string]bool
+		probes             []boundState
+	}{
+		{nil, nil, nil, nil},
+		{[]State{}, nil, map[string]bool{}, nil},
+		{
+			[]State{{Name: "a", Probe: "x#1"}},
+			[]State{{Name: "b", Probe: "x#2"}, {Name: "a", Probe: "x#3"}},
+			map[string]bool{"a": true, "b": false},
+			[]boundState{{"a", "x#3"}, {"b", "x#2"}},
+		},
+	} {
+		p := base()
+		p.Histories = Generated[int]{Arbitrary: gen.Integer(0, 1), States: c.required, Measured: c.measured}
+		if c.probes != nil {
+			p.Predict = func(int) map[string]bool { return nil }
+		}
+		got, err := p.compile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.declared == nil) != (c.declared == nil) || !maps.Equal(got.declared, c.declared) || !slices.Equal(got.probes, c.probes) {
+			t.Errorf("States %v and Measured %v: got %v and %v, want %v and %v", c.required, c.measured, got.declared, got.probes, c.declared, c.probes)
+		}
 	}
 }

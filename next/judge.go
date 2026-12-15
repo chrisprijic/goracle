@@ -73,19 +73,12 @@ type judged struct {
 	reached reach
 }
 
-// reach is an ordered set of state names. A name removed and added again
-// moves to the end, as in a JavaScript Set.
+// reach is the states a history entered, each once: those that Reached or
+// the trace names, in their order, then the probe-bound states that the
+// model and the probe agree on, in table order. Upstream gets that order
+// from a JavaScript Set, by deleting each probe-bound state and adding it
+// again.
 type reach []string
-
-func (r *reach) add(name string) {
-	if !slices.Contains(*r, name) {
-		*r = append(*r, name)
-	}
-}
-
-func (r *reach) remove(name string) {
-	*r = slices.DeleteFunc(*r, func(n string) bool { return n == name })
-}
 
 // exec resolves and records one history and judges the recording, ranked
 // as upstream's runOne and judge rank it (oracle-property.ts lines 1605 to
@@ -159,9 +152,8 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 	for _, b := range p.probes {
 		predicts := predicted[b.name]
 		entered, called := rec.probes[b.probe]
-		reached.remove(b.name)
 		if predicts && entered {
-			reached.add(b.name)
+			reached = append(reached, b.name)
 		}
 		if predicts == entered || v != nil {
 			continue
@@ -181,12 +173,23 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 
 // reach is Reached in its order, or by default every value at checkpoint
 // "reach" in trace order: a string as is, and anything else by its data
-// encoding, so no String or Error method runs.
+// encoding, so no String or Error method runs. It keeps the first of each
+// name and skips the probe-bound states, whose probes decide them.
 func (p *property[H, P, E]) reach(plan P, tr Trace, expected E) reach {
 	var r reach
+	seen := make(map[string]bool)
+	for _, b := range p.probes {
+		seen[b.name] = true
+	}
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			r = append(r, name)
+		}
+	}
 	if p.spec.Reached != nil {
 		for _, name := range p.spec.Reached(plan, cloneTrace(tr), expected) {
-			r.add(name)
+			add(name)
 		}
 		return r
 	}
@@ -195,14 +198,14 @@ func (p *property[H, P, E]) reach(plan P, tr Trace, expected E) reach {
 			continue
 		}
 		if v := reflect.ValueOf(o.Value); v.Kind() == reflect.String {
-			r.add(v.String())
+			add(v.String())
 			continue
 		}
 		enc, err := data.Encode(o.Value)
 		if err != nil {
 			panic(limitSignal{err})
 		}
-		r.add(string(enc))
+		add(string(enc))
 	}
 	return r
 }

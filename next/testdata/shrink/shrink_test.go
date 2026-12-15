@@ -109,11 +109,14 @@ func TestRejected(t *testing.T) {
 	goracle.Run(t, p)
 }
 
+// Seed 11 draws 93 and then 6, so the bases build to 40 and 0. Base 40
+// misses s, and its shrink child 0 owes nothing, although it equals the
+// other base, so the unit stays at 40.
 func TestReachAtBase(t *testing.T) {
 	goracle.Run(t, below("enters", 100, goracle.Generated[int]{
-		Arbitrary: chain(7), Bases: 1,
+		Arbitrary: gen.Integer(0, 99), FixedSeeds: []uint64{11}, Bases: 2,
 		States:      []goracle.State{{Name: "s"}},
-		Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"s"}, Build: func(h int) int { return h }}},
+		Constructed: []goracle.ConstructedHistory[int]{{Name: "c", Enters: []string{"s"}, Build: func(h int) int { return h % 2 * 40 }}},
 	}))
 }
 

@@ -51,15 +51,15 @@
     "Replays": true
   },
   {
-    "Args": ["-json", "-run", "^TestReachAtBase$/^enters$/^random_seed:_c$"],
+    "Args": ["-json", "-run", "^TestReachAtBase$/^enters$/^fixed_seed_11:_c$"],
     "Tests": [
       {"Test": "TestReachAtBase", "Result": "fail"},
       {"Test": "TestReachAtBase/enters", "Result": "fail"},
-      {"Test": "TestReachAtBase/enters/random_seed:_c", "Result": "fail"}
+      {"Test": "TestReachAtBase/enters/fixed_seed_11:_c", "Result": "fail"}
     ],
     "Output": [
-      "enters: random seed: c failed at path 0.\n",
-      "Counterexample: 7\n",
+      "enters: fixed seed 11: c failed at path 0.\n",
+      "Counterexample: 40\n",
       "enters: constructed history \"c\" did not enter s; it entered no declared state."
     ],
     "Absent": ["shrunk", "Rejected reduction"]

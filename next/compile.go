@@ -84,7 +84,6 @@ func (p ResolvedProperty[H, P, E]) compile() (*property[H, P, E], error) {
 		}
 		c.declare(cases.States, cases.Measured)
 	} else {
-		c.declare(names(grammar.States), names(grammar.Measured))
 		c.bind(grammar.States, grammar.Measured)
 		if (len(c.probes) > 0) != (p.Predict != nil) {
 			return fail("a probe-bound state needs Predict, and Predict needs a probe-bound state. Declare the state as State{Name, Probe}.")
@@ -118,13 +117,18 @@ func (c *property[H, P, E]) declare(required, measured []string) {
 	}
 }
 
-// bind builds the probe-bound state table: a state keeps the slot of its
-// first declaration with a Probe and takes the Probe of its last one, as
+// bind declares a generated source's states as declare does and builds
+// the probe-bound state table: a state keeps the slot of its first
+// declaration with a Probe and takes the Probe of its last one, as
 // upstream's Map keyed by state name does (oracle-property.ts line 2495).
-func (c *property[H, P, E]) bind(lists ...[]State) {
+func (c *property[H, P, E]) bind(required, measured []State) {
+	if required != nil || measured != nil {
+		c.declared = make(map[string]bool)
+	}
 	slot := make(map[string]int)
-	for _, list := range lists {
+	for i, list := range [][]State{required, measured} {
 		for _, s := range list {
+			c.declared[s.Name] = c.declared[s.Name] || i == 0
 			if s.Probe == "" {
 				continue
 			}
@@ -136,15 +140,4 @@ func (c *property[H, P, E]) bind(lists ...[]State) {
 			c.probes = append(c.probes, boundState{s.Name, s.Probe})
 		}
 	}
-}
-
-func names(states []State) []string {
-	if states == nil {
-		return nil
-	}
-	n := make([]string, len(states))
-	for i, s := range states {
-		n[i] = s.Name
-	}
-	return n
 }

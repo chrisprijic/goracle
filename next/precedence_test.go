@@ -262,3 +262,48 @@ func TestRunOneJudgesAProbeAgainstPredict(t *testing.T) {
 		}
 	}
 }
+
+// Each callback gets what it is owed: a panic in the driver or in Predict
+// fails the history, a probe once entered stays entered, and a model that
+// edits its trace does not change the trace the check reads.
+func TestRunOneGuardsEachCallback(t *testing.T) {
+	var e *goracle.PanicError
+	crashes := prop()
+	crashes.Driver = func(context.Context, int, goracle.Observe) error { panic("driver down") }
+	if err := crashes.RunOne(t, 0); !errors.As(err, &e) || e.Phase != "driver" {
+		t.Errorf("a driver panic: got %v", err)
+	}
+
+	bound := prop()
+	bound.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 3), States: []goracle.State{{Name: "s", Probe: "p#s"}}}
+	bound.Driver = func(ctx context.Context, _ int, _ goracle.Observe) error {
+		probe.Report(ctx, "p#s", true)
+		probe.Report(ctx, "p#s", false)
+		return nil
+	}
+	bound.Predict = func(int) map[string]bool { return map[string]bool{"s": true} }
+	if err := bound.RunOne(t, 0); err != nil {
+		t.Errorf("a probe entered once: got %v, want a pass", err)
+	}
+	bound.Predict = func(int) map[string]bool { panic("no prediction") }
+	if err := bound.RunOne(t, 0); !errors.As(err, &e) || e.Phase != "predict" {
+		t.Errorf("a Predict panic: got %v", err)
+	}
+
+	edits := prop()
+	edits.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
+		observe("a", []int{1})
+		return nil
+	}
+	edits.Model = func(_ int, tr goracle.Trace) goracle.Trace {
+		tr[0].Value.([]int)[0] = 9
+		tr[0].Checkpoint = "edited"
+		return nil
+	}
+	edits.Check = func(_ int, tr goracle.Trace, _ goracle.Trace) *goracle.Violation {
+		return goracle.Differs("a", "l", tr, goracle.Trace{{Checkpoint: "a", Value: []int{1}}})
+	}
+	if err := edits.RunOne(t, 0); err != nil {
+		t.Errorf("a model that edits its trace: got %v, want the check to read the recorded trace", err)
+	}
+}

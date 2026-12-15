@@ -20,6 +20,10 @@ import (
 type recorded struct {
 	Property, Unit, Result, Kind, Law, Checkpoint string
 	History                                       json.RawMessage
+	// Message and Cause are upstream's failure text, which a sentinel
+	// reads.
+	Message []string
+	Cause   string
 	// Chance lists the recorded fields that the random stream or the
 	// shrinker decided, which a Go port is not held to.
 	Chance []string
@@ -79,10 +83,20 @@ var waiting = map[string]string{
 // child of its own.
 var ended = map[string]bool{"D": true}
 
+// sentinels match, in the scenarios where a driver error competes with
+// another failure, the text of the error that upstream's message shows.
+// Every kind there is setup or law, so only this text tells which error
+// won, and the Go failure must show the same.
+var sentinels = map[string]*regexp.Regexp{
+	"B":   regexp.MustCompile(`REAL DRIVER ERROR: db closed`),
+	"B2":  regexp.MustCompile(`REAL DRIVER ERROR: db closed`),
+	"REJ": regexp.MustCompile(`connection reset after \d+`),
+}
+
 // TestUpstream runs testdata/ports, the Go half of every ported scenario,
 // in a child go test, and compares each unit with upstream's recording.
 // The run seed is upstream's recorded one, so every random unit draws the
-// same histories on every run.
+// same histories on every run. Every port must have a recorded scenario.
 func TestUpstream(t *testing.T) {
 	b, err := os.ReadFile("testdata/upstream/recorded.json")
 	if err != nil {
@@ -114,9 +128,11 @@ func TestUpstream(t *testing.T) {
 	}
 	for _, ids := range groups {
 		wg.Go(func() {
-			args := []string{"-run", "^Test_(?:" + strings.Join(ids, "|") + ")$"}
+			// The first group runs every port but those go test -timeout
+			// ends, so a port that has no recording runs too.
+			args := []string{"-run", "^Test_", "-skip", "^Test_(?:" + strings.Join(timed, "|") + ")$"}
 			if ended[ids[0]] {
-				args = append(args, "-timeout", "3s")
+				args = []string{"-run", "^Test_" + ids[0] + "$", "-timeout", "3s"}
 			}
 			units := runPorts(t, args, "GORACLE_SEED="+strconv.FormatUint(file.RunSeed, 10))
 			mu.Lock()
@@ -127,6 +143,11 @@ func TestUpstream(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	for name := range runs[ported[0]] {
+		if id, ok := strings.CutPrefix(name, "Test_"); ok && !strings.Contains(id, "/") && !slices.Contains(ported, id) {
+			t.Errorf("%s ran, but the recording holds no scenario %s to compare it with", name, id)
+		}
+	}
 	occurred := make(map[difference]bool)
 	for _, s := range file.Scenarios {
 		units, ok := runs[s.ID]
@@ -182,6 +203,11 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map
 			}
 			order = c.order
 			g = c.outcome(w)
+			if re := sentinels[s.ID]; re != nil {
+				if want := re.FindString(strings.Join(append(w.Message, w.Cause), "\n")); want == "" || !strings.Contains(c.text, want) {
+					t.Errorf("%s: %s: the failure lacks %q, the error upstream's message shows", w.Property, w.Unit, want)
+				}
+			}
 		}
 		// A result left to chance decides whether the other fields exist.
 		if g.Result != w.Result && slices.Contains(w.Chance, "result") {
