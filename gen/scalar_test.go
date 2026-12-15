@@ -187,8 +187,8 @@ func TestConstantsTakeBackDataEqualValues(t *testing.T) {
 	shared := map[string]int{"a": 1}
 	mustBack(t, gen.Constant(shared), map[string]int{"a": 1})
 	words := gen.ConstantFrom("a", "b", "c", "d")
-	if got := children(mustBack(t, words, "d")); !slices.Equal(got, []string{"a", "c"}) {
-		t.Fatalf("d shrinks to %v, want [a c]", got)
+	if got := children(mustBack(t, words, "d")); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("d shrinks to %v, want [a]", got)
 	}
 	if _, err := words.TakeBack("z"); err == nil || !strings.Contains(err.Error(), "gen.ConstantFrom") {
 		t.Fatalf("non-member: %v", err)

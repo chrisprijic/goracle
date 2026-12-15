@@ -162,11 +162,15 @@ func place[T, F any](get func(*T) *F) (part, func(*T) *F) {
 	return found[0], func(v *T) *F { return (*F)(unsafe.Add(unsafe.Pointer(v), off)) }
 }
 
-// locate appends to found every place inside at, of type t, that holds a
+// locate appends to found the places inside at, of type t, that hold a
 // value of type f at offset off, through struct fields and array elements.
 // Only zero-sized values can share an offset, and two places are enough to
-// show that, so it reads at most two elements of an array of them.
+// show that, so it stops at two and reads at most two elements of an array
+// of them.
 func locate(t, f reflect.Type, off uintptr, at part, found []part) []part {
+	if len(found) == 2 {
+		return found
+	}
 	if t == f {
 		return append(found, at)
 	}

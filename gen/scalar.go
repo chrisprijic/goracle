@@ -20,8 +20,10 @@ type integral interface {
 // Integer draws integers in [min, max], for every width of every integer
 // type. Most draws are uniform. An edge draw, as fast-check's integer makes
 // them, is uniform over a short run of values at zero, at min or at max,
-// each run as long as the log2 of the distance it covers. The run nearest
-// zero comes up twice as often as each other one.
+// each run as long as the log2 of the distance it covers. When the range
+// spans zero, the run at zero comes up four times as often as each bound's
+// run, and otherwise the run nearer zero comes up twice as often as the
+// other.
 //
 // It shrinks as fast-check's integer does. A value with no bound, drawn or
 // taken back, shrinks to the value of the range nearest zero, then to
@@ -165,18 +167,22 @@ func Constant[T any](v T) Arbitrary[T] {
 }
 
 // ConstantFrom draws one of a copy of values, uniformly with no edge draws
-// as fast-check's constantFrom does. The index shrinks like Integer's,
-// toward earlier values. It takes back the first value data-equal to the
+// as fast-check's constantFrom does. As there, every later value shrinks
+// to the first value only. It takes back the first value data-equal to the
 // given one. It panics when values is empty.
 func ConstantFrom[T any](values ...T) Arbitrary[T] {
 	if len(values) == 0 {
 		panic("gen.ConstantFrom: no values")
 	}
 	values = slices.Clone(values)
-	index := Integer(0, len(values)-1)
-	pick := func(i int) T { return values[i] }
+	pick := func(i int) Tree[T] {
+		if i == 0 {
+			return leaf(values[0])
+		}
+		return Tree[T]{value: values[i], kids: func(yield func(Tree[T]) bool) { yield(leaf(values[0])) }}
+	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand, _ int) Tree[T] { return mapTree(index.draw(r, 0), pick) },
+		draw: func(r *rand.Rand, _ int) Tree[T] { return pick(r.IntN(len(values))) },
 		back: func(x T) (Tree[T], error) {
 			for i, v := range values {
 				eq, err := data.EqualChecked(x, v)
@@ -184,8 +190,7 @@ func ConstantFrom[T any](values ...T) Arbitrary[T] {
 					return Tree[T]{}, err
 				}
 				if eq {
-					t, _ := index.TakeBack(i)
-					return mapTree(t, pick), nil
+					return pick(i), nil
 				}
 			}
 			return Tree[T]{}, refuse("gen.ConstantFrom", "the value is none of the "+strconv.Itoa(len(values))+" constants")

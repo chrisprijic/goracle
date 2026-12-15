@@ -2,6 +2,7 @@ package data_test
 
 import (
 	"bytes"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -51,21 +52,41 @@ func TestInspectStaysWithinTheDisplayLimit(t *testing.T) {
 	}
 }
 
-// Inspect renders a map's keys before it sorts them. Keys that share
-// structure used to render once per path, each with a fresh limit, so a
-// value of a few hundred bytes took exponential work.
-func TestInspectBoundsTheWorkOfMapKeys(t *testing.T) {
+// A report calls Inspect on whatever a generated history holds, so its
+// work must stay bounded whatever the value. Each value here once took work
+// in proportion to its size or worse: map keys that share structure, a
+// chain of map keys 100,000 deep, a map of a million entries and a string
+// of 8 MiB.
+func TestInspectBoundsItsWork(t *testing.T) {
 	type tree map[*tree]func()
-	var v tree
+	var shared, chain tree
 	for range 14 {
-		x, y := v, v
-		v = tree{&x: nil, &y: nil}
+		x, y := shared, shared
+		shared = tree{&x: nil, &y: nil}
 	}
-	if allocs := testing.AllocsPerRun(1, func() { data.Inspect(v) }); allocs > 10_000 {
-		t.Fatalf("Inspect made %.0f allocations", allocs)
+	for range 100_000 {
+		prev := chain
+		chain = tree{&prev: nil}
 	}
-	if a, b := data.Inspect(v), data.Inspect(v); a != b {
-		t.Fatalf("Inspect changed between calls\n%s\n%s", a, b)
+	wide := make(map[int]func(), 1_000_000)
+	for i := range 1_000_000 {
+		wide[i] = nil
+	}
+	long := struct {
+		S string
+		F func()
+	}{S: strings.Repeat("a", 8<<20)}
+	for name, v := range map[string]any{"shared keys": shared, "deep keys": chain, "a million entries": wide, "a long string": long} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		a := data.Inspect(v)
+		runtime.ReadMemStats(&after)
+		if n := after.TotalAlloc - before.TotalAlloc; n > 8<<20 {
+			t.Errorf("%s: Inspect allocated %d bytes", name, n)
+		}
+		if b := data.Inspect(v); a != b {
+			t.Errorf("%s: Inspect changed between calls\n%s\n%s", name, a, b)
+		}
 	}
 }
 

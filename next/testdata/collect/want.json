@@ -1,0 +1,43 @@
+[
+  {
+    "Args": ["-json"],
+    "Manifest": [
+      {"id": "cases", "file": "next/testdata/collect/collect_test.go", "test": "TestCollect", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": 3},
+      {"id": "drawn", "file": "next/testdata/collect/collect_test.go", "test": "TestCollect", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": {"runs": 7}},
+      {"id": "late", "file": "next/testdata/collect/collect_test.go", "test": "TestLate", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": {"runs": 0}},
+      {"id": "other", "file": "next/testdata/collect/other_test.go", "test": "TestOther", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": 1}
+    ],
+    "Tests": [
+      {"Test": "TestCollect", "Result": "pass"},
+      {"Test": "TestLate", "Result": "fail"},
+      {"Test": "TestOther", "Result": "pass"}
+    ],
+    "Output": ["late: fixed history 0 (\"big\"): the arbitrary cannot take it back"],
+    "Absent": ["driver called"]
+  },
+  {
+    "Args": ["-json"],
+    "Env": ["GORACLE_TARGET_FILE=next/testdata/collect/other_test.go"],
+    "Manifest": [
+      {"id": "other", "file": "next/testdata/collect/other_test.go", "test": "TestOther", "authority": "the spec", "owns": ["x.go", "y.go#F"], "histories": 1}
+    ],
+    "Tests": [
+      {"Test": "TestCollect", "Result": "pass"},
+      {"Test": "TestLate", "Result": "pass"},
+      {"Test": "TestOther", "Result": "pass"}
+    ],
+    "Absent": ["driver called"]
+  },
+  {
+    "Args": ["-json", "-run", "^Test(Late|Other)$"],
+    "Env": ["GORACLE_TARGET_FILE=next/testdata/collect/other_test.go"],
+    "Tests": [
+      {"Test": "TestLate", "Result": "pass"},
+      {"Test": "TestOther", "Result": "pass"},
+      {"Test": "TestOther/other", "Result": "pass"},
+      {"Test": "TestOther/other/1", "Result": "pass"},
+      {"Test": "TestOther/other/determinism", "Result": "pass"}
+    ],
+    "Output": ["driver called"]
+  }
+]
