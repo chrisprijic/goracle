@@ -229,11 +229,11 @@ var allowedNotices = [][]string{
 	{"indexed", "written"},
 }
 
+// One Save records exactly one notices observation.
 func noticesCheck(_ struct{}, got goracle.Trace, _ struct{}) *goracle.Violation {
-	for _, notices := range goracle.Observed[[]string](got, "notices") {
-		if !slices.ContainsFunc(allowedNotices, func(a []string) bool { return slices.Equal(a, notices) }) {
-			return &goracle.Violation{Checkpoint: "notices", Difference: fmt.Sprintf("notices %v", notices)}
-		}
+	seen := goracle.Observed[[]string](got, "notices")
+	if len(seen) != 1 || !slices.ContainsFunc(allowedNotices, func(a []string) bool { return slices.Equal(a, seen[0]) }) {
+		return &goracle.Violation{Checkpoint: "notices", Difference: fmt.Sprintf("notices %v", seen)}
 	}
 	return nil
 }

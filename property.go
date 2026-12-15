@@ -6,18 +6,17 @@ import (
 )
 
 // Law is one promise and where it comes from. A failure prints all three
-// fields. A law has no name of its own: a violation names the law it broke,
-// and a calibration names the law that must reject its fault.
+// fields. The runner checks none of them, as upstream types each only as
+// a string. A law has no name of its own: a violation names the law it
+// broke, and a calibration names the law that must reject its fault.
 type Law struct {
 	// Statement is the promise, stated so that a reader could predict an
-	// observation without reading production. Lint requires it nonempty;
-	// the runner does not check it, as upstream types it only as a string.
+	// observation without reading production.
 	Statement string
 	// Authority cites the contract section or the dated maintainer decision
-	// behind the promise. Lint requires it nonempty.
+	// behind the promise.
 	Authority string
-	// Limits says what this property does not establish. Lint requires it
-	// nonempty.
+	// Limits says what this property does not establish.
 	Limits string
 }
 
@@ -74,8 +73,8 @@ type Property[H, E any] = ResolvedProperty[H, H, E]
 // never changes it.
 type ResolvedProperty[H, P, E any] struct {
 	// ID names the property in failures, the manifest and replay. It is
-	// not empty or blank, and is unique among the declarations of one Run
-	// call; lint checks uniqueness across the test package. It may hold any
+	// not empty or blank, and no other property in the same test, across
+	// all its Run calls, has the same subtest name. It may hold any
 	// character: its subtest name is escaped as a unit name is. With a
 	// Config.Registry it must be registered.
 	ID string

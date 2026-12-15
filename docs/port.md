@@ -9,7 +9,7 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Data, trace isolation and error fidelity | [Data](data.md), `Exact`, `Differs` | `go test ./internal/data .` |
 | Registration, routes, configuration and replay evidence | `Config`, [route](../route/route.go), `goracle replay` | `go test ./route .`, `TestReplayGuard` |
 | Reach, calibration, probe controls, logical time | `probe.Report`, `Calibration`, `Clock`, `ScheduleFrom`, `WithinTurns` | [Calibration fixtures](../testdata/calibrations/calibrations_test.go) and [search](../examples/search/find_oracle_test.go) |
-| Declarations, call trees and test discovery | [declarations.Analyze](../declarations/declarations.go) | `go test ./internal/ownership` |
+| Declarations, call trees and test discovery | [declarations.Read](../declarations/declarations.go) | `go test ./internal/ownership` |
 | Mutation switches, site evidence and authored edits | [goracle gaps](gaps.md), [site](instrument.md) | `TestTypedOverlay`, `TestCompiledCommand` |
 | Baseline exclusions, classification, work budgets, ordinary tests and report filtering | `goracle gaps` | `TestJudgingEligibility`, `TestDeterministicWork`, `TestPersistentReports` |
 | Cache, reuse audits and per-package daemon | [Reuse](reuse.md) | `go test -race ./internal/reuse ./cmd/goracle` |

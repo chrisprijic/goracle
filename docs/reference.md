@@ -29,7 +29,7 @@ Set `Histories` to one source.
 - `States` are required. An enumerated suite must enter each, and a generated suite needs a construction for each. `Measured` states are only counted. Reach reads checkpoint `reach` by default, and `Reached` derives it from the plan, trace and answer instead.
 - A `State` with a `Probe` is bound to a production call such as `probe.Report(ctx, "search#found", present)`. Pass the driver's context to production, and join every goroutine before the driver returns. `Predict` says from the plan whether each probe should enter. A disagreement fails the law `reach agreement`. Two calibration units force each probe both ways, on the histories in `State.Histories` when set.
 - A `Calibration` pairs a fault, built by `Corrupt` or `Mutant`, with the `Law` the check must report. `History` selects its premise with `Fixed`, `Constructed`, `At` or `Labeled`, and without one the unit searches candidates. `Difference` is a regular expression, and `Contains` matches text literally.
-- The determinism units run a sample of histories twice and compare the recordings, probe outcomes and reached states.
+- The determinism units run a sample of histories twice and compare the recordings and the probes each run reached and entered. No model, check, `Predict` or `Reached` runs.
 
 ## Logical time
 
@@ -45,7 +45,7 @@ Run tests with `-count=1` to avoid Go's test result cache. `Config.Read` validat
 | --- | --- |
 | `GORACLE_SEED` | Integer seed for the fresh campaign. A seed alone runs every test. |
 | `GORACLE_RUNS_MULTIPLIER` | Positive multiplier on generated draws. |
-| `GORACLE_PROPERTY`, `GORACLE_PATH` | Property and zero-based draw or case index. Requires a seed. Successive colon-separated numbers replay accepted shrink steps. |
+| `GORACLE_PROPERTY`, `GORACLE_PATH` | Property and zero-based draw index for a generated or constructed unit. Supply the seed and random unit. Colon-separated suffixes select shrink steps. For enumerated cases use the printed Rerun or Saved command. |
 | `GORACLE_UNIT` | The random unit a generated path replays, such as `random seed: generated`. |
 | `GORACLE_REPLAY` | A saved token that holds one failing history. |
 | `GORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
@@ -87,7 +87,7 @@ See [goracle gaps](gaps.md) for source selection, authored mutations, work limit
 - A failed campaign unit also prints the first three smaller histories that failed another way, in the order the shrink tried them, and how many more there were. Upstream drops them. When the shrink tree panics, the last failure the shrink reached still decides, and the panic prints after it.
 - A failed case, fixed history or campaign unit also prints a Saved line. It sets `GORACLE_REPLAY` to a token that holds the failing history as data and names the unit by test, file, property and name, so a replay judges that one history once and skips every other unit. A token names no prefix, so under a prefix other than `GORACLE` the line passes it to `goracle replay` with `--env-prefix`. A history whose data encoding does not decode back to the same bytes, such as one that holds a func, prints `no saved token` and the reason instead. So does a token that does not read back exactly as written, such as one that owes a state whose name is not valid UTF-8, and a token longer than 120 KiB, which a command line on Linux cannot carry. Upstream has no tokens.
 - A calibration's `Difference` is a Go regular expression, and `Contains` builds one that matches text literally. A failure names a literal pattern as text the difference must contain, as upstream names a string.
-- A calibration's corruption returns a trace whose every value must be data, or the unit fails. Upstream judges whatever the corruption returns.
+- A calibration's corruption returns a trace whose every value must be data, or the unit fails. An unbound calibration checks this only for the candidate it judges, so a corruption of a candidate its search skips may return anything. Upstream judges whatever the corruption returns.
 - A bound calibration whose clean run breaks the law prints that violation in full. Upstream names only its law.
 - A calibration without a history searches candidates, as upstream's does, and its corruption receives a copy of the clean trace, as a bound one's does. Upstream's search hands the corruption the recorded trace itself. When a candidate fails to build, resolve, record or judge, the failure names the calibration and the candidate. Upstream throws the bare error.
 - A collect-only run, with `GORACLE_MANIFEST` set, appends one line per declaration as upstream's does, and adds the test's name and `Owns`. It names the file as a printed command does, where upstream writes the path Vitest gives. With `GORACLE_TARGET_FILE` set, a `Run` called from another test file registers nothing, whether or not the run collects, so the goracle command can run one file of a package. Upstream has no such variable.

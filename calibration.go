@@ -28,7 +28,7 @@ type Calibration[P any] struct {
 	Name string
 	// Law is the law the check must report, compared with the violation's
 	// law after the checkpoint default. The checkpoint itself is not
-	// compared. Lint requires it nonempty; an empty Law can never match.
+	// compared.
 	Law string
 	// History selects the premise. Its zero value enables candidate search.
 	History Selector
