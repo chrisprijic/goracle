@@ -58,6 +58,7 @@ func TestRouteIsEvidence(t *testing.T) {
 		{route.FixedHistory, "violation", "bounded work", "killed"},
 		{route.RandomSeed, "violation", "balance", "random-only-kill"},
 		{route.Case, "violation", "reach agreement", "agreement-only-kill"},
+		{route.Case, "violation", "", "killed"},
 		{route.Calibration, "violation", "balance", "framework-error"},
 		{"", "violation", "balance", "unregistered-kill"},
 		{route.FixedSeed, "driver", "", "crashed"},
@@ -77,13 +78,28 @@ func TestRouteIsEvidence(t *testing.T) {
 // route its failure was found on, which need not be the route its passing
 // baseline ended on. The failure's own route decides, as upstream's
 // verdicts each keep theirs (oracle-gaps/classify.mjs lines 135 to 140).
-// Only a unit on a production route counts work.
+// A failure found on a fixed seed and reproduced on a random one kills
+// with the counterexample of the final record. A property's units keep
+// their routes, so a record on another route is another unit. Only a unit
+// on a production route counts work.
 func TestCustomRoutes(t *testing.T) {
-	a := checkRecord("T", route.RandomSeed)
-	b := baseline{rows: records{"T": a}}
-	a.Route, a.Kind, a.Law = route.FixedSeed, "violation", "balance"
-	if row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "killed" {
+	base := checkRecord("T", route.RandomSeed)
+	property := baseline{rows: records{"T": base}}
+	base.Comparison = "custom"
+	custom := baseline{rows: records{"T": base}}
+	a := base
+	a.Route, a.Kind, a.Law, a.Detail = route.FixedSeed, "violation", "balance", "Original trace: 1"
+	if row := custom.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "killed" {
 		t.Errorf("a failure on a fixed seed: %+v", row)
+	}
+	if row := property.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "unregistered-kill" {
+		t.Errorf("a property's failure on another route: %+v", row)
+	}
+	verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: "balance"}
+	a.Route = route.RandomSeed
+	row := custom.classify(result{}, []string{"T"}, execution{Records: records{"T": a}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	if row.Outcome != "killed" || !row.RandomAlso || row.Detail != a.Detail {
+		t.Errorf("a fixed seed failure reproduced on a random seed: %+v", row)
 	}
 	none := checkRecord("T", "")
 	if base := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}); len(base.work) != 0 {
@@ -92,20 +108,26 @@ func TestCustomRoutes(t *testing.T) {
 }
 
 // A unit that broke a law on a fixed seed and then passed its work limit
-// is killed by that law, as upstream's early rows make it (check.mjs lines
-// 170 to 190). The cut alone, which a clock may explain, decides nothing.
-// A law of the property's own named bounded work is a broken law, which
-// kills though the unit is clocked.
+// or its Timeout is killed by that law, as upstream's early rows make it
+// (check.mjs lines 170 to 190). The cut alone, which a clock may explain,
+// decides nothing. A law of the property's own named bounded work is a
+// broken law, which kills though the unit is clocked, and so is a law with
+// no name.
 func TestVerdictBeforeCutKills(t *testing.T) {
 	a := checkRecord("T", route.FixedSeed)
 	b := baseline{rows: records{"T": a}}
-	for _, law := range []string{"balance", "bounded work"} {
-		verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: law, Checkpoint: "total"}
-		final := a
-		final.Kind, final.Law, final.Clocked = "violation", "bounded work", true
-		row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
-		if row.Outcome != "killed" || row.Law != law || len(row.By) != 1 {
-			t.Errorf("%s: %+v", law, row)
+	for _, law := range []string{"balance", "bounded work", ""} {
+		for _, end := range []string{"violation", "timeout"} {
+			verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: law, Checkpoint: "total"}
+			final := a
+			final.Kind, final.Clocked = end, true
+			if end == "violation" {
+				final.Law = "bounded work"
+			}
+			row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+			if row.Outcome != "killed" || row.Law != law || len(row.By) != 1 {
+				t.Errorf("%q then %s: %+v", law, end, row)
+			}
 		}
 	}
 }

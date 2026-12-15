@@ -118,16 +118,20 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 	var rise *work
 	var missing []string
 	// fail adds the failure that a, a record of the unit name, shows to its
-	// outcome's group.
-	fail := func(name string, a evidence.Record) {
+	// outcome's group. A property's units keep their routes, so a record of
+	// another route than base, the unit's baseline record, is another unit
+	// that took its name. A custom unit registers routes as it runs.
+	fail := func(name string, base, a evidence.Record) {
 		outcome := "crashed"
 		switch {
+		case base.Comparison != "custom" && a.Route != base.Route:
+			outcome = "unregistered-kill"
 		case a.Kind == "timeout":
 			outcome = "timeout"
 		case a.Route == route.Calibration:
 			outcome = "framework-error"
 			a.Law = ""
-		case a.Kind == "violation" && a.Law != "":
+		case a.Kind == "violation":
 			switch {
 			case a.Route == route.RandomSeed:
 				outcome = "random-only-kill"
@@ -152,17 +156,22 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		// A verdict that a unit wrote as it accepted it counts even when a
 		// cut, a hang or the end of its process came after it, as
 		// upstream's early rows do (oracle-gaps/check.mjs lines 170 to 190).
-		// A record of the same law on the same route stands for it, with
-		// the counterexample. The unit accepted that law, so no clock
-		// explains the record, even when the law is named bounded work.
+		// The unit's final violation of the same law stands for it on the
+		// same route, and lends it the counterexample on another. The unit
+		// accepted that law, so no clock explains the record, even when the
+		// law is named bounded work.
 		for _, v := range run.Verdicts[name] {
-			switch {
-			case v.Key != base.Key:
-			case v.Law == a.Law && v.Route == a.Route:
-				a.Clocked = false
-			default:
-				fail(name, v)
+			if v.Key != base.Key {
+				continue
 			}
+			if a.Key == v.Key && a.Kind == v.Kind && a.Law == v.Law {
+				if a.Route == v.Route {
+					a.Clocked = false
+					continue
+				}
+				v.Detail = a.Detail
+			}
+			fail(name, base, v)
 		}
 		if !ok || a.Key != base.Key {
 			missing = append(missing, name)
@@ -183,7 +192,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 			}
 		}
 		if a.Kind != "" {
-			fail(name, a)
+			fail(name, base, a)
 		}
 		if a.Digest != base.Digest {
 			row.Changed = append(row.Changed, name)

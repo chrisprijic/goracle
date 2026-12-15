@@ -66,7 +66,7 @@ Put one object or an array of objects in each JSON file under `--mutants DIR`. E
 
 ## How a result is decided
 
-The checker compares original tests with two runs of the instrumented package. It refuses a stable change to the baseline from instrumentation. A failing or unstable test cannot decide a mutation. The report is provisional while such tests exist. Passing owners stay eligible. The runner records the active route when a test runs. A test name cannot turn a random seed into a fixed one.
+The checker compares original tests with two runs of the instrumented package. It refuses a stable change to the baseline from instrumentation. A failing or unstable test cannot decide a mutation. The report is provisional while such tests exist. Passing owners stay eligible. The runner records the active route when a test runs. A test name cannot turn a random seed into a fixed one. A property's failure on another route than its baseline comes from another unit of the same name, and counts as an unregistered kill. A custom unit registers routes as it runs, so its failure counts on the route it was found on.
 
 | Outcome or class | What to do |
 | --- | --- |
