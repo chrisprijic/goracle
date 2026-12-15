@@ -227,60 +227,33 @@ func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary
 	}
 	if row.authored() {
 		var err error
-		binary, err = r.compile(map[string][]byte{row.File: row.patch})
+		binary, err = r.compile(row.overlay)
 		if err != nil {
 			row.Outcome, row.Detail = "setup-error", err.Error()
 			return row, nil
 		}
 		id = ""
 	}
-	run := func() (result, error) {
-		x, err := r.execute(binary, id, rootsOf(eligible), limit, eligible...)
-		if err != nil {
-			return row, err
-		}
-		row.untracked = row.untracked || x.Untracked
-		return b.classify(row, eligible, x), nil
-	}
-	first, err := run()
+	// One run decides, as upstream's does: the two baseline passes already
+	// set aside the tests whose results vary.
+	x, err := r.execute(binary, id, rootsOf(eligible), limit, eligible...)
 	if err != nil {
 		return row, err
 	}
-	if first.Outcome == "killed" {
-		second, err := run()
-		if err != nil {
-			return row, err
-		}
-		if first.Outcome != second.Outcome || first.Test != second.Test || first.Law != second.Law || first.Detail != second.Detail || !slices.Equal(first.By, second.By) {
-			first = row
-			first.Outcome, first.Class, first.Detail = "survived", "indeterminate", "law failure did not repeat"
-		}
-		first.untracked = row.untracked
+	row.untracked = x.Untracked
+	row = b.classify(row, eligible, x)
+	if row.Outcome == "survived" && len(ordinary) > 0 {
+		return r.ordinaryResults(binary, id, row, ordinary)
 	}
-	if first.Outcome == "survived" && len(ordinary) > 0 {
-		return r.ordinaryResults(binary, id, first, ordinary)
-	}
-	return first, nil
+	return row, nil
 }
 
-func (r *runner) ordinaryResults(binary, id string, first result, ordinary []string) (result, error) {
-
+func (r *runner) ordinaryResults(binary, id string, row result, ordinary []string) (result, error) {
 	x, err := r.execute(binary, id, rootsOf(ordinary), 0)
 	if err != nil {
-		return first, err
+		return row, err
 	}
-	first.untracked = first.untracked || x.Untracked
-	if len(x.Failed) > 0 {
-		y, err := r.execute(binary, id, rootsOf(ordinary), 0)
-		if err != nil {
-			return first, err
-		}
-		first.untracked = first.untracked || y.Untracked
-		for _, name := range x.Failed {
-			if slices.Contains(y.Failed, name) {
-				first.Ordinary = append(first.Ordinary, name)
-			}
-		}
-	}
-	return first, nil
+	row.untracked = row.untracked || x.Untracked
+	row.Ordinary = x.Failed
+	return row, nil
 }

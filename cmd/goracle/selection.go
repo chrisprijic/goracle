@@ -21,21 +21,22 @@ import (
 )
 
 type mutation struct {
-	ID       string `json:"id"`
-	Key      string `json:"key"`
-	File     string `json:"source"`
-	Function string `json:"function"`
-	Line     int    `json:"line"`
-	EndLine  int    `json:"endLine"`
-	Column   int    `json:"column"`
-	Operator string `json:"operator"`
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Author   string `json:"author,omitempty"`
-	Intent   string `json:"intent,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-	Outside  string `json:"outside,omitempty"`
-	patch    []byte
+	ID       string            `json:"id"`
+	Key      string            `json:"key"`
+	File     string            `json:"source"`
+	Function string            `json:"function"`
+	Line     int               `json:"line"`
+	EndLine  int               `json:"endLine"`
+	Column   int               `json:"column"`
+	Operator string            `json:"operator"`
+	From     string            `json:"from"`
+	To       string            `json:"to"`
+	Author   string            `json:"author,omitempty"`
+	Intent   string            `json:"intent,omitempty"`
+	Evidence string            `json:"evidence,omitempty"`
+	Outside  string            `json:"outside,omitempty"`
+	patch    []byte            // an authored mutant's source file, patched
+	overlay  map[string][]byte // an authored mutant's build overlay
 }
 
 func (m mutation) authored() bool { return m.Operator == "authored" }

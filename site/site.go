@@ -117,6 +117,10 @@ func hit(id string, infected bool, branch uint8, operands string) bool {
 
 func Active(id string) bool { return hit(id, false, 0, "") }
 
+// Infect is Active for a mutant that changes a value wherever it is reached,
+// so that reaching it records an infection.
+func Infect(id string) bool { return hit(id, true, 0, "") }
+
 func Flip[B ~bool](id string, v B) B {
 	if hit(id, true, 0, "") {
 		return !v
@@ -218,7 +222,7 @@ type number interface {
 }
 
 func Arithmetic[T number](id string, add bool, x, y T) T {
-	if Active(id) {
+	if hit(id, x+y != x-y, 0, "") {
 		add = !add
 	}
 	if add {
@@ -228,7 +232,7 @@ func Arithmetic[T number](id string, add bool, x, y T) T {
 }
 
 func Step[T number](id string, increase bool, p *T) {
-	if Active(id) {
+	if Infect(id) {
 		increase = !increase
 	}
 	if increase {

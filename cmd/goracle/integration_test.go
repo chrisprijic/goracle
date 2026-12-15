@@ -29,7 +29,7 @@ func TestCompiledCommand(t *testing.T) {
 	original := read()
 	for mode, want := range map[string]string{
 		"strong": "killed", "weak": "survived", "blind": "unobserved",
-		"crash": "crashed", "once": "indeterminate", "file": "killed",
+		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
 	} {
 		t.Run(mode, func(t *testing.T) {
@@ -137,17 +137,20 @@ func TestPersistentReports(t *testing.T) {
  {"id":"ties","find":"n > 0","replace":"n >= 0","source":"threshold.go","author":"test","intent":"accept zero"},
  {"id":"stale","find":"no such code","replace":"true","source":"threshold.go","author":"test","intent":"stale"},
  {"id":"mistyped","find":"n > 0","replace":"3","source":"threshold.go","author":"test","intent":"invalid"},
- {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"}
+ {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"},
+ {"id":"spin","find":"n > 0","replace":"func()bool{for{}}()","source":"threshold.go","author":"test","intent":"spin"}
  ]`
 	if err := os.WriteFile(filepath.Join(dir, "changes.json"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// With cgo linked, the runtime can wait for a callback instead of reporting the deadlock.
 	t.Setenv("CGO_ENABLED", "0")
-	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall", "--test-timeout", "3000")
-	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed"}
+	// An authored copy is instrumented, so a spin is cut by its work limit,
+	// not by the per-test limit (check.mjs:3600-3645).
+	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "3000")
+	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
 	for _, row := range authored.Results {
-		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" {
+		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" || row.ID == "authored:spin" && row.Law != "bounded work" {
 			t.Errorf("authored: %+v", row)
 		}
 		delete(want, row.ID)

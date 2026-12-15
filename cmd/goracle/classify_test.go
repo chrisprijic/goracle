@@ -81,18 +81,35 @@ func TestSurvivorEvidence(t *testing.T) {
 		want string
 		edit func(*evidence.Record, *evidence.Record, *mutation)
 	}{
-		{"not-infected", func(_, _ *evidence.Record, m *mutation) { m.From = ">" }},
-		{"not-observed", func(x, _ *evidence.Record, m *mutation) { x.Infected = map[string]bool{m.ID: true} }},
+		{"not-infected", func(_, _ *evidence.Record, m *mutation) { m.Operator, m.From = "binary-swap", ">" }},
+		{"not-observed", func(x, _ *evidence.Record, m *mutation) {
+			m.Operator, m.From = "binary-swap", ">"
+			x.Infected = map[string]bool{m.ID: true}
+		}},
+		// Upstream classes a reached arithmetic swap not-observed, infected
+		// or not (classify.mjs:590-604).
+		{"not-observed", func(_, _ *evidence.Record, _ *mutation) {}},
 		{"branch-never-taken", func(_, _ *evidence.Record, m *mutation) { m.Operator = "if-false" }},
+		{"not-observed", func(x, _ *evidence.Record, m *mutation) {
+			m.Operator = "if-false"
+			x.Infected = map[string]bool{m.ID: true}
+		}},
 		{"not-judged", func(_, y *evidence.Record, _ *mutation) { y.Digest = "b" }},
-		{"not-distinguished", func(_, y *evidence.Record, _ *mutation) { y.Work = 200; y.Clocked = true }},
+		{"not-distinguished", func(_, y *evidence.Record, m *mutation) { m.Operator = "delete-call"; y.Work = 200; y.Clocked = true }},
+		// An unmeasured operator is not-distinguished before its infection
+		// counts (classify.mjs:586).
+		{"not-distinguished", func(x, _ *evidence.Record, m *mutation) {
+			m.Operator = "value-zero"
+			x.Infected = map[string]bool{m.ID: true}
+		}},
+		{"not-distinguished", func(_, _ *evidence.Record, m *mutation) { m.Operator, m.From = "binary-swap", "&&" }},
 		{"extra-work", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 110 }},
 		{"killed", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 111 }},
 		{"indeterminate", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "bounded work", true }},
 		{"dead-code", func(_, _ *evidence.Record, m *mutation) { m.Evidence = "dead code" }},
 		{"outside-annotation", func(_, _ *evidence.Record, m *mutation) { m.Outside = "negative number" }},
 	} {
-		x, y, m := a, a, mutation{ID: "m"}
+		x, y, m := a, a, mutation{ID: "m", Operator: "arithmetic-swap", From: "+"}
 		tc.edit(&x, &y, &m)
 		base := baseline{rows: records{"T": x}, work: map[string]uint64{"T": 100}}
 		run := execution{Records: maps.Clone(base.rows)}

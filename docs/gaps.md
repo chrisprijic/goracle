@@ -42,7 +42,7 @@ Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A 
 - `--gaps-of DIR` adds the gaps of a completed report for this package to the `--only` names, by stable key, and prints a `note` with their count. A run that names its mutants this way, or with `--only`, runs only their owner tests in the baseline, and the ordinary tests only with `--ordinary`.
 - `--diff-base REV` keeps the selected mutants on lines added or changed since a Git commit, every mutant of a file Git does not track, and every authored mutant that does not apply. A `note` in the stream and in `summary.md` says how many of the selected mutants it keeps.
 - `--sample N` keeps N operator mutants of each source, the first N of a shuffle with a fixed seed, so a survey samples the same mutants every run. It keeps every authored mutant. `--seed N` declares the campaign seed fixed and does not change the sample. Without that flag the checker supplies a consistent draw across copies and treats the random route as random.
-- `--ordinary` reruns ordinary Go tests on surviving faults. A repeat failure appears alongside the gap. It earns no oracle credit.
+- `--ordinary` runs the ordinary Go tests once against each surviving or unreached fault. The tests that fail appear alongside the gap. They earn no oracle credit.
 - `--contexts N` limits concurrent checks. Go runs each mutated copy in its own test process. The Go runner accepts both upstream pool names. Both use process isolation.
 - `--test-timeout N` is the per-test limit in milliseconds, 65000 by default. The clock restarts each time a test starts or ends in the `-test.v` output. A mutant run past it is a `timeout` gap, never a kill. A baseline test past it refuses the check, because the process ends and the tests after it never run.
 - `--hang-limit N` is the base of each mutant run's backstop in milliseconds, 60000 by default. The backstop adds 300 times the time of one instrumented baseline pass. The baseline has no backstop. A run past it is a `timeout` gap with detail `backstop`, as a run past the per-test limit is.
@@ -50,7 +50,7 @@ Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A 
 
 ## Authored faults
 
-Put one object or an array of objects in each JSON file under `--mutants DIR`. Each ID must be unique. The checker replaces exactly one match of the literal text in a temporary build overlay. Use the report ID `authored:accept-zero` to select this change alone.
+Put one object or an array of objects in each JSON file under `--mutants DIR`. Each ID must be unique. The checker replaces exactly one match of the literal text in a temporary build overlay. Use the report ID `authored:accept-zero` to select this change alone. The patched file is instrumented like the others with no site active, so the copy counts work and a spin past the work limit fails `bounded work`. A survivor is `not-judged` when an observation changed and `not-observed` otherwise.
 
 ```json
 {
@@ -69,11 +69,12 @@ The checker compares original tests with two runs of the instrumented package. I
 
 | Outcome or class | What to do |
 | --- | --- |
-| `killed` | A behavioral law rejected the fault twice on a case, fixed seed or fixed history. Read the law and test name. |
+| `killed` | A behavioral law rejected the fault on a case, fixed seed or fixed history. One run decides, since the two baseline runs already set aside unstable tests. Read the law and test name. |
 | `unowned` | Check whether the declaration belongs to this suite. The report counts it separately. |
 | `unreached`, `branch-never-taken` | Add a history reaching the site or missing outcome. |
 | `not-infected` | Try values where the expressions differ. Inspect the recorded operands. |
-| `not-observed`, `not-distinguished` | Check whether a public consequence can be observed. |
+| `not-observed` | The fault changed a value, or an authored edit changed the code, and no observation changed. Record a public consequence. |
+| `not-distinguished` | The operator changes a value only on some inputs, and no site measures which: `loop-false`, `value-zero`, `field-drop`, `delete-call`, `return-zero`, and a `&&` or `\|\|` swap. Check whether a public consequence can be observed. |
 | `not-judged` | An observation changed without a violation. Strengthen the check or explain why the difference is allowed. |
 | `extra-work` | Operations rose with the same observation. Review the suggested `WorkRatio`. |
 | `outside-annotation`, `dead-code` | Review the type or reachability evidence before adding cases. |
@@ -83,7 +84,6 @@ The checker compares original tests with two runs of the instrumented package. I
 | `blocked`, `indeterminate` | Repair the baseline or investigate an unstable verdict. |
 | `does-not-apply`, `setup-error` | Check the authored replacement, build or missing record. |
 | `crashed`, `timeout` | Check driver errors, panics on any goroutine, and stalled work. A wall timeout cannot prove a violation. |
-| `survived` | An authored fault passed. Review the law and the edit. |
 
 `results.json` records `outcome` and a finer `class` for survivors. `status` is the earlier Go summary. A positive `WorkRatio` of at least one limits measured work to that multiple of a stable baseline. The check compares integer hundredths. The bounded work and no progress laws cover count cuts and a Go runtime deadlock. A count cut or a panic on a goroutine other than the test's own ends the test process. The check then names the test that was running. The cut fails bounded work, and the panic is `crashed`. When the unchanged code ends the process, the check refuses the baseline. Work judgments require a repeatable route. Code that depends on wall time can make counts unreliable.
 

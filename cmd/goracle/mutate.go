@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,5 +48,29 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 		all = append(all, mutation{ID: s.ID, Key: s.Key, File: s.File, Function: s.Function, Line: s.Line, EndLine: s.EndLine, Column: s.Column, Operator: s.Operator, From: s.From, To: s.To, Evidence: s.Evidence, Outside: s.Outside})
 	}
 	selected, err := r.selectMutations(append(all, authored...))
-	return overlay, selected, err
+	if err != nil {
+		return nil, nil, err
+	}
+	// An authored mutant's copy is instrumented with no site active, so that
+	// it counts work and a spin past the work limit is cut, as an operator
+	// mutant's copy is (check.mjs:3600-3645). A patch that does not
+	// type-check is built as written, so that its build error is the
+	// mutant's setup-error.
+	for i, m := range selected {
+		if !m.authored() || m.patch == nil {
+			continue
+		}
+		patched, err := graph.Patched(m.File, m.patch)
+		if err != nil {
+			selected[i].overlay = maps.Clone(overlay)
+			selected[i].overlay[m.File] = m.patch
+			continue
+		}
+		sources := maps.Clone(files)
+		sources[m.File] = m.patch
+		if selected[i].overlay, _, err = instrument.Build(patched, sources); err != nil {
+			return nil, nil, fmt.Errorf("instrumenting authored mutant %s: %w", m.ID, err)
+		}
+	}
+	return overlay, selected, nil
 }

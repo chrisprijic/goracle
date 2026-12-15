@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +36,7 @@ type Graph struct {
 	problems []Problem
 
 	mu    sync.Mutex
+	ld    *loader                   // the loader that checked the package, which Patched reuses
 	trees map[*unit]map[string]bool // memoized reference trees, by "file#name"
 }
 
@@ -159,3 +162,38 @@ type Source struct {
 }
 
 func SourceOf(g *Graph, file string) Source { return g.syntax[file] }
+
+// Patched returns a graph whose production file name holds src, checked with
+// the package's other production files, so that an authored mutant's copy
+// can be instrumented. Only the syntax and types differ: ownership,
+// declarations and problems stay those of the analyzed code. It refuses a
+// src that does not parse or type-check.
+func (g *Graph) Patched(name string, src []byte) (*Graph, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if _, ok := g.syntax[name]; !ok {
+		return nil, fmt.Errorf("ownership: %s is not a production file of the package", name)
+	}
+	target := g.ld.target
+	files := make([]*ast.File, len(target.GoFiles))
+	for i, file := range target.GoFiles {
+		files[i] = g.syntax[file].File
+		if file == name {
+			f, err := parser.ParseFile(g.ld.fset, filepath.Join(target.Dir, name), src, parser.SkipObjectResolution)
+			if err != nil {
+				return nil, fmt.Errorf("ownership: %w", err)
+			}
+			files[i] = f
+		}
+	}
+	var errs []error
+	c := g.ld.check(target, target.ImportPath, files, func(err error) { errs = append(errs, err) })
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("ownership: %s does not type-check: %w", name, errs[0])
+	}
+	p := &Graph{syntax: map[string]Source{}, files: g.files, absent: g.absent, declared: g.declared, problems: g.problems, ld: g.ld, trees: map[*unit]map[string]bool{}}
+	for i, file := range target.GoFiles {
+		p.syntax[file] = Source{files[i], g.ld.fset, c.info, c.pkg}
+	}
+	return p, nil
+}

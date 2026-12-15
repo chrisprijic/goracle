@@ -203,6 +203,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		return row
 	}
 	row.Outcome = "survived"
+	comparison := row.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, row.From)
 	switch {
 	case len(row.Changed) > 0:
 		row.Class, row.Test = "not-judged", row.Changed[0]
@@ -214,15 +215,23 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		row.Class = "dead-code"
 	case row.Outside != "":
 		row.Class = "outside-annotation"
-	case row.InfectedBy != "":
-		row.Class = "not-observed"
-	case row.Operator == "if-true" || row.Operator == "if-false":
+	case unmeasured[row.Operator] || row.Operator == "binary-swap" && !comparison:
+		row.Class = "not-distinguished"
+	case (row.Operator == "if-true" || row.Operator == "if-false") && row.InfectedBy == "":
 		row.Class = "branch-never-taken"
 		row.Wanted = fmt.Sprint(row.Operator == "if-false")
-	case slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, row.From):
+	case comparison && row.InfectedBy == "":
 		row.Class = "not-infected"
 	default:
-		row.Class = "not-distinguished"
+		row.Class = "not-observed"
 	}
 	return row
 }
+
+// The operators whose infection no site measures, since each changes a value
+// only on some inputs: upstream's loop-false, value-undefined, field-drop,
+// delete-call and return-undefined, and a logical binary-swap
+// (classify.mjs:393-417). Every other operator records where it infects:
+// an if where the condition took the other outcome, a comparison where its
+// operators disagree, and the rest wherever they change the value.
+var unmeasured = map[string]bool{"loop-false": true, "value-zero": true, "field-drop": true, "delete-call": true, "return-zero": true}
