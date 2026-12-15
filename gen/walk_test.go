@@ -41,6 +41,24 @@ func shrink[T any](tree gen.Tree[T], fails func(T) bool) (gen.Tree[T], []int) {
 	return tree, path
 }
 
+// replay follows path from tree without judging, as a path replay does.
+func replay[T any](tree gen.Tree[T], path []int) (gen.Tree[T], bool) {
+	for _, want := range path {
+		i, found := 0, false
+		for c := range tree.Shrinks() {
+			if i == want {
+				tree, found = c, true
+				break
+			}
+			i++
+		}
+		if !found {
+			return gen.Tree[T]{}, false
+		}
+	}
+	return tree, true
+}
+
 func children[T any](tree gen.Tree[T]) []T {
 	var out []T
 	for c := range tree.Shrinks() {

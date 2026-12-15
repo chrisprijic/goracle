@@ -1,0 +1,92 @@
+package gen_test
+
+import (
+	"math"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chrisprijic/goracle/gen"
+)
+
+type totals struct {
+	Count int
+	Pair  [2]int
+}
+
+type basket struct {
+	Lines  []int
+	Rush   bool
+	Totals totals
+	Weight float64
+	Owner  *totals
+	note   string
+}
+
+var (
+	lines  = func(b *basket) *[]int { return &b.Lines }
+	rush   = func(b *basket) *bool { return &b.Rush }
+	count  = func(b *basket) *int { return &b.Totals.Count }
+	second = func(b *basket) *int { return &b.Totals.Pair[1] }
+)
+
+// Each field keeps its own drawn tree, so a nested shrink continues at
+// every later depth, and fields shrink one at a time in order.
+func TestStructShrinksFieldByFieldAndKeepsContext(t *testing.T) {
+	baskets := gen.Struct(
+		gen.Field(lines, gen.Map(gen.Slice(gen.Integer(0, 9), 0, 6), func(xs []int) []int { return xs })),
+		gen.Field(rush, gen.Bool()),
+	)
+	fails := func(b basket) bool { return b.Rush && slices.Contains(b.Lines, 9) }
+	tree, _ := failing(t, baskets, fails)
+	got, path := shrink(tree, fails)
+	if !slices.Equal(got.Value().Lines, []int{9}) || !got.Value().Rush {
+		t.Fatalf("shrank to %+v by %v", got.Value(), path)
+	}
+	if len(path) < 2 {
+		t.Fatalf("path %v did not shrink the mapped field more than once", path)
+	}
+}
+
+// Take-back names the field in Go syntax, and a field no Field binds must
+// be zero, as a draw leaves it.
+func TestStructTakeBackNamesTheField(t *testing.T) {
+	baskets := gen.Struct(
+		gen.Field(lines, gen.Slice(gen.Integer(0, 9), 0, 3)),
+		gen.Field(count, gen.Integer(0, 5)),
+		gen.Field(second, gen.Integer(0, 5)),
+	)
+	mustBack(t, baskets, basket{Lines: []int{1}, Totals: totals{Count: 2, Pair: [2]int{0, 3}}})
+	for _, c := range []struct {
+		value basket
+		want  string
+	}{
+		{basket{Lines: []int{1, 12}}, "gen.Integer at Lines[1]: 12 is outside [0, 9]"},
+		{basket{Totals: totals{Count: 9}}, "gen.Integer at Totals.Count: 9 is outside [0, 5]"},
+		{basket{Totals: totals{Pair: [2]int{0, 6}}}, "gen.Integer at Totals.Pair[1]: 6 is outside [0, 5]"},
+		{basket{Rush: true}, "gen.Struct at Rush: no Field binds it and it is not zero"},
+		{basket{Totals: totals{Pair: [2]int{1, 0}}}, "gen.Struct at Totals.Pair[0]: no Field binds it and it is not zero"},
+		{basket{Weight: math.Copysign(0, -1)}, "gen.Struct at Weight: no Field binds it and it is not zero"},
+		{basket{Owner: &totals{}}, "gen.Struct at Owner: no Field binds it and it is not zero"},
+		{basket{note: "x"}, "gen.Struct at note: no Field binds it and it is not zero"},
+	} {
+		if _, err := baskets.TakeBack(c.value); err == nil || err.Error() != c.want {
+			t.Errorf("take back %+v: got %v, want %s", c.value, err, c.want)
+		}
+	}
+}
+
+func TestFieldMustPointIntoItsArgument(t *testing.T) {
+	for name, build := range map[string]func(){
+		"outside":       func() { gen.Field(func(*basket) *int { return new(int) }, gen.Integer(0, 1)) },
+		"through a nil": func() { gen.Field(func(b *basket) *int { return &b.Owner.Count }, gen.Integer(0, 1)) },
+		"overlap": func() {
+			gen.Struct(gen.Field(count, gen.Integer(0, 1)), gen.Field(func(b *basket) *totals { return &b.Totals }, gen.Constant(totals{})))
+		},
+		"twice": func() { gen.Struct(gen.Field(rush, gen.Bool()), gen.Field(rush, gen.Bool())) },
+	} {
+		if msg := panics(build); msg == nil || !strings.HasPrefix(msg.(string), "gen.") {
+			t.Errorf("%s: got panic %v", name, msg)
+		}
+	}
+}

@@ -81,6 +81,17 @@ func mapTree[A, B any](t Tree[A], to func(A) B) Tree[B] {
 	}}
 }
 
+// kept drops every child of t, with its subtree, that keep rejects.
+func kept[T any](t Tree[T], keep func(T) bool) Tree[T] {
+	return Tree[T]{value: t.value, kids: func(yield func(Tree[T]) bool) {
+		for c := range t.Shrinks() {
+			if keep(c.value) && !yield(kept(c, keep)) {
+				return
+			}
+		}
+	}}
+}
+
 // Arbitrary is an immutable grammar for T. Its zero value is invalid and
 // fails registration, which detects it with reflect's IsZero, so no
 // validity method is exported. Build one with the functions of this
@@ -101,6 +112,13 @@ func (a Arbitrary[T]) Draw(r *rand.Rand) Tree[T] { return a.draw(r) }
 // is returned as is, and wraps the codec's limit error.
 func (a Arbitrary[T]) TakeBack(value T) (Tree[T], error) { return a.back(value) }
 
+// must panics when a is the zero Arbitrary.
+func must[T any](a Arbitrary[T], who string) {
+	if a.draw == nil {
+		panic(who + " is the zero Arbitrary")
+	}
+}
+
 // takeBackError explains why an arbitrary cannot take a value back. It is
 // unexported: callers read its text, which registration prints.
 type takeBackError struct {
@@ -120,4 +138,23 @@ func (e *takeBackError) Error() string {
 // refuse returns the take-back error of combinator for the value itself.
 func refuse(combinator, reason string) error {
 	return &takeBackError{combinator: combinator, reason: reason}
+}
+
+// within prefixes the path of a take-back error with seg, an index in
+// brackets or a field path. Any other error, such as a codec limit, passes
+// unchanged.
+func within(err error, seg string) error {
+	e, ok := err.(*takeBackError)
+	if !ok || seg == "" {
+		return err
+	}
+	switch {
+	case e.path == "":
+		e.path = seg
+	case e.path[0] == '[':
+		e.path = seg + e.path
+	default:
+		e.path = seg + "." + e.path
+	}
+	return e
 }
