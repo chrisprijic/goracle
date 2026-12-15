@@ -228,4 +228,13 @@ export const scenarios: ReadonlyArray<Scenario> = [
     shows: `A probe-bound state whose probe disagrees with predict on 50..59: the agreement law fails, and both forced probe calibrations pass.`,
     source: { domain: `integer 0..99`, runs: 100, seeds: [1] },
   },
+  {
+    id: `CLOCK`,
+    file: `clock.test.ts`,
+    shows: `A controlled clock cuts a history that never goes quiet: the trace up to the cut is judged, a violation recorded before the cut wins, and an observation or driver error after it does not decide. A schedule from data releases held tasks in the order its choices give.`,
+    source: {
+      domain: `cases [0, 1, 2, 3, 4] and [0, 1, 2]`,
+      note: `Upstream's clock stops after 100 timer firings. The Go port's stops after one second of virtual time.`,
+    },
+  },
 ]

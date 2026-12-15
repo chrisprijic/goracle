@@ -354,6 +354,26 @@
         {"property":"PROBE","unit":"determinism: generated 1","result":"pass","chance":[]},
         {"property":"PROBE","unit":"determinism: generated 2","result":"pass","chance":[]}
       ]
+    },
+    {
+      "id": "CLOCK",
+      "shows": "A controlled clock cuts a history that never goes quiet: the trace up to the cut is judged, a violation recorded before the cut wins, and an observation or driver error after it does not decide. A schedule from data releases held tasks in the order its choices give.",
+      "source": {
+        "domain": "cases [0, 1, 2, 3, 4] and [0, 1, 2]",
+        "note": "Upstream's clock stops after 100 timer firings. The Go port's stops after one second of virtual time."
+      },
+      "units": [
+        {"property":"CLOCK","unit":"0","result":"pass","chance":[]},
+        {"property":"CLOCK","unit":"1","result":"fail","kind":"law","law":"bounded clock","checkpoint":"clock","message":["CLOCK violated at checkpoint \"clock\" (law: bounded clock).","Law: s","Difference: the controlled clock fired more than 100 timers in one history: work that never goes quiet (raise maxTimers if a legal history needs more)"],"chance":[]},
+        {"property":"CLOCK","unit":"2","result":"fail","kind":"law","law":"l","checkpoint":"a","message":["CLOCK violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":[]},
+        {"property":"CLOCK","unit":"3","result":"fail","kind":"law","law":"bounded clock","checkpoint":"clock","message":["CLOCK violated at checkpoint \"clock\" (law: bounded clock).","Law: s","Difference: the controlled clock fired more than 100 timers in one history: work that never goes quiet (raise maxTimers if a legal history needs more)"],"chance":[]},
+        {"property":"CLOCK","unit":"4","result":"fail","kind":"law","law":"bounded clock","checkpoint":"clock","cause":"driver failed after the spin","message":["CLOCK violated at checkpoint \"clock\" (law: bounded clock).","Law: s","Difference: the controlled clock fired more than 100 timers in one history: work that never goes quiet (raise maxTimers if a legal history needs more)"],"chance":[]},
+        {"property":"CLOCK","unit":"determinism","result":"fail","kind":"setup","message":["driver failed after the spin"],"chance":[]},
+        {"property":"CLOCK schedule","unit":"0","result":"pass","chance":[]},
+        {"property":"CLOCK schedule","unit":"1","result":"fail","kind":"law","law":"l","checkpoint":"a","message":["CLOCK schedule violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":[]},
+        {"property":"CLOCK schedule","unit":"2","result":"fail","kind":"law","law":"l","checkpoint":"a","message":["CLOCK schedule violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":[]},
+        {"property":"CLOCK schedule","unit":"determinism","result":"pass","chance":[]}
+      ]
     }
   ]
 }
