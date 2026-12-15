@@ -14,7 +14,7 @@ import (
 func TestCompiledCommand(t *testing.T) {
 	temp := t.TempDir()
 	bin := filepath.Join(temp, "goracle")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", temp, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	pkg := "../../testdata/threshold"
@@ -91,7 +91,7 @@ func TestPersistentReports(t *testing.T) {
 	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
 	t.Setenv("ORACLES_FIXTURE", "strong")
 	bin := filepath.Join(temp, "goracle")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", temp, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	pkg := "../../testdata/threshold"
@@ -252,7 +252,7 @@ func TestOffDriverFailures(t *testing.T) {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
 	}
 	t.Setenv("WORKER_FIXTURE", "broken")
-	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, "/summary.md\n") {
+	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, filepath.Join(temp, "broken", "summary.md")+"\n") {
 		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)
 	}
 }

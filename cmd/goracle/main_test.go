@@ -10,8 +10,9 @@ import (
 
 // The binary passes Main's exit code to the process and its streams through.
 func TestExitCodes(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "goracle")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "goracle")
+	if out, err := exec.Command("go", "build", "-o", dir, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	for _, c := range []struct {
@@ -29,7 +30,7 @@ func TestExitCodes(t *testing.T) {
 		{[]string{"init", "-h"}, 0, "", "Usage of goracle init"},
 		{[]string{"bug-search"}, 2, "usage: goracle bug-search", ""},
 		{[]string{"bug-search", "verify", "--help"}, 0, "usage: goracle bug-search", ""},
-		{[]string{"bug-search", "verify", "--bench", t.TempDir(), "missing"}, 1, "", `bug-search: unknown repo "missing"`},
+		{[]string{"bug-search", "verify", "--force", "x"}, 1, "", "bug-search: unknown option --force for verify"},
 	} {
 		cmd := exec.Command(bin, c.args...)
 		cmd.Env = []string{"HOME=" + t.TempDir()}
