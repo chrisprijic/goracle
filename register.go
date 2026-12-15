@@ -22,18 +22,8 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if as != reflect.TypeFor[ResolvedProperty[H, P, E]]() && as != reflect.TypeFor[*ResolvedProperty[H, P, E]]() {
 		return nil, fmt.Errorf("goracle: unknown declaration %v", as)
 	}
-	if strings.TrimSpace(p.ID) == "" {
-		return nil, fmt.Errorf("goracle: a property has the blank ID %q, which no replay can select. Give it an ID", p.ID)
-	}
-	if err := col.config.AssertRegistered(p.ID); err != nil {
+	if err := col.declare(p.ID, p.Owns); err != nil {
 		return nil, err
-	}
-	if prev, ok := col.claimed(p.ID); ok {
-		return nil, fmt.Errorf("%s: %q already runs as the subtest %s of %s. An ID names one law in its test; give this law its own ID", p.ID, prev, final(p.ID), col.t.Name())
-	}
-	col.ids[final(p.ID)] = p.ID
-	if len(p.Owns) == 0 {
-		return nil, fmt.Errorf("%s: Owns must be a non-empty list of the production files or declarations this oracle answers for", p.ID)
 	}
 	if r := p.Work.Ratio; r != 0 && !(r >= 1 && r <= math.MaxFloat64) {
 		return nil, fmt.Errorf("%s: Work.Ratio must be zero or a finite number of at least 1, the most work a mutant may do as a multiple of the unmodified code's; it is %v", p.ID, r)
@@ -42,7 +32,13 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if err != nil {
 		return nil, err
 	}
-	if err := c.manifest(col); err != nil {
+	var histories any
+	if c.cases != nil {
+		histories = len(c.cases.Cases)
+	} else {
+		histories = map[string]int{"runs": c.grammar.Runs}
+	}
+	if err := col.manifest(manifestLine{ID: p.ID, Authority: p.Law.Authority, Owns: p.Owns, Histories: histories}); err != nil {
 		return nil, err
 	}
 	var units []unit
@@ -54,12 +50,8 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]string, len(units))
-	for _, u := range units {
-		if prev, ok := seen[final(u.raw)]; ok {
-			return nil, fmt.Errorf("%s: units %q and %q both run as the subtest %s. Rename one of them", p.ID, prev, u.raw, final(u.raw))
-		}
-		seen[final(u.raw)] = u.raw
+	if err := distinct(p.ID, units); err != nil {
+		return nil, err
 	}
 	if err := c.selectReplay(col, units); err != nil {
 		return nil, err
@@ -72,30 +64,66 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	return &registration{id: p.ID, timeout: p.Timeout, units: units, record: record}, nil
 }
 
-// manifest appends p's line to the manifest of a collect-only run, as
-// upstream's recordRegistration does (oracle-property.ts lines 2955 to
-// 2974), with the test and Owns beside it. Histories counts the cases, or
-// holds a generated source's runs before the multiplier.
-func (p *property[H, P, E]) manifest(col *collection) error {
+// declare checks a declaration's ID and Owns in upstream's order
+// (oracle-property.ts lines 880 to 883) and claims the ID's subtest name.
+func (col *collection) declare(id string, owns []string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("goracle: a property has the blank ID %q, which no replay can select. Give it an ID", id)
+	}
+	if err := col.config.AssertRegistered(id); err != nil {
+		return err
+	}
+	if prev, ok := col.claimed(id); ok {
+		return fmt.Errorf("%s: %q already runs as the subtest %s of %s. An ID names one law in its test; give this law its own ID", id, prev, final(id), col.t.Name())
+	}
+	col.ids[final(id)] = id
+	if len(owns) == 0 {
+		return fmt.Errorf("%s: Owns must be a non-empty list of the production files or declarations this oracle answers for", id)
+	}
+	return nil
+}
+
+// distinct fails when two units of the declaration id run as one subtest.
+func distinct(id string, units []unit) error {
+	seen := make(map[string]string, len(units))
+	for _, u := range units {
+		if prev, ok := seen[final(u.raw)]; ok {
+			return fmt.Errorf("%s: units %q and %q both run as the subtest %s. Rename one of them", id, prev, u.raw, final(u.raw))
+		}
+		seen[final(u.raw)] = u.raw
+	}
+	return nil
+}
+
+// manifestLine is one declaration in the manifest of a collect-only run,
+// as upstream's recordRegistration writes it (oracle-property.ts lines
+// 2955 to 2974), with the test and Owns beside it. Histories counts a
+// property's cases, or holds a generated source's runs before the
+// multiplier. A custom declaration lists its units instead.
+type manifestLine struct {
+	ID        string       `json:"id"`
+	File      string       `json:"file"`
+	Test      string       `json:"test"`
+	Authority string       `json:"authority"`
+	Owns      []string     `json:"owns"`
+	Histories any          `json:"histories,omitempty"`
+	Units     []manifested `json:"units,omitempty"`
+}
+
+// manifested is one unit of a custom declaration in the manifest.
+type manifested struct {
+	Name  string `json:"name"`
+	Fault string `json:"fault"`
+}
+
+// manifest appends line to the manifest of a collect-only run.
+func (col *collection) manifest(line manifestLine) error {
 	if col.config.manifest == "" {
 		return nil
 	}
-	var histories any
-	if p.cases != nil {
-		histories = len(p.cases.Cases)
-	} else {
-		histories = map[string]int{"runs": p.grammar.Runs}
-	}
-	err := appendJSON(col.config.manifest, struct {
-		ID        string   `json:"id"`
-		File      string   `json:"file"`
-		Test      string   `json:"test"`
-		Authority string   `json:"authority"`
-		Owns      []string `json:"owns"`
-		Histories any      `json:"histories"`
-	}{p.spec.ID, col.file, col.t.Name(), p.spec.Law.Authority, p.spec.Owns, histories})
-	if err != nil {
-		return fmt.Errorf("%s: %s: %w", p.spec.ID, protocol.Manifest, err)
+	line.File, line.Test = col.file, col.t.Name()
+	if err := appendJSON(col.config.manifest, line); err != nil {
+		return fmt.Errorf("%s: %s: %w", line.ID, protocol.Manifest, err)
 	}
 	return nil
 }

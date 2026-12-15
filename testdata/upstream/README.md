@@ -18,7 +18,7 @@ Each scenario here is an `oracleProperty` that runs on upstream TanStack Oracles
 
 | Path | In the repository |
 | --- | --- |
-| `scenarios/*.test.ts` | yes, one file per scenario |
+| `scenarios/*.test.ts` | yes, one file per scenario, and `fidelity.test.ts` for custom campaigns |
 | `scenarios/catalog.ts` | yes, the scenario list: id, file, what it shows, history source, chance fields |
 | `scenarios/common.ts` | yes, the law, owned files and check shared by scenarios |
 | `setup.ts` | yes, the Vitest setup that captures what upstream reports besides its error |
@@ -48,8 +48,9 @@ Upstream draws the run seed from `Math.random` when `ORACLE_SEED` is unset (`pac
 ## Format
 
 ```text
-{ upstream: { commit, fastCheck, vitest }, runSeed, scenarios: [Scenario] }
+{ upstream: { commit, fastCheck, vitest }, runSeed, scenarios: [Scenario], fidelity: [Fidelity] }
 Scenario = { id, shows, source, units: [Unit], share?, replays? }
+Fidelity = { steps, outcomes, reports, final }
 ```
 
 `source` holds the history domain, `runs` and fixed `seeds` where they apply, and a `note` where the source differs from the Go scenario. `units` lists every test upstream registered, in upstream's order, except the campaigns that `share` counts. The file holds one unit per line, so a diff names the units that changed. A field that does not apply is absent.
@@ -109,6 +110,12 @@ A Go port with the same bias, measured over its own 1,000 campaigns, should diff
 ### Replays
 
 `dr` has `replays`. `record.ts` runs the first failing campaign unit's Replay line as printed, then the same line with the unit's own fixed seed in place of the run seed. Each replay records the units that ran.
+
+### Fidelity
+
+`fidelity` holds what upstream's `createOracleFailureFidelity` did with each sequence of calls that `scenarios/fidelity.test.ts` runs. A step `""` passes, a law's name fails a comparison that `atOracleCheckpoint` marks with that law at checkpoint `x`, `!text` throws an unmarked error, and `a+b` throws an `AggregateError` of a failure under law `a`, then one under law `b`. History `i` is the step's number from 1. `outcomes` says per call whether it passed, threw a report or returned after a failure, `reports` holds the message of each report when it was thrown, and `final` the report that `assert` builds when the campaign throws at its end. The catalog lists no scenario for it.
+
+`TestUpstreamFidelity` runs the same steps through a `Campaign` and compares all three. Both sides read an unmarked failure's fingerprint as one placeholder, since upstream's holds JavaScript's `typeof` and the error's name and Go's the error's type.
 
 ## The Go side
 

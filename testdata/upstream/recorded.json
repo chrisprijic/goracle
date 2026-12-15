@@ -375,5 +375,81 @@
         {"property":"CLOCK schedule","unit":"determinism","result":"pass","chance":[]}
       ]
     }
+  ],
+  "fidelity": [
+    {
+      "steps": ["a","b","","a"],
+      "outcomes": ["report","kept","pass","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        null,
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"b\",\"x\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"b\",\"x\"]"
+    },
+    {
+      "steps": ["a","a","a"],
+      "outcomes": ["report","report","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 2",
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 3"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 3"
+    },
+    {
+      "steps": ["","b","a","b","a"],
+      "outcomes": ["pass","report","kept","report","kept"],
+      "reports": [
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 2\nReduced trace: 2",
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 2\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]",
+        null
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 2\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]; [\"comparison\",\"a\",\"x\"]"
+    },
+    {
+      "steps": ["a","!boom","!boom","a"],
+      "outcomes": ["report","kept","kept","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        null,
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"unmarked\",\"object\",\"Error\",\"boom\"]; [\"unmarked\",\"object\",\"Error\",\"boom\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"unmarked\",\"object\",\"Error\",\"boom\"]; [\"unmarked\",\"object\",\"Error\",\"boom\"]"
+    },
+    {
+      "steps": ["!boom","!boom","a"],
+      "outcomes": ["report","report","kept"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 1",
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 2",
+        null
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 2\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+    },
+    {
+      "steps": ["!boom","!bang"],
+      "outcomes": ["report","kept"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 1",
+        null
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 1\nNon-reproducing reductions: [\"unmarked\",\"object\",\"Error\",\"bang\"]"
+    },
+    {
+      "steps": ["b","a+b","b+a"],
+      "outcomes": ["report","kept","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 3\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 3\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+    },
+    {"steps":["",""],"outcomes":["pass","pass"],"reports":[null,null],"final":null}
   ]
 }
