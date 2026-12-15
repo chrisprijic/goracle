@@ -1,13 +1,19 @@
 package goracle
 
 import (
+	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 // Declaration is a property that Run collects: a ResolvedProperty, so also
@@ -52,16 +58,19 @@ type collection struct {
 	ids    map[string]string
 }
 
-// registration is one checked declaration and its units in order.
+// registration is one checked declaration, its units in order, and the
+// part of their evidence records that the declaration decides.
 type registration struct {
 	id      string
 	timeout time.Duration
 	units   []unit
+	record  evidence.Record
 }
 
 // unit is one subtest. raw is upstream's spelling, which UNIT matches.
 type unit struct {
-	raw string
+	raw   string
+	route evidence.Route
 	// run is the unit's body under the selection in force. Nil skips it.
 	run func(t *testing.T, u *unitState) error
 	// replay replays one history of a random unit's stream by path. Nil
@@ -99,6 +108,20 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	if config.manifest != "" {
 		return
 	}
+	// The goracle command lists the tests it wants evidence from. Without
+	// the list, every unit runs.
+	var selected []string
+	if config.evidence != "" {
+		b, err := os.ReadFile(filepath.Join(config.evidence, "selected"))
+		if err == nil {
+			err = json.Unmarshal(b, &selected)
+		} else if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
 			named(t, r.id)
@@ -108,7 +131,10 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 					if u.run == nil {
 						t.Skip("goracle: the replay selects another unit")
 					}
-					if err := runUnit(r.id, u.raw, r.timeout, func(s *unitState) error { return u.run(t, s) }); err != nil {
+					if selected != nil && !slices.Contains(selected, t.Name()) {
+						t.Skip("goracle: the goracle command selects other tests")
+					}
+					if err := col.runUnit(t, r, u); err != nil {
 						t.Error(err)
 					}
 				})

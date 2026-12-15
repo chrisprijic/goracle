@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 // childRun is one go test run of a fixture package under testdata and what
@@ -45,6 +47,14 @@ type childRun struct {
 	// Manifest, when set, are the lines the run must append to the
 	// GORACLE_MANIFEST file it gets, in order, each compared as JSON.
 	Manifest []json.RawMessage
+	// Records, when set, are the evidence records the run must write to
+	// the GORACLE_EVIDENCE_DIR it gets, by test name. Each record must hold
+	// the fields given, and no other test may have one. Selected, when
+	// set, is the list of tests the run finds there, and Active the record
+	// the run leaves there when its process dies inside a unit.
+	Records  map[string]json.RawMessage
+	Selected []string
+	Active   json.RawMessage
 	// Replays runs each Replay and Saved line of the output in a POSIX
 	// shell, from the directory its file is relative to. Each must fail one
 	// unit after one driver call, which the fixture's drivers count by
@@ -84,9 +94,18 @@ func TestChildFixtures(t *testing.T) {
 				if run.Token != nil {
 					cmd.Env = append(cmd.Env, "GORACLE_REPLAY="+base64.RawURLEncoding.EncodeToString(run.Token))
 				}
-				manifest := filepath.Join(t.TempDir(), "manifest")
+				manifest, dir := filepath.Join(t.TempDir(), "manifest"), t.TempDir()
 				if run.Manifest != nil {
 					cmd.Env = append(cmd.Env, "GORACLE_MANIFEST="+manifest)
+				}
+				if run.Records != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_EVIDENCE_DIR="+dir)
+				}
+				if run.Selected != nil {
+					b, _ := json.Marshal(run.Selected)
+					if err := os.WriteFile(filepath.Join(dir, "selected"), b, 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
 				out, _ := cmd.CombinedOutput()
 				tests, outputs := readChild(out)
@@ -120,6 +139,9 @@ func TestChildFixtures(t *testing.T) {
 				if run.Manifest != nil {
 					sameLines(t, "go test "+where+": the manifest", manifest, run.Manifest)
 				}
+				if run.Records != nil {
+					sameRecords(t, where, dir, run.Records, run.Active)
+				}
 				if run.Replays {
 					replayAll(t, env, root, where, text, outputs)
 				}
@@ -144,6 +166,46 @@ func sameLines(t *testing.T, what, path string, want []json.RawMessage) {
 	if !same {
 		t.Errorf("%s holds\n%s\nwant\n%s", what, b, want)
 	}
+}
+
+// sameRecords fails t unless dir holds a record for each test of want
+// with the fields it gives, and none for any other test, and an active
+// record with the fields of active, or none when active is nil.
+func sameRecords(t *testing.T, where, dir string, want map[string]json.RawMessage, active json.RawMessage) {
+	got, err := evidence.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for test, fields := range want {
+		if r, ok := got[test]; !ok || !holds(r, fields) {
+			t.Errorf("go test %s: the record of %s is %+v, want %s", where, test, r, fields)
+		}
+	}
+	for test := range got {
+		if _, ok := want[test]; !ok {
+			t.Errorf("go test %s: %s wrote a record", where, test)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "active"))
+	var r evidence.Record
+	if (err == nil) != (active != nil) || err == nil && (json.Unmarshal(b, &r) != nil || !holds(r, active)) {
+		t.Errorf("go test %s: the active record is %s, want %s", where, b, active)
+	}
+}
+
+// holds reports whether v, as JSON, has each field of want with its value.
+func holds(v any, want json.RawMessage) bool {
+	b, err := json.Marshal(v)
+	var got, fields map[string]any
+	if err != nil || json.Unmarshal(b, &got) != nil || json.Unmarshal(want, &fields) != nil {
+		return false
+	}
+	for k, w := range fields {
+		if !reflect.DeepEqual(got[k], w) {
+			return false
+		}
+	}
+	return true
 }
 
 // printedDir is the directory the runner names test files from, for the

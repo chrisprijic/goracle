@@ -41,6 +41,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 	if fixed {
 		raw = fmt.Sprintf("fixed seed %d: %s", seed, name)
 	}
+	u.seed = &seed
 	n, bases, drawnFrom := c.runs, []draw[H](nil), seed
 	// drawnBase says whether the bases past c.bases come from the run seed.
 	drawnBase := false
@@ -209,6 +210,7 @@ func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
 // Of a constructed history it builds only the base the path selects.
 func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k int) error {
 	seed, path := c.runSeed(), c.col.config.replay.Path
+	u.seed, u.path = &seed, path
 	steps, _ := parsePath(path)
 	var d draw[H]
 	if k < len(c.grammar.Constructed) {

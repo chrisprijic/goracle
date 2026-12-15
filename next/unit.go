@@ -7,19 +7,35 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 // defaultTimeout is a unit's wall-clock limit when ResolvedProperty.Timeout
 // is zero, as upstream's default test timeout (oracle-property.ts line 951).
 const defaultTimeout = 120 * time.Second
 
-// unitState is one running unit's wall clock: one absolute deadline taken
-// at entry, and the context its drivers receive, cancelled at that deadline.
+// unitState is one running unit: its wall clock, which is one absolute
+// deadline taken when it starts and the context its drivers receive,
+// cancelled at that deadline, and the facts its evidence derives from.
 type unitState struct {
 	property, name string
-	timeout        time.Duration // positive, or negative for none
+	timeout        time.Duration // zero for the default, negative for none
 	deadline       time.Time     // zero when there is none
 	ctx            context.Context
+
+	route evidence.Route
+	// seed is the seed of the stream the unit draws from or replays, and
+	// path the history it replays, if it replays one.
+	seed *uint64
+	path string
+	// histories counts the histories the unit judged.
+	histories int
+	// digest hashes every recording of a unit that keeps evidence. It is
+	// nil otherwise.
+	digest *digest
+	// timedOut says the unit failed with its timeout.
+	timedOut bool
 
 	mu sync.Mutex
 	// running describes the history whose driver runs, if one does, and
@@ -30,12 +46,12 @@ type unitState struct {
 	found func() string
 }
 
-// runUnit runs body as the unit name of property under one deadline taken
-// now. Past the deadline the body's result is discarded, whatever it was,
-// and the unit fails with the timeout, which names the history whose
-// driver ran at the deadline.
-func runUnit(property, name string, timeout time.Duration, body func(*unitState) error) error {
-	u := &unitState{property: property, name: name, timeout: cmp.Or(timeout, defaultTimeout), ctx: context.Background()}
+// run runs body as the unit under one deadline taken now. Past the
+// deadline the body's result is discarded, whatever it was, and the unit
+// fails with the timeout, which names the history whose driver ran at the
+// deadline.
+func (u *unitState) run(body func(*unitState) error) error {
+	u.timeout, u.ctx = cmp.Or(u.timeout, defaultTimeout), context.Background()
 	if u.timeout > 0 {
 		u.deadline = time.Now().Add(u.timeout)
 		ctx, cancel := context.WithDeadline(u.ctx, u.deadline)
@@ -48,7 +64,8 @@ func runUnit(property, name string, timeout time.Duration, body func(*unitState)
 	if err := body(u); !u.expired() {
 		return err
 	}
-	return fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w%s", property, name, u.timeout, context.DeadlineExceeded, u.held(u.late))
+	u.timedOut = true
+	return fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w%s", u.property, u.name, u.timeout, context.DeadlineExceeded, u.held(u.late))
 }
 
 // held is what the unit held at its deadline, as both the notice and the

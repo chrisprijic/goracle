@@ -18,7 +18,8 @@ func run[H, P, E any](t *testing.T, p ResolvedProperty[H, P, E], body func(*prop
 	if err != nil {
 		t.Fatal(err)
 	}
-	return runUnit(p.ID, t.Name(), p.Timeout, func(u *unitState) error { return body(c, u) })
+	u := &unitState{property: p.ID, name: t.Name(), timeout: p.Timeout}
+	return u.run(func(u *unitState) error { return body(c, u) })
 }
 
 func base() Property[int, Trace] {

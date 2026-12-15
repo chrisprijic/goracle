@@ -127,5 +127,27 @@
     "Args": ["-v", "-run", "^TestStreams$"],
     "Env": ["GORACLE_SEED=20261214", "GORACLE_RUNS_MULTIPLIER=3"],
     "Output": ["--- PASS: TestStreams ("]
+  },
+  {
+    "Args": ["-run", "^TestDefault$/^one$/^(fixed_seed_1:_c|random_seed:_generated)$"],
+    "Env": ["GORACLE_SEED=5", "GORACLE_DRAWN_SEED=false"],
+    "Records": {
+      "TestDefault/one/fixed_seed_1:_c": {"Route": "fixed seed", "Seed": 1, "Kind": ""},
+      "TestDefault/one/random_seed:_generated": {"Route": "fixed seed", "Seed": 5, "Kind": ""}
+    }
+  },
+  {
+    "Args": ["-run", "^TestDefault$/^one$/^(fixed_seed_1:_c|random_seed:_generated)$"],
+    "Env": ["GORACLE_SEED=5", "GORACLE_DRAWN_SEED=true"],
+    "Records": {
+      "TestDefault/one/fixed_seed_1:_c": {"Route": "fixed seed", "Seed": 1, "Kind": ""},
+      "TestDefault/one/random_seed:_generated": {"Route": "random seed", "Seed": 5, "Kind": ""}
+    }
+  },
+  {
+    "Args": ["-run", "^TestDefault$"],
+    "Env": ["GORACLE_SEED=5", "GORACLE_DRAWN_SEED=yes"],
+    "Records": {},
+    "Output": ["GORACLE_DRAWN_SEED must be \"true\" or \"false\""]
   }
 ]

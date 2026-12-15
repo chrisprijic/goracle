@@ -41,7 +41,9 @@ type recording struct {
 // trace, so that counts as a driver error, never as a return. When forced
 // is set, closing the window reports its probe with its answer, whatever
 // the driver reported, as upstream's close does (oracle-property.ts line
-// 1715). The driver's own reports see nothing of it.
+// 1715). The driver's own reports see nothing of it. A unit that keeps
+// evidence adds the trace to its digest, as upstream's gap report hashes
+// every observation of a test (capture-setup.mjs line 1110).
 func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, history func() string) recording {
 	if !u.begin(history) {
 		return recording{err: context.DeadlineExceeded}
@@ -71,6 +73,10 @@ func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, 
 		w.probes[forced.probe] = forced.entered
 	}
 	w.mu.Unlock()
+	if u.digest != nil {
+		// observe cloned each value, which encodes it, so its frame encodes.
+		_ = u.digest.history(w.trace)
+	}
 	return recording{trace: w.trace, probes: w.probes, err: w.err, driverErr: driverErr}
 }
 

@@ -36,5 +36,12 @@
     ],
     "Absent": ["Rejected reduction"],
     "Replays": true
+  },
+  {
+    "Args": ["-run", "^TestShrinkPastTimeout$/^keep$/^fixed_seed_1:_generated$"],
+    "Records": {
+      "TestShrinkPastTimeout/keep/fixed_seed_1:_generated": {"Route": "fixed seed", "Seed": 1, "Kind": "timeout", "Law": ""}
+    },
+    "Output": ["did not finish within its Timeout", "The unit found this failure before its Timeout:\n", "keep violated at checkpoint \"big\"."]
   }
 ]

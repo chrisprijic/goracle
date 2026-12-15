@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
@@ -62,7 +63,12 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if err := c.selectReplay(col, units); err != nil {
 		return nil, err
 	}
-	return &registration{id: p.ID, timeout: p.Timeout, units: units}, nil
+	record := evidence.Record{
+		File: col.file, Property: p.ID, Owns: p.Owns, Comparison: "contract",
+		Authority: p.Law.Authority, Statement: p.Law.Statement, Limits: p.Law.Limits,
+		Ratio: uint64(math.Round(p.Work.Ratio * 100)),
+	}
+	return &registration{id: p.ID, timeout: p.Timeout, units: units, record: record}, nil
 }
 
 // manifest appends p's line to the manifest of a collect-only run, as
@@ -119,6 +125,7 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 			units[i].run = nil
 			if targeted && units[i].raw == s.Unit {
 				units[i].run = func(_ *testing.T, u *unitState) error { return p.replaySaved(u, s) }
+				units[i].route = evidence.FixedHistory
 			}
 		}
 		return nil
@@ -147,7 +154,7 @@ func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 	for i := range units {
 		u := &units[i]
 		if targeted && u.replay != nil && u.raw == *r.Unit {
-			u.run = u.replay
+			u.run, u.route = u.replay, evidence.FixedHistory
 		} else {
 			u.run = nil
 		}

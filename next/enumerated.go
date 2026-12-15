@@ -39,7 +39,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	published := make(map[int]reach, len(cases))
 	var units []unit
 	for i, s := range cases {
-		units = append(units, unit{raw: s.name, run: func(t *testing.T, u *unitState) error {
+		units = append(units, unit{raw: s.name, route: evidence.Case, run: func(t *testing.T, u *unitState) error {
 			published[i] = nil
 			j := p.exec(u, s, p.spec.Driver, nil)
 			if j.err == nil && !u.expired() {
@@ -52,7 +52,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 		}})
 	}
 	if p.declared != nil {
-		units = append(units, unit{raw: "reach", run: func(_ *testing.T, u *unitState) error {
+		units = append(units, unit{raw: "reach", route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
 			return p.enumeratedReach(u, cases, published)
 		}})
 	}
@@ -68,7 +68,7 @@ func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	for i := 0; i < len(cases); i += max(1, (len(cases)+7)/8) {
 		sampled = append(sampled, cases[i])
 	}
-	return append(units, unit{raw: "determinism", run: func(_ *testing.T, u *unitState) error {
+	return append(units, unit{raw: "determinism", route: evidence.Calibration, run: func(_ *testing.T, u *unitState) error {
 		return p.determinism(u, sampled)
 	}}), nil
 }

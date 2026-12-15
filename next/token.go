@@ -60,6 +60,7 @@ func (p *property[H, P, E]) saved(col *collection, t *testing.T, h H, tok eviden
 // replaySaved judges once the history that s saved for this unit, with
 // the states s owes, and never shrinks it.
 func (p *property[H, P, E]) replaySaved(u *unitState, s *evidence.Token) error {
+	u.seed, u.path = s.Seed, s.Path
 	var h H
 	if err := data.Decode(s.History, &h); err != nil {
 		return fmt.Errorf("%s: %s: the history of %s does not decode: %w", p.spec.ID, s.Unit, protocol.Replay, err)

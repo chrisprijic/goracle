@@ -52,9 +52,16 @@ type RunConfig struct {
 	// saved is the token GORACLE_REPLAY holds, if it holds one.
 	saved *evidence.Token
 	// manifest is the file a collect-only run appends each declaration to,
-	// and target the one test file whose Run calls register anything. Each
-	// is empty when unset.
-	manifest, target string
+	// target the one test file whose Run calls register anything, and
+	// evidence the directory each unit writes its record to. Each is empty
+	// when unset.
+	manifest, target, evidence string
+	// workLimit cuts a unit that keeps evidence once its work passes it.
+	// Zero is none.
+	workLimit uint64
+	// fixedSeed says the selected seed was chosen, not drawn by the goracle
+	// command, so a random unit that runs it is on the fixed seed route.
+	fixedSeed bool
 }
 
 // Replay is a replay selection: upstream's OracleReplayConfig plus the
@@ -84,8 +91,16 @@ type Replay struct {
 // command's tool variables and the GORACLE_REPLAY token, then seed, path,
 // property and unit presence, the seed, the path, the property and its
 // registration. A replay variable that is set but empty counts as set, as
-// upstream reads one; an empty tool variable counts as unset.
-func (c Config) Read() (RunConfig, error) { return c.read(os.LookupEnv) }
+// upstream reads one; an empty tool variable counts as unset. The seed it
+// reads is declared fixed unless GORACLE_DRAWN_SEED is true, and Parse
+// declares none.
+func (c Config) Read() (RunConfig, error) {
+	r, err := c.read(os.LookupEnv)
+	// Only the process environment declares its seed fixed, as upstream's
+	// readOracleRunConfig does (oracle-config.ts line 150).
+	r.fixedSeed = r.replay.Seed != nil && os.Getenv(string(protocol.DrawnSeed)) != "true"
+	return r, err
+}
 
 // Parse validates the configuration and reads env instead of the process
 // environment, under the same rules. Parse(nil) only validates the
@@ -142,6 +157,12 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	}
 	r.manifest, _ = lookup(string(protocol.Manifest))
 	r.target, _ = lookup(string(protocol.TargetFile))
+	r.evidence, _ = lookup(string(protocol.EvidenceDir))
+	if v, _ := lookup(string(protocol.WorkLimit)); v != "" {
+		if r.workLimit, err = strconv.ParseUint(v, 10, 64); err != nil {
+			return RunConfig{}, fmt.Errorf("%s must be a whole number of operations", protocol.WorkLimit)
+		}
+	}
 	if v, _ := lookup(string(protocol.Replay)); v != "" {
 		tok, err := evidence.ParseToken(v)
 		if err != nil {

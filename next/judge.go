@@ -86,6 +86,7 @@ type reach []string
 // then a latched observation, then the model, then a driver or callback
 // error, then the verdict.
 func (p *property[H, P, E]) exec(u *unitState, s sample[H], driver Driver[P], forced *forcedProbe) judged {
+	u.histories++
 	plan, err := p.plan(u, s)
 	if err != nil {
 		return judged{err: err, kind: kindSetup}
