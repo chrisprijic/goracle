@@ -39,7 +39,8 @@ type Custom struct {
 	// the unit's entry. Zero means 120 seconds and a negative value, such as
 	// NoTimeout, means none. Past the limit Campaign.Run starts no body and
 	// keeps no failure, and the unit fails after its CustomUnit.Run
-	// returns. When the limit passes while a body runs, the unit writes a
+	// returns, with the failure the campaign kept before it and its Rerun
+	// line. When the limit passes while a body runs, the unit writes a
 	// notice naming the history to standard error at once. Go cannot stop a
 	// goroutine, so go test -timeout is the hard stop.
 	Timeout time.Duration
@@ -85,6 +86,8 @@ type campaign struct {
 	u     *unitState
 	id    string
 	fault bool
+	// rerun is the Rerun line a failure of the unit prints.
+	rerun string
 
 	mu sync.Mutex
 	// ended says the unit's Run returned, after which nothing is recorded.
@@ -109,22 +112,29 @@ var errEnded = errors.New("goracle: campaign used after its unit ended")
 // Config returns the snapshot the collecting Run read.
 func (c *Campaign) Config() RunConfig { return c.state.col.config }
 
-// RegisterRoute names the route of the histories that follow, as
+// RegisterRoute names the route of the histories that start after it, as
 // upstream's oracleRoute does per campaign. A Run before any RegisterRoute
-// runs on no route and earns no mutation credit. In a fault unit it changes
-// nothing, since that unit's evidence stays on the calibration route.
-// After the unit ends it does nothing. Foreign production code may receive
-// the method value c.RegisterRoute as a route.Register, importing only the
-// route package.
+// runs on no route and earns no mutation credit. A history keeps the route
+// in force when it started, so work cut short while its body runs counts
+// on that route even when the body registers another. Upstream has one
+// current route, so histories on two routes must not run at once: a cut
+// cannot tell them apart. In a fault unit it changes nothing, since that
+// unit's evidence stays on the calibration route. After the unit ends it
+// does nothing. Foreign production code may receive the method value
+// c.RegisterRoute as a route.Register, importing only the route package.
 func (c *Campaign) RegisterRoute(source route.Route) {
 	s := c.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ended && !s.fault && source != s.route {
-		s.route = source
-		if s.u.reroute != nil {
-			s.u.reroute(source)
-		}
+	if s.ended || s.fault {
+		return
+	}
+	s.route = source
+	s.u.mu.Lock()
+	idle := s.u.running == nil
+	s.u.mu.Unlock()
+	if idle && s.u.reroute != nil {
+		s.u.reroute(source)
 	}
 }
 
@@ -235,6 +245,9 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	}
 	s.attempts++
 	n, on := s.attempts, s.route
+	if s.u.reroute != nil {
+		s.u.reroute(on)
+	}
 	s.mu.Unlock()
 	if describe == nil {
 		describe = text
@@ -280,7 +293,9 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		s.verdicts = append(s.verdicts, on)
 		s.u.early(&Violation{Law: f.mark.Law, Checkpoint: f.mark.Checkpoint}, on)
 	}
-	return s.report()
+	report := s.report()
+	s.u.find(report.Error() + "\n" + s.rerun)
+	return report
 }
 
 // report is the campaign's report, detached from its state. Call it with
@@ -436,7 +451,9 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 // record, as upstream's assert does (oracle-failure-fidelity.ts lines 117
 // to 135), whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
-	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", route: u.route}
+	name := t.Name()
+	rerun := evidence.NewCommand(nil, evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), col.file).Lines("Rerun")
+	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", rerun: rerun, route: u.route}
 	err := apart("custom", errRunnerExit, func() error { return cu.Run(u.ctx, &Campaign{s}) })
 	s.mu.Lock()
 	s.ended = true
@@ -472,6 +489,5 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	if err == nil {
 		return nil
 	}
-	name := t.Name()
-	return fmt.Errorf("%w\n%s", err, evidence.NewCommand(nil, evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), col.file).Lines("Rerun"))
+	return fmt.Errorf("%w\n%s", err, rerun)
 }

@@ -76,16 +76,27 @@ func TestFidelity(t *testing.T) {
 	})
 }
 
-// TestTimeout's unit waits for its context, which its Timeout cancels.
+// TestTimeout's units wait for their context, which their Timeout
+// cancels. One waits before a history and one in the body of its second,
+// after its first failed.
 func TestTimeout(t *testing.T) {
 	goracle.Run(t, goracle.Custom{
 		ID:      "timeout",
 		Owns:    []string{"x.go"},
 		Timeout: 50 * time.Millisecond,
-		Units: []goracle.CustomUnit{{Name: "waits", Run: func(ctx context.Context, c *goracle.Campaign) error {
-			<-ctx.Done()
-			return c.Run(1, nil, func() error { return errors.New("never runs") })
-		}}},
+		Units: []goracle.CustomUnit{
+			{Name: "waits", Run: func(ctx context.Context, c *goracle.Campaign) error {
+				<-ctx.Done()
+				return c.Run(1, nil, func() error { return errors.New("never runs") })
+			}},
+			{Name: "shrinks", Run: func(ctx context.Context, c *goracle.Campaign) error {
+				c.Run(1, nil, func() error { return errors.New("found") })
+				return c.Run(2, nil, func() error {
+					<-ctx.Done()
+					return errors.New("found")
+				})
+			}},
+		},
 	})
 }
 

@@ -48,10 +48,19 @@
     "Tests": [
       {"Test": "TestTimeout", "Result": "fail"},
       {"Test": "TestTimeout/timeout", "Result": "fail"},
-      {"Test": "TestTimeout/timeout/waits", "Result": "fail"}
+      {"Test": "TestTimeout/timeout/waits", "Result": "fail"},
+      {"Test": "TestTimeout/timeout/shrinks", "Result": "fail"}
     ],
-    "Output": ["timeout: waits did not finish within its Timeout of 50ms"],
-    "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}}
+    "Output": [
+      "timeout: waits did not finish within its Timeout of 50ms",
+      "timeout: shrinks did not finish within its Timeout of 50ms",
+      "Shrink attempt: 2\n",
+      "The unit found this failure before its Timeout:\n",
+      "Original trace: 1\n",
+      "Reduced trace: 1\n",
+      "goracle replay -run '^TestTimeout$/^timeout$' testdata/custom/custom_test.go"
+    ],
+    "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}, "TestTimeout/timeout/shrinks": {"Kind": "timeout"}}
   },
   {
     "Args": ["-json", "-run", "^TestPlans$"],

@@ -15,13 +15,14 @@ import (
 	"testing"
 )
 
-// The spend module fails in three tests. TestCases prints a Rerun and a
+// The spend module fails in four tests. TestCases prints a Rerun and a
 // Saved line under the prefix SHOP, TestSpending a Replay line for the ID
-// team/spending, and TestSuite a Rerun line for a unit nested in a user
-// suite beside a sibling that a loose pattern would also select. The Run
-// calls of the first two are in spendRuns, which a_test.go holds until
-// they move to b_test.go. TestWait skips, or with SPEND_WAIT set never
-// finishes.
+// team/spending, TestSuite a Rerun line for a unit nested in a user suite
+// beside a sibling that a loose pattern would also select, and TestRefuse
+// a custom unit's Rerun line, which selects its declaration. The Run calls
+// of TestCases, TestSpending and TestRefuse are in spendRuns, which
+// a_test.go holds until they move to b_test.go. TestWait skips, or with
+// SPEND_WAIT set never finishes.
 const (
 	spendGo    = "package spend\n\n// Allowed admits a positive request.\nfunc Allowed(n int) bool { return n >= 0 }\n"
 	spendTests = `package spend
@@ -73,6 +74,19 @@ func TestWait(t *testing.T) {
 	}
 	time.Sleep(time.Hour)
 }
+
+func refuse(_ context.Context, c *goracle.Campaign) error {
+	return c.Run(0, nil, func() error {
+		return goracle.AtCheckpoint("admits", "allowed", func() error {
+			if Allowed(0) {
+				return fmt.Errorf("admitted 0")
+			}
+			return nil
+		})
+	})
+}
+
+func TestRefuse(t *testing.T) { refusing(t) }
 `
 	spendRuns = `
 func cases(t *testing.T) {
@@ -81,6 +95,10 @@ func cases(t *testing.T) {
 
 func spending(t *testing.T) {
 	goracle.Run(t, admits("team/spending", goracle.Generated[int]{Arbitrary: amounts, Runs: 50}))
+}
+
+func refusing(t *testing.T) {
+	goracle.Run(t, goracle.Custom{ID: "refuse", Owns: []string{"spend.go#Allowed"}, Units: []goracle.CustomUnit{{Name: "zero", Run: refuse}}})
 }
 `
 	spendB = "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n" + spendRuns
@@ -228,8 +246,9 @@ func TestReplayGuard(t *testing.T) {
 
 	// Without .git the lines name files from go.mod, so they work from the
 	// module root and from the package, beside a b_test.go of another
-	// package. TestCases is declared in a_test.go, but its unit ran from
-	// b_test.go, the file the lines name.
+	// package. TestCases and TestRefuse are declared in a_test.go, but their
+	// units ran from b_test.go, the file the lines name. TestRefuse's line
+	// selects the declaration, and each line counts one test.
 	if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +258,7 @@ func TestReplayGuard(t *testing.T) {
 		guard(lines["TestCases"]["Saved"], "property failed: zero in spend/b_test.go, unit 0", 1)
 		guard(lines["TestSpending"]["Replay"], "property failed: team/spending in spend/b_test.go, seed ", 1)
 		guard(lines["TestCases"]["Rerun"], "failed: 1 of 1 test in spend/b_test.go: TestCases/zero/0", 1)
+		guard(lines["TestRefuse"]["Rerun"], "failed: 1 of 1 test in spend/b_test.go: TestRefuse/refuse", 1)
 	}
 	abs := filepath.Join(dir, "spend", "b_test.go")
 	guard("goracle replay -run '^TestCases$/^zero$/^0$' '"+abs+"'", "failed: 1 of 1 test in "+abs+": TestCases/zero/0", 1)

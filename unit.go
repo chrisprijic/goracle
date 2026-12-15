@@ -50,7 +50,8 @@ type unitState struct {
 	deadlock bool
 	// early, in a unit that keeps evidence, writes a verdict the unit
 	// accepts in time on route on, before the shrink begins. reroute names
-	// the route a custom unit registers in the unit's active record.
+	// a custom unit's route in the unit's active record: the running
+	// history's, or between histories the one registered last.
 	early   func(v *Violation, on route.Route)
 	reroute func(route.Route)
 	// digest hashes every recording of a unit that keeps evidence. It is
@@ -63,9 +64,9 @@ type unitState struct {
 	// running describes the history whose driver runs, if one does, and
 	// late the one whose driver ran at the deadline, if one did.
 	running, late func() string
-	// found is the report of the failure a shrink holds, once one has
-	// started. The shrink renders it before it publishes it under mu, so
-	// the notice calls no method of an error while it holds mu.
+	// found is the report of the failure a shrink or a custom campaign
+	// holds, once it holds one. It is rendered before it is published under
+	// mu, so the notice calls no method of an error while it holds mu.
 	found string
 }
 
@@ -126,7 +127,7 @@ func (u *unitState) accept(k kind, err error) {
 	u.verdict = v
 }
 
-// find publishes the report of the failure a shrink holds.
+// find publishes the report of the failure a shrink or a campaign holds.
 func (u *unitState) find(report string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()

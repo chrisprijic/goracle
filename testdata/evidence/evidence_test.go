@@ -19,6 +19,7 @@ import (
 
 	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/route"
 	"github.com/chrisprijic/goracle/site"
 )
 
@@ -177,6 +178,27 @@ func TestNested(t *testing.T) {
 	goracle.Run(t, outer, goracle.Custom{ID: "custom", Owns: []string{"x.go"}, Units: []goracle.CustomUnit{
 		{Name: "nested", Run: campaign(func() error { return inner.RunOne(t, "violate") })},
 		{Name: "clock", Run: campaign(func() error { return goracle.ClockTest(t, goracle.ClockOptions{}, stall) })},
+	}})
+}
+
+// Each custom unit registers a route, then runs a history whose body
+// registers the other route and works until the work limit cuts it. The
+// cut counts on the route the history started on.
+func TestRoutes(t *testing.T) {
+	spins := func(first, then route.Route) goracle.CustomUnit {
+		return goracle.CustomUnit{Name: string(first), Run: func(_ context.Context, c *goracle.Campaign) error {
+			c.RegisterRoute(first)
+			return c.Run(1, nil, func() error {
+				c.RegisterRoute(then)
+				for {
+					site.Tick(false)
+				}
+			})
+		}}
+	}
+	goracle.Run(t, goracle.Custom{ID: "routes", Owns: []string{"x.go"}, Units: []goracle.CustomUnit{
+		spins(route.FixedSeed, route.RandomSeed),
+		spins(route.RandomSeed, route.FixedSeed),
 	}})
 }
 

@@ -83,7 +83,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	s.reroute = func(r route.Route) {
 		mu.Lock()
 		defer mu.Unlock()
-		if active.Kind == "" {
+		if active.Kind == "" && active.Route != r {
 			active.Route = r
 			written = errors.Join(written, active.Write(dir))
 		}
