@@ -40,7 +40,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 
 ### The runner in `next/`
 
-`next/` holds the new runner until it replaces the root package. It differs from upstream on purpose in these places.
+`next/` holds the new runner until it replaces the root package. `TestUpstream` compares it with a recording of upstream's own scenarios, described in [the recording's README](../next/testdata/upstream/README.md). It differs from upstream on purpose in these places.
 
 - `Observe` never panics for bad data. The first value that is not data fails the history after the driver returns, even when the driver recovered. Later calls record nothing. Upstream throws into the driver instead.
 - Default reach takes a value of string kind at checkpoint `reach` as the state's name. Any other value names the state by its data encoding, so no `String` or `Error` method runs. Upstream calls `String(value)`.
