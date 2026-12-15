@@ -2,8 +2,10 @@ package bugsearch
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -25,6 +27,24 @@ func TestDecodeLossyMatchesTextDecoder(t *testing.T) {
 		if got := decodeLossy([]byte(in)); got != want {
 			t.Errorf("% x: got %+q, want %+q", in, got, want)
 		}
+	}
+}
+
+// strip and the regexps' whitespace class are one set, Python's, which
+// holds 29 runes.
+func TestPyWSIsOneSet(t *testing.T) {
+	class := regexp.MustCompile(`^[` + pyWSClass + `]$`)
+	n := 0
+	for r := range unicode.MaxRune + 1 {
+		if isPyWS(r) != class.MatchString(string(r)) {
+			t.Errorf("%U: strip says %v and the class says otherwise", r, isPyWS(r))
+		}
+		if isPyWS(r) {
+			n++
+		}
+	}
+	if n != 29 {
+		t.Fatalf("%d whitespace runes, want 29", n)
 	}
 }
 

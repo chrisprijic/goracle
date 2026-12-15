@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"os/signal"
@@ -55,12 +56,8 @@ var commands = map[string]map[string]flagKind{
 }
 
 func with(a, b map[string]flagKind) map[string]flagKind {
-	out := map[string]flagKind{}
-	for _, m := range []map[string]flagKind{a, b} {
-		for k, v := range m {
-			out[k] = v
-		}
-	}
+	out := maps.Clone(a)
+	maps.Copy(out, b)
 	return out
 }
 

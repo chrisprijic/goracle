@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -16,14 +17,9 @@ import (
 // pyWSClass is Python's str.isspace() set as a regexp class body.
 const pyWSClass = `\t\n\v\f\r\x{1c}-\x{1f} \x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}`
 
-func isPyWS(r rune) bool {
-	switch {
-	case r >= '\t' && r <= '\r', r >= 0x1c && r <= 0x1f, r == ' ', r == 0x85, r == 0xa0, r == 0x1680,
-		r >= 0x2000 && r <= 0x200a, r == 0x2028, r == 0x2029, r == 0x202f, r == 0x205f, r == 0x3000:
-		return true
-	}
-	return false
-}
+// isPyWS is Python's str.isspace(): Unicode's White_Space, which
+// unicode.IsSpace reads, and the separators U+001C to U+001F.
+func isPyWS(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f }
 
 func pyStrip(s string) string { return strings.TrimFunc(s, isPyWS) }
 
