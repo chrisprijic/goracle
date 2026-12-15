@@ -68,6 +68,8 @@ func TestCollisions(t *testing.T) {
 	goracle.Config{Registry: []string{"a"}}.Run(t, labeled("b", "c"))
 	t.Run("taken", func(*testing.T) {})
 	goracle.Run(t, labeled("taken", "c"))
+	t.Run("stolen/c", func(*testing.T) {})
+	goracle.Run(t, labeled("stolen", "c"))
 }
 
 func TestReplay(t *testing.T) {

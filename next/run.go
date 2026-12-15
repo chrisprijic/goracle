@@ -89,12 +89,10 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	claim(t, col.ids)
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
-			name := t.Name()
-			if got := name[strings.LastIndexByte(name, '/')+1:]; got != final(r.id) {
-				t.Fatalf("%s ran as the subtest %s, not %s: a subtest of the same test took its name first", r.id, got, final(r.id))
-			}
+			named(t, r.id)
 			for _, u := range r.units {
 				t.Run(subname(u.raw), func(t *testing.T) {
+					named(t, u.raw)
 					if u.run == nil {
 						t.Skip("goracle: the replay selects another unit")
 					}
@@ -107,13 +105,29 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	}
 }
 
+// named fails t when Go named it other than final(raw), because a subtest
+// of the same test took that name first. A printed command would then
+// select that other subtest.
+func named(t *testing.T, raw string) {
+	name := t.Name()
+	if got := name[strings.LastIndexByte(name, '/')+1:]; got != final(raw) {
+		t.Fatalf("%s ran as the subtest %s, not %s: a subtest of the same test took its name first", raw, got, final(raw))
+	}
+}
+
 // callerFile is the test file of the Run call, relative to the nearest
 // directory above it that holds a .git entry, or else to the working
 // directory, as a printed command names it (oracle-property.ts line 2441).
+// A build with -trimpath records the file by its import path, so it is
+// found by its base name in the working directory, where go test runs.
 func callerFile() string {
 	_, path, _, ok := runtime.Caller(2)
-	if !ok || !filepath.IsAbs(path) {
+	wd, err := os.Getwd()
+	if !ok || err != nil {
 		return path
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(wd, filepath.Base(path))
 	}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
@@ -122,10 +136,6 @@ func callerFile() string {
 		if filepath.Dir(dir) == dir {
 			break
 		}
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return path
 	}
 	return word(path, wd)
 }

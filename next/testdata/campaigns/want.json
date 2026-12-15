@@ -84,9 +84,9 @@
     "Output": ["g: GORACLE_UNIT names \"nope\", which is no random unit of this property; its random units are \"random seed: generated\"\n"]
   },
   {
-    "Args": ["-run", "^TestPathReplay$/^g$/^fixed_seed_1:_generated$"],
+    "Args": ["-trimpath", "-run", "^TestPathReplay$/^g$/^fixed_seed_1:_generated$"],
     "Env": ["GORACLE_SEED=20261214"],
-    "Output": ["Replay: GORACLE_SEED=1 GORACLE_PATH="],
+    "Output": ["Replay: GORACLE_SEED=1 GORACLE_PATH=", " next/testdata/campaigns/campaigns_test.go\n"],
     "Replays": true
   },
   {
@@ -97,6 +97,20 @@
       {"Test": "TestSlashID/team%2Fspending/fixed_seed_1:_generated", "Result": "fail"}
     ],
     "Output": [" GORACLE_PROPERTY='team/spending' GORACLE_UNIT='random seed: generated' goracle replay -run '^TestSlashID$/^team\\x252Fspending$/^random_seed:_generated$' next/testdata/campaigns/campaigns_test.go\n"],
+    "Replays": true
+  },
+  {
+    "Args": ["-json", "-run", "^TestOneBase$/^one$/^fixed_seed_7:_c$"],
+    "Env": ["GORACLE_SEED=20261214"],
+    "Tests": [
+      {"Test": "TestOneBase", "Result": "fail"},
+      {"Test": "TestOneBase/one", "Result": "fail"},
+      {"Test": "TestOneBase/one/fixed_seed_7:_c", "Result": "fail"}
+    ],
+    "Output": [
+      "one: fixed seed 7: c failed at path 0.\n",
+      "Replay: GORACLE_SEED=7 GORACLE_PATH=0 GORACLE_PROPERTY='one' GORACLE_UNIT='random seed: c' goracle replay -run '^TestOneBase$/^one$/^random_seed:_c$' next/testdata/campaigns/campaigns_test.go\n"
+    ],
     "Replays": true
   },
   {

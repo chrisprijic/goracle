@@ -20,6 +20,10 @@
       {"Test": "TestCollisions/dup/determinism", "Result": "pass"},
       {"Test": "TestCollisions/taken", "Result": "pass"},
       {"Test": "TestCollisions/taken#01", "Result": "fail"},
+      {"Test": "TestCollisions/stolen/c", "Result": "pass"},
+      {"Test": "TestCollisions/stolen", "Result": "fail"},
+      {"Test": "TestCollisions/stolen/c#01", "Result": "fail"},
+      {"Test": "TestCollisions/stolen/determinism", "Result": "pass"},
       {"Test": "TestReplay", "Result": "pass"},
       {"Test": "TestReplay/E", "Result": "pass"},
       {"Test": "TestReplay/E/c", "Result": "pass"},
@@ -40,7 +44,8 @@
       "units: units \"x y\" and \"x_y\" both run as the subtest x_y.",
       "reserved: label \"reach\" names a framework unit",
       "unknown oracle property: b\n",
-      "taken ran as the subtest taken#01, not taken"
+      "taken ran as the subtest taken#01, not taken",
+      "c ran as the subtest c#01, not c"
     ],
     "Absent": ["is not data", "e enumerated reach"]
   },

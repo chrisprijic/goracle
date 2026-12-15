@@ -107,36 +107,36 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 func (c *campaigns[H, P, E]) constructedBases(u *unitState, k int, seed, drawnFrom uint64) ([]draw[H], error) {
 	d := c.drawn(k)
 	if d == 0 {
-		return c.built(u, k, seed, c.bases)
+		return c.built(u, k, seed, 0, c.bases)
 	}
 	if seed == drawnFrom {
-		return c.built(u, k, seed, c.bases+d)
+		return c.built(u, k, seed, 0, c.bases+d)
 	}
-	own, err := c.built(u, k, seed, c.bases)
+	own, err := c.built(u, k, seed, 0, c.bases)
 	if err != nil {
 		return nil, err
 	}
-	drawn, err := c.built(u, k, drawnFrom, c.bases+d)
+	drawn, err := c.built(u, k, drawnFrom, 0, c.bases+d)
 	if err != nil {
 		return nil, err
 	}
 	return append(own, drawn[c.bases:]...), nil
 }
 
-// built builds count bases of construction k from the stream at seed plus
-// k, in buildBases' three passes (oracle-property.ts lines 1847 to 1860):
-// draw every base, build every history, then check every history as data
-// and take it back. The first failure fails the unit before any history
-// runs, so it has no path to replay. Past the unit's deadline it starts
-// no draw, build or take-back.
-func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, count int) ([]draw[H], error) {
+// built builds bases from up to but not including to of construction k
+// from the stream at seed plus k, in buildBases' three passes
+// (oracle-property.ts lines 1847 to 1860): draw every base, build every
+// history, then check every history as data and take it back. The first
+// failure fails the unit before any history runs, so it has no path to
+// replay. Past the unit's deadline it starts no draw, build or take-back.
+func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, from, to int) ([]draw[H], error) {
 	b := c.grammar.Constructed[k]
 	fail := func(i int, err error) ([]draw[H], error) {
-		return nil, fmt.Errorf("%s: constructed history %q, base %d at seed %d: %w", c.spec.ID, b.Name, i, seed, err)
+		return nil, fmt.Errorf("%s: constructed history %q, base %d at seed %d: %w", c.spec.ID, b.Name, from+i, seed, err)
 	}
-	bases := make([]sample[H], count)
+	bases := make([]sample[H], to-from)
 	for i := range bases {
-		tree, err := callback(u, "draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed+uint64(k), i), i) })
+		tree, err := callback(u, "draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed+uint64(k), from+i), from+i) })
 		if err == nil {
 			bases[i], err = sampleOf(tree.Value())
 		}
@@ -144,7 +144,7 @@ func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, count int) 
 			return fail(i, err)
 		}
 	}
-	draws := make([]draw[H], count)
+	draws := make([]draw[H], len(bases))
 	for i, base := range bases {
 		h, err := callback(u, "build", func() H {
 			if base.data {
@@ -197,19 +197,20 @@ func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
 // replay judges once the history that SEED and PATH select in this random
 // unit's stream, at the run seed, and never shrinks it. The first segment
 // is the base or draw, and each later one the index of a shrink child.
+// Of a constructed history it builds only the base the path selects.
 func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k int) error {
 	seed, path := c.runSeed(), c.col.config.replay.Path
 	steps, _ := parsePath(path)
 	var d draw[H]
 	if k < len(c.grammar.Constructed) {
-		bases, err := c.constructedBases(u, k, seed, seed)
+		if steps[0] >= c.bases+c.drawn(k) {
+			return fmt.Errorf("%s: path %s selects base %d of constructed history %q, which runs %d bases", c.spec.ID, path, steps[0], name, c.bases+c.drawn(k))
+		}
+		bases, err := c.built(u, k, seed, steps[0], steps[0]+1)
 		if err != nil {
 			return err
 		}
-		if steps[0] >= len(bases) {
-			return fmt.Errorf("%s: path %s selects base %d of constructed history %q, which runs %d bases", c.spec.ID, path, steps[0], name, len(bases))
-		}
-		d = bases[steps[0]]
+		d = bases[0]
 	} else {
 		var err error
 		if d, err = c.drawAt(seed, steps[0]); err != nil {

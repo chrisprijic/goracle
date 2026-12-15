@@ -84,6 +84,20 @@ func TestDiscardedBuild(t *testing.T) {
 	}))
 }
 
+// TestOneBase fails on base 0 at seed 7, so its Replay line runs at seed
+// 7, where the build of base 1 panics. The replay builds base 0 alone.
+func TestOneBase(t *testing.T) {
+	goracle.Run(t, below200("one", goracle.Generated[uint64]{
+		Arbitrary: whole, FixedSeeds: []uint64{7}, Bases: 1, DrawnBases: 1,
+		Constructed: []goracle.ConstructedHistory[uint64]{{Name: "c", Build: func(h uint64) uint64 {
+			if h == at(7, 1) {
+				panic("base 1 at seed 7")
+			}
+			return h
+		}}},
+	}))
+}
+
 func TestBuildsBeforeChecks(t *testing.T) {
 	goracle.Run(t, below200("builds", goracle.Generated[uint64]{
 		Arbitrary: whole, Bases: 2,

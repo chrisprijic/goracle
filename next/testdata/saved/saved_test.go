@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -89,4 +90,15 @@ func TestFunc(t *testing.T) {
 			func(withFunc) bool { return true }),
 		Runs: 1, FixedSeeds: []uint64{1},
 	}, func(withFunc) any { return true }))
+}
+
+// TestLost fails two fixed histories that save no token. One owes a state
+// whose name JSON cannot carry, and one is too long for a command line.
+func TestLost(t *testing.T) {
+	long := strings.Repeat("a", 100<<10)
+	goracle.Run(t, observing("lost", goracle.Generated[string]{
+		Arbitrary: gen.ConstantFrom("", long),
+		Measured:  []goracle.State{{Name: "\xff"}},
+		Fixed:     []goracle.FixedHistory[string]{{Name: "state", Enters: []string{"\xff"}}, {Name: "long", History: long}},
+	}, func(string) any { return true }))
 }

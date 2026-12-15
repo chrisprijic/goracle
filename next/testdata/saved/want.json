@@ -1,6 +1,6 @@
 [
   {
-    "Args": ["-json"],
+    "Args": ["-json", "-run", "^Test(Pointers|Unregistered|Built|Func)$"],
     "Tests": [
       {"Test": "TestPointers", "Result": "fail"},
       {"Test": "TestPointers/pointers", "Result": "fail"},
@@ -72,5 +72,14 @@
     "Args": ["-run", "^TestPointers$"],
     "Token": {"Version":2,"Test":"TestPointers","File":"next/testdata/saved/saved_test.go","Property":"pointers","Unit":"nope"},
     "Output": ["pointers: GORACLE_REPLAY names the unit \"nope\", which this property does not run\n"]
+  },
+  {
+    "Args": ["-run", "^TestLost$/^lost$/^fixed_history:"],
+    "Output": [
+      "no saved token: its token reads back as another token; rerun with the Rerun line\n",
+      "no saved token: its token takes ",
+      " bytes, more than the 122880 a command line can carry; rerun with the Rerun line\n"
+    ],
+    "Absent": ["Saved:"]
   }
 ]

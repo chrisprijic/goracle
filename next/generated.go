@@ -120,7 +120,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 		first = g.FixedSeeds[0]
 	}
 	for k := range g.Constructed {
-		if _, err := c.built(untimed, k, first, 1); err != nil {
+		if _, err := c.built(untimed, k, first, 0, 1); err != nil {
 			return nil, err
 		}
 	}
@@ -175,7 +175,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	}
 	for k, name := range names[:len(g.Constructed)] {
 		units = append(units, unit{raw: "determinism: constructed history: " + name, run: func(_ *testing.T, u *unitState) error {
-			b, err := c.built(u, k, first, 1)
+			b, err := c.built(u, k, first, 0, 1)
 			if err != nil {
 				return err
 			}

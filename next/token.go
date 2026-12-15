@@ -2,10 +2,12 @@ package goracle
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,8 +34,9 @@ type token struct {
 	// History is the encoding data.EncodeTyped gives.
 	History json.RawMessage
 	// Enters are the states the history owes: a fixed history's own, or a
-	// construction's for one of its bases.
-	Enters []string `json:",omitempty"`
+	// construction's for one of its bases. It is written even when empty,
+	// so an empty list reads back as one.
+	Enters []string
 	// Origin is "case <label>", "fixed <name>", "constructed <name>" or
 	// "generated".
 	Origin string
@@ -58,31 +61,49 @@ func readToken(s string) (*token, error) {
 	return &tok, nil
 }
 
+// maxToken bounds a GORACLE_REPLAY value. Linux takes at most 128 KiB for
+// one environment string, and a Saved line must run on every platform.
+const maxToken = 120 << 10
+
 // saved is the Saved line that replays history h of the unit t through
-// tok, or why it cannot. A history is saved only when its encoding decodes
-// to a value that encodes to the same bytes, so the token replays exactly
-// the history that failed.
+// tok, or why it cannot. A token is saved only when it replays exactly the
+// history that failed, in exactly the unit it names: the history's
+// encoding decodes to a value that encodes to the same bytes, the whole
+// token reads back as written, and it fits in a command line.
 func (p *property[H, P, E]) saved(col *collection, t *testing.T, h H, tok token) string {
-	b, err := data.EncodeTyped(h)
-	if err == nil {
-		var back H
-		if err = data.Decode(b, &back); err == nil {
-			var again []byte
-			if again, err = data.EncodeTyped(back); err == nil && !bytes.Equal(again, b) {
-				err = errors.New("its history decodes to another value")
-			}
-		}
-	}
-	if err != nil {
+	none := func(err error) string {
 		instead := "rerun with the Rerun line"
 		if tok.Path != "" {
 			instead = "replay with the Replay line"
 		}
 		return fmt.Sprintf("no saved token: %v; %s", err, instead)
 	}
+	b, err := data.EncodeTyped(h)
+	if err != nil {
+		return none(err)
+	}
+	var back H
+	if err := data.Decode(b, &back); err != nil {
+		return none(err)
+	}
+	if again, err := data.EncodeTyped(back); err != nil || !bytes.Equal(again, b) {
+		return none(cmp.Or(err, errors.New("its history decodes to another value")))
+	}
 	tok.Version, tok.Test, tok.File, tok.Property, tok.History = tokenVersion, col.t.Name(), col.file, p.spec.ID, b
-	j, _ := json.Marshal(tok)
-	env := []setting{{name: string(protocol.Replay), value: base64.RawURLEncoding.EncodeToString(j)}}
+	var j bytes.Buffer
+	w := json.NewEncoder(&j)
+	w.SetEscapeHTML(false)
+	if err := w.Encode(tok); err != nil {
+		return none(err)
+	}
+	value := base64.RawURLEncoding.EncodeToString(bytes.TrimSuffix(j.Bytes(), []byte("\n")))
+	if len(value) > maxToken {
+		return none(fmt.Errorf("its token takes %d bytes, more than the %d a command line can carry", len(value), maxToken))
+	}
+	if read, err := readToken(value); err != nil || !reflect.DeepEqual(*read, tok) {
+		return none(cmp.Or(err, errors.New("its token reads back as another token")))
+	}
+	env := []setting{{name: string(protocol.Replay), value: value}}
 	return newCommand(env, pattern(t.Name()), col.file).lines("Saved")
 }
 
