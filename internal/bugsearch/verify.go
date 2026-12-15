@@ -99,7 +99,7 @@ type VerifyOptions struct {
 
 // Verify checks repo's key and returns its report.
 func Verify(ctx context.Context, repo *Repo, o VerifyOptions) (VerifyReport, error) {
-	if _, err := assertSnapshotIntact(repo); err != nil {
+	if _, err := assertSnapshotIntact(ctx, repo); err != nil {
 		return VerifyReport{}, err
 	}
 	key, err := ReadKey(repo.Key)

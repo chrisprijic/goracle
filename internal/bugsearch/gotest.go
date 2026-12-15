@@ -324,8 +324,8 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	}
 	env := oracleEnv(set...)
 	clock := &testClock{active: map[string]time.Time{}}
+	// Only the stdout copy appends events, and they are read after it ends.
 	var events []testEvent
-	var mu sync.Mutex
 	r, err := runCapture(ctx, "go", append(args, pkg), RunOptions{
 		Dir: mod, Env: env, Idle: o.TestLimit + StallMargin,
 		Progress: func(line string) bool {
@@ -334,9 +334,7 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 				return false
 			}
 			clock.event(e, time.Now())
-			mu.Lock()
 			events = append(events, e)
-			mu.Unlock()
 			return e.Test != "" && isEnd(e.Action)
 		},
 		Watch: func(now time.Time) bool { return clock.over(now, o.TestLimit) },
@@ -344,8 +342,6 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	if err != nil {
 		return RunRecord{}, err
 	}
-	mu.Lock()
-	defer mu.Unlock()
 	ev, err := evidence.Read(evDir)
 	rec := packageRecord(strings.TrimPrefix(pkg, "./"), events, r, ev)
 	if err != nil {

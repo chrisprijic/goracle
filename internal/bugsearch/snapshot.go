@@ -40,21 +40,21 @@ func randomHex(n int) string {
 var lockMark = fmt.Sprintf("%d %s", os.Getpid(), randomHex(8))
 
 // lockHolder reads a lock: the pid of its holder and whether the lock is
-// still held. A lock still being written is held. One that names no pid is
-// a dead run's.
+// still held. A lock still being written is empty and held. One that names
+// no process id, which is a positive 32-bit number, is a dead run's.
 func lockHolder(text string) (pid int, held bool) {
-	field, _, _ := strings.Cut(text, " ")
-	if field == "" {
+	if text == "" {
 		return 0, true
 	}
-	pid, err := strconv.Atoi(field)
+	field, _, _ := strings.Cut(text, " ")
+	n, err := strconv.ParseInt(field, 10, 32)
 	switch {
-	case err != nil:
+	case err != nil || n <= 0:
 		return 0, false
-	case pid == os.Getpid():
-		return pid, text == lockMark
+	case int(n) == os.Getpid():
+		return int(n), text == lockMark
 	}
-	return pid, alive(pid)
+	return int(n), alive(int(n))
 }
 
 // lockRepo takes <cache>/locks/<name>.snapshot.lock, waiting while a live run
@@ -70,10 +70,12 @@ func lockRepo(ctx context.Context, cache, name string, log func(string)) (func()
 		f, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err == nil {
 			_, werr := f.WriteString(lockMark)
-			if err := errors.Join(werr, f.Close()); err != nil {
-				return nil, err
+			err = errors.Join(werr, f.Close())
+			if err == nil {
+				return func() { _ = os.Remove(lock) }, nil
 			}
-			return func() { _ = os.Remove(lock) }, nil
+			// A lock left empty would read as held by a run still writing it.
+			_ = os.Remove(lock)
 		}
 		if !os.IsExist(err) {
 			return nil, fmt.Errorf("%s: cannot take the snapshot lock %s: %w", name, lock, err)
@@ -132,7 +134,7 @@ func snapshotLocked(ctx context.Context, repo *Repo, o SnapshotOptions) (Snapsho
 	}
 	if exists(repo.Snap) {
 		if same && !o.Force {
-			return UpToDate, makeReadOnly(repo.Snap)
+			return UpToDate, makeReadOnly(ctx, repo.Snap)
 		}
 		if err := removeTree(repo.Snap); err != nil {
 			return "", err
@@ -164,9 +166,9 @@ func snapshotLocked(ctx context.Context, repo *Repo, o SnapshotOptions) (Snapsho
 		return "", fmt.Errorf("%s: %s vanished during setup", repo.Name, repo.Snap)
 	}
 	// Hash after setup, then seal, and only then publish the marker.
-	files, hash, err := digestSnapshot(repo.Snap)
+	files, hash, err := digestSnapshot(ctx, repo.Snap)
 	if err == nil {
-		err = makeReadOnly(repo.Snap)
+		err = makeReadOnly(ctx, repo.Snap)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s: the seal of %s failed: %w", repo.Name, repo.Snap, err)
@@ -174,6 +176,10 @@ func snapshotLocked(ctx context.Context, repo *Repo, o SnapshotOptions) (Snapsho
 	sealed := SnapDone{URL: repo.URL, Cutoff: repo.Cutoff, Setup: repo.Setup, ContentHash: hash, Files: files, Seal: randomHex(16)}
 	data, err := json.MarshalIndent(sealed, "", " ")
 	if err != nil {
+		return "", err
+	}
+	// A stopped run publishes nothing, even one whose seal finished.
+	if err := context.Cause(ctx); err != nil {
 		return "", err
 	}
 	marker := tmpName(repo.Done)
@@ -198,6 +204,8 @@ func ensureClone(ctx context.Context, repo *Repo) error {
 			return err
 		}
 		tmp := tmpName(repo.Full)
+		// A clone killed by a limit or a stop cannot remove its own folder.
+		defer removeTree(tmp)
 		if _, err := output(ctx, repo.Name+": git clone", "git", []string{"clone", "--no-checkout", "--quiet", repo.URL, tmp}, RunOptions{}); err != nil {
 			return err
 		}

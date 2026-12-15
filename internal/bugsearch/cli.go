@@ -209,8 +209,6 @@ func onSignal(ctx context.Context) (context.Context, func()) {
 // 130 or 143 when SIGINT or SIGTERM stopped it. A stop kills every command it
 // runs and removes its locks and scratch folders first.
 func Main(argv []string, stdout, stderr io.Writer, env Env) int {
-	say := func(s string) { fmt.Fprintln(stdout, s) }
-	log := func(s string) { fmt.Fprintln(stderr, s) }
 	if len(argv) == 0 || argv[0] == "help" || argv[0] == "--help" || argv[0] == "-h" {
 		fmt.Fprint(stdout, Help)
 		if len(argv) == 0 {
@@ -219,11 +217,21 @@ func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 		return 0
 	}
 	if _, ok := commands[argv[0]]; !ok {
-		log(fmt.Sprintf("unknown command %q\n\n%s", argv[0], Help))
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s\n", argv[0], Help)
 		return 2
 	}
 	ctx, stop := onSignal(context.Background())
 	defer stop()
+	// A stopped run prints nothing more, as upstream exits from its signal
+	// handler (proc.ts:85-89), so no success line follows a stop.
+	printer := func(w io.Writer) func(string) {
+		return func(s string) {
+			if ctx.Err() == nil {
+				fmt.Fprintln(w, s)
+			}
+		}
+	}
+	say, log := printer(stdout), printer(stderr)
 	code, err := run(ctx, argv[0], argv[1:], stdout, say, log, env)
 	if sig, ok := errors.AsType[interrupted](context.Cause(ctx)); ok {
 		return sig.code

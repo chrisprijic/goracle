@@ -53,7 +53,7 @@ func Prefix(ctx context.Context, o PrefixOptions) (PrefixResult, error) {
 	if done == nil {
 		return PrefixResult{}, fmt.Errorf("%s: its snapshot is not finished; run: goracle bug-search snapshot %s", o.Repo.Name, o.Repo.Name)
 	}
-	if _, err := assertSnapshotIntact(o.Repo); err != nil {
+	if _, err := assertSnapshotIntact(ctx, o.Repo); err != nil {
 		return PrefixResult{}, err
 	}
 	stage := filepath.Join(o.CacheRoot, "staged", randomUUID())

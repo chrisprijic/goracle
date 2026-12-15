@@ -129,9 +129,9 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 
 ## Snapshots and sealing
 
-`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. A lock whose pid is dead, or that names no pid, is taken over.
+`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. An empty lock is one whose writer has not written its pid yet, so it is held. A lock whose pid is dead, or whose first word is not a process id (a positive 32-bit number), is taken over. A run that cannot write its pid into the lock removes the lock.
 
-The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
+The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The command is reaped as soon as it exits, so a background process that waits for it to be gone can finish. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
 
 After setup, the run hashes every file except those in `node_modules` folders. It makes the tree read-only, then writes `snap.done.json`. A snapshot without the marker is unfinished. A snapshot made from another url, cutoff or setup is refused unless you pass `--force`. A refused run changes nothing.
 
@@ -222,7 +222,7 @@ The cache stores each batch as `judge-in-<id>.json` and `judge-out-<id>.json`. E
 
 Numeric variables must be positive integers written in digits.
 
-`Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, and exit 130 or 143 without a message. A second signal exits at once.
+`Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, a partial clone included, and exit 130 or 143 without a message. A stopped run publishes no snapshot or tree that it had not published before the signal, even when its seal had finished. A second signal exits at once.
 
 ## Deliberate differences
 
@@ -233,6 +233,7 @@ Numeric variables must be positive integers written in digits.
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
 | Starts wherever Node runs. | Runs on Unix systems and refuses to start on others. |
+| A snapshot lock whose first word reads as 0 or less is held, since a signal to such a pid reaches live processes. A lock left empty by a failed write is held for ever. | Only an empty lock is held. A first word that is not a positive 32-bit pid marks a dead run, and a run removes a lock it failed to write, so no corrupt lock blocks later runs. |
 | A judge request shows expected and actual values. | A judge request shows the law, property, history and violation. A verdict cached by one runner is never reused by the other, because its key covers the request text. |
 
 The oracle language of this port is Go, so `prefix` stages only Go oracle files. Every shipped manifest is a JavaScript library whose oracles are `*.oracle.property.test.*` files, so `prefix` cannot score any of them today. Score those with the upstream runner. What works here on the shipped bench:
