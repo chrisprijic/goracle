@@ -146,7 +146,7 @@ func (prop Property[H, V]) Run(t *testing.T) {
 					if err := data.Decode(witness.History, &e.history); err != nil {
 						t.Fatal(err)
 					}
-					if b, err := data.Encode(&e.history); err != nil || !bytes.Equal(b, witness.History) {
+					if b, err := data.EncodeTyped(e.history); err != nil || !bytes.Equal(b, witness.History) {
 						t.Fatal("saved history no longer matches this property's input type")
 					}
 					e.name, e.enters = "replay", witness.Enters
@@ -200,7 +200,7 @@ func (e example[H]) describe(r *evidence.Record, law Law) string {
 	if r.Route == CalibrationRoute || e.failure.Kind == GeneratorError || e.failure.Kind == DataError || e.failure.Kind == TimeoutError {
 		return msg
 	}
-	if b, err := data.Encode(&e.history); err == nil {
+	if b, err := data.EncodeTyped(e.history); err == nil {
 		w := evidence.Witness{Version: 1, Test: r.Test, File: r.File, Unit: r.Unit, Property: r.Property, Seed: r.Seed, Path: e.path, History: b, Enters: e.enters}
 		r.Token, r.History = w.Token(), string(b)
 		module := reflect.TypeFor[Law]().PkgPath()

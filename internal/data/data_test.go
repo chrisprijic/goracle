@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/chrisprijic/goracle/internal/data"
 )
@@ -194,16 +195,32 @@ func TestZeroFieldsOutsideTheJSONFormAreData(t *testing.T) {
 	}
 }
 
-func TestDeepDataFailsInsteadOfCrashing(t *testing.T) {
+// Data deeper than the codec supports fails as a framework limit, never as
+// data that is not data, and never compares as equal.
+func TestDeepDataFailsAsALimit(t *testing.T) {
 	var head *node
 	for range 20000 {
 		head = &node{Next: head}
 	}
 	_, err := data.Clone(head)
-	if err == nil {
-		t.Fatal("want an error for data nested 20000 levels deep")
+	var de *data.Error
+	if !errors.Is(err, data.ErrLimit) || errors.As(err, &de) {
+		t.Fatalf("want a limit error that is not a *data.Error, got %T: %v", err, err)
 	}
-	pathOf(t, err)
+	if eq, err := data.EqualChecked(head, head); eq || !errors.Is(err, data.ErrLimit) {
+		t.Fatalf("EqualChecked = %v, %v; want false and the limit", eq, err)
+	}
+	if data.Equal(head, head) {
+		t.Fatal("Equal passed a value past the limit")
+	}
+	deep := strings.Repeat("[", 20000) + strings.Repeat("]", 20000)
+	var v any
+	if err := data.Decode([]byte(deep), &v); !errors.Is(err, data.ErrLimit) {
+		t.Fatalf("Decode of JSON nested 20000 deep: %v", err)
+	}
+	if err := data.Decode([]byte(`[1,`), &v); errors.Is(err, data.ErrLimit) || pathOf(t, err) != "" {
+		t.Fatalf("Decode of short bad JSON: %v", err)
+	}
 }
 
 func TestEqualComparesData(t *testing.T) {
@@ -220,6 +237,7 @@ func TestEqualComparesData(t *testing.T) {
 		{"dynamic types count", []any{1}, []any{1.0}, false},
 		{"top-level types count", 1, int64(1), false},
 		{"nil and empty slices differ", []int(nil), []int{}, false},
+		{"a nil pointer differs from a pointer to zero", (*int)(nil), new(int), false},
 		{"pointer sharing does not count", [2]*int{&x, &x}, [2]*int{&x, &y}, true},
 		{"errors compare by message", errors.New("x"), errors.New("x"), true},
 		{"different messages differ", errors.New("x"), errors.New("y"), false},
@@ -228,12 +246,17 @@ func TestEqualComparesData(t *testing.T) {
 		{"joined errors compare by parts", errors.Join(io.EOF, errOver), errors.Join(io.EOF, errOver), true},
 	}
 	for _, c := range cases {
+		if got, err := data.EqualChecked(c.a, c.b); got != c.want || err != nil {
+			t.Errorf("%s: EqualChecked = %v, %v, want %v", c.name, got, err, c.want)
+		}
 		if got := data.Equal(c.a, c.b); got != c.want {
 			t.Errorf("%s: Equal = %v, want %v", c.name, got, c.want)
 		}
 	}
 	ch := make(chan int)
-	if !data.Equal(ch, ch) || data.Equal(ch, make(chan int)) {
+	same, errSame := data.EqualChecked(ch, ch)
+	other, errOther := data.EqualChecked(ch, make(chan int))
+	if !same || other || errSame != nil || errOther != nil {
 		t.Error("values outside the domain should compare with reflect.DeepEqual")
 	}
 }
@@ -273,8 +296,14 @@ func TestDisplay(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 	long := data.Display(strings.Repeat("é", 3000))
-	if len(long) > 2000+len("…") || !strings.HasSuffix(long, "…") {
-		t.Fatalf("want at most 2000 bytes and an ellipsis, got %d bytes", len(long))
+	if len(long) > 2000 || !strings.HasSuffix(long, "…") || !utf8.ValidString(long) {
+		t.Fatalf("want at most 2000 bytes with the ellipsis, cut between runes, got %d bytes", len(long))
+	}
+	if fits := strings.Repeat("a", 1998); data.Display(fits) != `"`+fits+`"` {
+		t.Fatal("an encoding of exactly 2000 bytes was cut")
+	}
+	if got := data.Display(strings.Repeat("a", 1999)); len(got) != 2000 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("an encoding of 2001 bytes became %d bytes", len(got))
 	}
 	if !strings.HasPrefix(data.Display(make(chan int)), "<chan int") {
 		t.Fatalf("got %s", data.Display(make(chan int)))

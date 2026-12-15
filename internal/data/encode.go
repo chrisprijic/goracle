@@ -36,7 +36,7 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 	e.depth++
 	defer func() { e.depth-- }()
 	if e.depth > maxDepth {
-		return fail("data nested deeper than " + strconv.Itoa(maxDepth) + " levels is not supported")
+		return errTooDeep
 	}
 	if !v.IsValid() {
 		e.buf = append(e.buf, "null"...)
@@ -55,6 +55,9 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 		}
 		if _, ok := stdErrors[v.Type()]; ok {
 			return e.opaque(v.Elem())
+		}
+		if encodesNull(v.Elem()) {
+			return fail("a non-nil pointer to a nil value is not data: its encoding cannot tell it from a nil pointer")
 		}
 		return e.enter(ref{v.Pointer(), v.Type(), 0}, func() error { return e.value(v.Elem(), quoted) })
 	case reflect.Interface:
@@ -94,6 +97,15 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 	default:
 		return fail("an unsafe.Pointer is not data")
 	}
+}
+
+// encodesNull reports whether v encodes as null.
+func encodesNull(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map:
+		return v.IsNil()
+	}
+	return false
 }
 
 // enter runs body with r marked open, so that meeting r again inside body is
@@ -345,16 +357,16 @@ func (e *encoder) structValue(v reflect.Value) error {
 		}
 	}
 	e.buf = append(e.buf, '{')
-	first := true
+	var written [][]int
 	for _, fl := range f.fields {
 		fv, ok := fieldAt(v, fl.index)
 		if !ok || fl.omits(fv) {
 			continue
 		}
-		if !first {
+		if written != nil {
 			e.buf = append(e.buf, ',')
 		}
-		first = false
+		written = append(written, fl.index)
 		e.buf = appendString(e.buf, fl.name)
 		e.buf = append(e.buf, ':')
 		if err := e.value(fv, fl.quoted); err != nil {
@@ -362,6 +374,14 @@ func (e *encoder) structValue(v reflect.Value) error {
 		}
 	}
 	e.buf = append(e.buf, '}')
+	// Decode allocates an embedded pointer only for a field written through
+	// it, so a non-nil one that contributed nothing would come back nil.
+	for _, p := range f.embeds {
+		ptr, ok := fieldAt(v, p)
+		if ok && !ptr.IsNil() && !slices.ContainsFunc(written, func(index []int) bool { return len(index) > len(p) && slices.Equal(index[:len(p)], p) }) {
+			return &Error{Path: fieldPath(v.Type(), p), Reason: "a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil"}
+		}
+	}
 	return nil
 }
 

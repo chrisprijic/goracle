@@ -11,12 +11,14 @@ import (
 )
 
 // form is a struct type's JSON form: the fields encoding/json writes, in its
-// order, and the fields it leaves out, which must hold zero values so that
-// leaving them out loses nothing.
+// order, the fields it leaves out, which must hold zero values so that
+// leaving them out loses nothing, and the embedded pointers those fields
+// pass through, which a non-nil value must show by writing a field.
 type form struct {
 	fields []field
 	byName map[string]int
 	hidden []hidden
+	embeds [][]int
 }
 
 type field struct {
@@ -40,7 +42,7 @@ func formOf(t reflect.Type) *form {
 		return f.(*form)
 	}
 	fields := jsonFields(t)
-	f := &form{fields: fields, byName: make(map[string]int, len(fields)), hidden: hiddenFields(t, fields)}
+	f := &form{fields: fields, byName: make(map[string]int, len(fields)), hidden: hiddenFields(t, fields), embeds: embeddedPointers(t, fields)}
 	for i, fl := range fields {
 		f.byName[fl.name] = i
 	}
@@ -241,6 +243,26 @@ func hiddenFields(t reflect.Type, fields []field) []hidden {
 		}
 	}
 	walk(t, nil)
+	return out
+}
+
+// embeddedPointers lists the index path of every embedded pointer that a
+// field of the form passes through, once each, in field order.
+func embeddedPointers(t reflect.Type, fields []field) [][]int {
+	var out [][]int
+	for _, f := range fields {
+		at := t
+		for n, x := range f.index[:len(f.index)-1] {
+			sf := at.Field(x)
+			at = sf.Type
+			if at.Kind() == reflect.Pointer {
+				at = at.Elem()
+				if p := f.index[:n+1]; !slices.ContainsFunc(out, func(q []int) bool { return slices.Equal(p, q) }) {
+					out = append(out, p)
+				}
+			}
+		}
+	}
 	return out
 }
 

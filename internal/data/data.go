@@ -14,6 +14,9 @@ package data
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
 	"reflect"
 	"unicode/utf8"
 )
@@ -34,6 +37,16 @@ func (e *Error) Error() string {
 }
 
 func fail(reason string) error { return &Error{Reason: reason} }
+
+// ErrLimit is wrapped by every error that reports a value deeper or larger
+// than the codec supports. Such a value is not shown to be outside the data
+// domain, so a limit is never a *Error: errors.Is(err, ErrLimit) tells the
+// two apart.
+var ErrLimit = errors.New("the value is deeper or larger than the framework's encoding limit")
+
+// errTooDeep is the codec's one limit: nesting deeper than maxDepth, in Go
+// values when encoding and in JSON arrays and objects when decoding.
+var errTooDeep = fmt.Errorf("%w: data nested deeper than %d levels", ErrLimit, maxDepth)
 
 // within prefixes the path of a data error with seg, a field name or an
 // index in brackets.
@@ -69,26 +82,51 @@ func Clone[T any](v T) (T, error) {
 	return *out.Interface().(*T), nil
 }
 
-// Equal reports whether a and b have the same dynamic type and the same
-// data. NaN equals NaN, -0 differs from 0, and map order and pointer sharing
-// do not count. Values outside the domain compare with reflect.DeepEqual.
-func Equal(a, b any) bool {
+// EqualChecked reports whether a and b have the same dynamic type and the
+// same canonical encoding. NaN equals NaN, -0 differs from 0, a nil slice
+// differs from an empty one, a nil pointer differs from a pointer to a zero
+// value, and map order and pointer sharing do not count. When either value
+// is outside the domain, the two compare with reflect.DeepEqual. When either
+// is past the codec's limit, the comparison returns that error, because an
+// encoding the codec cannot finish must never pass as equal.
+func EqualChecked(a, b any) (bool, error) {
 	if reflect.TypeOf(a) != reflect.TypeOf(b) {
-		return false
+		return false, nil
 	}
 	x, errA := Encode(a)
 	y, errB := Encode(b)
-	if errA != nil || errB != nil {
-		return reflect.DeepEqual(a, b)
+	for _, err := range []error{errA, errB} {
+		if errors.Is(err, ErrLimit) {
+			return false, err
+		}
 	}
-	return bytes.Equal(x, y)
+	if errA != nil || errB != nil {
+		return reflect.DeepEqual(a, b), nil
+	}
+	return bytes.Equal(x, y), nil
+}
+
+// Equal is EqualChecked for callers that cannot return an error. A value
+// past the codec's limit is never equal to anything, itself included.
+func Equal(a, b any) bool {
+	eq, _ := EqualChecked(a, b)
+	return eq
 }
 
 // Encode returns the canonical encoding of v under its dynamic type. To keep
-// an interface type such as error or a history interface, pass a pointer:
-// Encode(&v) encodes what v holds along with its type.
+// an interface type such as error or a history interface, use EncodeTyped.
 func Encode(v any) ([]byte, error) {
 	return encode(reflect.ValueOf(v))
+}
+
+// EncodeTyped returns the canonical encoding of v under its static type T,
+// so a T that is an interface keeps its type tag at the top level. It is
+// the encoding Decode reads back into a variable of type T, which makes it
+// the one to save a history with. A nil T encodes as null. Encode(&v)
+// would instead reject a nil v, because a non-nil pointer to a nil value is
+// not data.
+func EncodeTyped[T any](v T) ([]byte, error) {
+	return encode(reflect.ValueOf(&v).Elem())
 }
 
 // Decode replaces the value that dst points to with the value that b
@@ -99,7 +137,27 @@ func Decode(b []byte, dst any) error {
 	return decodeInto(b, dst)
 }
 
-// displayLimit caps Display's output, in bytes.
+// Frame returns the bytes that stand for one observation in a comparison or
+// a digest: the checkpoint, the full name of v's dynamic type, and v's
+// canonical encoding, each preceded by its length as a uvarint. A sequence
+// of frames splits only one way, so two different sequences of observations
+// never produce the same bytes.
+func Frame(cp string, v any) ([]byte, error) {
+	enc, err := Encode(v)
+	if err != nil {
+		return nil, err
+	}
+	t := typeName(reflect.TypeOf(v))
+	b := make([]byte, 0, 3*binary.MaxVarintLen64+len(cp)+len(t)+len(enc))
+	for _, part := range [][]byte{[]byte(cp), []byte(t), enc} {
+		b = binary.AppendUvarint(b, uint64(len(part)))
+		b = append(b, part...)
+	}
+	return b, nil
+}
+
+// displayLimit caps the text of Display and Inspect, in bytes, the ellipsis
+// included.
 const displayLimit = 2000
 
 // Display renders v for a report. It returns the encoding of data, and a
@@ -107,12 +165,18 @@ const displayLimit = 2000
 func Display(v any) string {
 	b, err := Encode(v)
 	if err != nil {
-		return "<" + typeName(reflect.TypeOf(v)) + ": " + err.Error() + ">"
+		return capped([]byte("<" + typeName(reflect.TypeOf(v)) + ": " + err.Error() + ">"))
 	}
+	return capped(b)
+}
+
+// capped returns b whole when it fits in displayLimit bytes. Otherwise it
+// cuts b on a rune boundary so that the text and its ellipsis fit.
+func capped(b []byte) string {
 	if len(b) <= displayLimit {
 		return string(b)
 	}
-	cut := displayLimit
+	cut := displayLimit - len("…")
 	for cut > 0 && !utf8.RuneStart(b[cut]) {
 		cut--
 	}

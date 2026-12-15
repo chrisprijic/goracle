@@ -34,12 +34,37 @@ func parse(b []byte) (any, error) {
 	d.UseNumber()
 	var node any
 	if err := d.Decode(&node); err != nil {
+		if nesting(b) > maxDepth {
+			return nil, errTooDeep
+		}
 		return nil, fail("invalid JSON: " + err.Error())
 	}
 	if _, err := d.Token(); err != io.EOF {
 		return nil, fail("trailing data after the JSON value")
 	}
 	return node, nil
+}
+
+// nesting returns the deepest nesting of arrays and objects in b, outside
+// strings. encoding/json stops at the same depth as the encoder, so a
+// failed parse this deep is the limit, not bad JSON.
+func nesting(b []byte) int {
+	depth, deepest, quoted := 0, 0, false
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '[' || c == '{':
+			depth++
+			deepest = max(deepest, depth)
+		case c == ']' || c == '}':
+			depth--
+		}
+	}
+	return deepest
 }
 
 func decodeNode(dst any, node any) error {

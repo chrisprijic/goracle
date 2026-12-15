@@ -7,12 +7,18 @@ Package `internal/data` decides what a history or an observation may hold. It fo
 | Function | Result |
 | --- | --- |
 | `Clone[T](v T) (T, error)` | A deep copy of `v`, or a `*data.Error` when `v` is not data. |
-| `Equal(a, b any) bool` | True when `a` and `b` have the same dynamic type and the same encoding. |
+| `EqualChecked(a, b any) (bool, error)` | True when `a` and `b` have the same dynamic type and the same encoding. A value outside the domain compares with `reflect.DeepEqual`. A value past the limit returns the limit error. |
+| `Equal(a, b any) bool` | `EqualChecked` without the error. A value past the limit is never equal. |
 | `Encode(v any) ([]byte, error)` | The canonical encoding of `v` under its dynamic type. |
+| `EncodeTyped[T](v T) ([]byte, error)` | The canonical encoding of `v` under its static type `T`, which `Decode` reads back into a `T`. |
 | `Decode(b []byte, dst any) error` | Replaces `*dst` with the value that `b` encodes. |
-| `Display(v any) string` | The encoding for a report, at most 2,000 bytes. A value that is not data shows as `<type: path: reason>`. |
+| `Frame(cp string, v any) ([]byte, error)` | One observation as bytes for comparison and digests: the checkpoint, the dynamic type's full name, and the encoding, each after its length as a uvarint. |
+| `Display(v any) string` | The encoding for a report, at most 2,000 bytes with the ellipsis. A value that is not data shows as `<type: path: reason>`. |
+| `Inspect(v any) string` | Any value, data or not, in Go composite literal syntax with full package paths, at most 2,000 bytes with the ellipsis. |
 
-None of these functions calls a method on the value it reads. `MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `String`, `GoString`, `Error`, and `IsZero` never run.
+None of these functions calls a method on the value it reads. `MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `String`, `GoString`, `Error`, `Format`, and `IsZero` never run.
+
+`Inspect` prints a pointer as `&` and its target, a pointer, map, or slice met again inside itself as `<cycle>`, a func as `<func T>`, and a channel as `<chan T>`. It sorts map entries by the text of their keys and includes unexported fields.
 
 ## What counts as data
 
@@ -20,7 +26,7 @@ None of these functions calls a method on the value it reads. `MarshalJSON`, `Un
 | --- | --- |
 | `bool`, integers, `uintptr`, strings | Always. A string may hold invalid UTF-8. |
 | `float32`, `float64` | Always, including NaN, the infinities, and -0. |
-| Pointers | The pointee is data. Nil is data. |
+| Pointers | Nil is data. A non-nil pointer is data when its target is data and does not encode as `null`, so `&nilSlice` is not data. |
 | Slices, arrays | Every element is data. A nil slice and an empty slice are different data. |
 | Maps | Every key and value is data. |
 | Interfaces | The dynamic value is data. Nil is data. |
@@ -33,7 +39,15 @@ A struct's JSON form follows `encoding/json`: exported fields, `json` tag names,
 At.wall: a nonzero unexported field is not data
 ```
 
-A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error, because a Go stack overflow cannot be recovered.
+A non-nil embedded pointer must write at least one promoted field. `Decode` allocates an embedded pointer only when it reads a field through it, so a non-nil one whose fields are all omitted would come back nil:
+
+```text
+Quiet: a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil
+```
+
+These two rules make the encoding exact. Two data values of one type with the same encoding decode to values that encode the same, and a decoded value encodes to the bytes it came from, so a saved replay token replays the history that failed.
+
+A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error that wraps `data.ErrLimit`, because a Go stack overflow cannot be recovered. `Decode` reports JSON nested more than 10,000 arrays and objects deep the same way. A limit error is not a `*data.Error`: the value may be data that the codec cannot handle, so callers report it as a framework limit.
 
 ## Encoding
 
@@ -57,7 +71,7 @@ An empty interface such as `any` holds `bool`, `float64`, `string`, `[]any`, and
 [{"$type":"int","$value":1},1.5,"s",null,{"$type":"[]int","$value":[3]}]
 ```
 
-Type names use full package paths, such as `example.com/quota.Spend`. `Encode` takes `any`, so it sees an interface type only when the interface sits inside another value. To keep the type of a variable that is itself an interface, encode a pointer to it with `Encode(&op)` and decode with `Decode(b, &op)`.
+Type names use full package paths, such as `example.com/quota.Spend`. `Encode` takes `any`, so it sees an interface type only when the interface sits inside another value. To keep the type of a variable that is itself an interface, encode it with `EncodeTyped(op)`, which encodes under the static type, and decode with `Decode(b, &op)`. `EncodeTyped` is also the way to save any history: `Encode(&h)` rejects a nil `h`, because a non-nil pointer to a nil value is not data.
 
 ### Errors
 
@@ -99,7 +113,6 @@ Concrete histories need no registration. For an interface history, call `goracle
 
 - NaN payload bits are not data. Every NaN encodes as `"NaN"` and decodes as `math.NaN()`.
 - Types whose JSON comes from their methods, such as `time.Time`, `json.Number`, and `json.RawMessage`, encode by their Go structure instead. A replay token that `json.Marshal` wrote for them does not round trip.
-- A nil embedded pointer and a non-nil one whose promoted fields are all omitted encode the same, so `Equal` treats them as equal.
 - An interior pointer into another value, such as `&s.X` beside `&s`, is copied separately from that value.
 - Shared subtrees are encoded once per path. Data with many shared references can encode slowly.
 - Register the precise type of any anonymous struct used through an interface. This also applies to named types such as `*fs.PathError` and `syscall.Errno`.
