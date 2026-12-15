@@ -13,10 +13,19 @@ import (
 	"testing"
 )
 
-func TestUnchangedCodeFindings(t *testing.T) {
+// replayLine is a baseline replay line in the form that shell runs.
+var replayLine = regexp.MustCompile(`(?m)^  replay(?: \(PowerShell\))?: (.*)$`)
+
+// shell runs a printed line in a POSIX shell, or on Windows in PowerShell,
+// whose line Windows prints first, and exits with the line's exit code.
+func shell(line string) *exec.Cmd {
 	if runtime.GOOS == "windows" {
-		t.Skip("the printed replay line needs a POSIX shell")
+		return exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", line+"; exit $LASTEXITCODE")
 	}
+	return exec.Command("sh", "-c", line)
+}
+
+func TestUnchangedCodeFindings(t *testing.T) {
 	dir := t.TempDir()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -49,7 +58,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	bin := filepath.Join(dir, "goracle")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", dir, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
 	src := read("queryids.go")
@@ -89,12 +98,12 @@ func TestUnchangedCodeFindings(t *testing.T) {
 					t.Fatalf("%+v", f)
 				}
 			}
-			line := regexp.MustCompile(`(?m)^  replay: (.*)$`).FindStringSubmatch(string(log))
+			line := replayLine.FindStringSubmatch(string(log))
 			if line == nil {
 				t.Fatalf("no replay line\n%s", log)
 			}
 			replay := func() ([]byte, error) {
-				cmd := exec.Command("sh", "-c", line[1])
+				cmd := shell(line[1])
 				cmd.Dir = dir
 				cmd.Env = append(os.Environ(), "GOWORK=off", "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 				return cmd.CombinedOutput()
@@ -116,8 +125,9 @@ func TestUnchangedCodeFindings(t *testing.T) {
 // Config reads, GORACLE for a zero Config, and no other, which TestD's
 // Config retires. Each law line holds the difference and both values.
 func TestBaselineReplayLines(t *testing.T) {
+	seeded := "GORACLE_SEED=1 goracle replay "
 	if runtime.GOOS == "windows" {
-		t.Skip("the printed replay lines need a POSIX shell")
+		seeded = "$env:GORACLE_SEED='1'; goracle replay "
 	}
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -181,12 +191,12 @@ func admits(id string, histories goracle.Histories[int]) goracle.Property[int, g
 		gaps := exec.Command(filepath.Join(bin, "goracle"), "gaps", "--package", dir, "--source", "spend.go", "--no-store", "--env-prefix", prefix, "--out", filepath.Join(dir, prefix))
 		gaps.Env = env
 		log, _ := gaps.Output()
-		lines := regexp.MustCompile(`(?m)^  replay: (.*)$`).FindAllSubmatch(log, -1)
-		if len(lines) != 4 || !strings.Contains(string(lines[0][1]), "GORACLE_SEED=1 goracle replay ") || len(regexp.MustCompile(`(?m)^  law: .*: \x60 observation 0 differs from the owed observation\\nActual: `).FindAll(log, -1)) != 4 {
+		lines := replayLine.FindAllSubmatch(log, -1)
+		if len(lines) != 4 || !strings.Contains(string(lines[0][1]), seeded) || len(regexp.MustCompile(`(?m)^  law: .*: \x60 observation 0 differs from the owed observation\\nActual: `).FindAll(log, -1)) != 4 {
 			t.Fatalf("%s: want four replay and law lines\n%s", prefix, log)
 		}
 		for i, want := range []string{"failed: 1 of 1 test in a_test.go: TestA/a/0", "property failed: b in b_test.go, seed 1, path ", "property failed: c in c_test.go, seed ", "failed: 1 of 1 test in d_test.go: TestD/d/0"} {
-			sh := exec.Command("sh", "-c", string(lines[i][1]))
+			sh := shell(string(lines[i][1]))
 			sh.Dir, sh.Env = dir, env
 			out, _ := sh.CombinedOutput()
 			if !strings.Contains(string(out), "\ngoracle replay: "+want) {

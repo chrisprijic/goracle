@@ -53,14 +53,14 @@ func (p *property[H, P, E]) saved(col *collection, t *testing.T, h H, tok eviden
 	if read, err := evidence.ParseToken(value); err != nil || !reflect.DeepEqual(read, tok) {
 		return none(cmp.Or(err, errors.New("its token reads back as another token")))
 	}
-	env := []setting{{name: string(protocol.Replay), value: value}}
+	env := []evidence.Setting{{Name: string(protocol.Replay), Value: value}}
 	// A token names no prefix, so the line names one that goracle replay
 	// cannot assume.
 	var flags []string
 	if p := col.config.prefix.String(); p != protocol.DefaultPrefix {
 		flags = []string{"--env-prefix", p}
 	}
-	return newCommand(env, pattern(t.Name()), col.file, flags...).lines("Saved")
+	return evidence.NewCommand(env, evidence.Pattern(t.Name()), col.file, flags...).Lines("Saved")
 }
 
 // replaySaved judges once the history that s saved for this unit, with

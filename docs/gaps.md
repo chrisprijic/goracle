@@ -101,7 +101,7 @@ Every line a check prints starts with `goracle gaps: ` and its kind, so `grep '^
 | Kind | Line |
 | --- | --- |
 | `config` | The `--config` file, or `none`. |
-| `baseline` | `pass <file>: <n> tests`, or `fail <file>: <k> of <n> tests failed` with indented `failing:`, `law:`, `counterexample:` and `replay:` lines. Then `all <n> oracle files pass`, or `<k> of <n> oracle files failed (provisional)`. A test file that did not compile is `fail <file>: did not load`. |
+| `baseline` | `pass <file>: <n> tests`, or `fail <file>: <k> of <n> tests failed` with indented `failing:`, `law:`, `counterexample:` and `replay:` lines, which on Windows are a `replay (PowerShell):` line and a `replay (cmd):` line, as upstream prints them. Then `all <n> oracle files pass`, or `<k> of <n> oracle files failed (provisional)`. A test file that did not compile is `fail <file>: did not load`. |
 | `blocked` | A test that fails with no mutant active, so it judges nothing. |
 | `progress` | The two baseline passes with their times and the count of nondeterministic tests, then `judged <n> of <m> mutants` every 25 mutants. |
 | `gap` | `<kind> L<line> <id> <original> → <replacement>`, or the intent of an authored mutant, with `(cause: <detail>)` after a timeout. Pass the id to `--only` to check it again. |
@@ -143,4 +143,3 @@ Where goracle gaps does what upstream `oracle-gaps` does differently, this list 
 - A client whose daemon sends nothing for 60 seconds kills it before it runs the check cold, where upstream leaves it. See [reuse](reuse.md).
 - `goracle replay` also runs a Saved line, which sets `GORACLE_REPLAY` to a token, and judges it by its witness as it judges a Replay line. `go test -json` names no test file, so a rerun counts a test at the pattern's depth when the file declares its top-level test, or when the test is a unit of a `Run` call in the file, which the runner marks with the test attribute `GORACLE_TARGET_FILE`. Upstream reads Vitest's report for the file (oracle-replay/index.mjs lines 318 to 363).
 - The baseline's `replay:` line for a campaign failure sets the seed, path, property and unit under the check's prefix, so it replays the failing history. For any other failure it sets the check's seed under the one prefix the test's `Config` reads outside the check, its `EnvPrefix` or else `GORACLE`, which the evidence record keeps. A rerun then draws what the check drew, and sets no variable that the `Config` lists in `RetiredVariables`. Upstream's line sets none.
-- The baseline prints a `replay:` line for POSIX shells only, where upstream adds PowerShell and cmd lines on Windows.
