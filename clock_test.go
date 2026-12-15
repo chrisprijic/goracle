@@ -267,7 +267,9 @@ func TestClockIgnoresTheDriversCancellation(t *testing.T) {
 	}
 }
 
-// The budget is inclusive: a timer at exactly MaxTime runs in budget.
+// The budget is inclusive: a timer at exactly MaxTime runs in budget, and
+// a release there settles before the watchdog marks the trace, while work
+// one nanosecond later falls after the cut.
 func TestClockBudgetIsInclusive(t *testing.T) {
 	for range 1000 {
 		err := goracle.ClockTest(t, second, func(context.Context) error {
@@ -278,6 +280,28 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("work at exactly MaxTime returned %v", err)
+		}
+	}
+	var before goracle.Trace
+	p := prop()
+	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
+		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
+			s := goracle.ScheduleFrom(ctx, nil)
+			s.Schedule(func() { observe("released", 1) }, "", "")
+			time.Sleep(time.Second)
+			s.WaitOne()
+			time.Sleep(time.Nanosecond)
+			observe("late", 2)
+			return nil
+		})
+	}
+	p.Check = func(_ int, tr goracle.Trace, _ goracle.Trace) *goracle.Violation {
+		before = tr
+		return nil
+	}
+	for range 1000 {
+		if err := p.RunOne(t, 0); !boundedClock(err, "1s") || len(before) != 1 || before[0].Checkpoint != "released" {
+			t.Fatalf("got %v with %v before the cut, want the release at MaxTime in budget", err, before)
 		}
 	}
 }

@@ -123,7 +123,8 @@ func ClockTest(t *testing.T, opts ClockOptions, f func(ctx context.Context) erro
 	return new(window).useClock(t, context.Background(), opts, f)
 }
 
-// scopeKey is the context key of the running scope, which Settled reads.
+// scopeKey is the context key of the running scope, which Settled and
+// ScheduleFrom read.
 type scopeKey struct{}
 
 // scope is one running UseClock or ClockTest call.
@@ -194,8 +195,8 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 // nothing in the bubble can run at this instant, so it marks the trace and
 // lets one nanosecond pass. It then latches the mark as the window's first
 // cut and cancels f's context. It holds the wait lock throughout, so a
-// goroutine settling at exactly the budget settles before the mark. It
-// reports whether the scope overran.
+// release at exactly the budget settles before the mark. It reports
+// whether the scope overran.
 func (s *scope) watch(done <-chan struct{}) bool {
 	timer := time.NewTimer(s.max)
 	defer timer.Stop()
@@ -254,8 +255,9 @@ func canceled(err error) bool {
 // the Go form of upstream's withinTurns. A slow but legal settlement on a
 // loaded machine still settles. One that needs a timer to fire does not.
 //
-// Settled and the watchdog share one wait lock per scope, so any number of
-// goroutines in the bubble may call it. The caller guarantees, unchecked: ctx belongs to a running scope,
+// Settled, Scheduler.WaitOne, Scheduler.WaitIdle and the watchdog share one
+// wait lock per scope, so any number of goroutines in the bubble may call
+// them. The caller guarantees, unchecked: ctx belongs to a running scope,
 // done is only ever closed (a value sent on it would be consumed), and
 // nothing it waits for blocks outside the bubble.
 func Settled(ctx context.Context, done <-chan struct{}) bool {

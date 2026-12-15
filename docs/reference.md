@@ -37,9 +37,7 @@ Set `Histories` to one source.
 
 `UseClock` returns a `*ClockError` only when its own scope overran. Its `Later` holds what `f` returned after the overrun, unless that was only the scope's own cancellation. A driver that returns the `*ClockError` unchanged has returned `Later`. One scope runs per history at a time, and the history keeps its first overrun. `f` must join its goroutines. A panic in `f` returns a `*PanicError`, and a bubble whose goroutines all block with no timer left returns a `*ClockDeadlockError`. A plain test calls `ClockTest(t, opts, f)`, which returns its overrun for the test to report.
 
-`Settled(ctx, done)` waits until everything in the bubble that needs no time has run, then reports whether `done` is closed.
-
-`ScheduleFrom` orders callbacks by the choices in a history. `Step` picks a pending queue modulo the queue count and releases that queue's oldest task. An empty queue name defaults to the first word of the label. After the choices run out, the oldest pending task wins. `Drain(limit)` bounds the number of releases. `Released()` returns a copy of the release order.
+`Settled(ctx, done)` waits until everything in the bubble that needs no time has run, then reports whether `done` is closed. `ScheduleFrom(ctx, choices)` holds callbacks and releases them in an order the history stores. Each release takes the next choice modulo the number of queues pending at that moment, counted in the order their tasks were scheduled, and runs that queue's oldest task. An empty queue name is the label's first word, and an empty label is `task N`. After the choices run out, the oldest pending task goes first. Inside a scope each release waits for the bubble to settle, so the work it woke has run when `WaitOne` returns. `Released()` returns the release order. To hold a result that is already computed, schedule its delivery.
 
 ## Replay
 
@@ -102,4 +100,5 @@ See [goracle gaps](gaps.md) for source selection, authored mutations, work limit
 - The bubble keeps the driver's context values but not its cancellation, because a cancellation from outside a bubble cannot close a channel inside it. At its Timeout the unit still waits for the driver to return.
 - After an overrun only the scope's own cancellation is taken out of what `f` returned. A real error joined with it stays as `ClockError.Later` and becomes the cause of the history's failure. Upstream has a single rejection.
 - `ClockTest` returns its overrun to the test. Upstream's `release` outside a history throws and also reports a verdict to the gap harness.
+- The scheduler holds callbacks, not promises. Two goroutines that schedule in the same quiet moment are not ordered. `WaitOne` reports whether it released a task. An empty label or queue means the default, where upstream keeps an empty string it was given, and the choices are copied.
 - A probe control's clean histories are set in `State.Histories`, beside the `Probe` they force. Upstream keys them by state name in an option of their own. A repeated state takes them from its last declaration with a `Probe`, and a declaration with `Histories` but no `Probe` fails registration.
