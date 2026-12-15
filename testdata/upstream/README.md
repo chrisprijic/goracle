@@ -113,7 +113,7 @@ A Go port with the same bias, measured over its own 1,000 campaigns, should diff
 
 ### Fidelity
 
-`fidelity` holds what upstream's `createOracleFailureFidelity` did with each sequence of calls that `scenarios/fidelity.test.ts` runs. A step `""` passes, a law's name fails a comparison that `atOracleCheckpoint` marks with that law at checkpoint `x`, `!text` throws an unmarked error, and `a+b` throws an `AggregateError` of a failure under law `a`, then one under law `b`. History `i` is the step's number from 1. `outcomes` says per call whether it passed, threw a report or returned after a failure, `reports` holds the message of each report when it was thrown, and `final` the report that `assert` builds when the campaign throws at its end. The catalog lists no scenario for it.
+`fidelity` holds what upstream's `createOracleFailureFidelity` did with each sequence of calls that `scenarios/fidelity.test.ts` runs. A step `""` passes, a law's name fails a comparison that `atOracleCheckpoint` marks with that law at checkpoint `x`, `!text` throws an unmarked error, and `a+!b` throws an `AggregateError` of the parts in order, here a failure under law `a`, then the unmarked error `b`. History `i` is the step's number from 1. `outcomes` says per call whether it passed, threw a report or returned after a failure, `reports` holds the message of each report when it was thrown, and `final` the report that `assert` builds when the campaign throws at its end. The catalog lists no scenario for it.
 
 `TestUpstreamFidelity` runs the same steps through a `Campaign` and compares all three. Both sides read an unmarked failure's fingerprint as one placeholder, since upstream's holds JavaScript's `typeof` and the error's name and Go's the error's type.
 

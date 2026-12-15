@@ -243,6 +243,11 @@ type FailureEvidence struct {
 	// is the route in force when it started.
 	attempt int
 	route   route.Route
+	// primary is the error the verdict and the printed failure come from,
+	// and mark a copy of its *CheckpointFailure, if it has one, so a
+	// change to Err changes no verdict.
+	primary error
+	mark    *CheckpointFailure
 }
 
 // FailureReport is a custom campaign's first failure and its last

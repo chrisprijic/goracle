@@ -42,7 +42,7 @@ func TestCampaignIsSafeForConcurrentUse(t *testing.T) {
 	wg.Wait()
 	s := c.state
 	r := s.report()
-	b := fingerprint(failing("b")())
+	b := fingerprint(primary(failing("b")()))
 	if r.Original.Trace != `"first"` || s.attempts != 401 || len(r.NonReproducing) != 200 ||
 		slices.ContainsFunc(r.NonReproducing, func(f FailureEvidence) bool { return f.Fingerprint != b }) {
 		t.Errorf("after %d attempts: original %q, %d rejected reductions, want 401, \"first\" and 200 of %s", s.attempts, r.Original.Trace, len(r.NonReproducing), b)
@@ -77,15 +77,19 @@ func TestUpstreamFidelity(t *testing.T) {
 		var outcomes, reports []string
 		for i, step := range want.Steps {
 			err := c.Run(i+1, nil, func() error {
-				switch {
-				case step == "":
+				if step == "" {
 					return nil
-				case strings.HasPrefix(step, "!"):
-					return errors.New(step[1:])
 				}
 				var errs []error
-				for law := range strings.SplitSeq(step, "+") {
-					errs = append(errs, failing(law)())
+				for part := range strings.SplitSeq(step, "+") {
+					if text, ok := strings.CutPrefix(part, "!"); ok {
+						errs = append(errs, errors.New(text))
+					} else {
+						errs = append(errs, failing(part)())
+					}
+				}
+				if len(errs) == 1 {
+					return errs[0]
 				}
 				return errors.Join(errs...)
 			})

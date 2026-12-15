@@ -210,10 +210,14 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 // as a *PanicError and records nothing, as upstream's description throws
 // before its try. A panic in body is recovered with its stack.
 //
-// A failure is fingerprinted by the first error on its primary branch,
-// which follows Unwrap() error and the first of Unwrap() []error: by law
-// and checkpoint when it is a *CheckpointFailure, and otherwise by the
-// failure's type and message, without any captured stack. Run returns nil
+// A failure's primary error is the first member of a join, again and
+// again, as upstream takes an aggregate's first error. The failure is
+// fingerprinted by law and checkpoint when a *CheckpointFailure is on the
+// primary error's branch, which follows Unwrap() error and the first of
+// Unwrap() []error, and otherwise by the primary error's type and message,
+// without any captured stack. The verdict and the printed failure come
+// from the primary error too, so a secondary error, such as one cleanup
+// adds, changes none of them. Run returns nil
 // for a pass, which records nothing, and for a failure with another
 // fingerprint than the first, which it keeps, with every other such
 // failure, as a non-reproducing reduction. It returns a *FailureReport for
@@ -248,9 +252,10 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		failure = panicked
 	}
 	var f FailureEvidence
-	var cf *CheckpointFailure
 	if failure != nil {
-		f, cf = FailureEvidence{Fingerprint: fingerprint(failure), Trace: trace, Err: failure, attempt: n, route: on}, marked(failure)
+		f = FailureEvidence{Trace: trace, Err: failure, attempt: n, route: on}
+		f.mark, f.primary = primary(failure)
+		f.Fingerprint = fingerprint(f.mark, f.primary)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -271,9 +276,9 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	s.reduced = &f
 	// A route earns its own verdict, so a failure kept on one route is
 	// never credited to another.
-	if cf != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
+	if f.mark != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
 		s.verdicts = append(s.verdicts, on)
-		s.u.early(&Violation{Law: cf.Law, Checkpoint: cf.Checkpoint}, on)
+		s.u.early(&Violation{Law: f.mark.Law, Checkpoint: f.mark.Checkpoint}, on)
 	}
 	return s.report()
 }
@@ -286,46 +291,56 @@ func (s *campaign) report() *FailureReport {
 
 // text renders a history as Campaign.Run does when describe is nil.
 func text(history any) string {
-	if _, err := data.Encode(history); err != nil {
+	b, err := data.Encode(history)
+	if err != nil {
 		return data.Inspect(history)
 	}
-	return data.Display(history)
+	return data.Cap(b)
 }
 
-// marked is the *CheckpointFailure on err's primary branch, or nil.
-func marked(err error) *CheckpointFailure {
+// primary picks the error that ended a failed run, as upstream's
+// primaryFingerprint does (oracle-failure-fidelity.ts lines 38 to 50): at
+// a join its first member, again and again. mark is a copy of the
+// *CheckpointFailure on that error's branch, which follows Unwrap() error
+// and the first of Unwrap() []error, or nil.
+func primary(err error) (mark *CheckpointFailure, p error) {
+	joined := true
 	for {
+		if joined {
+			p = err
+		}
 		switch e := err.(type) {
 		case *CheckpointFailure:
-			return e
+			m := *e
+			return &m, p
 		case interface{ Unwrap() []error }:
 			errs := e.Unwrap()
 			if len(errs) == 0 {
-				return nil
+				return nil, p
 			}
 			err = errs[0]
 		case interface{ Unwrap() error }:
-			err = e.Unwrap()
+			err, joined = e.Unwrap(), false
 		default:
-			return nil
+			return nil, p
 		}
 	}
 }
 
-// fingerprint is upstream's primaryFingerprint (oracle-failure-fidelity.ts
-// lines 38 to 50) in its JSON form. An unmarked failure's message leaves
-// out the stack of a *PanicError it holds, so the same panic reached by
-// another path reproduces.
-func fingerprint(err error) string {
+// fingerprint is upstream's primaryFingerprint in its JSON form, from
+// what primary picked. An unmarked failure's message leaves out the stack
+// of a *PanicError it holds, so the same panic reached by another path
+// reproduces.
+func fingerprint(mark *CheckpointFailure, p error) string {
 	parts := []string{"comparison", "", ""}
-	if cf := marked(err); cf != nil {
-		parts[1], parts[2] = cf.Law, cf.Checkpoint
+	if mark != nil {
+		parts[1], parts[2] = mark.Law, mark.Checkpoint
 	} else {
-		msg := err.Error()
-		if p, ok := errors.AsType[*PanicError](err); ok && len(p.Stack) > 0 {
-			msg = strings.ReplaceAll(msg, string(p.Stack), "")
+		msg := p.Error()
+		if pe, ok := errors.AsType[*PanicError](p); ok && len(pe.Stack) > 0 {
+			msg = strings.ReplaceAll(msg, string(pe.Stack), "")
 		}
-		parts = []string{"unmarked", fmt.Sprintf("%T", err), msg}
+		parts = []string{"unmarked", fmt.Sprintf("%T", p), msg}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -432,15 +447,16 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	}
 	s.mu.Unlock()
 	if report != nil {
-		if cf := marked(report.Reduced.Err); cf != nil {
-			u.route = report.Reduced.route
-			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: report.Reduced.Trace,
-				Violation: Violation{Law: cf.Law, Checkpoint: cf.Checkpoint, Difference: fmt.Sprint(cf.Cause)}}
+		reduced := report.Reduced
+		if m := reduced.mark; m != nil {
+			u.route = reduced.route
+			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.Trace,
+				Violation: Violation{Law: m.Law, Checkpoint: m.Checkpoint, Difference: fmt.Sprint(m.Cause)}}
 		} else {
 			// A campaign has no driver, so its own clock is a ClockTest,
 			// whose deadlock names no unit. One that names a unit came from
 			// a property the campaign ran with RunOne.
-			e, ok := errors.AsType[*ClockDeadlockError](report.Reduced.Err)
+			e, ok := errors.AsType[*ClockDeadlockError](reduced.primary)
 			u.deadlock = ok && e.unit == nil
 		}
 		if err == nil || err.Error() == report.Error() {
@@ -448,6 +464,7 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 		} else {
 			err = fmt.Errorf("%w\n%w", err, report)
 		}
+		err = fmt.Errorf("%w\nReduced failure: %v", err, reduced.primary)
 		if u.verdict != nil {
 			err = fmt.Errorf("%w\nLaw: %s\nAuthority: %s\nKnown limits: %s", err, d.Law.Statement, d.Law.Authority, d.Law.Limits)
 		}

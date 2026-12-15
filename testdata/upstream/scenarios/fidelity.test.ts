@@ -8,8 +8,8 @@ import {
 /**
  * One call of a custom campaign's run: `` passes, a law's name fails a
  * comparison marked with that law at checkpoint `x`, `!text` throws an
- * unmarked error with that text, and `a+b` throws a joined error whose
- * first failure is law `a` and second law `b`.
+ * unmarked error with that text, and `a+!b` throws a joined error whose
+ * first failure is law `a` and second the unmarked error `b`.
  */
 type Step = string
 
@@ -41,14 +41,16 @@ const marked = (law: string) => {
   throw new Error(`unreachable`)
 }
 
+const failure = (part: Step) =>
+  part.startsWith(`!`) ? new Error(part.slice(1)) : marked(part)
+
 function body(step: Step): () => void {
   return () => {
     if (step === ``) return
-    if (step.startsWith(`!`)) throw new Error(step.slice(1))
-    const laws = step.split(`+`)
-    if (laws.length > 1)
-      throw new AggregateError(laws.map(marked), `joined failure`)
-    throw marked(step)
+    const parts = step.split(`+`)
+    if (parts.length > 1)
+      throw new AggregateError(parts.map(failure), `joined failure`)
+    throw failure(step)
   }
 }
 
@@ -60,6 +62,7 @@ const sequences: ReadonlyArray<ReadonlyArray<Step>> = [
   [`!boom`, `!boom`, `a`],
   [`!boom`, `!bang`],
   [`b`, `a+b`, `b+a`],
+  [`!read+a`, `!read+b`, `a+!read`, `!read`],
   [``, ``],
 ]
 

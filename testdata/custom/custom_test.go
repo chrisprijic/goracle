@@ -58,6 +58,20 @@ func TestFidelity(t *testing.T) {
 				}
 				return nil
 			}},
+			{Name: "edits its report", Run: func(_ context.Context, c *goracle.Campaign) error {
+				err := c.Run(1, nil, func() error {
+					return goracle.AtCheckpoint("a", "x", func() error { return errors.New("differs") })
+				})
+				if m, ok := errors.AsType[*goracle.CheckpointFailure](err); ok {
+					m.Law = "edited"
+				}
+				return nil
+			}},
+			{Name: "comparison panics", Run: func(_ context.Context, c *goracle.Campaign) error {
+				return c.Run(1, nil, func() error {
+					return goracle.AtCheckpoint("a", "x", func() error { panic("compared nothing") })
+				})
+			}},
 		},
 	})
 }

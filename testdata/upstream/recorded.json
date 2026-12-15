@@ -450,6 +450,17 @@
       ],
       "final": "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 3\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
     },
+    {
+      "steps": ["!read+a","!read+b","a+!read","!read"],
+      "outcomes": ["report","report","kept","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 1",
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 2",
+        null,
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+    },
     {"steps":["",""],"outcomes":["pass","pass"],"reports":[null,null],"final":null}
   ]
 }
