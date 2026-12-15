@@ -86,7 +86,7 @@ func mtime(path string) *time.Time {
 func runSetupCommand(ctx context.Context, command, dir string, timeoutSec float64, env []string) (SetupResult, error) {
 	marker := filepath.Join(dir, "node_modules", ".modules.yaml")
 	before, start := mtime(marker), time.Now()
-	r, err := runCapture(ctx, "sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: time.Duration(timeoutSec * float64(time.Second))})
+	r, err := runCapture(ctx, "sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: limitOf(timeoutSec)})
 	if err != nil {
 		return SetupResult{}, err
 	}

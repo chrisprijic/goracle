@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -236,10 +238,7 @@ func judgeItems(ctx context.Context, repo, dir string, items []PendingItem, line
 		return map[string]any{}, 0, nil
 	}
 	cache := loadJudgeCache(dir)
-	var chunks [][]PendingItem
-	for i := 0; i < len(items); i += o.BatchSize {
-		chunks = append(chunks, items[i:min(i+o.BatchSize, len(items))])
-	}
+	chunks := slices.Collect(slices.Chunk(items, o.BatchSize))
 	parts, err := mapPool(ctx, chunks, o.Parallel, func(ctx context.Context, chunk []PendingItem) (map[string]any, error) {
 		return judgeBatch(ctx, repo, dir, chunk, lines, judge, o.Attempts, cache)
 	})
@@ -248,9 +247,7 @@ func judgeItems(ctx context.Context, repo, dir string, items []PendingItem, line
 	}
 	verdict := map[string]any{}
 	for _, p := range parts {
-		for k, v := range p {
-			verdict[k] = v
-		}
+		maps.Copy(verdict, p)
 	}
 	missing := 0
 	for _, it := range items {

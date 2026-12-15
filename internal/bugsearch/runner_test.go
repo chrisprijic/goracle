@@ -1,7 +1,9 @@
 package bugsearch
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -147,21 +149,22 @@ func TestChildEnvironmentsKeepForeignOracleVariables(t *testing.T) {
 func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
 	job := OracleJob{ID: "explore 0", Tree: "/c/trees/lib-1234/sha", Env: map[string]string{"GORACLE_SEED": "1"}}
 	files := [][2]string{{"q/a_oracle_test.go", "x"}}
-	base := cacheKey(job, files, 60, "seal", "fw")
+	base := cacheKey(job, files, 60, "seal", "fw", "go1.27.0")
 	renamed := job
 	renamed.ID = "explore 7"
-	if cacheKey(renamed, files, 60, "seal", "fw") != base {
+	if cacheKey(renamed, files, 60, "seal", "fw", "go1.27.0") != base {
 		t.Fatal("the job id changed the key")
 	}
 	seed := job
 	seed.Env = map[string]string{"GORACLE_SEED": "2"}
 	for name, k := range map[string]string{
-		"file":      cacheKey(job, [][2]string{{"q/a_oracle_test.go", "y"}}, 60, "seal", "fw"),
-		"limit":     cacheKey(job, files, 30, "seal", "fw"),
-		"seal":      cacheKey(job, files, 60, "other", "fw"),
-		"framework": cacheKey(job, files, 60, "seal", "fw2"),
-		"seed":      cacheKey(seed, files, 60, "seal", "fw"),
-		"test":      cacheKey(OracleJob{Tree: job.Tree, Env: job.Env, Test: "^T$"}, files, 60, "seal", "fw"),
+		"file":      cacheKey(job, [][2]string{{"q/a_oracle_test.go", "y"}}, 60, "seal", "fw", "go1.27.0"),
+		"limit":     cacheKey(job, files, 30, "seal", "fw", "go1.27.0"),
+		"seal":      cacheKey(job, files, 60, "other", "fw", "go1.27.0"),
+		"framework": cacheKey(job, files, 60, "seal", "fw2", "go1.27.0"),
+		"toolchain": cacheKey(job, files, 60, "seal", "fw", "go1.27.5"),
+		"seed":      cacheKey(seed, files, 60, "seal", "fw", "go1.27.0"),
+		"test":      cacheKey(OracleJob{Tree: job.Tree, Env: job.Env, Test: "^T$"}, files, 60, "seal", "fw", "go1.27.0"),
 	} {
 		if k == base {
 			t.Errorf("a changed %s kept the key", name)
@@ -169,11 +172,70 @@ func TestCacheKeyCoversWhatARunDependsOn(t *testing.T) {
 	}
 }
 
+// A run record is kept for the go version its job runs under: the one the
+// go command picks for the job's go.work, which ignores the toolchain line
+// of the framework's own go.mod. Fake toolchains on PATH stand in for real
+// ones, so nothing is downloaded. Each logs its call and runs the real go.
+func TestRunCacheKeysTheJobsToolchain(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	for _, v := range []string{"go1.98.0", "go1.99.0"} {
+		writeFiles(t, bin, map[string]string{v: fmt.Sprintf(`#!/bin/sh
+if [ "$1 $2" = "env GOVERSION" ]; then echo %s; exit 0; fi
+echo "%s $1" >> %q
+exec env -u GOTOOLCHAIN_INTERNAL_SWITCH_COUNT -u GOTOOLCHAIN_INTERNAL_SWITCH_VERSION GOTOOLCHAIN=local %q "$@"
+`, v, v, calls, goBin)})
+		if err := os.Chmod(filepath.Join(bin, v), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fw, tree := t.TempDir(), t.TempDir()
+	writeFiles(t, fw, map[string]string{"go.mod": "module example.com/fw\n\ngo 1.26\n\ntoolchain go1.99.0\n", "fw.go": "package fw\n"})
+	oracle := "package q\n\nimport \"testing\"\n\nfunc TestQ(*testing.T) {}\n"
+	writeFiles(t, tree, map[string]string{"go.mod": "module example.com/lib\n\ngo 1.26\n", "q/q_oracle_test.go": oracle})
+	p := prefixRun{PrefixOptions: PrefixOptions{Repo: &Repo{Manifest: Manifest{Name: "lib"}}, OracleRoot: tree,
+		OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, CacheRoot: t.TempDir()}, files: [][2]string{{"q/q_oracle_test.go", oracle}}}
+	// The framework's folder picks go1.99.0 both times. The job runs under
+	// the go on PATH, then under go1.98.0.
+	for _, setting := range []string{"auto", "go1.98.0+auto"} {
+		t.Setenv("GOTOOLCHAIN", setting)
+		if p.framework, err = frameworkID(t.Context(), fw); err != nil {
+			t.Fatal(err)
+		}
+		recs, err := p.cachedRuns(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+		if err != nil || len(recs["x"].Tests) != 1 || recs["x"].Tests[0].State != Passed {
+			t.Fatalf("GOTOOLCHAIN=%s: %+v %v", setting, recs, err)
+		}
+	}
+	if data, _ := os.ReadFile(calls); !strings.Contains(string(data), "go1.98.0 test") {
+		t.Fatalf("a record kept under one toolchain was served to a job under go1.98.0; toolchain calls:\n%s", data)
+	}
+}
+
+// A go.work names each folder quoted, so a path with a space is one path,
+// and names the toolchain's go version when neither module has a go line.
+func TestWorkspaceTakesAnyPathAndModule(t *testing.T) {
+	fw, tree := filepath.Join(t.TempDir(), "frame work"), t.TempDir()
+	writeFiles(t, fw, map[string]string{"go.mod": "module example.com/fw\n", "fw.go": "package fw\n"})
+	writeFiles(t, tree, map[string]string{"go.mod": "module example.com/lib\n", "q/q_oracle_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(*testing.T) {}\n"})
+	o := OracleRun{OracleRoot: tree, OracleFiles: []string{"q/q_oracle_test.go"}, StagedFiles: []string{"q/q_oracle_test.go"},
+		Framework: fw, TestLimit: time.Minute, ScratchDir: filepath.Join(t.TempDir(), "scratch space")}
+	recs, err := o.Run(t.Context(), []OracleJob{{ID: "x", Tree: tree}})
+	if err != nil || len(recs["x"].Tests) != 1 || recs["x"].Tests[0].State != Passed {
+		t.Fatalf("%+v %v", recs, err)
+	}
+}
+
 // Evidence the runner cannot trust (here two records for one test) makes the
 // run unusable rather than quietly dropping a record.
 func TestDuplicateEvidenceCannotRun(t *testing.T) {
 	tree := t.TempDir()
-	for name, text := range map[string]string{
+	writeFiles(t, tree, map[string]string{
 		"go.mod": "module example.com/lib\n\ngo 1.23\n",
 		"q/q_oracle_test.go": `package q
 
@@ -191,14 +253,7 @@ func TestTwice(t *testing.T) {
 	}
 }
 `,
-	} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(tree, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(tree, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	fw, err := FrameworkDir(t.Context(), OSEnv)
 	if err != nil {
 		t.Fatal(err)
@@ -255,28 +310,31 @@ func TestGoLine(t *testing.T) {
 	}
 }
 
-// The framework id covers every package of the framework module, not only
-// those its root package loads, as upstream hashes all its built files.
-func TestFrameworkIDCoversEveryPackage(t *testing.T) {
+// The framework id covers every file a build of the framework's packages
+// may compile or embed: every package, cgo and assembly files, and files
+// that build constraints leave out here.
+func TestFrameworkIDCoversEveryCompiledFile(t *testing.T) {
 	dir := t.TempDir()
-	write := func(name, text string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("go.mod", "module example.com/fw\n\ngo 1.26\n")
-	write("fw.go", "package fw\n")
-	write("sub/sub.go", "package sub\n\nconst V = 1\n")
-	before, err := frameworkID(t.Context(), dir)
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module example.com/fw\n\ngo 1.26\n", "fw.go": "package fw\n",
+		"sub/sub.go": "package sub\n\nconst V = 1\n", "fw_cgo.go": "package fw\n\nimport \"C\"\n\nconst C1 = 1\n",
+		"fw.s": "// 1\n", "fw_later.go": "//go:build ignore\n\npackage fw\n\nconst L = 1\n",
+	})
+	last, err := frameworkID(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("sub/sub.go", "package sub\n\nconst V = 2\n")
-	if after, err := frameworkID(t.Context(), dir); err != nil || after == before {
-		t.Fatalf("an edit outside the root package kept the id: %v", err)
+	for _, edit := range [][2]string{
+		{"sub/sub.go", "package sub\n\nconst V = 2\n"},
+		{"fw_cgo.go", "package fw\n\nimport \"C\"\n\nconst C1 = 2\n"},
+		{"fw.s", "// 2\n"},
+		{"fw_later.go", "//go:build ignore\n\npackage fw\n\nconst L = 2\n"},
+	} {
+		writeFiles(t, dir, map[string]string{edit[0]: edit[1]})
+		id, err := frameworkID(t.Context(), dir)
+		if err != nil || id == last {
+			t.Fatalf("an edit of %s kept the id: %v", edit[0], err)
+		}
+		last = id
 	}
 }

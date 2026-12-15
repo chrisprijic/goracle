@@ -129,9 +129,9 @@ A bug is unusable when no word names a commit, or when every fix is a root commi
 
 ## Snapshots and sealing
 
-`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. A lock whose pid is dead, or that names no pid, is taken over.
+`snapshot` holds a lock file per repo. A second run waits and logs the holder's pid once. An empty lock is one whose writer has not written its pid yet, so it is held. A lock whose pid is dead, or whose first word is not a process id (a positive 32-bit number), is taken over. A run that cannot write its pid into the lock removes the lock.
 
-The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
+The run archives the cutoff into a temporary folder and renames it to `snap/`. Then it runs `setup` at the final path, because installers write absolute paths. Each command runs with `sh -c` in its own process group, so a timeout kills the whole group. A command is done when it exits and its output pipes close, so a background process that keeps them open runs into the limit too. The command is reaped as soon as it exits, so a background process that waits for it to be gone can finish. The default limit is 900 seconds, set by `setupTimeoutSec` or `BUG_SEARCH_SETUP_TIMEOUT_SEC`. Setup and test limits round up to whole milliseconds, as upstream's timers do, so a positive limit never becomes no limit. A `pnpm install` that runs past its limit counts as done, with a warning, when it wrote `node_modules/.modules.yaml` after it started.
 
 After setup, the run hashes every file except those in `node_modules` folders. It makes the tree read-only, then writes `snap.done.json`. A snapshot without the marker is unfinished. A snapshot made from another url, cutoff or setup is refused unless you pass `--force`. A refused run changes nothing.
 
@@ -166,7 +166,7 @@ For each run, the runner builds a scratch module. It copies the staged files to 
 go test -json -count=1 -timeout=0 [-run PATTERN] ./PKG
 ```
 
-The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. The `go.work` version is the higher of the tree's and the framework's. When the tree is the framework module, the framework is not added a second time.
+The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. A staged `go.mod` takes the place of the tree's. The `go.work` version is the higher of the tree's and the framework's, or the go command's own when neither `go.mod` has a `go` line. Each `use` path is quoted, so a path may hold spaces. When the tree is the framework module, the framework is not added a second time.
 
 Each test has a limit of `--timeout-s` seconds. The clock follows `-json` run events, and a parent's clock restarts when one of its subtests ends. A package with no test end for the limit plus 60 seconds is stopped.
 
@@ -191,11 +191,11 @@ For each fix of each bug, the oracle explores `fix^`. Each failure it finds repl
 
 `--placebo` repeats this on (`fix^^`, `fix^`). A bug that flips there flips without its fix. A pair is skipped when `fix^` is another fix the key names, or when `fix^` is a root commit.
 
-A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the tree name, the environment, the package and the test. The framework id hashes `go env GOVERSION`, the framework `go.mod`, and every source and embedded file of every package in the framework module, as upstream hashes all of its built files. Editing the oracle, the framework or the toolchain therefore reruns the jobs.
+A run record is cached when it finished, reported, and had no unhandled failure. The cache key is a sha256 of the staged files, the test limit, the seal, the framework id, the go version the job runs under, the tree name, the environment, the package and the test. The go version is the one the go command picks for the job's `go.work` in the job's environment, read with `go env GOVERSION` before the cache is consulted. A workspace ignores the `toolchain` line of the framework's own `go.mod`, so that line does not count. The framework id hashes the framework `go.mod` and every file that a build of its packages may compile or embed: Go, cgo, assembly and other source files, embedded files, and files that build constraints leave out, as upstream hashes all of its built files. Editing the oracle or the framework, or running under another toolchain, therefore reruns the jobs.
 
 ## Judge
 
-A judge checks that a flip is the bug the key describes. Each bug shows the judge up to 5 flips, one property at a time.
+A judge checks that a flip is the bug the key describes. Each bug shows the judge up to 5 flips, one property at a time, in failure key order. Keys sort as upstream's JavaScript sort does, by UTF-16 code units, so a character above U+FFFF sorts before one from U+E000 to U+FFFF. Go's byte order would put it after.
 
 | `--judge` | Behavior |
 | --- | --- |
@@ -215,14 +215,22 @@ The cache stores each batch as `judge-in-<id>.json` and `judge-out-<id>.json`. E
 | --- | --- | --- |
 | `BUG_SEARCH_CACHE` | see `--cache` | Runtime state. |
 | `BUG_SEARCH_KEYS` | see `--keys` | The answer keys. |
-| `BUG_SEARCH_FRAMEWORK` | the binary's module | The goracle module that oracles import. By default it is the source folder the binary was built from. A binary built with `-trimpath`, or one whose folder is gone, uses its release in the module cache and downloads it with `go mod download` when missing. |
+| `BUG_SEARCH_FRAMEWORK` | the binary's module | The goracle module that oracles import. By default it is the source folder the binary was built from, else the binary's release in the module cache (see below). |
 | `BUG_SEARCH_REPRO_PROCS` | no cap | The most repro processes at once. |
 | `BUG_SEARCH_SETUP_TIMEOUT_SEC` | 900 | The setup limit when the manifest sets none. |
 | `AR_JUDGE_PARALLEL` | 6 | The most judge batches at once. |
 
 Numeric variables must be positive integers written in digits.
 
-`Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, and exit 130 or 143 without a message. A second signal exits at once.
+A binary built with `-trimpath`, or one whose source folder is gone, finds the goracle module, and with it the default bench, in the module cache under the version the binary records. It downloads that version with `go mod download` when missing, as upstream reads its bench from its own installed package (config.ts:11). This needs a version that a module proxy serves, such as a release installed with `go install github.com/chrisprijic/goracle/cmd/goracle@VERSION`. A local build records `(devel)` or a pseudo-version of the checkout's commit, and a module proxy serves neither `(devel)`, a `+dirty` version, nor a commit that was never pushed. Give such a build the checkout:
+
+```sh
+GORACLE=/path/to/goracle   # a goracle checkout
+goracle bug-search verify NAME --bench "$GORACLE/bench"
+BUG_SEARCH_FRAMEWORK="$GORACLE" goracle bug-search prefix NAME --oracle DIR --bench "$GORACLE/bench"
+```
+
+`Ctrl-C` and `SIGTERM` kill every child process group, remove the run's lock and scratch folders, a partial clone included, and exit 130 or 143 without a message. A stopped run publishes no snapshot or tree that it had not published before the signal, even when its seal had finished. A second signal exits at once.
 
 ## Deliberate differences
 
@@ -232,7 +240,9 @@ Numeric variables must be positive integers written in digits.
 | Repros are `.mjs`. | Repros are `.go` or `.mjs`. `.go` is tried first. |
 | Exploration scales runs through the vitest config. | Exploration sets `GORACLE_RUNS_MULTIPLIER=50`. |
 | Per-test limit from vitest. | Per-test limit from `go test -json` events, plus a stall limit. |
+| The run key names the versions of vitest, fast-check and the oracles package, and the files of its build. | The run key names the go version each job runs under and every file the framework's packages may compile, since the toolchain builds the framework into each test binary. |
 | Starts wherever Node runs. | Runs on Unix systems and refuses to start on others. |
+| A snapshot lock whose first word reads as 0 or less is held, since a signal to such a pid reaches live processes. A lock left empty by a failed write is held for ever. | Only an empty lock is held. A first word that is not a positive 32-bit pid marks a dead run, and a run removes a lock it failed to write, so no corrupt lock blocks later runs. |
 | A judge request shows expected and actual values. | A judge request shows the law, property, history and violation. A verdict cached by one runner is never reused by the other, because its key covers the request text. |
 
 The oracle language of this port is Go, so `prefix` stages only Go oracle files. Every shipped manifest is a JavaScript library whose oracles are `*.oracle.property.test.*` files, so `prefix` cannot score any of them today. Score those with the upstream runner. What works here on the shipped bench:

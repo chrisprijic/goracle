@@ -1,14 +1,16 @@
 package bugsearch
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -43,11 +45,15 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// digestSnapshot hashes every file and symlink under root outside node_modules directories.
-func digestSnapshot(root string) (map[string]string, string, error) {
+// digestSnapshot hashes every file and symlink under root outside
+// node_modules directories. It stops when ctx ends, with its cause.
+func digestSnapshot(ctx context.Context, root string) (map[string]string, string, error) {
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := context.Cause(ctx); err != nil {
 			return err
 		}
 		if path == root {
@@ -94,13 +100,9 @@ func hashFiles(files map[string]string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// sortedKeys are m's keys in the order upstream's Object.keys(m).sort() gives.
 func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.SortedFunc(maps.Keys(m), compareUTF16)
 }
 
 // DigestDiff names the paths whose entry differs between sealed and current.
@@ -128,8 +130,12 @@ func diffFiles(want, got map[string]string) DigestDiff {
 }
 
 // eachEntry visits every directory and file under path, links not followed,
-// skipping node_modules directories and all they hold.
-func eachEntry(path string, f func(p string, mode fs.FileMode) error) error {
+// skipping node_modules directories and all they hold. It stops when ctx
+// ends, with its cause.
+func eachEntry(ctx context.Context, path string, f func(p string, mode fs.FileMode) error) error {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	st, err := os.Lstat(path)
 	if os.IsNotExist(err) || (err == nil && st.Mode()&fs.ModeSymlink != 0) {
 		return nil
@@ -148,16 +154,17 @@ func eachEntry(path string, f func(p string, mode fs.FileMode) error) error {
 		return err
 	}
 	for _, e := range entries {
-		if err := eachEntry(filepath.Join(path, e.Name()), f); err != nil {
+		if err := eachEntry(ctx, filepath.Join(path, e.Name()), f); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// makeReadOnly removes the write bits outside node_modules directories; execute bits stay.
-func makeReadOnly(path string) error {
-	return eachEntry(path, func(p string, mode fs.FileMode) error {
+// makeReadOnly removes the write bits outside node_modules directories;
+// execute bits stay. It stops when ctx ends, with its cause.
+func makeReadOnly(ctx context.Context, path string) error {
+	return eachEntry(ctx, path, func(p string, mode fs.FileMode) error {
 		return os.Chmod(p, (mode&fs.ModePerm|mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))&^0o222)
 	})
 }
@@ -200,7 +207,7 @@ func readSnapDone(repo *Repo) (*SnapDone, error) {
 }
 
 // assertSnapshotIntact refuses a snapshot that is unfinished, gone or changed since its seal.
-func assertSnapshotIntact(repo *Repo) (*SnapDone, error) {
+func assertSnapshotIntact(ctx context.Context, repo *Repo) (*SnapDone, error) {
 	done, err := readSnapDone(repo)
 	if err != nil {
 		return nil, err
@@ -214,7 +221,7 @@ func assertSnapshotIntact(repo *Repo) (*SnapDone, error) {
 		detail = repo.Snap + " is missing"
 		d.Removed = sortedKeys(done.Files)
 	default:
-		got, _, err := digestSnapshot(repo.Snap)
+		got, _, err := digestSnapshot(ctx, repo.Snap)
 		if err != nil {
 			return nil, err
 		}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"os/signal"
@@ -17,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // Help is the usage text.
@@ -56,12 +56,8 @@ var commands = map[string]map[string]flagKind{
 }
 
 func with(a, b map[string]flagKind) map[string]flagKind {
-	out := map[string]flagKind{}
-	for _, m := range []map[string]flagKind{a, b} {
-		for k, v := range m {
-			out[k] = v
-		}
-	}
+	out := maps.Clone(a)
+	maps.Copy(out, b)
 	return out
 }
 
@@ -209,8 +205,6 @@ func onSignal(ctx context.Context) (context.Context, func()) {
 // 130 or 143 when SIGINT or SIGTERM stopped it. A stop kills every command it
 // runs and removes its locks and scratch folders first.
 func Main(argv []string, stdout, stderr io.Writer, env Env) int {
-	say := func(s string) { fmt.Fprintln(stdout, s) }
-	log := func(s string) { fmt.Fprintln(stderr, s) }
 	if len(argv) == 0 || argv[0] == "help" || argv[0] == "--help" || argv[0] == "-h" {
 		fmt.Fprint(stdout, Help)
 		if len(argv) == 0 {
@@ -219,11 +213,21 @@ func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 		return 0
 	}
 	if _, ok := commands[argv[0]]; !ok {
-		log(fmt.Sprintf("unknown command %q\n\n%s", argv[0], Help))
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s\n", argv[0], Help)
 		return 2
 	}
 	ctx, stop := onSignal(context.Background())
 	defer stop()
+	// A stopped run prints nothing more, as upstream exits from its signal
+	// handler (proc.ts:85-89), so no success line follows a stop.
+	printer := func(w io.Writer) func(string) {
+		return func(s string) {
+			if ctx.Err() == nil {
+				fmt.Fprintln(w, s)
+			}
+		}
+	}
+	say, log := printer(stdout), printer(stderr)
 	code, err := run(ctx, argv[0], argv[1:], stdout, say, log, env)
 	if sig, ok := errors.AsType[interrupted](context.Cause(ctx)); ok {
 		return sig.code
@@ -369,7 +373,7 @@ func prefixCommand(ctx context.Context, p parsedArgs, repos []*Repo, cache strin
 	res, err := Prefix(ctx, PrefixOptions{
 		Repo: repo, OracleRoot: root, OracleFiles: oracleFiles, StagedFiles: staged, Trees: trees,
 		Judge: judge, JudgeOptions: JudgeOptions{BatchSize: JudgeBatch, Parallel: knobs.JudgeParallel, Attempts: JudgeAttempts},
-		Placebo: p.set["placebo"], Seed: seed, TestLimit: time.Duration(limit * float64(time.Second)),
+		Placebo: p.set["placebo"], Seed: seed, TestLimit: limitOf(limit),
 		CacheRoot: filepath.Join(cache, "prefix"), Framework: framework, Warn: log,
 	})
 	if err != nil {

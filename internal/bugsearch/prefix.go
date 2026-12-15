@@ -53,7 +53,7 @@ func Prefix(ctx context.Context, o PrefixOptions) (PrefixResult, error) {
 	if done == nil {
 		return PrefixResult{}, fmt.Errorf("%s: its snapshot is not finished; run: goracle bug-search snapshot %s", o.Repo.Name, o.Repo.Name)
 	}
-	if _, err := assertSnapshotIntact(o.Repo); err != nil {
+	if _, err := assertSnapshotIntact(ctx, o.Repo); err != nil {
 		return PrefixResult{}, err
 	}
 	stage := filepath.Join(o.CacheRoot, "staged", randomUUID())
@@ -82,9 +82,15 @@ type prefixRun struct {
 
 // cachedRuns serves kept records and runs the rest in one batch, keeping each cacheable result.
 func (p prefixRun) cachedRuns(ctx context.Context, jobs []OracleJob) (map[string]RunRecord, error) {
+	run := OracleRun{OracleRoot: p.OracleRoot, OracleFiles: p.OracleFiles, StagedFiles: p.StagedFiles,
+		Framework: p.Framework, TestLimit: p.TestLimit, ScratchDir: filepath.Join(p.CacheRoot, "scratch")}
+	toolchains, err := run.toolchains(ctx, jobs)
+	if err != nil {
+		return nil, err
+	}
 	dir := filepath.Join(p.CacheRoot, p.Repo.Name, "runs")
 	file := func(j OracleJob) string {
-		return filepath.Join(dir, cacheKey(j, p.files, p.TestLimit.Seconds(), p.seal, p.framework)+".json")
+		return filepath.Join(dir, cacheKey(j, p.files, p.TestLimit.Seconds(), p.seal, p.framework, toolchains[j.ID])+".json")
 	}
 	out := map[string]RunRecord{}
 	var todo []OracleJob
@@ -100,8 +106,6 @@ func (p prefixRun) cachedRuns(ctx context.Context, jobs []OracleJob) (map[string
 	if len(todo) == 0 {
 		return out, nil
 	}
-	run := OracleRun{OracleRoot: p.OracleRoot, OracleFiles: p.OracleFiles, StagedFiles: p.StagedFiles,
-		Framework: p.Framework, TestLimit: p.TestLimit, ScratchDir: filepath.Join(p.CacheRoot, "scratch")}
 	ran, err := run.Run(ctx, todo)
 	if err != nil {
 		return nil, err

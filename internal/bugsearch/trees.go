@@ -125,7 +125,11 @@ func (c *TreeCache) build(ctx context.Context, repo *Repo, sha SHA, dir, seal st
 			return err
 		}
 	}
-	if err := makeReadOnly(home); err != nil {
+	if err := makeReadOnly(ctx, home); err != nil {
+		return err
+	}
+	// A stopped run publishes nothing, even a tree that is ready.
+	if err := context.Cause(ctx); err != nil {
 		return err
 	}
 	if err := os.Symlink(home, dir); err != nil {

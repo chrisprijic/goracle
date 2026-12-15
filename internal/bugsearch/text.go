@@ -2,9 +2,11 @@ package bugsearch
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -15,14 +17,9 @@ import (
 // pyWSClass is Python's str.isspace() set as a regexp class body.
 const pyWSClass = `\t\n\v\f\r\x{1c}-\x{1f} \x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}`
 
-func isPyWS(r rune) bool {
-	switch {
-	case r >= '\t' && r <= '\r', r >= 0x1c && r <= 0x1f, r == ' ', r == 0x85, r == 0xa0, r == 0x1680,
-		r >= 0x2000 && r <= 0x200a, r == 0x2028, r == 0x2029, r == 0x202f, r == 0x205f, r == 0x3000:
-		return true
-	}
-	return false
-}
+// isPyWS is Python's str.isspace(): Unicode's White_Space, which
+// unicode.IsSpace reads, and the separators U+001C to U+001F.
+func isPyWS(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f }
 
 func pyStrip(s string) string { return strings.TrimFunc(s, isPyWS) }
 
@@ -36,7 +33,11 @@ func decodeLossy(b []byte) string {
 	for len(b) > 0 {
 		r, n := utf8.DecodeRune(b)
 		if r == utf8.RuneError && n == 1 {
-			n = invalidPrefix(b)
+			// A maximal invalid subpart runs on while another byte could
+			// still complete a rune.
+			for n < len(b) && !utf8.FullRune(b[:n+1]) {
+				n++
+			}
 		}
 		sb.WriteRune(r)
 		b = b[n:]
@@ -44,32 +45,24 @@ func decodeLossy(b []byte) string {
 	return sb.String()
 }
 
-// invalidPrefix is the length of the maximal invalid subpart that starts b,
-// which holds no valid sequence at its start: a lead byte with the
-// continuation bytes that could still have completed it, else one byte.
-func invalidPrefix(b []byte) int {
-	need, lo, hi := 0, byte(0x80), byte(0xBF)
-	switch c := b[0]; {
-	case c >= 0xC2 && c <= 0xDF:
-		need = 1
-	case c == 0xE0:
-		need, lo = 2, 0xA0
-	case c == 0xED:
-		need, hi = 2, 0x9F
-	case c >= 0xE1 && c <= 0xEF:
-		need = 2
-	case c == 0xF0:
-		need, lo = 3, 0x90
-	case c == 0xF4:
-		need, hi = 3, 0x8F
-	case c >= 0xF1 && c <= 0xF3:
-		need = 3
+// compareUTF16 orders a and b as JavaScript's sort does, by UTF-16 code
+// units, so keys sort as upstream sorts them. UTF-8's byte order is code point
+// order, and the two part only where runes above U+FFFF, led by bytes F0 to
+// F4, meet runes from U+E000 to U+FFFF, led by EE or EF: UTF-16 puts the
+// first before the second. Invalid UTF-8 still gets one fixed order.
+func compareUTF16(a, b string) int {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
 	}
-	n := 1
-	for n <= need && n < len(b) && b[n] >= lo && b[n] <= hi {
-		n, lo, hi = n+1, 0x80, 0xBF
+	if i == len(a) || i == len(b) {
+		return cmp.Compare(len(a), len(b))
 	}
-	return n
+	x, y := a[i], b[i]
+	if x >= 0xEE && y >= 0xEE && (x >= 0xF0) != (y >= 0xF0) {
+		return cmp.Compare(y, x)
+	}
+	return cmp.Compare(x, y)
 }
 
 // jsonText is JSON.stringify's text for v, as upstream hashes keys with it:

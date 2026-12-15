@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -56,6 +57,17 @@ func TestRunCaptureWaitsForThePipes(t *testing.T) {
 	waitGone(t, pidFile)
 }
 
+// A command is reaped when it exits, before its pipes close: a process it
+// started may wait for it to be gone before it lets go of them. Upstream
+// sees this command end with 'finished' (proc.ts:171).
+func TestRunCaptureReapsBeforeThePipesClose(t *testing.T) {
+	r, err := runCapture(t.Context(), "sh", []string{"-c", `(while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo finished) & exit 0`},
+		RunOptions{Timeout: 10 * time.Second})
+	if err != nil || r.TimedOut || r.Code != 0 || r.Stdout != "finished\n" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 // Ending the context stops the command and every process it started, and
 // the run returns the context's cause. A run asked for afterwards never starts.
 func TestRunCaptureStopsWithItsContext(t *testing.T) {
@@ -74,18 +86,45 @@ func TestRunCaptureStopsWithItsContext(t *testing.T) {
 	}
 }
 
-// The first error ends the context of every item still running.
+// The first error ends the context of every item still running, with that
+// error as its cause. The items meet first, so the running one is there to
+// see it, and the fake clock ends a wait that no stop ends.
 func TestMapPoolStopsAtTheFirstError(t *testing.T) {
-	boom := errors.New("boom")
-	_, err := mapPool(t.Context(), []int{0, 1}, 2, func(ctx context.Context, i int) (int, error) {
-		if i == 0 {
-			return 0, boom
+	synctest.Test(t, func(t *testing.T) {
+		boom := errors.New("boom")
+		started := make(chan struct{})
+		var seen error
+		_, err := mapPool(t.Context(), []int{0, 1}, 2, func(ctx context.Context, i int) (int, error) {
+			if i == 0 {
+				<-started
+				return 0, boom
+			}
+			close(started)
+			select {
+			case <-ctx.Done():
+				seen = context.Cause(ctx)
+			case <-time.After(time.Hour):
+			}
+			return 0, nil
+		})
+		if !errors.Is(err, boom) || !errors.Is(seen, boom) {
+			t.Fatalf("the pool returned %v and its running item saw %v, want boom for both", err, seen)
 		}
-		<-ctx.Done()
-		return 0, context.Cause(ctx)
 	})
-	if !errors.Is(err, boom) {
-		t.Fatalf("got %v", err)
+}
+
+// A pool whose context has already ended starts nothing and returns its cause.
+func TestMapPoolStartsNothingOnceStopped(t *testing.T) {
+	stopped := errors.New("stopped")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(stopped)
+	ran := 0
+	_, err := mapPool(ctx, []int{1, 2, 3}, 1, func(context.Context, int) (int, error) {
+		ran++
+		return 0, nil
+	})
+	if ran != 0 || !errors.Is(err, stopped) {
+		t.Fatalf("ran %d items and returned %v", ran, err)
 	}
 }
 
