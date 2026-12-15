@@ -3,6 +3,7 @@ package goracle_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -110,6 +111,26 @@ func TestRunOneReturnsADriverErrorOfAnyTypeAsTheDriversError(t *testing.T) {
 	}
 	if err := p.RunOne(t, 0); err != error(returned) {
 		t.Fatalf("got %v, want the driver's error itself", err)
+	}
+}
+
+// A driver that calls t.Fatal or a require helper ends through
+// runtime.Goexit. Its partial trace, which Exact would read as a missing
+// observation, must not pass for a whole one.
+func TestRunOneFailsADriverThatEndsThroughGoexit(t *testing.T) {
+	p := prop()
+	p.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
+		observe("a", 1)
+		runtime.Goexit()
+		return nil
+	}
+	p.Model = func(int, goracle.Trace) goracle.Trace {
+		return goracle.Trace{{Checkpoint: "a", Value: 1}, {Checkpoint: "b", Value: 2}}
+	}
+	err := p.RunOne(t, 0)
+	var v *goracle.ViolationError
+	if err == nil || errors.As(err, &v) || !strings.Contains(err.Error(), "runtime.Goexit") || !strings.Contains(err.Error(), "returning an error") {
+		t.Fatalf("got %v, want a driver error that names runtime.Goexit and says to return an error", err)
 	}
 }
 

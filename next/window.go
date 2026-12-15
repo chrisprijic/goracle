@@ -35,7 +35,9 @@ type recording struct {
 // record runs driver on plan on its own goroutine and waits for it to
 // return, also past the unit's deadline: Go cannot stop a goroutine, and a
 // result that arrives late is discarded by the unit. history describes the
-// history for the deadline's notice.
+// history for the deadline's notice. A driver that ends through
+// runtime.Goexit leaves a partial trace, so that counts as a driver error,
+// never as a return.
 func record[P any](u *unitState, driver Driver[P], plan P, history func() string) recording {
 	u.begin(history)
 	defer u.end()
@@ -45,12 +47,16 @@ func record[P any](u *unitState, driver Driver[P], plan P, history func() string
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		returned := false
 		defer func() {
 			if v := recover(); v != nil {
 				driverErr = &PanicError{Phase: "driver", Value: v, Stack: debug.Stack()}
+			} else if !returned {
+				driverErr = errors.New("the driver's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its trace stops short. A driver reports a failure by returning an error")
 			}
 		}()
 		driverErr = driver(ctx, plan, w.observe)
+		returned = true
 	}()
 	<-done
 	w.mu.Lock()
