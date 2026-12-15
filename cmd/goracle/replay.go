@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -180,9 +181,12 @@ func (q replay) run(ctx context.Context, stdout io.Writer) (int, error) {
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, &out), io.MultiWriter(stdout, &out)
+	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
 	status := 0
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	reap(cmd)
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return 0, err

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -158,8 +159,14 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		}
 	}()
 	runErr := cmd.Run()
+	reap(cmd)
 	w.limit.Stop()
 	close(done)
+	// The test process exited 0, and a process it started kept its output
+	// open past the wait delay. reap has ended that process.
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr = nil
+	}
 	out := w.out.Bytes()
 	r.mu.Lock()
 	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
