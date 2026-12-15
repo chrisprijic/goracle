@@ -109,8 +109,9 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	if name, ok := twice(fixedNames); ok {
 		return fail("two fixed histories are named %q, so two tests would share a name. Give each fixed history its own name.", name)
 	}
+	untimed := &unitState{}
 	for i, f := range g.Fixed {
-		if _, err := p.takeBack(f.History); err != nil {
+		if _, err := p.takeBack(untimed, f.History); err != nil {
 			return fail("fixed history %d (%q): %w", i, f.Name, err)
 		}
 	}
@@ -119,7 +120,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 		first = g.FixedSeeds[0]
 	}
 	for k := range g.Constructed {
-		if _, err := c.built(k, first, 1); err != nil {
+		if _, err := c.built(untimed, k, first, 1); err != nil {
 			return nil, err
 		}
 	}
@@ -174,7 +175,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	}
 	for k, name := range names[:len(g.Constructed)] {
 		units = append(units, unit{raw: "determinism: constructed history: " + name, run: func(_ *testing.T, u *unitState) error {
-			b, err := c.built(k, first, 1)
+			b, err := c.built(u, k, first, 1)
 			if err != nil {
 				return err
 			}
@@ -214,13 +215,13 @@ func (c *campaigns[H, P, E]) drawn(k int) int {
 }
 
 // takeBack checks a fixed or built history as data and rebuilds its shrink
-// tree through the arbitrary.
-func (p *property[H, P, E]) takeBack(h H) (gen.Tree[H], error) {
+// tree through the arbitrary, unless u's deadline has passed.
+func (p *property[H, P, E]) takeBack(u *unitState, h H) (gen.Tree[H], error) {
 	if _, err := data.EncodeTyped(h); err != nil {
 		return gen.Tree[H]{}, dataError("history", err)
 	}
 	var tree gen.Tree[H]
-	refused, err := guard("take back", func() (err error) {
+	refused, err := callback(u, "take back", func() (err error) {
 		tree, err = p.grammar.Arbitrary.TakeBack(h)
 		return err
 	})

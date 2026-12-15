@@ -44,16 +44,22 @@ type failure[H any] struct {
 // another way is kept as a rejected reduction. The walk stops when no
 // child fails with kind k, when half the unit's Timeout has passed, or when
 // the tree panics, which keeps the last accepted failure. It checks the
-// time before it starts each tree's children and before each next child.
-func (c *campaigns[H, P, E]) shrink(t *testing.T, u *unitState, name string, first failure[H], k kind) (f failure[H]) {
+// time before it starts each tree's children, before it judges a child and
+// before it asks for the next one, and it discards an attempt that ends
+// past the deadline, whatever the attempt returned. While an attempt runs,
+// the unit holds the report of the failure before it, so a Timeout cannot
+// lose that failure.
+func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, report func(failure[H]) error) (f failure[H]) {
 	f = first
+	hold := func() {
+		held := f
+		u.find(func() string { return report(held).Error() })
+	}
 	defer func() {
 		if v := recover(); v != nil {
 			f.broken = &PanicError{Phase: "shrink", Value: v, Stack: debug.Stack()}
 		}
-		if f.shrinks > 0 {
-			f.original = first.err
-		}
+		hold()
 	}()
 	spent := func() bool {
 		return u.expired() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
@@ -61,18 +67,24 @@ func (c *campaigns[H, P, E]) shrink(t *testing.T, u *unitState, name string, fir
 	for tree := f.last.tree; !spent(); {
 		j, accepted := 0, false
 		for child := range tree.Shrinks() {
+			if spent() {
+				break
+			}
+			hold()
 			s, err := sampleOf(child.Value())
 			d := draw[H]{sample: s, tree: child}
 			path := f.path + ":" + strconv.Itoa(j)
-			d.replay = c.replayLine(t, name, f.seed, path)
 			ck := kindSetup
 			if err == nil {
 				_, ck, err = c.try(u, d)
 			}
+			if u.expired() {
+				break
+			}
 			switch {
 			case err == nil:
 			case ck == k:
-				f.last, f.err, f.path = d, err, path
+				f.last, f.err, f.path, f.original = d, err, path, first.err
 				f.shrinks++
 				tree, accepted = child, true
 			case len(f.rejected) < 3:

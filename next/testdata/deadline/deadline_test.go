@@ -4,9 +4,11 @@ package deadline
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/chrisprijic/goracle/gen"
 	goracle "github.com/chrisprijic/goracle/next"
 )
 
@@ -56,4 +58,42 @@ func TestDriverReturnsAfterTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// keep fails the law from 900 on. Once it has failed, its driver calls
+// wait on each history from 1 to 699, which only a shrink attempt then
+// reaches, so the unit passes its Timeout while it shrinks. Its driver
+// prints a line on each call, which the replays count.
+func keep(wait func(context.Context)) goracle.Property[int, goracle.Trace] {
+	failed := false
+	return goracle.Property[int, goracle.Trace]{
+		ID: "keep", Law: goracle.Law{Statement: "s", Authority: "a", Limits: "x"}, Owns: []string{"x.go"},
+		Histories: goracle.Generated[int]{Arbitrary: gen.Integer(0, 1000), Runs: 100, FixedSeeds: []uint64{1}},
+		Model:     func(int, goracle.Trace) goracle.Trace { return nil },
+		Driver: func(ctx context.Context, h int, observe goracle.Observe) error {
+			fmt.Println("driver called")
+			if failed && h > 0 && h < 700 {
+				wait(ctx)
+			}
+			if h >= 900 {
+				failed = true
+				observe("big", h)
+			}
+			return nil
+		},
+		Check:   goracle.Exact[int],
+		Timeout: time.Second,
+	}
+}
+
+// A shrink attempt waits for its context, so it returns at the deadline.
+// The unit fails as a timeout and still prints the failure it found.
+func TestShrinkPastTimeout(t *testing.T) {
+	goracle.Run(t, keep(func(ctx context.Context) { <-ctx.Done() }))
+}
+
+// A shrink attempt blocks for good, so only go test -timeout ends it. The
+// notice at the deadline is then the only report of the failure found.
+func TestShrinkHangs(t *testing.T) {
+	goracle.Run(t, keep(func(context.Context) { <-make(chan struct{}) }))
 }

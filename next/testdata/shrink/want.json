@@ -19,10 +19,9 @@
       {"Test": "TestGoexit/exits/fixed_seed_1:_generated", "Result": "fail"}
     ],
     "Output": [
-      "budget: fixed seed 1: generated failed at path 0:0",
+      "budget: fixed seed 1: generated failed at path 0.\n",
+      "Counterexample: 15\n",
       "budget violated at checkpoint \"a\" (law: l).",
-      "Original failure: budget violated at checkpoint \"a\" (law: l).",
-      "History: 15\n",
       "broken: fixed seed 1: generated failed at path 0:0, shrunk 1 time(s) from history 0.\n",
       "Counterexample: 5\n",
       "broken violated at checkpoint \"a\" (law: l).",

@@ -17,21 +17,6 @@ import (
 
 var law = goracle.Law{Statement: "s", Authority: "a", Limits: "x"}
 
-// chain always draws start and shrinks each value v above 1 to v-1 alone,
-// so a whole shrink takes start-1 steps.
-func chain(start int) gen.Arbitrary[int] {
-	return gen.Custom(
-		func(*rand.Rand) int { return start },
-		func(v int) iter.Seq[int] {
-			return func(yield func(int) bool) {
-				if v > 1 {
-					yield(v - 1)
-				}
-			}
-		},
-		func(int) bool { return true })
-}
-
 // below owes true and observes whether the history is below limit. Each
 // driver here prints a line on each call for the replays to count.
 func below(id string, limit int, g goracle.Generated[int]) goracle.Property[int, bool] {
@@ -49,13 +34,19 @@ func below(id string, limit int, g goracle.Generated[int]) goracle.Property[int,
 	}
 }
 
+// TestBudget's shrink gets its first child after half its Timeout, so it
+// keeps the first failure.
 func TestBudget(t *testing.T) {
-	p := below("budget", 1, goracle.Generated[int]{Arbitrary: chain(15), Runs: 1, FixedSeeds: []uint64{1}})
-	driver := p.Driver
-	p.Driver = func(ctx context.Context, h int, observe goracle.Observe) error {
-		time.Sleep(100 * time.Millisecond)
-		return driver(ctx, h, observe)
-	}
+	slow := gen.Custom(
+		func(*rand.Rand) int { return 15 },
+		func(v int) iter.Seq[int] {
+			return func(yield func(int) bool) {
+				time.Sleep(time.Second)
+				yield(v - 1)
+			}
+		},
+		func(int) bool { return true })
+	p := below("budget", 1, goracle.Generated[int]{Arbitrary: slow, Runs: 1, FixedSeeds: []uint64{1}})
 	p.Timeout = 2 * time.Second
 	goracle.Run(t, p)
 }

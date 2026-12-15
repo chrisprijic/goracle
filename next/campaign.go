@@ -49,7 +49,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 			drawnFrom = c.runSeed()
 		}
 		var err error
-		if bases, err = c.constructedBases(k, seed, drawnFrom); err != nil {
+		if bases, err = c.constructedBases(u, k, seed, drawnFrom); err != nil {
 			return err
 		}
 		n = len(bases)
@@ -78,14 +78,17 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 		}
 		d.replay = c.replayLine(t, name, f.seed, f.path)
 		reached, k, err := c.try(u, d)
+		if u.expired() {
+			return nil
+		}
 		if err != nil {
 			f.err = err
-			f = c.shrink(t, u, name, f, k)
 			if drawn {
 				f.note = fmt.Sprintf("Drawn base: history %d is base %d of constructed history %q drawn from the run's random seed %d (its GORACLE_SEED line), not from seed %d. The counterexample above is its full history, and the Replay line runs it with the run's seed; a rerun draws other bases, so it would hide this failure. Before you rerun, replay this history on the base commit: the Replay line, or the counterexample as a fixed history. If the base fails too, the failure is not this change's: file it with its full history, or find its issue, and do not block on it.",
 					i, i, name, drawnFrom, seed)
 			}
-			return c.report(t, raw, name, fixed, f)
+			report := func(f failure[H]) error { return c.report(t, raw, name, fixed, f) }
+			return report(c.shrink(u, f, k, report))
 		}
 		for _, s := range reached {
 			counts[s]++
@@ -101,19 +104,19 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 // drawn bases come from drawnFrom (oracle-property.ts lines 2650 to 2659).
 // When the two differ, the first bases at drawnFrom are built and checked
 // too, then dropped, as upstream builds them.
-func (c *campaigns[H, P, E]) constructedBases(k int, seed, drawnFrom uint64) ([]draw[H], error) {
+func (c *campaigns[H, P, E]) constructedBases(u *unitState, k int, seed, drawnFrom uint64) ([]draw[H], error) {
 	d := c.drawn(k)
 	if d == 0 {
-		return c.built(k, seed, c.bases)
+		return c.built(u, k, seed, c.bases)
 	}
 	if seed == drawnFrom {
-		return c.built(k, seed, c.bases+d)
+		return c.built(u, k, seed, c.bases+d)
 	}
-	own, err := c.built(k, seed, c.bases)
+	own, err := c.built(u, k, seed, c.bases)
 	if err != nil {
 		return nil, err
 	}
-	drawn, err := c.built(k, drawnFrom, c.bases+d)
+	drawn, err := c.built(u, k, drawnFrom, c.bases+d)
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +127,16 @@ func (c *campaigns[H, P, E]) constructedBases(k int, seed, drawnFrom uint64) ([]
 // k, in buildBases' three passes (oracle-property.ts lines 1847 to 1860):
 // draw every base, build every history, then check every history as data
 // and take it back. The first failure fails the unit before any history
-// runs, so it has no path to replay.
-func (c *campaigns[H, P, E]) built(k int, seed uint64, count int) ([]draw[H], error) {
+// runs, so it has no path to replay. Past the unit's deadline it starts
+// no draw, build or take-back.
+func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, count int) ([]draw[H], error) {
 	b := c.grammar.Constructed[k]
 	fail := func(i int, err error) ([]draw[H], error) {
 		return nil, fmt.Errorf("%s: constructed history %q, base %d at seed %d: %w", c.spec.ID, b.Name, i, seed, err)
 	}
 	bases := make([]sample[H], count)
 	for i := range bases {
-		tree, err := guard("draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed+uint64(k), i), i) })
+		tree, err := callback(u, "draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed+uint64(k), i), i) })
 		if err == nil {
 			bases[i], err = sampleOf(tree.Value())
 		}
@@ -142,7 +146,7 @@ func (c *campaigns[H, P, E]) built(k int, seed uint64, count int) ([]draw[H], er
 	}
 	draws := make([]draw[H], count)
 	for i, base := range bases {
-		h, err := guard("build", func() H {
+		h, err := callback(u, "build", func() H {
 			if base.data {
 				return b.Build(clone(base.value))
 			}
@@ -155,7 +159,7 @@ func (c *campaigns[H, P, E]) built(k int, seed uint64, count int) ([]draw[H], er
 	}
 	for i := range draws {
 		var err error
-		if draws[i].tree, err = c.takeBack(draws[i].value); err != nil {
+		if draws[i].tree, err = c.takeBack(u, draws[i].value); err != nil {
 			return fail(i, err)
 		}
 	}
@@ -198,7 +202,7 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 	steps, _ := parsePath(path)
 	var d draw[H]
 	if k < len(c.grammar.Constructed) {
-		bases, err := c.constructedBases(k, seed, seed)
+		bases, err := c.constructedBases(u, k, seed, seed)
 		if err != nil {
 			return err
 		}
@@ -213,7 +217,7 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 		}
 	}
 	for n, j := range steps[1:] {
-		child, ok, err := nth(d.tree, j)
+		child, ok, err := nth(u, d.tree, j)
 		if err != nil {
 			return err
 		}
@@ -234,14 +238,18 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 }
 
 // nth is shrink child j of tree, or false when it has fewer children.
-func nth[H any](tree gen.Tree[H], j int) (gen.Tree[H], bool, error) {
+// Past the unit's deadline it asks the tree for no further child.
+func nth[H any](u *unitState, tree gen.Tree[H], j int) (gen.Tree[H], bool, error) {
 	var child gen.Tree[H]
-	found, err := guard("shrink", func() bool {
+	found, err := callback(u, "shrink", func() bool {
 		n := 0
 		for c := range tree.Shrinks() {
 			if n == j {
 				child = c
 				return true
+			}
+			if u.expired() {
+				return false
 			}
 			n++
 		}

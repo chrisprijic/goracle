@@ -25,6 +25,9 @@ type unitState struct {
 	// running describes the history whose driver runs, if one does, and
 	// late the one whose driver ran at the deadline, if one did.
 	running, late func() string
+	// found reports the failure a shrink holds, once one has started. The
+	// shrink publishes it under mu, so the notice reads a settled copy.
+	found func() string
 }
 
 // runUnit runs body as the unit name of property under one deadline taken
@@ -42,15 +45,32 @@ func runUnit(property, name string, timeout time.Duration, body func(*unitState)
 		defer stop()
 		u.ctx = ctx
 	}
-	err := body(u)
-	if !u.expired() {
+	if err := body(u); !u.expired() {
 		return err
 	}
-	err = fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w", property, name, u.timeout, context.DeadlineExceeded)
-	if u.late != nil {
-		err = fmt.Errorf("%w\nHistory: %s", err, u.late())
+	return fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w%s", property, name, u.timeout, context.DeadlineExceeded, u.held(u.late))
+}
+
+// held is what the unit held at its deadline, as both the notice and the
+// timeout print it: the history whose driver ran then, if one did, and
+// the failure a shrink had found, if one had. When there is a failure,
+// that history is a shrink attempt, not the failure.
+func (u *unitState) held(history func() string) string {
+	label, s := "History", ""
+	if u.found != nil {
+		label, s = "Shrink attempt", "\nThe unit found this failure before its Timeout:\n"+u.found()
 	}
-	return err
+	if history != nil {
+		s = "\n" + label + ": " + history() + s
+	}
+	return s
+}
+
+// find publishes the report of the failure a shrink holds.
+func (u *unitState) find(report func() string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.found = report
 }
 
 // expired reads the wall clock itself, so a check before new work or a
@@ -60,12 +80,15 @@ func (u *unitState) expired() bool {
 }
 
 // expire gives notice of a driver still running at the deadline. It runs
-// once, so the notice prints at most once.
+// once, so the notice prints at most once. The notice goes to standard
+// error directly, because go test -timeout ends the process before it
+// prints what a test logged.
 func (u *unitState) expire() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.running != nil {
-		u.notice(u.running())
+		fmt.Fprintf(os.Stderr, "goracle: %s: %s passed its Timeout of %v while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.%s\n",
+			u.property, u.name, u.timeout, u.held(u.running))
 	}
 }
 
@@ -93,11 +116,4 @@ func (u *unitState) end() {
 		u.late = u.running
 	}
 	u.running = nil
-}
-
-// notice goes to standard error directly, because go test -timeout ends the
-// process before it prints what a test logged.
-func (u *unitState) notice(history string) {
-	fmt.Fprintf(os.Stderr, "goracle: %s: %s passed its Timeout of %v while its driver runs. The unit waits for the driver to return, and go test -timeout ends a driver that never does.\nHistory: %s\n",
-		u.property, u.name, u.timeout, history)
 }
