@@ -193,11 +193,13 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	if err != nil {
 		return execution{}, err
 	}
-	x := execution{Records: records{}, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	x := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Untracked: !r.noStore && !r.tracked(actions, dir)}
 	// A process that dies inside a unit leaves the unit's active record. It
 	// stands in for the final record that the unit did not write.
 	var active *evidence.Record
-	for _, rec := range units {
+	for _, u := range units {
+		x.Verdicts[u.Test] = u.Verdicts
+		rec := u.Record
 		if rec.Phase == evidence.Active {
 			active = &rec
 			continue

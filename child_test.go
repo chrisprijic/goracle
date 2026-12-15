@@ -202,9 +202,9 @@ func sameRecords(t *testing.T, where, dir string, run childRun) {
 	var active *evidence.Record
 	for _, u := range units {
 		if u.Phase == evidence.Active {
-			active = &u
+			active = &u.Record
 		} else {
-			got[u.Test] = u
+			got[u.Test] = u.Record
 		}
 	}
 	for test, fields := range run.Records {

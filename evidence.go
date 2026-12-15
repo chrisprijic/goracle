@@ -39,7 +39,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	// Each change to it is written whole under mu, so a cut on another
 	// goroutine and the unit's own first write land in either order.
 	var mu sync.Mutex
-	active := rec
+	active, cut := rec, false
 	active.Phase = evidence.Active
 	publish := func(change func(*evidence.Record)) error {
 		mu.Lock()
@@ -53,6 +53,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		// The cut may end the process, so a failed write has no one to
 		// tell. The active record then still names the unit.
 		_ = publish(func(a *evidence.Record) {
+			cut = true
 			bounded(a)
 			a.Seq, a.Work, a.Clocked = stats.Seq, stats.Work, stats.Clocked
 		})
@@ -60,6 +61,16 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	defer meter.Release()
 	if err := publish(func(a *evidence.Record) { a.Seq = seq }); err != nil {
 		return err
+	}
+	// A unit keeps no verdict it accepts after a cut, as upstream keeps no
+	// early row after a spin row (oracle-gaps/check.mjs lines 170 to 190).
+	var early error
+	s.early = func(v *ViolationError) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !cut {
+			early = evidence.Record{Key: rec.Key, Phase: evidence.Verdict, Seq: seq, Property: rec.Property, Route: rec.Route, Kind: "violation", Law: v.Violation.Law, Checkpoint: v.Violation.Checkpoint}.Write(dir)
+		}
 	}
 	s.digest = newDigest()
 	err := s.run(body)
@@ -87,7 +98,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		}
 	}
 	startup := meter.Startup()
-	return errors.Join(err, out.Write(dir), evidence.Record{Phase: evidence.Startup, Hits: startup.Hits, Infected: startup.Infected, Branches: startup.Branches}.Write(dir))
+	return errors.Join(err, early, out.Write(dir), evidence.Record{Phase: evidence.Startup, Hits: startup.Hits, Infected: startup.Infected, Branches: startup.Branches}.Write(dir))
 }
 
 // witness appends the line a guarded replay counts, as upstream's

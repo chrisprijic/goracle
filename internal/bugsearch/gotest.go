@@ -457,7 +457,7 @@ func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work
 	ev := make(map[string]evidence.Record)
 	for _, u := range units {
 		if u.Phase == evidence.Final {
-			ev[u.Test] = u
+			ev[u.Test] = u.Record
 		}
 	}
 	rec := packageRecord(strings.TrimPrefix(pkg, "./"), events, r, ev)

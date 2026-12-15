@@ -73,6 +73,20 @@ func TestRouteIsEvidence(t *testing.T) {
 	}
 }
 
+// A unit that broke a law on a fixed seed and then passed its work limit
+// is killed by that law, as upstream's early rows make it (check.mjs lines
+// 170 to 190). The cut alone, which a clock may explain, decides nothing.
+func TestVerdictBeforeCutKills(t *testing.T) {
+	a := checkRecord("T", route.FixedSeed)
+	b := baseline{rows: records{"T": a}}
+	verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: "balance", Checkpoint: "total"}
+	a.Kind, a.Law, a.Clocked = "violation", "bounded work", true
+	row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": a}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	if row.Outcome != "killed" || row.Law != "balance" || len(row.By) != 1 {
+		t.Fatalf("%+v", row)
+	}
+}
+
 func TestSurvivorEvidence(t *testing.T) {
 	a := checkRecord("T", route.FixedSeed)
 	for _, tc := range []struct {

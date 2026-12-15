@@ -256,3 +256,30 @@ func TestOffDriverFailures(t *testing.T) {
 		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)
 	}
 }
+
+func TestVerdictOutlivesTheUnit(t *testing.T) {
+	for _, end := range []string{"hang", "exit"} {
+		t.Setenv("EARLY_END", end)
+		dir := filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/early", "--source", "early.go", "--test-timeout", "3000", "--out", dir}, &output, &output); code != 0 {
+			t.Fatalf("%s: %d: %s", end, code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Results) == 0 {
+			t.Fatalf("%s: no mutants: %s", end, output.String())
+		}
+		for _, v := range r.Results {
+			if v.Outcome != "killed" || v.Law != "next" {
+				t.Errorf("a mutant that breaks a law and then does %s: %s %q: %s", end, v.Outcome, v.Law, v.Detail)
+			}
+		}
+	}
+}

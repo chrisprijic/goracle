@@ -13,7 +13,10 @@ import (
 type records = map[string]evidence.Record
 
 type execution struct {
-	Records     records
+	Records records
+	// Verdicts are the verdicts each unit wrote when it accepted them, by
+	// test name.
+	Verdicts    map[string][]evidence.Record
 	Status, Log string
 	Failed      []string
 	// Untracked means the run read an input outside the fingerprint, or left
@@ -111,8 +114,43 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 	groups := map[string][]verdict{}
 	var rise *work
 	var missing []string
+	// fail adds the failure that a, a record of the unit name, shows to its
+	// outcome's group.
+	fail := func(name string, base, a evidence.Record) {
+		outcome := "crashed"
+		switch {
+		case a.Route != base.Route:
+			outcome = "unregistered-kill"
+		case a.Kind == "timeout":
+			outcome = "timeout"
+		case a.Route == route.Calibration:
+			outcome = "framework-error"
+			a.Law = ""
+		case a.Kind == "violation" && a.Law != "":
+			switch {
+			case a.Route == route.RandomSeed:
+				outcome = "random-only-kill"
+			case a.Route != route.FixedHistory && a.Route != route.FixedSeed && a.Route != route.Case:
+				outcome = "unregistered-kill"
+			case a.Law == "reach agreement":
+				outcome = "agreement-only-kill"
+			case (a.Law == "bounded work" || a.Law == "no progress") && a.Clocked:
+				outcome = "indeterminate"
+			default:
+				outcome = "killed"
+			}
+		}
+		msg, _, _ := strings.Cut(a.Detail, "\nreplay:")
+		groups[outcome] = append(groups[outcome], verdict{name, a.Law, msg})
+	}
 	for _, name := range eligible {
 		base := b.rows[name]
+		// A verdict that a unit wrote as it accepted it counts even when a
+		// cut, a hang or the end of its process came after it, as
+		// upstream's early rows do (oracle-gaps/check.mjs lines 170 to 190).
+		for _, v := range run.Verdicts[name] {
+			fail(name, base, v)
+		}
 		a, ok := run.Records[name]
 		if !ok {
 			missing = append(missing, name)
@@ -133,31 +171,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 			}
 		}
 		if a.Kind != "" {
-			outcome := "crashed"
-			switch {
-			case a.Route != base.Route:
-				outcome = "unregistered-kill"
-			case a.Kind == "timeout":
-				outcome = "timeout"
-			case a.Route == route.Calibration:
-				outcome = "framework-error"
-				a.Law = ""
-			case a.Kind == "violation" && a.Law != "":
-				switch {
-				case a.Route == route.RandomSeed:
-					outcome = "random-only-kill"
-				case a.Route != route.FixedHistory && a.Route != route.FixedSeed && a.Route != route.Case:
-					outcome = "unregistered-kill"
-				case a.Law == "reach agreement":
-					outcome = "agreement-only-kill"
-				case (a.Law == "bounded work" || a.Law == "no progress") && a.Clocked:
-					outcome = "indeterminate"
-				default:
-					outcome = "killed"
-				}
-			}
-			msg, _, _ := strings.Cut(a.Detail, "\nreplay:")
-			groups[outcome] = append(groups[outcome], verdict{name, a.Law, msg})
+			fail(name, base, a)
 		}
 		if a.Digest != base.Digest {
 			row.Changed = append(row.Changed, name)
@@ -190,7 +204,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		}
 		row.Test, row.Law, row.Detail = vs[0].name, vs[0].law, vs[0].detail
 		for _, v := range vs {
-			if v.name != "" {
+			if v.name != "" && !slices.Contains(row.By, v.name) {
 				row.By = append(row.By, v.name)
 			}
 			if v.law != "" && !slices.Contains(row.Laws, v.law) {
