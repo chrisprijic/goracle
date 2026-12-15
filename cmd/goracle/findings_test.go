@@ -56,7 +56,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 	for _, tc := range []struct{ scenario, source, comparison string }{
 		{"clean", src, ""},
 		{"null", strings.Replace(src, "[]string{}", "[]string(nil)", 1), "contract"},
-		{"unsorted", strings.Replace(src, "slices.Sort", "slices.Reverse", 1), "history-relation"},
+		{"unsorted", strings.Replace(src, "slices.Sort", "slices.Reverse", 1), "contract"},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			write("queryids.go", tc.source)

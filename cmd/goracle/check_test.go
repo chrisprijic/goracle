@@ -43,12 +43,13 @@ func TestFirstErrorStops(t *testing.T) {
 		"stops_test.go": `package stops
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/chrisprijic/goracle"
+	goracle "github.com/chrisprijic/goracle/next"
 )
 
 func TestSpan(t *testing.T) {
@@ -61,28 +62,29 @@ func TestSpan(t *testing.T) {
 	if os.Getenv("GORACLE_MUTANT") != "" {
 		os.WriteFile(filepath.Join(os.Getenv("GORACLE_EVIDENCE_DIR"), "broken.json"), []byte("{"), 0o600)
 	}
-	goracle.Property[[2]int, int]{
+	goracle.Run(t, goracle.Property[[2]int, goracle.Trace]{
 		ID:        "span",
-		Law:       goracle.Law{Name: "same"},
+		Law:       goracle.Law{Statement: "Span counts a range and flags a bad one.", Authority: "Span documentation", Limits: "Three ranges."},
 		Owns:      []string{"stops.go#Span"},
-		Histories: goracle.EnumeratedHistories[[2]int]{Enumerated: [][2]int{{1, 3}, {3, 1}, {-1, 2}}},
+		Histories: goracle.Enumerated[[2]int]{Cases: [][2]int{{1, 3}, {3, 1}, {-1, 2}}},
 		Label:     func(h [2]int) string { return fmt.Sprint(h) },
-		Model: func(h [2]int) goracle.Trace[int] {
+		Model: func(h [2]int, _ goracle.Trace) goracle.Trace {
 			n, bad := h[1]-h[0]+1, h[0] > h[1] || h[0] < 0
 			if bad {
 				n = -n
 			}
-			return goracle.Trace[int]{{Checkpoint: "span", Value: n}}
+			return goracle.Trace{{Checkpoint: "span", Value: n}}
 		},
-		Driver: func(h [2]int, r *goracle.Recorder[int]) error {
+		Driver: func(_ context.Context, h [2]int, observe goracle.Observe) error {
 			n, bad := Span(h[0], h[1])
 			if bad {
 				n = -n
 			}
-			r.Observe("span", n)
+			observe("span", n)
 			return nil
 		},
-	}.Run(t)
+		Check: goracle.Exact[[2]int],
+	})
 }
 `,
 	} {

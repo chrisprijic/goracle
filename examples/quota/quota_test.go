@@ -10,10 +10,12 @@
 package quota_test
 
 import (
+	"context"
 	"testing"
 
-	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/examples/quota"
+	"github.com/chrisprijic/goracle/gen"
+	goracle "github.com/chrisprijic/goracle/next"
 )
 
 type result struct {
@@ -23,8 +25,8 @@ type result struct {
 
 type history = []int
 
-func predict(amounts history) goracle.Trace[result] {
-	var want goracle.Trace[result]
+func predict(amounts history, _ goracle.Trace) goracle.Trace {
+	var want goracle.Trace
 	spent := 0
 	for _, amount := range amounts {
 		next := spent + amount
@@ -32,58 +34,56 @@ func predict(amounts history) goracle.Trace[result] {
 		if ok {
 			spent = next
 		}
-		want = append(want, goracle.Observation[result]{Checkpoint: "spend", Value: result{ok, 10 - spent}})
+		want = append(want, goracle.Observation{Checkpoint: "spend", Value: result{ok, 10 - spent}})
+		if spent == 10 {
+			want = append(want, goracle.Observation{Checkpoint: "reach", Value: "empty"})
+		}
 	}
 	return want
 }
 
-func drive(amounts history, r *goracle.Recorder[result]) error {
+func drive(_ context.Context, amounts history, observe goracle.Observe) error {
 	q := quota.Quota{Remaining: 10}
 	for _, amount := range amounts {
 		accepted := q.Spend(amount)
-		r.Observe("spend", result{accepted, q.Remaining})
+		observe("spend", result{accepted, q.Remaining})
 		if q.Remaining == 0 {
-			r.Reach("empty")
+			observe("reach", "empty")
 		}
 	}
 	return nil
 }
 
-var spending = goracle.Property[history, result]{
+var spending = goracle.Property[history, goracle.Trace]{
 	ID: "spending",
 	Law: goracle.Law{
-		Name:      "budget",
 		Statement: "Each positive request within the balance spends its amount. All others leave the balance unchanged.",
 		Authority: "Quota.Spend",
-		Limits:    "One caller with ten units and requests from -2 to 12.",
+		Limits:    "One caller with ten units and up to 20 requests from -2 to 12.",
 	},
 	Owns: []string{"quota.go#Quota.Spend"},
-	Histories: goracle.GeneratedHistories[history]{
+	Histories: goracle.Generated[history]{
 		Fixed: []goracle.FixedHistory[history]{
 			{Name: "boundaries", History: history{0, -1, 11, 4, 6, 1}, Enters: []string{"empty"}},
 		},
-		Arbitrary: func(tape *goracle.Tape) history {
-			requests := make(history, tape.Intn(21))
-			for i := range requests {
-				requests[i] = tape.Intn(15) - 2
-			}
-			return requests
-		},
+		Arbitrary:  gen.Slice(gen.Integer(-2, 12), 0, 20),
 		FixedSeeds: []uint64{42}, Runs: 100,
-		States: []string{"empty"},
+		States: []goracle.State{{Name: "empty"}},
 		Constructed: []goracle.ConstructedHistory[history]{
-			{Name: "exhaust", Build: func(h history) history { return append(history{10}, h...) }, Enters: []string{"empty"}},
+			{Name: "exhaust", Build: func(h history) history { return append(history{10}, h[min(len(h), 1):]...) }, Enters: []string{"empty"}},
 		},
 	},
 	Model:  predict,
 	Driver: drive,
-	Calibrations: []goracle.Calibration[history, result]{
-		{Name: "accept zero", History: "boundaries", Law: "budget", Corrupt: func(trace goracle.Trace[result]) goracle.Trace[result] {
-			trace[0].Value.Accepted = true
-			return trace
-		}},
+	Check:  goracle.Exact[history],
+	Calibrations: []goracle.Calibration[history]{
+		{Name: "accept zero", History: goracle.Fixed("boundaries"), Law: "spend", Fault: goracle.Corrupt(func(trace goracle.Trace, _ history) (goracle.Trace, bool) {
+			r := trace[0].Value.(result)
+			r.Accepted = true
+			trace[0].Value = r
+			return trace, true
+		})},
 	},
 }
 
-func TestSpend(t *testing.T) { spending.Run(t) }
-func FuzzSpend(f *testing.F) { spending.Fuzz(f) }
+func TestSpend(t *testing.T) { goracle.Run(t, spending) }

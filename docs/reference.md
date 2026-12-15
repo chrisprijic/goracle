@@ -30,8 +30,8 @@ failure. A completed pair can still expose a violation before a later
 driver error. The expected trace passed to `Reached` is nil for relations.
 
 The [query IDs example](../examples/queryids/queryids_oracle_test.go)
-checks reversal against fresh inputs and corrupts one side to calibrate
-the comparison. Its separate contract check distinguishes `[]` from `null`.
+checks reversal on the runner in `next/`, where the driver records both
+responses and the check compares them. A calibration corrupts one side. Its separate contract check distinguishes `[]` from `null`.
 Two matching results alone cannot establish that either is correct.
 
 ## Histories and reach

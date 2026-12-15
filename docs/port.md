@@ -5,9 +5,9 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Upstream capability | Go entry | Verification |
 | --- | --- | --- |
 | Law, history grammar, model, driver, check | [Property](reference.md) and [examples](../examples) | `go test -count=1 . ./examples/...` |
-| Fixed and generated units, shrinking, native generation | `Run`, `Tape`, `Fuzz`, `FailureReport` | `TestShrunkReplay`, `FuzzSpend` |
+| Fixed and generated units, shrinking, native generation | `Run`, `Tape`, `Fuzz`, `FailureReport` | `go test -count=1 .` |
 | Data, trace isolation and error fidelity | [Data](data.md), `Exact`, `Differs`, `AtCheckpoint` | `go test ./internal/data .` |
-| Registration, routes, configuration and replay evidence | `Configure`, `ReadRunConfig`, `Parameters`, `RunCampaign`, `goracle replay` | `TestParameterProvenance`, `TestGuardedPath`, `TestFixedAndCalibrationReplay` |
+| Registration, routes, configuration and replay evidence | `Configure`, `ReadRunConfig`, `Parameters`, `RunCampaign`, `goracle replay` | `TestParameterProvenance`, `TestReplayGuard` |
 | Reach, calibration, probe controls, logical time | `Probe`, `Clock`, `ScheduleFrom`, `WithinTurns` | [Control tests](../controls_test.go) and [search](../examples/search/find_oracle_test.go) |
 | Declarations, call trees and test discovery | [declarations.Analyze](../declarations/declarations.go) | `go test ./internal/ownership` |
 | Mutation switches, site evidence and authored edits | [goracle gaps](gaps.md), [site](instrument.md) | `TestTypedOverlay`, `TestCompiledCommand` |
@@ -50,6 +50,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - `RunOne` runs under the property's `Timeout`, as a campaign unit does.
 - Upstream fails a test at its timeout. Go cannot stop a goroutine, so a unit waits for its driver to return and then fails, and its failure names the history whose driver ran at the deadline. A driver still running at the deadline gets one notice on standard error at once, and `go test -timeout` ends one that never returns. A driver that returns as soon as its context is cancelled may get no notice, since nothing waits for it.
 - A unit whose Timeout passes while it shrinks still fails as a timeout, and its text holds the failure the shrink had found, with that failure's command lines. The notice at the deadline holds the same report and names the running history as a shrink attempt. An attempt that ends past the deadline is discarded, whatever it returned. Upstream's timeout message holds no counterexample.
+- A unit with a Timeout keeps a timer pending, and the Go runtime reports no deadlock while one is pending. So `goracle gaps` sees a deadlocked mutant under the no progress law only in a property with `Timeout: NoTimeout`. Otherwise the unit times out.
 - `Run` checks every declaration and reports the first problem of each, then registers nothing if any failed. Upstream throws at the first problem of the first failing call.
 - An ID or unit name may hold any character. Its subtest name escapes `%`, `/` and `#`, and an empty name runs as `%empty`. Go rejects a blank ID, which a replay could never select, and two names that Go's subtest rewriting makes equal. A property or unit whose subtest name another subtest of the same test took first fails with that reason, since its printed commands would select the other subtest.
 - A Rerun line selects exactly one unit: each element of the test's name is anchored and quoted, and characters a shell reads are hex escapes. Upstream turns those characters into `.`, which can match a sibling.

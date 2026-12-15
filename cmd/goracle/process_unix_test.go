@@ -29,12 +29,13 @@ func TestLeftoverProcess(t *testing.T) {
 		"left_test.go": `package left
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strconv"
 	"testing"
 
-	"github.com/chrisprijic/goracle"
+	goracle "github.com/chrisprijic/goracle/next"
 )
 
 func TestDouble(t *testing.T) {
@@ -49,15 +50,19 @@ func TestDouble(t *testing.T) {
 	}
 	f.WriteString(strconv.Itoa(cmd.Process.Pid) + "\n")
 	f.Close()
-	goracle.Property[int, int]{
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
 		ID:        "double",
-		Law:       goracle.Law{Name: "same"},
+		Law:       goracle.Law{Statement: "Double doubles.", Authority: "Double documentation", Limits: "One and two."},
 		Owns:      []string{"left.go#Double"},
-		Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{1, 2}},
+		Histories: goracle.Enumerated[int]{Cases: []int{1, 2}},
 		Label:     func(n int) string { return strconv.Itoa(n) },
-		Model:     func(n int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "double", Value: 2 * n}} },
-		Driver:    func(n int, r *goracle.Recorder[int]) error { r.Observe("double", Double(n)); return nil },
-	}.Run(t)
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "double", Value: 2 * n}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("double", Double(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
 }
 `,
 	} {

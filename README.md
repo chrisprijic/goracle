@@ -50,12 +50,11 @@ Run these commands from the module root.
 
 ```sh
 go test -count=1 -v ./examples/quota
-go test ./examples/quota -fuzz '^FuzzSpend$' -fuzztime 5s
 go run ./cmd/goracle lint ./examples/...
 go run ./cmd/goracle gaps --package ./examples/quota --source quota.go
 ```
 
-[The example](examples/quota/quota_test.go) checks a ten-unit spending limit. The model totals accepted requests. The driver records the decision and remaining balance after each call. One fixed history includes a zero request and an exact spend. A calibration makes the first observation accept zero and requires the budget law to reject it.
+[The example](examples/quota/quota_test.go) checks a ten-unit spending limit. The model totals accepted requests. The driver records the decision and remaining balance after each call. One fixed history includes a zero request and an exact spend. A calibration makes the first observation accept zero and requires the check to reject it at the `spend` checkpoint.
 
 The first command checks 211 histories. The last command prints the report path. The [binary search example](examples/search/find_oracle_test.go) compares the first matching index with a linear scan. Its driver records runtime panics so the law can reject an out-of-bounds access. It also shows a probe, two forced probe controls and a bound on extra work.
 

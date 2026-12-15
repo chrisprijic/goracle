@@ -9,73 +9,85 @@
 package queryids_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
-	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/examples/queryids"
+	"github.com/chrisprijic/goracle/gen"
+	goracle "github.com/chrisprijic/goracle/next"
 )
 
-func record(ids []string, checkpoint string, r *goracle.Recorder[string]) error {
+func record(observe goracle.Observe, checkpoint string, ids []string) error {
 	s, err := queryids.Encode(ids)
 	if err == nil {
-		r.Observe(checkpoint, string(s))
+		observe(checkpoint, string(s))
 	}
 	return err
 }
 
-var empty = goracle.Property[[]string, string]{
+var empty = goracle.Property[[]string, goracle.Trace]{
 	ID: "empty-array",
-	Law: goracle.Law{Name: "empty array", Statement: "With no IDs the response is [].",
+	Law: goracle.Law{Statement: "With no IDs the response is [].",
 		Authority: "queryids.Encode documentation", Limits: "Absent and empty ID lists."},
 	Owns:      []string{"queryids.go#Encode"},
-	Histories: goracle.EnumeratedHistories[[]string]{Enumerated: [][]string{nil, {}}},
+	Histories: goracle.Enumerated[[]string]{Cases: [][]string{nil, {}}},
 	Label: func(ids []string) string {
 		if ids == nil {
 			return "absent"
 		}
 		return "empty"
 	},
-	Driver: func(ids []string, r *goracle.Recorder[string]) error { return record(ids, "response", r) },
-	Model: func([]string) goracle.Trace[string] {
-		return goracle.Trace[string]{{Checkpoint: "response", Value: "[]"}}
+	Driver: func(_ context.Context, ids []string, observe goracle.Observe) error {
+		return record(observe, "response", ids)
 	},
-	Calibrations: []goracle.Calibration[[]string, string]{
-		{Name: "null array", History: "absent", Law: "empty array", Corrupt: func(t goracle.Trace[string]) goracle.Trace[string] { t[0].Value = "null"; return t }},
+	Model: func([]string, goracle.Trace) goracle.Trace {
+		return goracle.Trace{{Checkpoint: "response", Value: "[]"}}
+	},
+	Check: goracle.Exact[[]string],
+	Calibrations: []goracle.Calibration[[]string]{
+		{Name: "null array", History: goracle.Labeled("absent"), Law: "response", Fault: goracle.Corrupt(func(t goracle.Trace, _ []string) (goracle.Trace, bool) {
+			t[0].Value = "null"
+			return t, true
+		})},
 	},
 }
 
-var order = goracle.Property[[]string, string]{
+// The relation needs no model: the check compares the two responses the
+// driver records.
+var order = goracle.Property[[]string, struct{}]{
 	ID: "reverse-order",
-	Law: goracle.Law{Name: "order independence", Statement: "Reversing the IDs preserves the response.",
+	Law: goracle.Law{Statement: "Reversing the IDs preserves the response.",
 		Authority: "queryids.Encode documentation", Limits: "Reversals of up to eight IDs from a, b and c."},
 	Owns: []string{"queryids.go#Encode"},
-	Histories: goracle.GeneratedHistories[[]string]{
-		Fixed: []goracle.FixedHistory[[]string]{{Name: "repeated", History: []string{"a", "a", "b"}}},
-		Arbitrary: func(t *goracle.Tape) []string {
-			ids := make([]string, t.Intn(9))
-			for i := range ids {
-				ids[i] = string(rune('a' + t.Intn(3)))
-			}
-			return ids
-		},
+	Histories: goracle.Generated[[]string]{
+		Fixed:      []goracle.FixedHistory[[]string]{{Name: "repeated", History: []string{"a", "a", "b"}}},
+		Arbitrary:  gen.Slice(gen.ConstantFrom("a", "b", "c"), 0, 8),
 		FixedSeeds: []uint64{42}, Runs: 100,
 	},
-	Driver: func(ids []string, r *goracle.Recorder[string]) error {
+	Driver: func(_ context.Context, ids []string, observe goracle.Observe) error {
 		reversed := slices.Clone(ids)
 		slices.Reverse(reversed)
-		if err := record(ids, "original", r); err != nil {
+		if err := record(observe, "original", ids); err != nil {
 			return err
 		}
-		return record(reversed, "reversed", r)
+		return record(observe, "reversed", reversed)
 	},
-	Relation: func(_ []string, original, reversed goracle.Observation[string]) *goracle.Violation {
-		return goracle.Differs(reversed.Checkpoint, "", reversed.Value, original.Value)
+	Model: func([]string, goracle.Trace) struct{} { return struct{}{} },
+	Check: func(_ []string, trace goracle.Trace, _ struct{}) *goracle.Violation {
+		original, reversed := goracle.Observed[string](trace, "original"), goracle.Observed[string](trace, "reversed")
+		if len(original) != 1 || len(reversed) != 1 {
+			return &goracle.Violation{Checkpoint: "reversed", Law: "order independence", Difference: "the driver did not record both responses"}
+		}
+		return goracle.Differs("reversed", "order independence", reversed[0], original[0])
 	},
-	Calibrations: []goracle.Calibration[[]string, string]{
-		{Name: "drop a duplicate", History: "repeated", Law: "order independence", Corrupt: func(t goracle.Trace[string]) goracle.Trace[string] { t[1].Value = `["a","b"]`; return t }},
+	Calibrations: []goracle.Calibration[[]string]{
+		{Name: "drop a duplicate", History: goracle.Fixed("repeated"), Law: "order independence", Fault: goracle.Corrupt(func(t goracle.Trace, _ []string) (goracle.Trace, bool) {
+			t[1].Value = `["a","b"]`
+			return t, true
+		})},
 	},
 }
 
-func TestContract(t *testing.T)        { empty.Run(t) }
-func TestHistoryRelation(t *testing.T) { order.Run(t) }
+func TestContract(t *testing.T)        { goracle.Run(t, empty) }
+func TestHistoryRelation(t *testing.T) { goracle.Run(t, order) }
