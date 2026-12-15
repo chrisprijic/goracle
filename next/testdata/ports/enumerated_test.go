@@ -133,16 +133,6 @@ func Test_MODEL(t *testing.T) {
 	})
 }
 
-func Test_R(t *testing.T) {
-	goracle.Run(t, goracle.Property[int, any]{
-		ID: "R enumerated", Law: law, Owns: owns,
-		Histories: goracle.Enumerated[int]{Cases: []int{1, 2}, States: []string{"s"}},
-		Model:     func(int, goracle.Trace) any { return 0 },
-		Driver:    observeA[int](0),
-		Check:     pass[int, any],
-	})
-}
-
 // Test_D never returns: TestUpstream runs it alone under go test -timeout.
 func Test_D(t *testing.T) {
 	goracle.Run(t, goracle.Property[int, int]{

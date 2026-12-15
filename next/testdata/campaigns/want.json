@@ -1,0 +1,90 @@
+[
+  {
+    "Args": ["-json", "-run", "^TestDefault$"],
+    "Tests": [
+      {"Test": "TestDefault", "Result": "pass"},
+      {"Test": "TestDefault/one", "Result": "pass"},
+      {"Test": "TestDefault/one/fixed_seed_1:_c", "Result": "pass"},
+      {"Test": "TestDefault/one/fixed_seed_1:_generated", "Result": "pass"},
+      {"Test": "TestDefault/one/fixed_seed_2:_c", "Result": "pass"},
+      {"Test": "TestDefault/one/fixed_seed_2:_generated", "Result": "pass"},
+      {"Test": "TestDefault/one/random_seed:_c", "Result": "pass"},
+      {"Test": "TestDefault/one/random_seed:_generated", "Result": "pass"},
+      {"Test": "TestDefault/one/fixed_history:_f", "Result": "pass"},
+      {"Test": "TestDefault/one/determinism:_fixed_history:_f", "Result": "pass"},
+      {"Test": "TestDefault/one/determinism:_constructed_history:_c", "Result": "pass"},
+      {"Test": "TestDefault/one/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestDefault/one/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestDefault/one/determinism:_generated_2", "Result": "pass"},
+      {"Test": "TestDefault/two", "Result": "pass"},
+      {"Test": "TestDefault/two/random_seed:_generated", "Result": "pass"},
+      {"Test": "TestDefault/two/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestDefault/two/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestDefault/two/determinism:_generated_2", "Result": "pass"}
+    ],
+    "Output": [
+      "one fixed seed 1: c reach {\"s\":3}\n",
+      "one fixed seed 1: generated reach {\"s\":5}\n",
+      "one fixed seed 2: c reach {\"s\":3}\n",
+      "one fixed seed 2: generated reach {\"s\":5}\n",
+      "one random seed: c reach {\"s\":3}\n",
+      "one random seed: generated reach {\"s\":5}\n",
+      "two random seed: generated reach {\"s\":5}\n"
+    ],
+    "Once": ["GORACLE_SEED {\"property\":\"one\",\"seed\":", "GORACLE_SEED {\"property\":\"two\",\"seed\":"],
+    "Absent": ["a generated source never calls Label"]
+  },
+  {
+    "Args": ["-json", "-run", "^TestDrawnBase$/^drawn$/^fixed_seed_7:_c$"],
+    "Env": ["GORACLE_SEED=20261214"],
+    "Tests": [
+      {"Test": "TestDrawnBase", "Result": "fail"},
+      {"Test": "TestDrawnBase/drawn", "Result": "fail"},
+      {"Test": "TestDrawnBase/drawn/fixed_seed_7:_c", "Result": "fail"}
+    ],
+    "Output": [
+      "GORACLE_SEED {\"property\":\"drawn\",\"seed\":20261214}\n",
+      "drawn: fixed seed 7: c failed on history ",
+      "drawn violated at checkpoint \"a\" (law: l).",
+      "Drawn base: history ",
+      " of constructed history \"c\" drawn from the run's random seed 20261214 (its GORACLE_SEED line), not from seed 7.",
+      "Rerun: goracle replay -run '^TestDrawnBase$/^drawn$/^fixed_seed_7:_c$' next/testdata/campaigns/campaigns_test.go\n",
+      "Replay: GORACLE_SEED=20261214 GORACLE_PATH=",
+      " GORACLE_PROPERTY='drawn' GORACLE_UNIT='random seed: c' goracle replay -run '^TestDrawnBase$/^drawn$/^random_seed:_c$' next/testdata/campaigns/campaigns_test.go\n"
+    ],
+    "Once": ["GORACLE_UNIT="],
+    "Absent": ["Drawn base: history 0 "],
+    "Replays": true
+  },
+  {
+    "Args": ["-run", "^(TestDiscardedBuild|TestBuildsBeforeChecks|TestBuildTimeout|TestDrawPanics|TestTakeBackPanics|TestMapWithFixed)$"],
+    "Env": ["GORACLE_SEED=20261214"],
+    "Output": [
+      "discarded: constructed history \"c\", base 0 at seed 20261214: build panicked: the run seed's first base\n",
+      "builds: constructed history \"c\", base 1 at seed 20261214: build panicked: the second build\n",
+      "slow: fixed seed 1: c did not finish within its Timeout of 50ms, so its result is discarded: context deadline exceeded",
+      "draws: history 0 at seed 1: draw panicked: no draw\n",
+      "takes: fixed history 0 (\"f\"): take back panicked: no take back\n",
+      "mapped: fixed history 0 (\"f\"): the arbitrary cannot take it back, so its failures could not shrink: gen.Map: it has no inverse; use gen.MapBack. Either the arbitrary cannot draw it, or it passes through a part that cannot map it back, such as gen.Map without an inverse or gen.Chain"
+    ],
+    "Absent": ["Rerun:", "Replay:", "builds: constructed history \"c\", base 0", "violated at checkpoint", "slow fixed seed 1: c reach"]
+  },
+  {
+    "Args": ["-json", "-run", "^TestPathReplay$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0", "GORACLE_PROPERTY=g"],
+    "Tests": [{"Test": "TestPathReplay", "Result": "fail"}],
+    "Output": ["g: GORACLE_PATH of a generated source requires GORACLE_UNIT, the random unit whose path it replays: one of \"random seed: generated\". A failing unit's Replay line prints it\n"]
+  },
+  {
+    "Args": ["-json", "-run", "^TestPathReplay$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0", "GORACLE_PROPERTY=g", "GORACLE_UNIT=nope"],
+    "Tests": [{"Test": "TestPathReplay", "Result": "fail"}],
+    "Output": ["g: GORACLE_UNIT names \"nope\", which is no random unit of this property; its random units are \"random seed: generated\"\n"]
+  },
+  {
+    "Args": ["-run", "^TestPathReplay$/^g$/^fixed_seed_1:_generated$"],
+    "Env": ["GORACLE_SEED=20261214"],
+    "Output": ["Replay: GORACLE_SEED=1 GORACLE_PATH="],
+    "Replays": true
+  }
+]

@@ -164,15 +164,18 @@ func (e *PanicError) Unwrap() error {
 type ReachError struct {
 	// Property is the property's ID.
 	Property string
-	// History names the history, such as "fixed history: boundaries", or
+	// History names the history, such as `fixed history "boundaries"`, or
 	// "reach" for the enumerated reach unit.
 	History string
 	// Undeclared lists entered states outside a closed declared domain, the
 	// first in reach order first.
 	Undeclared []string
-	// Missing lists required states the history, or every case, failed to
-	// enter.
+	// Missing lists the states the history was declared to enter and did
+	// not, or, for the reach unit, the required states no case entered.
 	Missing []string
+	// Entered, beside Missing for one history, lists the states the history
+	// entered, sorted.
+	Entered []string
 	// Counts, for the reach unit, are the declared states' counts.
 	Counts map[string]int
 }
@@ -191,5 +194,9 @@ func (e *ReachError) Error() string {
 		counts, _ := json.Marshal(e.Counts)
 		return fmt.Sprintf("%s: no enumerated history entered %s. Every enumerated history runs, so a required state must be entered by at least one of them; a state that is only counted belongs in Measured. Reach: %s", e.Property, missing, counts)
 	}
-	return fmt.Sprintf("%s: %s did not enter %s. A history must enter every state its declaration names.", e.Property, e.History, missing)
+	entered := strings.Join(e.Entered, ", ")
+	if entered == "" {
+		entered = "no declared state"
+	}
+	return fmt.Sprintf("%s: %s did not enter %s; it entered %s. A history must reach every state its declaration names.", e.Property, e.History, missing, entered)
 }

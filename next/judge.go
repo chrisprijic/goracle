@@ -22,6 +22,9 @@ const (
 	kindData       kind = "data"
 	kindModel      kind = "model"
 	kindUndeclared kind = "undeclared"
+	// kindEnters is a built base that passed without entering a state its
+	// construction names.
+	kindEnters kind = "constructed-reach"
 )
 
 // sample is one history the runner holds.

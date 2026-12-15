@@ -156,6 +156,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
     file: `reach.test.ts`,
     shows: `Reach obligations never met: a construction fails at depth zero without shrinking, a fixed history fails, and the enumerated reach unit fails.`,
     source: { domain: `integer 0..99`, runs: 20, seeds: [1] },
+    chance: [[campaign(`c`), [`history`]]],
   },
   {
     id: `PRIM`,

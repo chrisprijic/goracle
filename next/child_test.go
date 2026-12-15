@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +30,13 @@ type childRun struct {
 	Output []string
 	// Absent must not appear anywhere in the output.
 	Absent []string
+	// Once must appear exactly once in the output.
+	Once []string
+	// Replays runs each Replay line of the output as it is printed, in its
+	// POSIX form, from the module's parent directory, which holds the .git
+	// entry the printed file is relative to. Each must print the
+	// counterexample that came before its line.
+	Replays bool
 }
 
 type childTest struct{ Test, Result string }
@@ -74,9 +82,74 @@ func TestChildFixtures(t *testing.T) {
 						t.Errorf("go test %s: the output holds %q\n%s", where, s, text)
 					}
 				}
+				for _, s := range run.Once {
+					if n := strings.Count(text, s); n != 1 {
+						t.Errorf("go test %s: the output holds %q %d times, not once\n%s", where, s, n, text)
+					}
+				}
+				if run.Replays {
+					replayAll(t, env, where, text)
+				}
 			}
 		})
 	}
+}
+
+var replayed = regexp.MustCompile(`(?s)Counterexample: ([^\n]*)\n.*?Replay: ([^\n]*)`)
+
+// replayAll runs each Replay line in text: its settings, then go test with
+// its -run pattern in the directory of its file.
+func replayAll(t *testing.T, env []string, where, text string) {
+	lines := replayed.FindAllStringSubmatch(text, -1)
+	if len(lines) == 0 {
+		t.Errorf("go test %s printed no Replay line\n%s", where, text)
+	}
+	for _, m := range lines {
+		w := words(m[2])
+		i := slices.Index(w, "goracle")
+		if i < 0 || len(w) != i+5 || w[i+1] != "replay" || w[i+2] != "-run" {
+			t.Errorf("go test %s: the Replay line %q is not settings, then goracle replay -run <pattern> <file>", where, m[2])
+			continue
+		}
+		cmd := exec.Command("go", "test", "-count=1", "-run", w[i+3], "./"+filepath.Dir(w[i+4]))
+		cmd.Dir = ".."
+		cmd.Env = append(slices.Clip(env), w[:i]...)
+		out, _ := cmd.CombinedOutput()
+		if !strings.Contains(string(out), "Counterexample: "+m[1]+"\n") {
+			t.Errorf("go test %s: the Replay line %q did not print the counterexample %s\n%s", where, m[2], m[1], out)
+		}
+	}
+}
+
+// words splits a POSIX command line as the printed commands quote it:
+// single quotes, which a quote inside them closes, escapes with a
+// backslash and opens again.
+func words(line string) []string {
+	var w []string
+	var b strings.Builder
+	quoted, started := false, false
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\'':
+			quoted, started = !quoted, true
+		case c == '\\' && !quoted && i+1 < len(line):
+			i++
+			b.WriteByte(line[i])
+		case c == ' ' && !quoted:
+			if started {
+				w = append(w, b.String())
+				b.Reset()
+				started = false
+			}
+		default:
+			b.WriteByte(c)
+			started = true
+		}
+	}
+	if started {
+		w = append(w, b.String())
+	}
+	return w
 }
 
 // readChild reads go test's output. With events, it takes each -json

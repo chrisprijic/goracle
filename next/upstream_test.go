@@ -48,27 +48,22 @@ var accepted = map[difference]string{
 // waiting names, for each recorded scenario that has no Go port yet, the
 // runner feature it waits for.
 var waiting = map[string]string{
-	"C0":    "generated campaigns",
-	"C":     "generated campaigns",
-	"M":     "generated campaigns and shrinking",
-	"A":     "generated campaigns and shrinking",
-	"K":     "generated campaigns and shrinking",
+	"M":     "shrinking",
+	"A":     "shrinking",
+	"K":     "shrinking",
 	"I":     "calibrations",
-	"dr":    "constructed histories and replay",
-	"PRIM":  "constructed histories",
-	"BUILT": "constructed histories",
-	"FIX":   "fixed histories",
+	"dr":    "shrinking",
+	"BUILT": "shrinking",
 	"CAL":   "calibrations",
-	"LAWS":  "generated campaigns and shrinking",
-	"STRAY": "generated campaigns and shrinking",
+	"LAWS":  "shrinking",
+	"STRAY": "shrinking",
 	"PROBE": "probe controls",
 }
 
 // waitingProperties names properties of ported scenarios that wait, with
 // the runner feature each waits for.
 var waitingProperties = map[string]string{
-	"R":     "generated campaigns",
-	"MODEL": "generated campaigns",
+	"MODEL": "shrinking",
 }
 
 // ended are the scenarios whose port go test -timeout ends, each run in a
@@ -176,6 +171,10 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, waited map[s
 			order = c.order
 			g = c.outcome(w)
 		}
+		// A result left to chance decides whether the other fields exist.
+		if g.Result != w.Result && slices.Contains(w.Chance, "result") {
+			continue
+		}
 		for _, f := range []struct{ name, got, want string }{
 			{"result", g.Result, w.Result},
 			{"kind", g.Kind, w.Kind},
@@ -258,7 +257,7 @@ func (c *childUnit) outcome(w recorded) recorded {
 		g.Kind = "undeclared"
 	case strings.Contains(text, "no enumerated history entered"):
 		g.Kind = "enumerated-reach"
-	case strings.Contains(text, "fixed history: ") && strings.Contains(text, "did not enter"):
+	case strings.Contains(text, `fixed history "`) && strings.Contains(text, "did not enter"):
 		g.Kind = "fixed-reach"
 	case strings.Contains(text, "did not enter"):
 		g.Kind = "constructed-reach"

@@ -198,9 +198,9 @@
       "shows": "Reach obligations never met: a construction fails at depth zero without shrinking, a fixed history fails, and the enumerated reach unit fails.",
       "source": {"domain":"integer 0..99","runs":20,"seeds":[1]},
       "units": [
-        {"property":"R","unit":"fixed seed 1: c","result":"fail","kind":"constructed-reach","history":90,"shrinks":0,"seed":1,"path":"0","message":["R: constructed history \"c\" did not enter s. A constructed history must reach every state it names."],"chance":["shrinks","path"]},
+        {"property":"R","unit":"fixed seed 1: c","result":"fail","kind":"constructed-reach","history":90,"shrinks":0,"seed":1,"path":"0","message":["R: constructed history \"c\" did not enter s. A constructed history must reach every state it names."],"chance":["history","shrinks","path"]},
         {"property":"R","unit":"fixed seed 1: generated","result":"pass","reach":{"s":0},"chance":["reach"]},
-        {"property":"R","unit":"random seed: c","result":"fail","kind":"constructed-reach","history":53,"shrinks":0,"seed":20261214,"path":"0","message":["R: constructed history \"c\" did not enter s. A constructed history must reach every state it names."],"chance":["shrinks","seed","path"]},
+        {"property":"R","unit":"random seed: c","result":"fail","kind":"constructed-reach","history":53,"shrinks":0,"seed":20261214,"path":"0","message":["R: constructed history \"c\" did not enter s. A constructed history must reach every state it names."],"chance":["history","shrinks","seed","path"]},
         {"property":"R","unit":"random seed: generated","result":"pass","reach":{"s":0},"chance":["reach"]},
         {"property":"R","unit":"fixed history: f","result":"fail","kind":"fixed-reach","message":["R: fixed history \"f\" did not enter s; it entered no declared state. A fixed history must reach every state it names."],"chance":[]},
         {"property":"R","unit":"determinism: fixed history: f","result":"pass","chance":[]},
