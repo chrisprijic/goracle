@@ -23,8 +23,7 @@ import (
 // it must show. A fixture's want.json lists its runs, so the expectation is
 // written beside the fixture and never derived from the runner's output.
 // Every "testdata/<fixture>/" in want.json stands for the fixture's
-// directory as the runner prints it, which is the empty string in a copy
-// without .git.
+// directory as the runner prints it.
 type childRun struct {
 	// Args are go test flags, after -count=1 and before the package.
 	Args []string
@@ -219,23 +218,18 @@ func holds(v any, want json.RawMessage) bool {
 }
 
 // printedDir is the directory the runner names test files from, for the
-// fixture package dir, and how it prints dir: the nearest directory above
-// that holds .git, or else dir itself, where go test runs.
+// fixture package dir, and how it prints dir.
 func printedDir(t *testing.T, dir string) (root, printed string) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for d := abs; filepath.Dir(d) != d; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			rel, err := filepath.Rel(d, abs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return d, filepath.ToSlash(rel) + "/"
-		}
+	root = evidence.Root(abs)
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return abs, ""
+	return root, filepath.ToSlash(rel) + "/"
 }
 
 var (

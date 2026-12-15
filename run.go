@@ -168,5 +168,5 @@ func callerFile() string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(wd, filepath.Base(path))
 	}
-	return evidence.TestFile(path, wd)
+	return evidence.TestFile(path)
 }

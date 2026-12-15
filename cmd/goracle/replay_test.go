@@ -20,7 +20,8 @@ import (
 // team/spending, and TestSuite a Rerun line for a unit nested in a user
 // suite beside a sibling that a loose pattern would also select. The Run
 // calls of the first two are in spendRuns, which a_test.go holds until
-// they move to b_test.go.
+// they move to b_test.go. TestWait skips, or with SPEND_WAIT set never
+// finishes.
 const (
 	spendGo    = "package spend\n\n// Allowed admits a positive request.\nfunc Allowed(n int) bool { return n >= 0 }\n"
 	spendTests = `package spend
@@ -28,7 +29,9 @@ const (
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle"
@@ -62,6 +65,13 @@ func TestSuite(t *testing.T) {
 		p.Label = func(n int) string { return map[int]string{0: "a/b", 5: "aX2Fb"}[n] }
 		goracle.Run(t, p)
 	})
+}
+
+func TestWait(t *testing.T) {
+	if os.Getenv("SPEND_WAIT") == "" {
+		t.Skip()
+	}
+	time.Sleep(time.Hour)
 }
 `
 	spendRuns = `
@@ -121,10 +131,11 @@ func TestReplayGuard(t *testing.T) {
 	if !strings.Contains(saved, " --env-prefix SHOP ") || !strings.Contains(replay, "GORACLE_PROPERTY='team/spending'") || !strings.Contains(replay, `\x252Fspending$`) {
 		t.Fatalf("printed lines %q", lines)
 	}
+	cwd := dir
 	guard := func(line, want string, code int) {
 		t.Helper()
 		sh := exec.Command("sh", "-c", line)
-		sh.Dir, sh.Env = dir, env
+		sh.Dir, sh.Env = cwd, env
 		var stdout bytes.Buffer
 		sh.Stdout = &stdout
 		err := sh.Run()
@@ -147,6 +158,8 @@ func TestReplayGuard(t *testing.T) {
 	guard(rerun, "failed: 1 of 1 test in spend/a_test.go: TestCases/zero/0", 1)
 	guard(nested, "failed: 1 of 1 test in spend/a_test.go: TestSuite/user_suite/prop%2F1/a%2Fb", 1)
 	guard(absent, "never ran: no test in spend/a_test.go matched the pattern", 1)
+	guard("goracle replay -run '^TestWait$' spend/a_test.go", "never ran: no test in spend/a_test.go matched the pattern", 1)
+	guard("SPEND_WAIT=1 goracle replay -run '^TestWait$' spend/a_test.go -timeout 2s", "failed: 1 of 1 test in spend/a_test.go: TestWait (did not finish)", 1)
 
 	write("spend/spend.go", strings.Replace(spendGo, "n >= 0", "n > 0", 1))
 	guard(saved, "passed: zero in spend/a_test.go, unit 0", 0)
@@ -170,6 +183,23 @@ func TestReplayGuard(t *testing.T) {
 	write("spend/b_test.go", spendB)
 	guard(replay, "never ran: team/spending in spend/a_test.go, seed ", 1)
 	guard(rerun, "never ran: no test in spend/a_test.go matched the pattern", 1)
+
+	// Without .git the lines name files from go.mod, so they work from the
+	// module root and from the package, beside a b_test.go of another
+	// package. TestCases is declared in a_test.go, but its unit ran from
+	// b_test.go, the file the lines name.
+	if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	write("b_test.go", "package shop\n")
+	lines = printed(t, dir, env)
+	for _, cwd = range []string{dir, filepath.Join(dir, "spend")} {
+		guard(lines["TestCases"]["Saved"], "property failed: zero in spend/b_test.go, unit 0", 1)
+		guard(lines["TestSpending"]["Replay"], "property failed: team/spending in spend/b_test.go, seed ", 1)
+		guard(lines["TestCases"]["Rerun"], "failed: 1 of 1 test in spend/b_test.go: TestCases/zero/0", 1)
+	}
+	abs := filepath.Join(dir, "spend", "b_test.go")
+	guard("goracle replay -run '^TestCases$/^zero$/^0$' "+abs, "failed: 1 of 1 test in "+abs+": TestCases/zero/0", 1)
 }
 
 // printed runs the package's tests and returns each test's printed
@@ -217,6 +247,7 @@ func TestWitnessMatch(t *testing.T) {
 		{strings.Replace(match, "a_test.go", "b_test.go", 1), false, false},
 		{strings.Replace(match, `"numRuns":1`, `"numRuns":0`, 1), false, false},
 		{strings.Replace(match, `"seed":1`, `"seed":null`, 1), false, false},
+		{strings.Replace(match, `"seed":1`, `"seed":2`, 1), false, false},
 		{match, true, true},
 		{strings.Replace(match, "TestA/", "TestB/", 1), true, false},
 	} {

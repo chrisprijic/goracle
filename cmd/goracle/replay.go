@@ -117,8 +117,9 @@ func runReplay(argv []string, stdout, stderr io.Writer) int {
 
 // parseReplay reads the arguments and the environment. The test
 // file is the first argument that names an existing _test.go file, from
-// the repository root and then from the working directory (index.mjs lines
-// 89 to 107). Every other argument goes to go test.
+// the root that printed names are relative to and then from the working
+// directory (index.mjs lines 89 to 107). Every other argument goes to go
+// test.
 func parseReplay(argv []string) (replay, error) {
 	var q replay
 	for i := 0; i < len(argv); i++ {
@@ -142,7 +143,7 @@ func parseReplay(argv []string) (replay, error) {
 			if err != nil {
 				return q, err
 			}
-			q.file, q.path, q.target = arg, path, evidence.TestFile(path, filepath.Dir(path))
+			q.file, q.path, q.target = arg, path, evidence.TestFile(path)
 		default:
 			q.args = append(q.args, arg)
 		}
@@ -217,24 +218,19 @@ func parseReplay(argv []string) (replay, error) {
 	return q, nil
 }
 
-// locate finds file from the nearest directory above the working directory
-// that holds a .git entry, then from the working directory, as a printed
-// file is relative to the root and a typed one may be relative to where
-// the person stands.
+// locate finds file from the root that printed names are relative to,
+// then from the working directory, where a typed name may start. An
+// absolute file is taken as it is.
 func locate(file string) (string, error) {
 	wd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	bases := []string{wd}
-	for d := wd; filepath.Dir(d) != d; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			bases = []string{d, wd}
-			break
-		}
+	paths := []string{file}
+	if !filepath.IsAbs(file) {
+		paths = []string{filepath.Join(evidence.Root(wd), file), filepath.Join(wd, file)}
 	}
-	for _, base := range bases {
-		path := filepath.Join(base, file)
+	for _, path := range paths {
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path, nil
 		}
@@ -331,10 +327,12 @@ func (q replay) run(ctx context.Context, stdout, stderr io.Writer) (int, error) 
 	return 0, nil
 }
 
-// ran reads a rerun's results: the tests at the pattern's depth whose
-// top-level test the target file declares, as upstream counts the tests of
-// the file Vitest reports (index.mjs lines 318 to 363). Parents and skips
-// never count.
+// ran reads a rerun's results: the tests at the pattern's depth, as
+// upstream counts the tests of the file Vitest reports (index.mjs lines 318
+// to 363). The runner runs only the target file's units, so a subtest that
+// ran is the file's, but a top-level test must be declared in the file.
+// Parents and skips never count, and a test that started and did not
+// finish failed.
 func (q replay) ran(results map[string]string) (int, []string, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), q.path, nil, parser.SkipObjectResolution)
 	if err != nil {
@@ -350,10 +348,13 @@ func (q replay) ran(results map[string]string) (int, []string, error) {
 	ran, failed := 0, []string(nil)
 	for _, test := range slices.Sorted(maps.Keys(results)) {
 		root, _, _ := strings.Cut(test, "/")
-		if result := results[test]; strings.Count(test, "/") == depth && declared[root] && result != "skip" {
+		if result := results[test]; strings.Count(test, "/") == depth && (depth > 0 || declared[root]) && result != "skip" {
 			ran++
 			if result == "fail" {
 				failed = append(failed, test)
+			}
+			if result == "run" {
+				failed = append(failed, test+" (did not finish)")
 			}
 		}
 	}
@@ -391,7 +392,7 @@ func (q replay) witnessed(channel string) (reached, failed bool, err error) {
 }
 
 // testEvents reads go test -json output as it arrives: it prints the
-// output each event carries, and keeps how each test ended.
+// output each event carries, and keeps how far each test got.
 type testEvents struct {
 	out     io.Writer
 	partial []byte
@@ -423,7 +424,7 @@ func (e *testEvents) line(b []byte) {
 	switch ev.Action {
 	case "output", "build-output":
 		io.WriteString(e.out, ev.Output)
-	case "pass", "fail", "skip":
+	case "run", "pass", "fail", "skip":
 		if ev.Test != "" {
 			e.results[ev.Test] = ev.Action
 		}
