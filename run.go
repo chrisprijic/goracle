@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/route"
 )
 
@@ -33,12 +34,15 @@ type Declaration interface {
 //
 // The goracle command steers Run through its variables. With
 // GORACLE_TARGET_FILE set, a Run called from another test file does
-// nothing. With GORACLE_MANIFEST set, Run appends one JSON line per
-// declaration to that file, checks every declaration as usual and
-// registers no subtest. With GORACLE_EVIDENCE_DIR set, each unit writes
-// its evidence record there. With <prefix>_REPLAY_WITNESS set, a unit
-// that a path or token replay selects appends one witness line to that
-// file once it has judged its history in time.
+// nothing, and each unit that runs carries the test attribute
+// GORACLE_TARGET_FILE, which go test -json reports, so the command can
+// tell the file's units from other tests. With GORACLE_MANIFEST set, Run
+// appends one JSON line per declaration to that file, checks every
+// declaration as usual and registers no subtest. With
+// GORACLE_EVIDENCE_DIR set, each unit writes its evidence record there.
+// With <prefix>_REPLAY_WITNESS set, a unit that a path or token replay
+// selects appends one witness line to that file once it has judged its
+// history in time.
 func Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
 	Config{}.run(t, callerFile(), declarations)
@@ -137,6 +141,9 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 					}
 					if selected != nil && !slices.Contains(selected, t.Name()) {
 						t.Skip("goracle: the goracle command selects other tests")
+					}
+					if config.target != "" {
+						t.Attr(string(protocol.TargetFile), config.target)
 					}
 					if err := col.runUnit(t, r, u); err != nil {
 						t.Error(err)

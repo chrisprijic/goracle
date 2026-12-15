@@ -200,6 +200,12 @@ func TestReplayGuard(t *testing.T) {
 	}
 	abs := filepath.Join(dir, "spend", "b_test.go")
 	guard("goracle replay -run '^TestCases$/^zero$/^0$' "+abs, "failed: 1 of 1 test in "+abs+": TestCases/zero/0", 1)
+
+	// An ordinary subtest counts for the file that declares its test, and
+	// for no other file, where the Run call it holds registers nothing.
+	suite := "goracle replay -run '^TestSuite$/^user_suite$' "
+	guard(suite+"spend/a_test.go", "failed: 1 of 1 test in spend/a_test.go: TestSuite/user_suite", 1)
+	guard(suite+"spend/b_test.go", "never ran: no test in spend/b_test.go matched the pattern", 1)
 }
 
 // printed runs the package's tests and returns each test's printed
