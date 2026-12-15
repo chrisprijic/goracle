@@ -39,6 +39,7 @@ func Wait(n int) int {
 		"slow_test.go": `package slow
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -47,15 +48,19 @@ import (
 
 func check(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
-	goracle.Property[int, int]{
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
 		ID:        t.Name(),
-		Law:       goracle.Law{Name: "same"},
+		Law:       goracle.Law{Statement: "Wait returns its argument.", Authority: "Wait documentation", Limits: "One only."},
 		Owns:      []string{"slow.go#Wait"},
-		Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{1}},
+		Histories: goracle.Enumerated[int]{Cases: []int{1}},
 		Label:     func(int) string { return "one" },
-		Model:     func(n int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "wait", Value: n}} },
-		Driver:    func(n int, r *goracle.Recorder[int]) error { r.Observe("wait", Wait(n)); return nil },
-	}.Run(t)
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "wait", Value: n}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("wait", Wait(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
 }
 
 func TestA(t *testing.T) { check(t) }

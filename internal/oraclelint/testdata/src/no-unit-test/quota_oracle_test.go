@@ -4,6 +4,7 @@
 package quota_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -12,18 +13,18 @@ import (
 	"github.com/chrisprijic/goracle"
 )
 
-var p = goracle.Property[int, int]{
-	ID: "p", Law: goracle.Law{Name: "one"}, Owns: []string{"quota.go#Do"},
-	Histories: goracle.EnumeratedHistories[int]{Enumerated: []int{0}},
-	Model:     func(int) goracle.Trace[int] { return nil },
-	Driver:    func(int, *goracle.Recorder[int]) error { return nil },
+var p = goracle.Property[int, goracle.Trace]{
+	ID: "p", Law: goracle.Law{Statement: "one"}, Owns: []string{"quota.go#Do"},
+	Histories: goracle.Enumerated[int]{Cases: []int{0}},
+	Model:     func(int, goracle.Trace) goracle.Trace { return nil },
+	Driver:    func(context.Context, int, goracle.Observe) error { return nil }, Check: goracle.Exact[int],
 }
 
-var noModel = goracle.Property[int, int]{ID: "noModel", Law: p.Law, Owns: p.Owns, Histories: p.Histories, Driver: p.Driver}
+var noModel = goracle.Property[int, goracle.Trace]{ID: "noModel", Law: p.Law, Owns: p.Owns, Histories: p.Histories, Driver: p.Driver}
 
-func build() goracle.Property[int, int] { return p }
+func build() goracle.Property[int, goracle.Trace] { return p }
 
-func TestRegisters(t *testing.T) { p.Run(t) }
+func TestRegisters(t *testing.T) { goracle.Run(t, p) }
 
 func TestUnit(t *testing.T) {
 	if quota.Do() != 1 {
@@ -48,7 +49,7 @@ func TestSubEmpty(t *testing.T) {
 }
 
 func TestSubRegisters(t *testing.T) {
-	t.Run("p", func(t *testing.T) { p.Run(t) })
+	t.Run("p", func(t *testing.T) { goracle.Run(t, p) })
 }
 
 func TestHelperRegisters(t *testing.T) { registerAll(t) }
@@ -58,12 +59,12 @@ func TestHelperChecks(t *testing.T) { checkDo(t) }
 func TestHelperOwn(t *testing.T) { checkCases(t) }
 
 func TestHelperParameter(t *testing.T) {
-	each(t, func(t *testing.T) { p.Run(t) })
+	each(t, func(t *testing.T) { goracle.Run(t, p) })
 }
 
 func TestModuleOwn(t *testing.T) { oracletest.RegisterOwn(t) }
 
-func TestModuleRegisters(t *testing.T) { oracletest.Shared.Run(t) }
+func TestModuleRegisters(t *testing.T) { goracle.Run(t, oracletest.Shared) }
 
 func TestLocalHelper(t *testing.T) { local(t) }
 
@@ -72,13 +73,13 @@ func local(t *testing.T) {
 }
 
 func TestIncomplete(t *testing.T) {
-	build().Run(t)
-	noModel.Run(t)
+	goracle.Run(t, build())
+	goracle.Run(t, p, noModel)
 }
 
 func TestDeclared(t *testing.T) {
-	q := goracle.Property[int, int]{ID: "q", Law: p.Law, Owns: p.Owns, Histories: p.Histories, Model: p.Model, Driver: p.Driver}
-	q.Run(t)
+	q := goracle.Property[int, goracle.Trace]{ID: "q", Law: p.Law, Owns: p.Owns, Histories: p.Histories, Model: p.Model, Driver: p.Driver, Check: p.Check}
+	goracle.Run(t, q)
 }
 
 func TestSkipOnly(t *testing.T) { t.Skip("later") }

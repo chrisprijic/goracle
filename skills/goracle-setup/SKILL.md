@@ -67,15 +67,15 @@ If the repository's gate uses `-short` or build tags, check that the oracle
 files still run under them. Do not hide them behind a tag.
 
 **Framework.** The defaults use the `GORACLE` environment prefix and accept
-every property ID. Call `goracle.Configure` only to change that, before any
-property runs (`go doc github.com/chrisprijic/goracle Configure`). A property's `ID`
+every property ID. Use a package-level `goracle.Config` and its `Run` only
+to change that (`go doc github.com/chrisprijic/goracle Config`). A property's `ID`
 names one law in its package. Keep no central list of IDs: a failure prints
 a `goracle replay` command, and replay fails unless that property ran.
 
 **Vet and lint.** Oracle files go through the repository's own `go vet`,
 formatter, and linters like any test file; keep them covered. Add
 `goracle lint` for the oracle files and for production that calls
-`goracle.Probe`:
+`probe.Report`:
 
 ```sh
 go run github.com/chrisprijic/goracle/cmd/goracle lint -h

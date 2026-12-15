@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +14,9 @@ import (
 )
 
 func TestUnchangedCodeFindings(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the printed replay line needs a POSIX shell")
+	}
 	dir := t.TempDir()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -51,7 +56,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 	for _, tc := range []struct{ scenario, source, comparison string }{
 		{"clean", src, ""},
 		{"null", strings.Replace(src, "[]string{}", "[]string(nil)", 1), "contract"},
-		{"unsorted", strings.Replace(src, "slices.Sort", "slices.Reverse", 1), "history-relation"},
+		{"unsorted", strings.Replace(src, "slices.Sort", "slices.Reverse", 1), "contract"},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			write("queryids.go", tc.source)
@@ -80,23 +85,113 @@ func TestUnchangedCodeFindings(t *testing.T) {
 				t.Fatal(string(log))
 			}
 			for _, f := range rep.Findings {
-				if f.Comparison != tc.comparison || f.Token == "" || f.Authority == "" || f.Kind != "violation" || strings.Contains(f.Test, "calibration") {
+				if f.Comparison != tc.comparison || f.Authority == "" || f.Kind != "violation" || strings.Contains(f.Test, "calibration") {
 					t.Fatalf("%+v", f)
 				}
 			}
-			witness := rep.Findings[0]
+			line := regexp.MustCompile(`(?m)^  replay: (.*)$`).FindStringSubmatch(string(log))
+			if line == nil {
+				t.Fatalf("no replay line\n%s", log)
+			}
 			replay := func() ([]byte, error) {
-				cmd := exec.Command(bin, "replay", "-package", dir, "-case", witness.Token)
-				cmd.Env = append(os.Environ(), "GOWORK=off")
+				cmd := exec.Command("sh", "-c", line[1])
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "GOWORK=off", "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 				return cmd.CombinedOutput()
 			}
-			if out, err := replay(); err == nil || !strings.Contains(string(out), witness.Law) || !strings.Contains(string(out), "\ngoracle replay: property failed: "+witness.Property+" in ") {
-				t.Fatalf("failed to reproduce %s: %v %s", witness.Law, err, out)
+			if out, err := replay(); err == nil || !strings.Contains(string(out), "\ngoracle replay: failed: 1 of 1 test in ") {
+				t.Fatalf("failed to reproduce %s: %v %s", line[1], err, out)
 			}
 			write("queryids.go", src)
-			if out, err := replay(); err != nil || !strings.Contains(string(out), "\ngoracle replay: passed: "+witness.Property+" in ") {
+			if out, err := replay(); err != nil || !strings.Contains(string(out), "\ngoracle replay: passed: 1 test in ") {
 				t.Fatalf("replay after repair: %v %s", err, out)
 			}
 		})
+	}
+}
+
+// Each failing oracle file's replay line reproduces its first failure, a
+// case, a fixed seed unit or a random unit, under the default prefix and
+// under another one. A rerun line sets the seed under the prefix its
+// Config reads, GORACLE for a zero Config, and no other, which TestD's
+// Config retires. Each law line holds the difference and both values.
+func TestBaselineReplayLines(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the printed replay lines need a POSIX shell")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, bin := t.TempDir(), t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	oracle := func(test, run, histories string) string {
+		return "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n\nfunc " + test + "(t *testing.T) { " + run + "(t, admits(" + histories + ")) }\n"
+	}
+	files := map[string]string{
+		"go.mod":   "module example.org/spend\n\ngo 1.26.0\n\nrequire github.com/chrisprijic/goracle v0.0.0\n\nreplace github.com/chrisprijic/goracle => " + strconv.Quote(root) + "\n",
+		"spend.go": spendGo,
+		"admits_test.go": `package spend
+
+import (
+	"context"
+
+	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
+)
+
+var draws = gen.Integer(0, 1)
+
+func admits(id string, histories goracle.Histories[int]) goracle.Property[int, goracle.Trace] {
+	return goracle.Property[int, goracle.Trace]{
+		ID: id, Law: goracle.Law{Statement: "Only a positive request is admitted.", Authority: "Allowed documentation", Limits: "Requests 0 and 1."},
+		Owns: []string{"spend.go#Allowed"}, Histories: histories,
+		Model: func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("allowed", Allowed(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	}
+}
+`,
+		"a_test.go": oracle("TestA", "goracle.Run", `"a", goracle.Enumerated[int]{Cases: []int{1, 0}}`),
+		"b_test.go": oracle("TestB", "goracle.Run", `"b", goracle.Generated[int]{Arbitrary: draws, Runs: 20, FixedSeeds: []uint64{1}}`),
+		"c_test.go": oracle("TestC", "goracle.Run", `"c", goracle.Generated[int]{Arbitrary: draws, Runs: 20}`),
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := append(os.Environ(), "GOWORK=off", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir, tidy.Env = dir, env
+	if out, err := tidy.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	for _, prefix := range []string{"GORACLE", "SHOP"} {
+		other := map[string]string{"GORACLE": "SHOP", "SHOP": "GORACLE"}[prefix]
+		config := "goracle.Config{EnvPrefix: " + strconv.Quote(prefix) + ", RetiredVariables: []string{" + strconv.Quote(other+"_SEED") + "}}.Run"
+		if err := os.WriteFile(filepath.Join(dir, "d_test.go"), []byte(oracle("TestD", config, `"d", goracle.Enumerated[int]{Cases: []int{1, 0}}`)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gaps := exec.Command(filepath.Join(bin, "goracle"), "gaps", "--package", dir, "--source", "spend.go", "--no-store", "--env-prefix", prefix, "--out", filepath.Join(dir, prefix))
+		gaps.Env = env
+		log, _ := gaps.Output()
+		lines := regexp.MustCompile(`(?m)^  replay: (.*)$`).FindAllSubmatch(log, -1)
+		if len(lines) != 4 || !strings.Contains(string(lines[0][1]), "GORACLE_SEED=1 goracle replay ") || len(regexp.MustCompile(`(?m)^  law: .*: \x60 observation 0 differs from the owed observation\\nActual: `).FindAll(log, -1)) != 4 {
+			t.Fatalf("%s: want four replay and law lines\n%s", prefix, log)
+		}
+		for i, want := range []string{"failed: 1 of 1 test in a_test.go: TestA/a/0", "property failed: b in b_test.go, seed 1, path ", "property failed: c in c_test.go, seed ", "failed: 1 of 1 test in d_test.go: TestD/d/0"} {
+			sh := exec.Command("sh", "-c", string(lines[i][1]))
+			sh.Dir, sh.Env = dir, env
+			out, _ := sh.CombinedOutput()
+			if !strings.Contains(string(out), "\ngoracle replay: "+want) {
+				t.Errorf("%s: %s did not reproduce its failure\n%s", prefix, lines[i][1], out)
+			}
+		}
 	}
 }

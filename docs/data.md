@@ -109,13 +109,13 @@ Two errors are equal when their types and data match. The type plays the part of
 - An untagged value where an interface with methods is expected.
 - A tag that names a type this process cannot build.
 
-Go cannot look up a type by name at run time. `Decode` builds the predeclared boolean, string, integer, and float types, `error`, the three standard library error constructors above, and pointers, slices, arrays, and maps of those types. A named type in an interface, such as `Spend` in a `[]Op` history, needs explicit registration for replay. An unregistered type produces this diagnostic.
+Go cannot look up a type by name at run time. `Decode` builds the predeclared boolean, string, integer, and float types, `error`, the three standard library error constructors above, and pointers, slices, arrays, and maps of those types. A named type in an interface, such as `Spend` in a `[]Op` history, cannot be built in another process and produces this diagnostic.
 
 ```text
 [0]: type example.com/quota.Spend cannot be built from its name in this process
 ```
 
-Concrete histories need no registration. For an interface history, call `goracle.RegisterReplayType[Spend]()` before the property runs. Register each concrete variant, including any in nested interfaces. Registration is process-wide and idempotent for the same type.
+Concrete histories decode as they are. A failing history that holds a named type behind an interface prints no saved token, and its Replay line replays it by seed and path instead.
 
 ## Limits
 
@@ -123,4 +123,4 @@ Concrete histories need no registration. For an interface history, call `goracle
 - Types whose JSON comes from their methods, such as `time.Time`, `json.Number`, and `json.RawMessage`, encode by their Go structure instead. A replay token that `json.Marshal` wrote for them does not round trip.
 - An interior pointer into another value, such as `&s.X` beside `&s`, is copied separately from that value.
 - Shared subtrees are encoded once per path. Data with many shared references can encode slowly.
-- Register the precise type of any anonymous struct used through an interface. This also applies to named types such as `*fs.PathError` and `syscall.Errno`.
+- An anonymous struct, or a named type such as `*fs.PathError` or `syscall.Errno`, does not decode in another process when it sits behind an interface.

@@ -31,7 +31,8 @@ var lawBlockRule = &rule{
 var contractHelpers = []*regexp.Regexp{
 	regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.])((?:t|tb|b|f)\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow|Skip|Skipf|Log|Logf))\s*\(`),
 	regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.])(assert|require)\s*[.(]`),
-	regexp.MustCompile(`\.(Observe|Reach|RunOne)\s*\(`),
+	regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.])(observe)\s*\(`),
+	regexp.MustCompile(`\.(RunOne)\s*\(`),
 	regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.])(reflect\.DeepEqual|cmp\.Diff|cmp\.Equal|` + regexp.QuoteMeta(frameworkOf().name) + `\.\p{L}[\p{L}\p{N}_]*)\s*[(\[{]`),
 }
 

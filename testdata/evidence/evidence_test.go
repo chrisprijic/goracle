@@ -1,0 +1,101 @@
+// Package evidence holds units that pass, violate, crash, time out and
+// pass their work limit, for the runner's own tests to read their
+// evidence records in a child go test.
+package evidence
+
+import (
+	"context"
+	"iter"
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/site"
+)
+
+var outcomes = []string{"pass", "violate", "crash", "slow", "work"}
+
+// driver does what its history names. It reaches the site "hit" first.
+func driver(ctx context.Context, h string, observe goracle.Observe) error {
+	site.Active("hit")
+	switch h {
+	case "violate":
+		h = "wrong"
+	case "crash":
+		panic("production crashed")
+	case "slow":
+		<-ctx.Done()
+	case "work":
+		for range 1000 {
+			site.Tick(false)
+		}
+	}
+	observe("out", h)
+	return nil
+}
+
+func property(id string, histories goracle.Histories[string]) goracle.Property[string, goracle.Trace] {
+	return goracle.Property[string, goracle.Trace]{
+		ID: id, Law: goracle.Law{Statement: "s", Authority: "a", Limits: "l"}, Owns: []string{"x.go"},
+		Work:      goracle.Work{Ratio: 1.5},
+		Histories: histories,
+		Label:     func(h string) string { return h },
+		Model:     func(h string, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "out", Value: h}} },
+		Driver:    driver,
+		Check:     goracle.Exact[string],
+		Timeout:   200 * time.Millisecond,
+	}
+}
+
+func TestEvidence(t *testing.T) {
+	var fixed []goracle.FixedHistory[string]
+	for _, h := range outcomes {
+		fixed = append(fixed, goracle.FixedHistory[string]{Name: h, History: h})
+	}
+	// Draws are always "pass", and every outcome can be taken back.
+	drawn := gen.Custom(func(*rand.Rand) string { return "pass" },
+		func(string) iter.Seq[string] { return func(func(string) bool) {} },
+		func(h string) bool { return slices.Contains(outcomes, h) })
+	goracle.Run(t,
+		property("cases", goracle.Enumerated[string]{Cases: outcomes}),
+		property("drawn", goracle.Generated[string]{Arbitrary: drawn, Runs: 3, FixedSeeds: []uint64{3}, Fixed: fixed}),
+	)
+}
+
+// A goroutine the driver starts passes the work limit, and its panic,
+// which nothing recovers, ends the process before the unit writes its
+// record. The active record names the unit and the cut.
+func TestLeftBehind(t *testing.T) {
+	p := property("left", goracle.Enumerated[string]{Cases: []string{"pass"}})
+	p.Driver = func(_ context.Context, h string, observe goracle.Observe) error {
+		go func() {
+			for {
+				site.Tick(false)
+			}
+		}()
+		observe("out", h)
+		time.Sleep(time.Second)
+		return nil
+	}
+	goracle.Run(t, p)
+}
+
+// The driver returns the error of another property that breaks its law,
+// so the unit fails as a crash, never with that property's law.
+func TestNested(t *testing.T) {
+	inner := property("inner", goracle.Enumerated[string]{Cases: []string{"violate"}})
+	outer := property("outer", goracle.Enumerated[string]{Cases: []string{"violate"}})
+	outer.Driver = func(_ context.Context, h string, _ goracle.Observe) error { return inner.RunOne(t, h) }
+	goracle.Run(t, outer)
+}
+
+// Its draws are "pass" and "violate", which shrinks to "pass".
+func TestWitness(t *testing.T) {
+	goracle.Run(t, property("both", goracle.Generated[string]{
+		Arbitrary: gen.ConstantFrom("pass", "violate"), Runs: 10, FixedSeeds: []uint64{2},
+		Fixed: []goracle.FixedHistory[string]{{Name: "violate", History: "violate"}},
+	}))
+}
