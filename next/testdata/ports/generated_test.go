@@ -191,6 +191,7 @@ func Test_BUILT(t *testing.T) {
 	})
 }
 
+// Test_dr's driver prints a line on each call, which the replays count.
 func Test_dr(t *testing.T) {
 	goracle.Run(t, goracle.Property[int, any]{
 		ID: "dr", Law: law, Owns: owns,
@@ -201,6 +202,7 @@ func Test_dr(t *testing.T) {
 		},
 		Model: func(int, goracle.Trace) any { return true },
 		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			fmt.Println("driver called")
 			observe("reach", "s")
 			observe("a", h < 200)
 			return nil

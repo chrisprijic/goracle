@@ -4,6 +4,7 @@ package saved
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"math/rand/v2"
 	"testing"
@@ -15,12 +16,14 @@ import (
 var law = goracle.Law{Statement: "s", Authority: "a", Limits: "x"}
 
 // observing observes what the driver gives and owes a value no history
-// observes, so every history fails and prints what it observed.
+// observes, so every history fails and prints what it observed. Its driver
+// prints a line on each call for the replays to count.
 func observing[H any](id string, histories goracle.Histories[H], observed func(H) any) goracle.Property[H, any] {
 	return goracle.Property[H, any]{
 		ID: id, Law: law, Owns: []string{"x.go"}, Histories: histories,
 		Model: func(H, goracle.Trace) any { return "never" },
 		Driver: func(_ context.Context, h H, observe goracle.Observe) error {
+			fmt.Println("driver called")
 			observe("a", observed(h))
 			return nil
 		},

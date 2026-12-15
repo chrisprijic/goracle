@@ -32,12 +32,14 @@ func chain(start int) gen.Arbitrary[int] {
 		func(int) bool { return true })
 }
 
-// below owes true and observes whether the history is below limit.
+// below owes true and observes whether the history is below limit. Each
+// driver here prints a line on each call for the replays to count.
 func below(id string, limit int, g goracle.Generated[int]) goracle.Property[int, bool] {
 	return goracle.Property[int, bool]{
 		ID: id, Law: law, Owns: []string{"x.go"}, Histories: g,
 		Model: func(int, goracle.Trace) bool { return true },
 		Driver: func(_ context.Context, h int, observe goracle.Observe) error {
+			fmt.Println("driver called")
 			observe("a", h < limit)
 			return nil
 		},
@@ -90,6 +92,7 @@ func TestRejected(t *testing.T) {
 		Runs: 1, FixedSeeds: []uint64{1},
 	})
 	p.Driver = func(_ context.Context, h int, observe goracle.Observe) error {
+		fmt.Println("driver called")
 		switch h {
 		case 1, 5:
 			return fmt.Errorf("driver cannot take %d", h)
@@ -130,6 +133,7 @@ func TestMapChain(t *testing.T) {
 func TestGoexit(t *testing.T) {
 	p := below("exits", 0, goracle.Generated[int]{Arbitrary: gen.Integer(0, 1000), Runs: 50, FixedSeeds: []uint64{1}})
 	p.Driver = func(_ context.Context, h int, observe goracle.Observe) error {
+		fmt.Println("driver called")
 		observe("a", true)
 		if h >= 100 {
 			runtime.Goexit()

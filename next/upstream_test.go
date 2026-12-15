@@ -33,11 +33,11 @@ type scenario struct {
 	ID    string
 	Units []recorded
 	Share *struct {
-		Property string
-		Found    int
+		Property         string
+		Campaigns, Found int
 	}
 	// Replays run the Replay line of the failing unit Of: as printed, then
-	// at the unit's own fixed seed, Env.Seed.
+	// with SEED set to the unit's own fixed seed, Env.Seed.
 	Replays []struct {
 		Of    string
 		Env   struct{ Seed uint64 }
@@ -82,6 +82,26 @@ var waiting = map[string]string{
 // ended are the scenarios whose port go test -timeout ends, each run in a
 // child of its own.
 var ended = map[string]bool{"D": true}
+
+// shapes hold, for the scenarios whose counterexamples are chance, the
+// shape that every counterexample upstream reaches has.
+var shapes = map[string]func(g recorded) bool{
+	// One element of 10 and four of 0, in any order.
+	"A": func(g recorded) bool {
+		return slices.Equal(slices.Sorted(slices.Values(ints(g.History))), []int{0, 0, 0, 0, 10})
+	},
+	// [100] or [100,0], failing at the first step.
+	"K": func(g recorded) bool {
+		h := ints(g.History)
+		return g.Checkpoint == "step 0" && (slices.Equal(h, []int{100}) || slices.Equal(h, []int{100, 0}))
+	},
+}
+
+func ints(history json.RawMessage) []int {
+	var h []int
+	_ = json.Unmarshal(history, &h)
+	return h
+}
 
 // sentinels match, in the scenarios where a driver error competes with
 // another failure, the text of the error that upstream's message shows.
@@ -168,8 +188,17 @@ func TestUpstream(t *testing.T) {
 				if line == nil {
 					t.Fatalf("%s printed no Replay line", r.Of)
 				}
-				replayed := runPorts(t, []string{"-run", line[4]},
-					"GORACLE_SEED="+strconv.FormatUint(r.Env.Seed, 10), "GORACLE_PATH="+line[1], "GORACLE_PROPERTY="+line[2], "GORACLE_UNIT="+line[3])
+				if i > 0 {
+					line[1] = seedSetting.ReplaceAllString(line[1], "GORACLE_SEED="+strconv.FormatUint(r.Env.Seed, 10))
+				}
+				root, _ := printedDir(t, "testdata/ports")
+				replayed := childUnits(replay(t, cleanEnv(), root, line[1]))
+				for _, w := range r.Units {
+					c := replayed["Test_"+s.ID+"/"+final(w.Property)+"/"+final(w.Unit)]
+					if c == nil || c.result != "fail" || strings.Count(c.text, driverCalled) != 1 {
+						t.Errorf("%s: %s did not fail after one driver call:\n%v", line[1], w.Unit, c)
+					}
+				}
 				compare(t, scenario{ID: s.ID, Units: r.Units, replay: i + 1}, replayed, occurred)
 			})
 		}
@@ -209,9 +238,13 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map
 				}
 			}
 		}
-		// A result left to chance decides whether the other fields exist.
-		if g.Result != w.Result && slices.Contains(w.Chance, "result") {
+		// A result left to chance decides whether the other fields exist,
+		// once the unit ran and passed or failed.
+		if g.Result != w.Result && slices.Contains(w.Chance, "result") && (g.Result == "pass" || g.Result == "fail") {
 			continue
+		}
+		if shape := shapes[s.ID]; shape != nil && w.History != nil && !shape(g) {
+			t.Errorf("%s: %s failed at %s, checkpoint %q, which is not the shape of upstream's counterexample", w.Property, w.Unit, g.History, g.Checkpoint)
 		}
 		for _, f := range []struct{ name, got, want string }{
 			{"result", g.Result, w.Result},
@@ -235,7 +268,7 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map
 			t.Errorf("%s: %s: %s is %q, upstream %q", w.Property, unit, f.name, f.got, f.want)
 		}
 	}
-	share := 0
+	campaigns, share := 0, 0
 	for name, c := range units {
 		if !strings.HasPrefix(name, prefix) || strings.Count(name, "/") != 2 || seen[name] || c.result == "skip" {
 			continue
@@ -243,15 +276,18 @@ func compare(t *testing.T, s scenario, units map[string]*childUnit, occurred map
 		property := name[len(prefix):strings.LastIndexByte(name, '/')]
 		if s.Share == nil || property != final(s.Share.Property) {
 			t.Errorf("%s ran, but upstream has no such unit", name)
-		} else if strings.Contains(name, "/fixed_seed_") && c.result == "fail" {
-			share++
+		} else if strings.Contains(name, "/fixed_seed_") {
+			campaigns++
+			if c.outcome(recorded{}).Kind == "law" {
+				share++
+			}
 		}
 	}
 	// Two shares of 1,000 campaigns differ by less than 7 points unless the
 	// draws are biased differently: the standard error of their difference
 	// is about 2.2 points.
-	if s.Share != nil && (share-s.Share.Found > 70 || s.Share.Found-share > 70) {
-		t.Errorf("%d of 1,000 campaigns found the bug, upstream %d", share, s.Share.Found)
+	if s.Share != nil && (campaigns != s.Share.Campaigns || share-s.Share.Found > 70 || s.Share.Found-share > 70) {
+		t.Errorf("%d of %d campaigns failed the law, upstream %d of %d", share, campaigns, s.Share.Found, s.Share.Campaigns)
 	}
 }
 
@@ -263,7 +299,8 @@ type childUnit struct {
 }
 
 var (
-	replayLine     = regexp.MustCompile(`Replay: GORACLE_SEED=\d+ GORACLE_PATH=(\S+) GORACLE_PROPERTY='([^']*)' GORACLE_UNIT='([^']*)' goracle replay -run '([^']*)'`)
+	replayLine     = regexp.MustCompile(`(?m)^\s*Replay: (.*)$`)
+	seedSetting    = regexp.MustCompile(`\bGORACLE_SEED=\d+`)
 	violated       = regexp.MustCompile(`violated at checkpoint "([^"]*)"(?: \(law: ([^)]*)\))?\.`)
 	counterexample = regexp.MustCompile(`(?m)Counterexample: (.*)$`)
 )
@@ -315,8 +352,22 @@ func (c *childUnit) outcome(w recorded) recorded {
 // runPorts runs testdata/ports with args and returns each subtest by name.
 func runPorts(t *testing.T, args []string, env ...string) map[string]*childUnit {
 	cmd := exec.Command("go", append(append([]string{"test", "-count=1", "-json"}, args...), "./testdata/ports")...)
-	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GORACLE_") }), env...)
+	cmd.Env = append(cleanEnv(), env...)
 	out, _ := cmd.Output()
+	units := childUnits(out)
+	if len(units) == 0 {
+		t.Fatalf("go test %s ran nothing:\n%s", strings.Join(args, " "), out)
+	}
+	return units
+}
+
+// cleanEnv is the process environment without GORACLE_ variables.
+func cleanEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GORACLE_") })
+}
+
+// childUnits reads go test -json output into each subtest by name.
+func childUnits(out []byte) map[string]*childUnit {
 	units := make(map[string]*childUnit)
 	lines := bufio.NewScanner(bytes.NewReader(out))
 	lines.Buffer(nil, 1<<20)
@@ -336,9 +387,6 @@ func runPorts(t *testing.T, args []string, env ...string) map[string]*childUnit 
 		case "pass", "fail", "skip":
 			u.result = e.Action
 		}
-	}
-	if len(units) == 0 {
-		t.Fatalf("go test %s ran nothing:\n%s", strings.Join(args, " "), out)
 	}
 	return units
 }

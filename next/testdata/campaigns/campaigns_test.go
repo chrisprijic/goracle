@@ -4,8 +4,10 @@ package campaigns
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,12 +32,14 @@ var whole = gen.Custom(
 	func(v uint64) bool { return v != 0 })
 
 // below200 owes true and observes whether the history is below 200, after
-// entering s.
+// entering s. Its driver prints a line on each call for the replays to
+// count.
 func below200[H ~int | ~uint64](id string, g goracle.Generated[H]) goracle.Property[H, bool] {
 	return goracle.Property[H, bool]{
 		ID: id, Law: law, Owns: []string{"x.go"}, Histories: g,
 		Model: func(H, goracle.Trace) bool { return true },
 		Driver: func(_ context.Context, h H, observe goracle.Observe) error {
+			fmt.Println("driver called")
 			observe("reach", "s")
 			observe("a", h < 200)
 			return nil
@@ -174,4 +178,67 @@ func TestDeepDraw(t *testing.T) {
 
 func TestSlashID(t *testing.T) {
 	goracle.Run(t, below200("team/spending", goracle.Generated[int]{Arbitrary: gen.Integer(200, 255), Runs: 1, FixedSeeds: []uint64{1}}))
+}
+
+// TestStreams logs the base each Build receives and the history each
+// driver call receives, and compares both logs with draws computed here:
+// construction k at the campaign seed plus k, drawn bases at the run seed
+// with the discarded first bases built too, an override of two and of zero,
+// and Runs times the multiplier of 3 that want.json sets.
+func TestStreams(t *testing.T) {
+	var built, judged []uint64
+	build := func(h uint64) uint64 { built = append(built, h); return h }
+	two, zero := 2, 0
+	goracle.Run(t, goracle.Property[uint64, bool]{
+		ID: "streams", Law: law, Owns: []string{"x.go"},
+		Histories: goracle.Generated[uint64]{
+			Arbitrary: whole, Runs: 2, FixedSeeds: []uint64{5}, Bases: 1, DrawnBases: 1,
+			Constructed: []goracle.ConstructedHistory[uint64]{
+				{Name: "a", Build: build}, {Name: "b", Build: build, DrawnBases: &two}, {Name: "c", Build: build, DrawnBases: &zero},
+			},
+		},
+		Model: func(uint64, goracle.Trace) bool { return true },
+		Driver: func(_ context.Context, h uint64, observe goracle.Observe) error {
+			judged = append(judged, h)
+			observe("a", true)
+			return nil
+		},
+		Check: func(_ uint64, tr goracle.Trace, expected bool) *goracle.Violation {
+			return goracle.Differs("a", "l", tr[0].Value, any(expected))
+		},
+	})
+	draws := func(seed uint64, n int) []uint64 {
+		v := make([]uint64, n)
+		for i := range v {
+			v[i] = at(seed, i)
+		}
+		return v
+	}
+	var wantBuilt, wantJudged []uint64
+	for k := range uint64(3) {
+		wantBuilt = append(wantBuilt, at(5+k, 0))
+	}
+	for _, s := range []uint64{5, runSeed} {
+		for k, d := range []int{1, 2, 0} {
+			bases := draws(s+uint64(k), 1+d)
+			wantBuilt = append(wantBuilt, bases...)
+			if s != runSeed && d > 0 {
+				drawn := draws(runSeed+uint64(k), 1+d)
+				bases = append(bases[:1], drawn[1:]...)
+				wantBuilt = append(wantBuilt[:len(wantBuilt)-d], drawn...)
+			}
+			wantJudged = append(wantJudged, bases...)
+		}
+		wantJudged = append(wantJudged, draws(s, 6)...)
+	}
+	for k := range uint64(3) {
+		b := at(5+k, 0)
+		wantBuilt, wantJudged = append(wantBuilt, b), append(wantJudged, b, b)
+	}
+	for i := range 3 {
+		wantJudged = append(wantJudged, at(5, i), at(5, i))
+	}
+	if !slices.Equal(built, wantBuilt) || !slices.Equal(judged, wantJudged) {
+		t.Errorf("built %v\nwant  %v\njudged %v\nwant   %v", built, wantBuilt, judged, wantJudged)
+	}
 }

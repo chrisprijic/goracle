@@ -1,13 +1,15 @@
-package goracle_test
+package goracle
 
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -16,11 +18,17 @@ import (
 // childRun is one go test run of a fixture package under testdata and what
 // it must show. A fixture's want.json lists its runs, so the expectation is
 // written beside the fixture and never derived from the runner's output.
+// Every "next/testdata/<fixture>/" in want.json stands for the fixture's
+// directory as the runner prints it, which is the empty string in a copy
+// without .git.
 type childRun struct {
 	// Args are go test flags, after -count=1 and before the package.
 	Args []string
 	// Env is added to an environment that holds no GORACLE_ variable.
 	Env []string
+	// Token, when set, is a GORACLE_REPLAY token's JSON, which the run sets
+	// in base64.
+	Token json.RawMessage
 	// Tests are the tests that started, in order, with how each ended:
 	// pass, fail, skip, or unfinished when the process ended first. They
 	// are read from -json events, so a run without -json lists none.
@@ -32,14 +40,18 @@ type childRun struct {
 	Absent []string
 	// Once must appear exactly once in the output.
 	Once []string
-	// Replays runs each Replay and Saved line of the output as it is
-	// printed, in its POSIX form, from the module's parent directory, which
-	// holds the .git entry the printed file is relative to. Each must print
-	// the first Counterexample or History line of its failure.
+	// Replays runs each Replay and Saved line of the output in a POSIX
+	// shell, from the directory its file is relative to. Each must fail one
+	// unit after one driver call, which the fixture's drivers count by
+	// printing driverCalled, and print the first Counterexample or History
+	// line of the test that printed the command.
 	Replays bool
 }
 
 type childTest struct{ Test, Result string }
+
+// driverCalled is the line a fixture's driver prints on each call.
+const driverCalled = "driver called"
 
 func TestChildFixtures(t *testing.T) {
 	wants, err := filepath.Glob("testdata/*/want.json")
@@ -55,6 +67,8 @@ func TestChildFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			root, printed := printedDir(t, dir)
+			b = bytes.ReplaceAll(b, []byte("next/testdata/"+filepath.Base(dir)+"/"), []byte(printed))
 			var runs []childRun
 			if err := json.Unmarshal(b, &runs); err != nil {
 				t.Fatalf("%s: %v", want, err)
@@ -62,8 +76,15 @@ func TestChildFixtures(t *testing.T) {
 			for _, run := range runs {
 				cmd := exec.Command("go", append(append([]string{"test", "-count=1"}, run.Args...), "./"+dir)...)
 				cmd.Env = append(slices.Clip(env), run.Env...)
+				if run.Token != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_REPLAY="+base64.RawURLEncoding.EncodeToString(run.Token))
+				}
 				out, _ := cmd.CombinedOutput()
-				tests, text := readChild(out, slices.Contains(run.Args, "-json"))
+				tests, outputs := readChild(out)
+				text := string(out)
+				if slices.Contains(run.Args, "-json") {
+					text = strings.Join(outputs[""], "")
+				}
 				where := strings.Join(run.Args, " ")
 				if !slices.Equal(tests, run.Tests) {
 					t.Errorf("go test %s: tests %v, want %v\n%s", where, tests, run.Tests, text)
@@ -88,41 +109,70 @@ func TestChildFixtures(t *testing.T) {
 					}
 				}
 				if run.Replays {
-					replayAll(t, env, where, text)
+					replayAll(t, env, root, where, text, outputs)
 				}
 			}
 		})
 	}
 }
 
+// printedDir is the directory the runner names test files from, for the
+// fixture package dir, and how it prints dir: the nearest directory above
+// that holds .git, or else dir itself, where go test runs.
+func printedDir(t *testing.T, dir string) (root, printed string) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := abs; filepath.Dir(d) != d; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			rel, err := filepath.Rel(d, abs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d, filepath.ToSlash(rel) + "/"
+		}
+	}
+	return abs, ""
+}
+
 var (
-	// logLine starts each message a test logs, so the text between two of
-	// them holds one failure.
-	logLine  = regexp.MustCompile(`\n\s*\w+\.go:\d+: `)
-	replayed = regexp.MustCompile(`(?m)^[ \t]*(?:Replay|Saved): (.*)$`)
-	shown    = regexp.MustCompile(`(?m)^[ \t]*((?:Counterexample|History): .*)$`)
+	commandLine = regexp.MustCompile(`(?m)^[ \t]*(?:Replay|Saved): (.*)$`)
+	shown       = regexp.MustCompile(`(?m)^[ \t]*((?:Counterexample|History): .*)$`)
 )
 
-// replayAll runs each Replay and Saved line in text: its settings, then go
-// test with its -run pattern in the directory of its file.
-func replayAll(t *testing.T, env []string, where, text string) {
+// replayAll runs each Replay and Saved line that a test printed. A run
+// without -json is one test.
+func replayAll(t *testing.T, env []string, root, where, text string, outputs map[string][]string) {
+	tests := map[string]string{"": text}
+	if len(outputs) > 1 {
+		delete(tests, "")
+		for test, lines := range outputs {
+			if test != "" {
+				tests[test] = strings.Join(lines, "")
+			}
+		}
+	}
 	n := 0
-	for _, failure := range logLine.Split(text, -1) {
-		for _, m := range replayed.FindAllStringSubmatch(failure, -1) {
+	for _, text := range tests {
+		want := shown.FindStringSubmatch(text)
+		for _, m := range commandLine.FindAllStringSubmatch(text, -1) {
 			n++
-			want := shown.FindStringSubmatch(failure)
-			w := words(m[1])
-			i := slices.Index(w, "goracle")
-			if want == nil || i < 0 || len(w) != i+5 || w[i+1] != "replay" || w[i+2] != "-run" {
-				t.Errorf("go test %s: the line %q follows no counterexample or history, or is not settings, then goracle replay -run <pattern> <file>", where, m[1])
+			if want == nil {
+				t.Errorf("go test %s: %q follows no Counterexample or History line", where, m[1])
 				continue
 			}
-			cmd := exec.Command("go", "test", "-count=1", "-run", w[i+3], "./"+filepath.Dir(w[i+4]))
-			cmd.Dir = ".."
-			cmd.Env = append(slices.Clip(env), w[:i]...)
-			out, _ := cmd.CombinedOutput()
-			if !strings.Contains(string(out), want[1]+"\n") {
-				t.Errorf("go test %s: the line %q did not print %q\n%s", where, m[1], want[1], out)
+			ran, outputs := readChild(replay(t, env, root, m[1]))
+			var failed []string
+			for _, r := range ran {
+				if r.Result == "fail" && !slices.ContainsFunc(ran, func(c childTest) bool { return strings.HasPrefix(c.Test, r.Test+"/") }) {
+					failed = append(failed, r.Test)
+				}
+			}
+			out := strings.Join(outputs[""], "")
+			if len(failed) != 1 || strings.Count(out, driverCalled) != 1 || !strings.Contains(out, want[1]+"\n") {
+				t.Errorf("go test %s: %q failed %v, called the driver %d times, and printed %q: %v\n%s",
+					where, m[1], failed, strings.Count(out, driverCalled), want[1], strings.Contains(out, want[1]+"\n"), out)
 			}
 		}
 	}
@@ -131,62 +181,53 @@ func replayAll(t *testing.T, env []string, where, text string) {
 	}
 }
 
-// words splits a POSIX command line as the printed commands quote it:
-// single quotes, which a quote inside them closes, escapes with a
-// backslash and opens again.
-func words(line string) []string {
-	var w []string
-	var b strings.Builder
-	quoted, started := false, false
-	for i := 0; i < len(line); i++ {
-		switch c := line[i]; {
-		case c == '\'':
-			quoted, started = !quoted, true
-		case c == '\\' && !quoted && i+1 < len(line):
-			i++
-			b.WriteByte(line[i])
-		case c == ' ' && !quoted:
-			if started {
-				w = append(w, b.String())
-				b.Reset()
-				started = false
-			}
-		default:
-			b.WriteByte(c)
-			started = true
-		}
+// replay runs line, a printed Replay or Saved command, in a POSIX shell
+// from root, with env, and returns its output. The goracle that the shell
+// finds runs go test -json with the pattern on the package of the file.
+func replay(t *testing.T, env []string, root, line string) []byte {
+	if runtime.GOOS == "windows" {
+		t.Skip("the printed commands need a POSIX shell")
 	}
-	if started {
-		w = append(w, b.String())
+	bin := t.TempDir()
+	stub := "#!/bin/sh\n[ \"$1 $2\" = 'replay -run' ] || exit 2\nexec go test -count=1 -json -run \"$3\" \"./$(dirname \"$4\")\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "goracle"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	return w
+	sh := exec.Command("sh", "-c", line)
+	sh.Dir = root
+	sh.Env = append(slices.Clip(env), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, _ := sh.CombinedOutput()
+	return out
 }
 
-// readChild reads go test's output. With events, it takes each -json
-// event's test result and output, and any other line as it is.
-func readChild(out []byte, events bool) (tests []childTest, text string) {
-	var b strings.Builder
+// readChild reads go test -json output: each test that started, in order,
+// with its result, and the output of each test, the empty name holding
+// all of it. A line that is no event counts as output of no test.
+func readChild(out []byte) (tests []childTest, outputs map[string][]string) {
+	outputs = make(map[string][]string)
 	index := make(map[string]int)
 	lines := bufio.NewScanner(bytes.NewReader(out))
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
 		var e struct{ Action, Test, Output string }
-		if !events || json.Unmarshal(lines.Bytes(), &e) != nil {
-			b.Write(lines.Bytes())
-			b.WriteByte('\n')
+		if json.Unmarshal(lines.Bytes(), &e) != nil {
+			outputs[""] = append(outputs[""], lines.Text()+"\n")
 			continue
 		}
-		b.WriteString(e.Output)
-		if e.Test == "" {
-			continue
+		if e.Action == "output" {
+			outputs[""] = append(outputs[""], e.Output)
+			if e.Test != "" {
+				outputs[e.Test] = append(outputs[e.Test], e.Output)
+			}
 		}
-		switch e.Action {
-		case "run":
+		switch {
+		case e.Test == "":
+		case e.Action == "run":
 			index[e.Test] = len(tests)
 			tests = append(tests, childTest{e.Test, "unfinished"})
-		case "pass", "fail", "skip":
+		case e.Action == "pass", e.Action == "fail", e.Action == "skip":
 			tests[index[e.Test]].Result = e.Action
 		}
 	}
-	return tests, b.String()
+	return tests, outputs
 }

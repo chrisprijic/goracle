@@ -2,6 +2,7 @@ package goracle_test
 
 import (
 	"encoding/base64"
+	"math"
 	"testing"
 
 	goracle "github.com/chrisprijic/goracle/next"
@@ -85,8 +86,8 @@ func TestParseAcceptsWhatUpstreamAcceptsAndEveryPrintedSeed(t *testing.T) {
 	if n, err := r.Runs(25); n != 100 || err != nil {
 		t.Errorf("Runs(25) = %d, %v under multiplier 4", n, err)
 	}
-	if _, err := r.Runs(1 << 62); err == nil {
-		t.Error("Runs(2^62) under multiplier 4 did not overflow")
+	if _, err := r.Runs(math.MaxInt); err == nil {
+		t.Error("Runs(math.MaxInt) under multiplier 4 did not overflow")
 	}
 }
 

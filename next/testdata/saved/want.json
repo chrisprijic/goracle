@@ -54,7 +54,7 @@
   },
   {
     "Args": ["-json", "-run", "^Test(Pointers|Unregistered)$"],
-    "Env": ["GORACLE_REPLAY=eyJWZXJzaW9uIjoyLCJUZXN0IjoiVGVzdFBvaW50ZXJzIiwiRmlsZSI6Im5leHQvdGVzdGRhdGEvc2F2ZWQvc2F2ZWRfdGVzdC5nbyIsIlByb3BlcnR5IjoicG9pbnRlcnMiLCJVbml0IjoibmlsIiwiSGlzdG9yeSI6eyJQIjpudWxsfSwiT3JpZ2luIjoiY2FzZSBuaWwifQ"],
+    "Token": {"Version":2,"Test":"TestPointers","File":"next/testdata/saved/saved_test.go","Property":"pointers","Unit":"nil","History":{"P":null},"Origin":"case nil"},
     "Tests": [
       {"Test": "TestPointers", "Result": "fail"},
       {"Test": "TestPointers/pointers", "Result": "fail"},
@@ -70,7 +70,7 @@
   },
   {
     "Args": ["-run", "^TestPointers$"],
-    "Env": ["GORACLE_REPLAY=eyJWZXJzaW9uIjoyLCJUZXN0IjoiVGVzdFBvaW50ZXJzIiwiRmlsZSI6Im5leHQvdGVzdGRhdGEvc2F2ZWQvc2F2ZWRfdGVzdC5nbyIsIlByb3BlcnR5IjoicG9pbnRlcnMiLCJVbml0Ijoibm9wZSJ9"],
+    "Token": {"Version":2,"Test":"TestPointers","File":"next/testdata/saved/saved_test.go","Property":"pointers","Unit":"nope"},
     "Output": ["pointers: GORACLE_REPLAY names the unit \"nope\", which this property does not run\n"]
   }
 ]

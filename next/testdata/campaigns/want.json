@@ -98,5 +98,10 @@
     ],
     "Output": [" GORACLE_PROPERTY='team/spending' GORACLE_UNIT='random seed: generated' goracle replay -run '^TestSlashID$/^team\\x252Fspending$/^random_seed:_generated$' next/testdata/campaigns/campaigns_test.go\n"],
     "Replays": true
+  },
+  {
+    "Args": ["-v", "-run", "^TestStreams$"],
+    "Env": ["GORACLE_SEED=20261214", "GORACLE_RUNS_MULTIPLIER=3"],
+    "Output": ["--- PASS: TestStreams ("]
   }
 ]
