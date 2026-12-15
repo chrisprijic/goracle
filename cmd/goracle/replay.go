@@ -246,7 +246,10 @@ func (q replay) run(ctx context.Context, stdout, stderr io.Writer) (int, error) 
 		args = append(args, "-run", q.pattern)
 	}
 	cmd := exec.CommandContext(ctx, "go", append(args, ".")...)
-	cmd.Dir, cmd.Env = filepath.Dir(q.path), q.env
+	// Go names the directory by PWD when PWD is that directory, so a
+	// package reached through a symbolic link keeps the name the line gave.
+	cmd.Dir = filepath.Dir(q.path)
+	cmd.Env = append(q.env, "PWD="+cmd.Dir)
 	channel := ""
 	if q.want != nil {
 		dir, err := os.MkdirTemp("", "goracle-replay-")

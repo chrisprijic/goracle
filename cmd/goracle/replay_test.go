@@ -206,6 +206,13 @@ func TestReplayGuard(t *testing.T) {
 	suite := "goracle replay -run '^TestSuite$/^user_suite$' "
 	guard(suite+"spend/a_test.go", "failed: 1 of 1 test in spend/a_test.go: TestSuite/user_suite", 1)
 	guard(suite+"spend/b_test.go", "never ran: no test in spend/b_test.go matched the pattern", 1)
+
+	// A line that names the package through a symbolic link runs it under
+	// that name, so its Run calls are in the file the line names.
+	if err := os.Symlink("spend", filepath.Join(dir, "alias")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	guard("goracle replay -run '^TestCases$/^zero$/^0$' alias/b_test.go", "failed: 1 of 1 test in alias/b_test.go: TestCases/zero/0", 1)
 }
 
 // printed runs the package's tests and returns each test's printed
