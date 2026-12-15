@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,6 +170,9 @@ func TestUpstream(t *testing.T) {
 		})
 		for i, r := range s.Replays {
 			t.Run(fmt.Sprintf("%s replay %d", s.ID, i+1), func(t *testing.T) {
+				if runtime.GOOS == "windows" {
+					t.Skip("the printed commands need a POSIX shell")
+				}
 				var line []string
 				for name, c := range units {
 					if strings.HasPrefix(name, "Test_"+s.ID+"/") && strings.HasSuffix(name, "/"+final(r.Of)) {
