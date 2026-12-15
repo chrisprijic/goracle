@@ -108,35 +108,39 @@ func (l *loader) member(f *File, expr ast.Expr, path string, names ...string) (s
 	return name, len(names) == 0
 }
 
-// frameworkType reports whether a type expression is the framework's
-// generic type name, a pointer to it, or a package alias of it.
-func (l *loader) frameworkType(f *File, typ ast.Expr, name string) bool {
-	return l.frameworkTypeSeen(f, typ, name, 0)
+// propertyTypes are the framework's names for a property type.
+var propertyTypes = []string{"Property", "ResolvedProperty"}
+
+// frameworkType reports whether a type expression is one of the
+// framework's generic type names, a pointer to it, or a package alias of
+// it.
+func (l *loader) frameworkType(f *File, typ ast.Expr, names ...string) bool {
+	return l.frameworkTypeSeen(f, typ, names, 0)
 }
 
-func (l *loader) frameworkTypeSeen(f *File, typ ast.Expr, name string, depth int) bool {
+func (l *loader) frameworkTypeSeen(f *File, typ ast.Expr, names []string, depth int) bool {
 	if depth > 8 {
 		return false
 	}
 	switch t := typ.(type) {
 	case *ast.StarExpr:
-		return l.frameworkTypeSeen(f, t.X, name, depth+1)
+		return l.frameworkTypeSeen(f, t.X, names, depth+1)
 	case *ast.ParenExpr:
-		return l.frameworkTypeSeen(f, t.X, name, depth+1)
+		return l.frameworkTypeSeen(f, t.X, names, depth+1)
 	case *ast.IndexExpr:
-		return l.frameworkTypeSeen(f, t.X, name, depth+1)
+		return l.frameworkTypeSeen(f, t.X, names, depth+1)
 	case *ast.IndexListExpr:
-		return l.frameworkTypeSeen(f, t.X, name, depth+1)
+		return l.frameworkTypeSeen(f, t.X, names, depth+1)
 	case *ast.SelectorExpr:
-		_, ok := l.member(f, t, l.framework.path, name)
+		_, ok := l.member(f, t, l.framework.path, names...)
 		return ok
 	case *ast.Ident:
-		if _, ok := l.member(f, t, l.framework.path, name); ok {
+		if _, ok := l.member(f, t, l.framework.path, names...); ok {
 			return true
 		}
 		if b, ok := f.lookup(t); ok {
 			if spec, ok := b.decl.(*ast.TypeSpec); ok && spec.Assign.IsValid() {
-				return l.frameworkTypeSeen(b.file, spec.Type, name, depth+1)
+				return l.frameworkTypeSeen(b.file, spec.Type, names, depth+1)
 			}
 		}
 	}
@@ -169,7 +173,7 @@ func (l *loader) propertySeen(f *File, expr ast.Expr, depth int) (property, bool
 			return l.propertySeen(f, x.X, depth+1)
 		}
 	case *ast.CompositeLit:
-		if l.frameworkType(f, x.Type, "Property") {
+		if l.frameworkType(f, x.Type, propertyTypes...) {
 			return property{lit: x, file: f}, true
 		}
 	case *ast.Ident:
@@ -182,7 +186,7 @@ func (l *loader) propertySeen(f *File, expr ast.Expr, depth int) (property, bool
 		}
 	case *ast.CallExpr:
 		if fn := l.function(f, x.Fun); fn != nil && fn.typ.Results != nil && len(fn.typ.Results.List) == 1 {
-			return property{}, l.frameworkType(fn.file, fn.typ.Results.List[0].Type, "Property")
+			return property{}, l.frameworkType(fn.file, fn.typ.Results.List[0].Type, propertyTypes...)
 		}
 	}
 	return property{}, false
@@ -194,7 +198,7 @@ func (l *loader) bindingProperty(b binding, depth int) (property, bool) {
 			return p, true
 		}
 	}
-	if b.typ != nil && l.frameworkType(b.file, b.typ, "Property") {
+	if b.typ != nil && l.frameworkType(b.file, b.typ, propertyTypes...) {
 		return property{}, true
 	}
 	return property{}, false

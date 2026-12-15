@@ -1,7 +1,7 @@
-quota_oracle_test.go:23:28 ambientSeed `time.Now()`
+quota_oracle_test.go:24:28 ambientSeed `time.Now()`
 # seeds lives in model_test.go.
-quota_oracle_test.go:31:15 ambientSeed `rand.Uint64()` `seeds`
-quota_oracle_test.go:44:29 ambientSeed `rand.Uint64()`
-quota_oracle_test.go:49:2 sharedWrite `t.Setenv`
-quota_oracle_test.go:50:2 sharedWrite `os.Setenv`
-quota_oracle_test.go:51:2 sharedWrite `os.Unsetenv`
+quota_oracle_test.go:32:15 ambientSeed `rand.Uint64()` `seeds`
+quota_oracle_test.go:45:47 ambientSeed `rand.Uint64()`
+quota_oracle_test.go:50:2 sharedWrite `t.Setenv`
+quota_oracle_test.go:51:2 sharedWrite `os.Setenv`
+quota_oracle_test.go:52:2 sharedWrite `os.Unsetenv`

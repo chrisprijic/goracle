@@ -103,7 +103,7 @@ func Rules(name string) ([]string, error) {
 
 // Options select the config, the directory that relative patterns and
 // reported paths start from, and the environment prefix that
-// goracle.Configure sets (GORACLE when empty).
+// Config.EnvPrefix sets (GORACLE when empty).
 type Options struct {
 	Config    string
 	Dir       string
@@ -195,7 +195,7 @@ func (l *loader) roles(f *File) kind {
 func (l *loader) declaresProperty(f *File) bool {
 	found := false
 	ast.Inspect(f.AST, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.CompositeLit); ok && l.frameworkType(f, lit.Type, "Property") {
+		if lit, ok := n.(*ast.CompositeLit); ok && l.frameworkType(f, lit.Type, propertyTypes...) {
 			found = true
 		}
 		return !found
@@ -237,7 +237,7 @@ func (p *pass) reportAt(line int, id string, args ...any) {
 // properties visits each goracle.Property literal in the pass's file.
 func (p *pass) properties(visit func(lit *ast.CompositeLit)) {
 	ast.Inspect(p.file.AST, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.CompositeLit); ok && p.frameworkType(p.file, lit.Type, "Property") {
+		if lit, ok := n.(*ast.CompositeLit); ok && p.frameworkType(p.file, lit.Type, propertyTypes...) {
 			visit(lit)
 		}
 		return true

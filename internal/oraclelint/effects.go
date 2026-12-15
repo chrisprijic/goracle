@@ -46,7 +46,7 @@ type callKind uint8
 const (
 	callOther    callKind = iota
 	callSkip              // t.Skip, t.Skipf, t.SkipNow
-	callProperty          // p.Run(t) or p.Fuzz(f) on a goracle.Property
+	callProperty          // Run(t, p...) or p.Fuzz(f) on goracle.Property values
 	callSubtest           // t.Run(name, body)
 	callSetup             // t.Parallel(), t.Helper()
 	callHelper            // a function the loader can read
@@ -55,7 +55,7 @@ const (
 type call struct {
 	kind   callKind
 	name   string
-	prop   property
+	props  []property
 	helper *fn
 }
 
@@ -75,15 +75,22 @@ func (l *loader) classify(f *File, c *ast.CallExpr) call {
 			}
 			return call{}
 		}
-		if (sel.Sel.Name == "Run" || sel.Sel.Name == "Fuzz") && len(c.Args) == 1 {
+		if sel.Sel.Name == "Fuzz" && len(c.Args) == 1 {
 			if p, ok := l.property(f, sel.X); ok {
-				return call{kind: callProperty, name: types.ExprString(sel), prop: p}
+				return call{kind: callProperty, name: types.ExprString(sel), props: []property{p}}
 			}
 		}
-		if _, ok := l.member(f, sel, l.framework.path, "Run"); ok && len(c.Args) > 1 && l.testingParam(f, c.Args[0]) != "" {
-			if p, ok := l.property(f, c.Args[1]); ok {
-				return call{kind: callProperty, name: types.ExprString(sel), prop: p}
+		// goracle.Run and Config.Run register each property after the test.
+		if sel.Sel.Name == "Run" && len(c.Args) > 1 && l.testingParam(f, c.Args[0]) != "" {
+			var props []property
+			for _, arg := range c.Args[1:] {
+				p, ok := l.property(f, arg)
+				if !ok {
+					return call{}
+				}
+				props = append(props, p)
 			}
+			return call{kind: callProperty, name: types.ExprString(sel), props: props}
 		}
 	}
 	if h := l.function(f, c.Fun); h != nil {

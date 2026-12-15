@@ -1,22 +1,22 @@
 quota_oracle_test.go:4:9 testMain
 # Both a literal and a named constant limit the campaign to one draw.
-quota_oracle_test.go:26:14 singleRun
-quota_oracle_test.go:34:14 singleRun
-quota_oracle_test.go:43:2 skip `t.Skip`
+quota_oracle_test.go:28:14 singleRun
+quota_oracle_test.go:36:14 singleRun
+quota_oracle_test.go:45:2 skip `t.Skip`
 # Registrations under if, switch, select, and after an early return.
-quota_oracle_test.go:51:2 guarded
-quota_oracle_test.go:56:3 guarded
-quota_oracle_test.go:63:3 guarded
-quota_oracle_test.go:72:3 guarded
+quota_oracle_test.go:53:2 guarded
+quota_oracle_test.go:58:3 guarded
+quota_oracle_test.go:65:3 guarded
+quota_oracle_test.go:74:3 guarded
 # Cross-file helpers that skip or guard.
-quota_oracle_test.go:77:2 skip `t.Skip` `skipUnlessLong`
-quota_oracle_test.go:81:39 guarded `runWhenEnabled`
-quota_oracle_test.go:85:3 guarded
-quota_oracle_test.go:90:9 alias `p.Run`
-quota_oracle_test.go:92:10 alias `t.Skip`
-quota_oracle_test.go:97:6 replayVariable `MY_SEED`
-quota_oracle_test.go:98:9 replayVariable `GORACLE_RUNS`
-quota_oracle_test.go:102:6 replayVariable `QUOTA_UNIT`
+quota_oracle_test.go:79:2 skip `t.Skip` `skipUnlessLong`
+quota_oracle_test.go:83:39 guarded `runWhenEnabled`
+quota_oracle_test.go:87:3 guarded
+quota_oracle_test.go:92:9 alias `goracle.Run`
+quota_oracle_test.go:94:10 alias `t.Skip`
+quota_oracle_test.go:99:6 replayVariable `MY_SEED`
+quota_oracle_test.go:100:9 replayVariable `GORACLE_RUNS`
+quota_oracle_test.go:104:6 replayVariable `QUOTA_UNIT`
 tagged_oracle_test.go:1:1 buildConstraint `//go:build integration`
 # The TestMain in main_test.go never calls m.Run without a guard.
 tagged_oracle_test.go:6:9 testMain

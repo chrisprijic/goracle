@@ -18,7 +18,7 @@ Each argument is a directory, a tree written `dir/...`, or a Go file. A tree wal
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-config` | `strict` | The rule set: `recommended`, `production`, or `strict`. |
-| `-env-prefix` | `GORACLE` | The prefix of the replay variables, as `goracle.Configure` sets it. |
+| `-env-prefix` | `GORACLE` | The prefix of the replay variables, as `goracle.Config.EnvPrefix` sets it. |
 | `-json` | off | Print the reports as a JSON array of objects with `file`, `line`, `column`, `rule`, `id`, and `message`. With no reports it prints `[]`. |
 | `-rules` | off | Print the rules of the config and exit. |
 
@@ -59,7 +59,7 @@ The ESLint `recommended` config sets `noInlineConfig` for oracle files. Go linte
 | `oracle/no-oracle-disable` | A directive comment that would silence an oracle check. | `oracleDisable` |
 | `oracle/oracle-property-only` | A raw property campaign, a raw fuzz target, or a history checked outside its property's campaign. | `rawCampaign`, `rawFuzz`, `rawEvaluate` |
 | `oracle/pure-model` | A model, check, generator, or other pure part of a property that reads a clock, a timer, or ambient randomness. | `impure` |
-| `oracle/probe-form` | A call to `goracle.Probe` in production code that is not in the probe form. | `probeForm` |
+| `oracle/probe-form` | A call to `probe.Report` in production code that is not in the probe form. | `probeForm` |
 | `oracle/replayable-seed` | A seed that the replay variables cannot select, or code that sets a replay variable. | `ambientSeed`, `sharedWrite` |
 
 ### law-block
@@ -76,7 +76,7 @@ The rule reads oracle files that declare a property. The law block is the commen
 package quota_test
 ```
 
-A contract line may not call `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`, `Skip`, `Skipf`, `Log`, or `Logf` on `t`, `tb`, `b`, or `f`. It may not call `assert` or `require`, `Observe`, `Reach`, or `RunOne`, `reflect.DeepEqual`, `cmp.Diff`, `cmp.Equal`, or anything in the `oracles` package.
+A contract line may not call `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`, `Skip`, `Skipf`, `Log`, or `Logf` on `t`, `tb`, `b`, or `f`. It may not call `assert` or `require`, `observe`, or `RunOne`, `reflect.DeepEqual`, `cmp.Diff`, `cmp.Equal`, or anything in the `oracles` package.
 
 ### owns
 
@@ -95,20 +95,20 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 
 - `skip` reports `t.Skip`, `t.Skipf`, and `t.SkipNow` in an oracle file, including a skip inside a helper in another file.
 - `guarded` reports a property registration inside `if`, `switch`, or `select`, or after a statement that can return or exit early. A registration inside a guarded helper in another file is reported at the call.
-- `alias` reports `p.Run`, `p.Fuzz`, or `t.Skip` passed as a value, because the linter cannot follow it.
-- `singleRun` reports a property with `GeneratedHistories.Arbitrary` whose `Runs` is 0 or 1.
+- `alias` reports `goracle.Run`, `t.Run`, or `t.Skip` passed as a value, because the linter cannot follow it.
+- `singleRun` reports a property with `Generated.Arbitrary` whose `Runs` is 0 or 1.
 - `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name ending in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS` that is not a shared variable. The shared variables are `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY`, `GORACLE_UNIT`, and `GORACLE_REPLAY`, with `-env-prefix` replacing `GORACLE` in all but the last.
 - `buildConstraint` reports a `//go:build` or `// +build` line on an oracle file.
 - `testMain` reports an oracle file whose package has a `TestMain` that calls `m.Run` only under a condition, or never.
 
 ### no-unit-test
 
-A `Test` or `Fuzz` function in an oracle file may register properties with `p.Run(t)` or `p.Fuzz(f)`, declare properties, call `t.Parallel` or `t.Helper`, branch or loop around those statements, run subtests, and call helpers whose bodies keep to the same statements. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
+A `Test` or `Fuzz` function in an oracle file may register properties with `goracle.Run(t, p)` or `Config.Run`, declare properties, call `t.Parallel` or `t.Helper`, branch or loop around those statements, run subtests, and call helpers whose bodies keep to the same statements. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
 
 - `unitTest` reports a test or subtest that does anything else, a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
 - `emptyTest` reports a test or subtest that registers nothing.
 - `importedRegistration` reports a call to a helper in another file or a module package that registers a property declared there.
-- `incompleteProperty` reports a registration of a property whose literal the linter cannot find, or whose literal lacks a complete plan. Supply `Resolve` or pair `Driver` with `Model`, `ModelWithTrace` or `Relation`. The purity check follows `Relation` the same way it follows `Check`.
+- `incompleteProperty` reports a registration of a property whose literal the linter cannot find, or whose literal lacks `Model`, `Driver` or `Check`. A `Run` call with several properties is reported once.
 
 ### no-oracle-disable
 
@@ -116,13 +116,13 @@ The rule reports `//nolint` with no list, `//nolint:all`, a `//nolint:` list wit
 
 ### oracle-property-only
 
-- `rawCampaign` reports `quick.Check` and `quick.CheckEqual` from `testing/quick`, `rapid.Check`, `rapid.MakeCheck`, and `rapid.MakeFuzz` from `pgregory.net/rapid`, the `prop.ForAll` family from `github.com/leanovate/gopter/prop`, and `goracle.RunCampaign`.
-- `rawFuzz` reports `f.Fuzz` on a `*testing.F`. Use `Property.Fuzz(f)`.
+- `rawCampaign` reports `quick.Check` and `quick.CheckEqual` from `testing/quick`, `rapid.Check`, `rapid.MakeCheck`, and `rapid.MakeFuzz` from `pgregory.net/rapid`, and the `prop.ForAll` family from `github.com/leanovate/gopter/prop`.
+- `rawFuzz` reports `f.Fuzz` on a `*testing.F`.
 - `rawEvaluate` reports `p.RunOne` on a property. Add the input to `Enumerated` or, for a generated property, add a named regression to `Fixed`.
 
 ### pure-model
 
-The rule checks `Model`, `ModelWithTrace`, `Check`, `Relation`, `Reached` and `Predict` on `Property`. On `GeneratedHistories` it checks `Arbitrary`, `Accepts` and `Shrink`. It also checks `Plan.Model`, `ConstructedHistory.Build` and `Calibration.Corrupt`. The `Driver` may read anything.
+The rule checks `Resolve`, `Model`, `Check`, `Reached` and `Predict` on `Property` and `ResolvedProperty`, `Generated.Arbitrary` with the functions its `gen` combinators take, `ConstructedHistory.Build`, and the function given to `goracle.Corrupt`. The `Driver` and a `goracle.Mutant` driver may read anything.
 
 A pure part may not call `time.Now`, `time.Since`, `time.Until`, `time.Sleep`, `time.After`, `time.AfterFunc`, `time.Tick`, `time.NewTicker`, or `time.NewTimer`. It may not call a top-level function of `math/rand` or `math/rand/v2` other than the constructors such as `New`, `NewSource`, and `NewPCG`, or anything in `crypto/rand`. So a generator built from a fixed seed, such as `rand.New(rand.NewPCG(1, 2))`, is allowed. The rule follows calls into functions of the package and of module packages, and the report names the function the read happens in.
 
@@ -131,14 +131,14 @@ A pure part may not call `time.Now`, `time.Since`, `time.Until`, `time.Sleep`, `
 The probe form is one expression statement.
 
 ```go
-goracle.Probe(ctx, "quota#exhausted", remaining == 0)
+probe.Report(ctx, "quota#exhausted", remaining == 0)
 ```
 
-The name is a string literal of the form `package#state`, where the package part matches `[a-z][a-z0-9_]*` and the state part matches `[a-zA-Z][a-zA-Z0-9.-]*`. The context must be able to carry an oracle run, so `context.Background()` and `context.TODO()` are reported. The context and the condition may not contain a function literal, a channel receive, `new`, `make`, `append`, or `&T{}`, because those cost work in production when no oracle runs. Any other use of `goracle.Probe` is reported, including a function value and a deferred or `go` call. Go needs no guard around the call, since `Probe` returns at once when the context carries no oracle run.
+The name is a string literal of the form `package#state`, where the package part matches `[a-z][a-z0-9_]*` and the state part matches `[a-zA-Z][a-zA-Z0-9.-]*`. The context must be able to carry an oracle run, so `context.Background()` and `context.TODO()` are reported. The context and the condition may not contain a function literal, a channel receive, `new`, `make`, `append`, or `&T{}`, because those cost work in production when no oracle runs. Any other use of `probe.Report` is reported, including a function value and a deferred or `go` call. Go needs no guard around the call, since `Report` returns at once when the context carries no oracle run.
 
 ### replayable-seed
 
-- `ambientSeed` reports an entry of `GeneratedHistories.FixedSeeds`, or the argument of `goracle.FixedSeed`, computed from a clock or ambient randomness, directly or through a helper. Use a number literal or a constant. `Property.Run` adds a fresh seed of its own and logs it.
+- `ambientSeed` reports an entry of `Generated.FixedSeeds`, or the argument of `DeclareFixedSeed`, computed from a clock or ambient randomness, directly or through a helper. Use a number literal or a constant. `Run` adds a fresh seed of its own and logs it.
 - `sharedWrite` reports `os.Setenv`, `os.Unsetenv`, or `Setenv` on a test value that sets a shared variable or `GORACLE_RUNS_MULTIPLIER`.
 
 ## Differences from the ESLint plugin
@@ -148,7 +148,7 @@ These upstream reports have no Go counterpart.
 - `.only` does not exist in `go test`.
 - The run multiplier is applied by the framework, so a literal `Runs` needs no check.
 - ESLint settings, unknown test sources, and legacy import paths are ESLint or JavaScript concepts.
-- `Property.Run` selects a replay on its own, so there are no replay helpers to exempt from `guarded`.
+- `Run` selects a replay on its own, so there are no replay helpers to exempt from `guarded`.
 
 These Go reports are new: build constraints, `TestMain`, method values, benchmarks and examples with output, `f.Fuzz`, and private replay variable names.
 
@@ -160,7 +160,6 @@ The linter reads syntax, so it misses what only types or execution show.
 - A property reached through a range variable, a map, a parameter, or a function result is not seen as a property literal. Its registration is reported as `incompleteProperty`.
 - Packages outside the module are not read, so a helper in another module that reads the clock or registers tests is invisible.
 - Map iteration order and goroutine scheduling in a pure part are not detected.
-- `Resolve` is not checked for purity, because it builds the plan from the driver's side.
 - A file name suffix such as `_linux.go` is not reported as a build constraint. `owns` does refuse an entry that names a file this platform does not build, so its result can differ by platform, as `ownership.Validate` does.
 - A `var` without an initializer is opaque, so an `Owns` list held in one is not reported as empty.
 - The package part of a probe name is not checked against the package clause.

@@ -10,7 +10,7 @@ import (
 
 // probeFormRule: a state probe in production code has one form,
 //
-//	goracle.Probe(ctx, "package#state", condition)
+//	probe.Report(ctx, "package#state", condition)
 //
 // an expression statement with exactly those three arguments. Go evaluates
 // every argument before the call, even when ctx carries no oracle run, so
@@ -18,14 +18,14 @@ import (
 // function literal: no func literal, <-, new, make, append, or &T{}. A
 // call is allowed, since a syntactic rule cannot prove one pure. The
 // context must be able to carry an oracle run, so it is not
-// context.Background() or context.TODO(). Every other mention of Probe,
+// context.Background() or context.TODO(). Every other mention of Report,
 // such as a method value, a go or defer statement, or an assignment, is
 // reported.
 var probeFormRule = &rule{
 	name:  "probe-form",
 	scope: productionFile,
 	messages: map[string]string{
-		"probeForm": "`%s` may be called only as a state probe: one expression statement, `goracle.Probe(ctx, \"package#state\", condition)`, with a context that can carry an oracle run (not context.Background or context.TODO), a name literal of the form package#state, and arguments without a func literal, channel receive, new, make, append, or &T{}.",
+		"probeForm": "`%s` may be called only as a state probe: one expression statement, `probe.Report(ctx, \"package#state\", condition)`, with a context that can carry an oracle run (not context.Background or context.TODO), a name literal of the form package#state, and arguments without a func literal, channel receive, new, make, append, or &T{}.",
 	},
 	check: checkProbeForm,
 }
@@ -67,7 +67,7 @@ func checkProbeForm(p *pass) {
 }
 
 func (p *pass) isProbe(expr ast.Expr) bool {
-	_, ok := p.member(p.file, expr, p.framework.path, "Probe")
+	_, ok := p.member(p.file, expr, p.framework.path+"/probe", "Report")
 	return ok
 }
 

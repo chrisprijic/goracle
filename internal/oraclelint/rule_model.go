@@ -12,33 +12,48 @@ var pureModelRule = &rule{
 	name:  "pure-model",
 	scope: oracleFile,
 	messages: map[string]string{
-		"impure": "`%s` calls `%s`%s, so %s. Keep it a function of its inputs: draw randomness from the Tape, and let the Driver record the clock or the environment.",
+		"impure": "`%s` calls `%s`%s, so %s. Keep it a function of its inputs: draw randomness from the Arbitrary, and let the Driver record the clock or the environment.",
 	},
 	check: checkPureModel,
+}
+
+// propertyParts are the function fields of a property literal, with what
+// an ambient read changes for the same input.
+var propertyParts = map[string]string{
+	"Resolve": "the same history can get a different plan",
+	"Model":   "the same plan can get a different expectation",
+	"Check":   "the same trace can get a different verdict",
+	"Reached": "the same trace can reach a different set of states",
+	"Predict": "the same plan can get a different state prediction",
 }
 
 // pureParts are the function fields of each framework literal, with what
 // an ambient read changes for the same input.
 var pureParts = map[string]map[string]string{
-	"Property": {
-		"Model":          "the same history can get a different expectation",
-		"ModelWithTrace": "the same history can get a different expectation",
-		"Check":          "the same trace can get a different verdict",
-		"Relation":       "the same pair of histories can get a different verdict",
-		"Reached":        "the same trace can reach a different set of states",
-		"Predict":        "the same history can get a different state prediction",
-	},
-	"GeneratedHistories": {
-		"Arbitrary": "the same seed can draw a different history",
-		"Accepts":   "the same history can be accepted or refused",
-		"Shrink":    "the same failure can shrink to a different history",
-	},
-	"Plan":               {"Model": "the same trace can get a different expectation"},
+	"Property":           propertyParts,
+	"ResolvedProperty":   propertyParts,
+	"Generated":          {"Arbitrary": "the same seed can draw a different history"},
 	"ConstructedHistory": {"Build": "the same history can be built into a different one"},
-	"Calibration":        {"Corrupt": "the same calibration can inject a different fault"},
 }
 
+const corruptPart = "the same calibration can inject a different fault"
+
 func checkPureModel(p *pass) {
+	impure := func(at ast.Node, part string, value ast.Expr, changes string) {
+		// A gen combinator or a factory call holds its functions in its
+		// arguments.
+		file, body := p.file, ast.Node(value)
+		if fn := p.function(p.file, value); fn != nil {
+			file, body = fn.file, fn.body
+		}
+		if read, ok := p.ambientIn(file, body); ok {
+			through := ""
+			if read.through != "" {
+				through = " through `" + read.through + "`"
+			}
+			p.report(at.Pos(), "impure", part, read.call, through, changes)
+		}
+	}
 	p.frameworkLiterals(func(lit *ast.CompositeLit, typ string) {
 		for _, elt := range lit.Elts {
 			kv, ok := elt.(*ast.KeyValueExpr)
@@ -46,21 +61,18 @@ func checkPureModel(p *pass) {
 				continue
 			}
 			key, _ := kv.Key.(*ast.Ident)
-			if key == nil || pureParts[typ][key.Name] == "" {
-				continue
-			}
-			fn := p.function(p.file, kv.Value)
-			if fn == nil {
-				continue
-			}
-			if read, ok := p.ambientIn(fn.file, fn.body); ok {
-				through := ""
-				if read.through != "" {
-					through = " through `" + read.through + "`"
-				}
-				p.report(kv.Pos(), "impure", key.Name, read.call, through, pureParts[typ][key.Name])
+			if key != nil && pureParts[typ][key.Name] != "" {
+				impure(kv, key.Name, kv.Value, pureParts[typ][key.Name])
 			}
 		}
+	})
+	ast.Inspect(p.file.AST, func(n ast.Node) bool {
+		if ce, ok := n.(*ast.CallExpr); ok && len(ce.Args) == 1 {
+			if _, ok := p.member(p.file, ce.Fun, p.framework.path, "Corrupt"); ok {
+				impure(ce, "Corrupt", ce.Args[0], corruptPart)
+			}
+		}
+		return true
 	})
 }
 
@@ -102,7 +114,7 @@ var replayableSeedRule = &rule{
 	name:  "replayable-seed",
 	scope: oracleFile,
 	messages: map[string]string{
-		"ambientSeed": "This seed comes from `%s`%s, so %s cannot select it and two runs draw different histories. Use a number literal or a constant: Property.Run adds a fresh seed of its own and logs it.",
+		"ambientSeed": "This seed comes from `%s`%s, so %s cannot select it and two runs draw different histories. Use a number literal or a constant: Run adds a fresh seed of its own and logs it.",
 		"sharedWrite": "`%s` sets %s from code, so the seed, replay, or run count that a command line selects no longer reaches the properties. Set %s only on the command line.",
 	},
 	check: checkReplayableSeed,
@@ -118,7 +130,7 @@ func checkReplayableSeed(p *pass) {
 		p.report(at.Pos(), "ambientSeed", read.call, through, p.env.seed)
 	}
 	p.frameworkLiterals(func(lit *ast.CompositeLit, typ string) {
-		if typ != "GeneratedHistories" {
+		if typ != "Generated" {
 			return
 		}
 		kv := keyed(lit, "FixedSeeds")
@@ -145,7 +157,7 @@ func checkReplayableSeed(p *pass) {
 		if !ok || len(ce.Args) == 0 {
 			return true
 		}
-		if _, fixed := p.member(f, ce.Fun, p.framework.path, "FixedSeed"); fixed {
+		if sel, ok := ce.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "DeclareFixedSeed" {
 			if read, ok := p.ambientIn(f, ce.Args[0]); ok {
 				seedRead(ce.Args[0], read)
 			}

@@ -17,18 +17,18 @@ import (
 //
 //   - t.Skip, t.Skipf, or t.SkipNow on a test's T, F, or B, written in the
 //     oracle file or reached through a helper in another file or package.
-//   - A registration (p.Run(t), p.Fuzz(f), t.Run, or a helper that
-//     registers) that runs only under a condition: in a branch of an if,
-//     switch, or select, or after an earlier statement that can return.
-//     Property.Run selects a replay through GORACLE_REPLAY on its own, so no
+//   - A registration (goracle.Run(t, p), p.Fuzz(f), t.Run, or a helper
+//     that registers) that runs only under a condition: in a branch of an
+//     if, switch, or select, or after an earlier statement that can return.
+//     Run selects a replay through GORACLE_REPLAY on its own, so no
 //     condition is needed for one.
-//   - p.Run, p.Fuzz, t.Run, or t.Skip passed around as a method value.
+//   - goracle.Run, p.Fuzz, t.Run, or t.Skip passed around as a value.
 //   - A generated property whose literal Runs is at most 1.
 //   - A read of a private replay variable: an environment name that ends
 //     in _SEED, _PATH, _PROPERTY, _UNIT, _RUNS, or _REPLAY, other than the
 //     shared ones the framework reads: PREFIX_SEED, PREFIX_PATH,
 //     PREFIX_PROPERTY, PREFIX_UNIT, and GORACLE_REPLAY, where PREFIX is the
-//     prefix that goracle.Configure sets.
+//     prefix that Config.EnvPrefix sets.
 //   - A //go:build or // +build constraint on an oracle file.
 //   - A TestMain in the package's test files that calls m.Run only under
 //     a condition, or never.
@@ -37,10 +37,10 @@ var noDisabledRule = &rule{
 	scope: oracleFile,
 	messages: map[string]string{
 		"skip":            "`%s` stops this test from enforcing its law%s. Remove it. Keep a known counterexample as a named case that fails until the fix lands.",
-		"guarded":         "This registration runs only under a condition%s, so its laws can stop running in ordinary runs. Register it unconditionally: Property.Run selects a replay through %s on its own.",
+		"guarded":         "This registration runs only under a condition%s, so its laws can stop running in ordinary runs. Register it unconditionally: Run selects a replay through %s on its own.",
 		"alias":           "`%s` is passed around as a value, so the rule cannot see what it registers or switches off. Call it directly.",
 		"singleRun":       "A generated property with Runs of %d checks at most one random history per campaign. Raise Runs, and keep a known history as a named case.",
-		"replayVariable":  "`%s` selects a replay or a run count outside the shared variables (%s), so the printed replay command cannot reach it. Take the seed, path, and run count from goracle.ReadRunConfig, or let Property.Run read them.",
+		"replayVariable":  "`%s` selects a replay or a run count outside the shared variables (%s), so the printed replay command cannot reach it. Take the seed, path, and run count from Config.Read, or let Run read them.",
 		"buildConstraint": "This oracle file builds only under `%s`, so go test skips its laws in other builds. Remove the constraint.",
 		"testMain":        "`TestMain`%s calls m.Run only under a condition, or never, so this file's laws can stop running. Call m.Run unconditionally.",
 	},
@@ -81,7 +81,7 @@ func checkNoDisabled(p *pass) {
 		return true
 	})
 	p.frameworkLiterals(func(lit *ast.CompositeLit, typ string) {
-		if typ != "GeneratedHistories" {
+		if typ != "Generated" {
 			return
 		}
 		runs := keyed(lit, "Runs")
@@ -137,11 +137,12 @@ func (p *pass) readsEnvironment(ce *ast.CallExpr) bool {
 // that the rule follows only when it is called.
 func (p *pass) methodValue(sel *ast.SelectorExpr) bool {
 	switch sel.Sel.Name {
-	case "Run", "Fuzz":
-		if _, ok := p.property(p.file, sel.X); ok {
-			return true
-		}
-		return sel.Sel.Name == "Run" && p.testingParam(p.file, sel.X) != ""
+	case "Fuzz":
+		_, ok := p.property(p.file, sel.X)
+		return ok
+	case "Run":
+		_, ok := p.member(p.file, sel, p.framework.path, "Run")
+		return ok || p.testingParam(p.file, sel.X) != ""
 	case "Skip", "Skipf", "SkipNow":
 		return p.testingParam(p.file, sel.X) != ""
 	}
