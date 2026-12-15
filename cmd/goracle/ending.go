@@ -25,18 +25,21 @@ func refuse(fix, format string, args ...any) error {
 
 // end writes the ending of a check that did not complete and returns its
 // exit code: 2 and a refused block for a refusal, 3 and an error line for
-// anything else. When out names the run's directory, the ending is written
-// there too, replacing the ending files of an earlier run.
-func end(w io.Writer, out string, err error) int {
+// anything else. The ending goes to stderr, and its done line to stdout
+// too (ending.mjs, and index.mjs lines 795 to 806). When out names the
+// run's directory, the ending is written there too, replacing the ending
+// files of an earlier run.
+func end(stdout, stderr io.Writer, out string, err error) int {
 	var r *refusal
 	if errors.As(err, &r) {
-		fmt.Fprintf(w, "refused: %s\nfix: %s\n", oneLine(r.cause), oneLine(r.fix))
+		fmt.Fprintf(stderr, "refused: %s\nfix: %s\n", oneLine(r.cause), oneLine(r.fix))
 		done := "goracle gaps: done refused"
 		results := map[string]string{"status": "refused", "cause": r.cause, "directive": r.fix}
 		if writeEnding(out, results, fmt.Sprintf("Refused: %s\n\nFix: %s\n", r.cause, r.fix), "") {
 			done += ", report " + filepath.Join(out, "summary.md")
 		}
-		fmt.Fprintln(w, done)
+		fmt.Fprintln(stderr, done)
+		fmt.Fprintln(stdout, done)
 		return 2
 	}
 	log := filepath.Join(out, "error.log")
@@ -45,8 +48,9 @@ func end(w io.Writer, out string, err error) int {
 		log = filepath.Join(os.TempDir(), fmt.Sprintf("goracle-gaps-error-%d.log", os.Getpid()))
 		_ = os.WriteFile(log, []byte(err.Error()+"\n"), 0o600)
 	}
-	fmt.Fprintf(w, "goracle gaps: error %s: a bug in goracle gaps, not in your oracle; its log is in %s\n", oneLine(err.Error()), log)
-	fmt.Fprintf(w, "goracle gaps: done error, log %s\n", log)
+	done := "goracle gaps: done error, log " + log
+	fmt.Fprintf(stderr, "goracle gaps: error %s: a bug in goracle gaps, not in your oracle; its log is in %s\n%s\n", oneLine(err.Error()), log, done)
+	fmt.Fprintln(stdout, done)
 	return 3
 }
 

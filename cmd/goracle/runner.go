@@ -33,9 +33,14 @@ type runner struct {
 }
 
 func (r *runner) say(kind, format string, args ...any) {
+	r.print(streamLine(kind, fmt.Sprintf(format, args...)))
+}
+
+// print writes a whole line of the stream, which no other line splits.
+func (r *runner) print(line string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	fmt.Fprintf(r.output, "goracle gaps: %s %s\n", kind, oneLine(fmt.Sprintf(format, args...)))
+	fmt.Fprintln(r.output, line)
 }
 
 func (r *runner) compile(changed map[string][]byte) (string, error) {
@@ -302,9 +307,12 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		}
 	}
 	var passes [2]execution
+	var seconds [2]float64
 	start := time.Now()
 	for i := range passes {
+		began := time.Now()
 		x, err := r.execute(instrumented, "", rootsOf(names(tests)), 0)
+		seconds[i] = time.Since(began).Seconds()
 		if err != nil {
 			return baseline{}, nil, err
 		}
@@ -327,6 +335,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		return b, nil, err
 	}
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
+	b.seconds = seconds
 	for name := range b.rows {
 		if _, ok := all.Records[name]; !ok {
 			b.excluded[name] = "missing from plain baseline"

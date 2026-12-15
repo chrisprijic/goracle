@@ -39,6 +39,7 @@ func digest(parts ...any) string {
 
 func (r *runner) check() (report, error) {
 	out := report{Results: []result{}}
+	r.say("config", "%s", cmp.Or(r.config, "none"))
 	var store *reuse.Store
 	var fp string
 	var err error
@@ -63,7 +64,6 @@ func (r *runner) check() (report, error) {
 	for _, problem := range g.Problems() {
 		r.say("note", "%s", problem.Error())
 	}
-	r.say("baseline", "checking original and instrumented tests")
 	plain, err := r.compile(nil)
 	if err != nil {
 		for _, problem := range g.Problems() {
@@ -75,7 +75,7 @@ func (r *runner) check() (report, error) {
 		if len(r.omitted) == 0 {
 			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
-		r.say("blocked", "%v failed to compile: %v", r.omitted, err)
+		out.loadError, _, _ = strings.Cut(err.Error(), "\n")
 		plain, err = r.compile(nil)
 		if err != nil {
 			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
@@ -91,9 +91,6 @@ func (r *runner) check() (report, error) {
 	}
 	out.Excluded = b.excluded
 	out.Findings = b.findings
-	for _, finding := range b.findings {
-		r.say("finding", "unchanged code, %s, %s failed %q at %q. Verify the law and replay before diagnosing a bug.", finding.Comparison, finding.Test, finding.Law, finding.Checkpoint)
-	}
 	out.Omitted = r.omitted
 	for _, name := range names(b.rows) {
 		rec := b.rows[name]
@@ -101,9 +98,6 @@ func (r *runner) check() (report, error) {
 			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", name, err)
 		}
 		out.Baseline = append(out.Baseline, rec)
-		if reason := b.excluded[name]; reason != "" {
-			r.say("excluded", "%s %s", name, reason)
-		}
 		if rec.Clocked {
 			store = nil
 		}
@@ -118,6 +112,16 @@ func (r *runner) check() (report, error) {
 	if out.Run, err = r.identity(slices.DeleteFunc(slices.Clone(mutations), func(m mutation) bool { return !m.authored() }), len(oracleFiles)); err != nil {
 		return out, err
 	}
+	for _, line := range baselineLines(out) {
+		r.print(line)
+	}
+	unstable := 0
+	for _, why := range b.excluded {
+		if why == "nondeterministic" {
+			unstable++
+		}
+	}
+	r.say("progress", "unmutated: %s in %.1fs and %.1fs; nondeterministic: %d", counted(len(out.Baseline), "test"), b.seconds[0], b.seconds[1], unstable)
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
 		store = nil
@@ -141,7 +145,6 @@ func (r *runner) check() (report, error) {
 			j.audit = audited(j.key, r.audit)
 		}
 	}
-	r.say("run", "%d mutants, %d contexts, %s", len(jobs), r.contexts, r.pool)
 	// Results are appended as they finish, so a stopped check keeps them
 	// (check.mjs lines 3295 to 3298 and 3549).
 	partial, err := os.Create(filepath.Join(r.out, "results.jsonl"))
@@ -150,6 +153,7 @@ func (r *runner) check() (report, error) {
 	}
 	defer partial.Close()
 	var mu sync.Mutex
+	judged, gaps := 0, 0
 	var wg sync.WaitGroup
 	pending := make(chan *job)
 	for range min(len(jobs), r.contexts) {
@@ -170,12 +174,17 @@ func (r *runner) check() (report, error) {
 					_, err = partial.Write(append(line, '\n'))
 				}
 				j.err = cmp.Or(j.err, err)
-				mu.Unlock()
+				// Each gap as its mutant is judged, and a count every 25
+				// mutants (check.mjs lines 3541 to 3558).
+				judged++
 				if j.row.gap() {
-					r.say("gap", "%s %s [%s] %s to %s", j.row.ID, j.row.category(), j.row.Key, j.row.Original, j.row.Replacement)
-				} else {
-					r.say("progress", "%s %s", j.row.ID, j.row.category())
+					gaps++
+					r.print(gapLine(j.row))
 				}
+				if judged%25 == 0 {
+					r.say("progress", "judged %d of %d mutants: %d gaps so far, %d not gaps", judged, len(jobs), gaps, judged-gaps)
+				}
+				mu.Unlock()
 			}
 		}()
 	}

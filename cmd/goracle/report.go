@@ -29,6 +29,7 @@ type report struct {
 	Evidence    totals            `json:"evidence"`
 	Results     []result          `json:"results"`
 	judgedOnly  string            // the --diff-base note
+	loadError   string            // why the omitted test files did not compile
 }
 
 // An identity names a run by what decides its results, so the same inputs

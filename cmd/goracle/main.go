@@ -40,7 +40,7 @@ func dispatch(args []string) int {
 		fmt.Println(usage)
 		return 0
 	case "gaps":
-		return runGaps(args[1:], os.Stdout)
+		return runGaps(args[1:], os.Stdout, os.Stderr)
 	case "lint":
 		return runLint(args[1:], os.Stdout, os.Stderr)
 	case "replay":

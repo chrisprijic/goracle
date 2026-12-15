@@ -173,7 +173,7 @@ func TestDeterministicWork(t *testing.T) {
 		t.Setenv("METER_BOUND", bound)
 		dir := filepath.Join(t.TempDir(), "out")
 		var output strings.Builder
-		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--out", dir}, &output); code != 0 {
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--out", dir}, &output, &output); code != 0 {
 			t.Fatalf("%d: %s", code, output.String())
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
@@ -212,7 +212,7 @@ func TestOffDriverFailures(t *testing.T) {
 		dir := filepath.Join(temp, name)
 		var output strings.Builder
 		var r report
-		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output)
+		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output, &output)
 		if b, err := os.ReadFile(filepath.Join(dir, "results.json")); err == nil {
 			if err := json.Unmarshal(b, &r); err != nil {
 				t.Fatal(err)

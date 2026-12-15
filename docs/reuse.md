@@ -14,7 +14,7 @@ Package `internal/reuse` keeps the evidence of mutant runs between checks of one
 | `(*Store).Put(key string, data []byte) error` | Stores `data` under `key`, replacing any earlier entry. |
 | `Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.Writer, cold func() int) int` | Runs the check that `args` asks for in the package's daemon, starting a daemon when none runs, and relays its output to `stdout` and `stderr`. When no daemon can take it, notes why on `stderr` and returns `cold()`. When `ctx` ends, it leaves the daemon, which drops the check. |
 | `Stop(pkg string, w io.Writer) error` | Stops the package's daemon and notes what it did on `w`. |
-| `ServeIfRequested(run func(ctx context.Context, args []string, w io.Writer) int) bool` | Serves as a daemon when `Dispatch` started this process for that, and reports whether it did. `ctx` ends when the client leaves. |
+| `ServeIfRequested(run func(ctx context.Context, args []string, stdout, stderr io.Writer) int) bool` | Serves as a daemon when `Dispatch` started this process for that, and reports whether it did. `ctx` ends when the client leaves. |
 
 A key is any string. The caller builds it from the fingerprint and everything else that decides a run, such as the mutation, the seed, and the test timeout. The store names the entry by the SHA-256 of the key.
 
@@ -22,7 +22,7 @@ A key is any string. The caller builds it from the fingerprint and everything el
 
 1. `main` calls `ServeIfRequested(serveGaps)` before it parses flags, and returns when it reports true.
 2. `runGaps` claims the run's `--out` directory with `run.pid` and opens its `stream.log`. For `--daemon` it calls `Dispatch` with its own arguments and `--out <dir>`, so the daemon writes where a cold run would, and with the cold check as `cold`. For `--stop-daemon` it calls `Stop`.
-3. `serveGaps` parses its flags with its own `flag.FlagSet`, runs the check in the directory the client claimed, writes its stream to the writer it gets, and returns the exit code. It must not call `os.Exit`, since the daemon calls it again for the next request. When its `ctx` ends it writes nothing more.
+3. `serveGaps` parses its flags with its own `flag.FlagSet`, runs the check in the directory the client claimed, writes its summary to the stdout writer and its stream to the stderr writer it gets, and returns the exit code. It must not call `os.Exit`, since the daemon calls it again for the next request. When its `ctx` ends it writes nothing more.
 4. The check calls `Fingerprint` once, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` judges a share of the stored mutants again from fresh runs.
 
 `Stop` returns an error only for a stop that did not complete. The command then refuses with exit code 2.
@@ -82,7 +82,7 @@ A request carries the client's code identity, package, arguments, environment, a
 1. Changes to the client's working directory.
 2. Replaces its whole environment with the client's.
 3. Points `os.Stdout` and `os.Stderr` at pipes that stream to that client only.
-4. Calls `run`, passing the stdout pipe as the writer.
+4. Calls `run`, passing the two pipes as its stdout and stderr writers.
 5. Restores its streams and sends the exit code.
 
 Variables that one run sets do not reach the next request. A child process that a run leaves running holds the pipe open for at most 2 seconds after `run` returns. Then the daemon closes the pipe, so the child's later output reaches no client. A panic in `run` reaches the client's standard error with exit code 2, and the daemon closes after the reply. A queued request whose client has left is skipped. A running check whose client has left is dropped: the daemon reads the connection after the request, and when the read ends it cancels the check's context, so the check writes nothing more into the run's directory (`daemon.mjs` lines 24 to 28).

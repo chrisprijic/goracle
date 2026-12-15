@@ -71,7 +71,7 @@ func TestC(t *testing.T) { check(t) }
 	}
 	out := filepath.Join(dir, "out")
 	var output bytes.Buffer
-	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "1200", "--only", "slow.go:6:5:if-false", "--out", out}, &output); code != 0 {
+	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "1200", "--only", "slow.go:6:5:if-false", "--out", out}, &output, &output); code != 0 {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(out, "results.json"))
@@ -88,7 +88,7 @@ func TestC(t *testing.T) { check(t) }
 	// A baseline test past the limit refuses the check, since the baseline has
 	// no backstop and the tests after it never ran.
 	output.Reset()
-	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "300", "--out", filepath.Join(dir, "short")}, &output); code != 2 || !strings.Contains(output.String(), "\nrefused: incomplete baseline (timeout): a test ran past the per-test limit of 300ms with no mutant active\n") {
+	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "300", "--out", filepath.Join(dir, "short")}, &output, &output); code != 2 || !strings.Contains(output.String(), "\nrefused: incomplete baseline (timeout): a test ran past the per-test limit of 300ms with no mutant active\n") {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
 }

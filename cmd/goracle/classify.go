@@ -26,6 +26,7 @@ type baseline struct {
 	excluded  map[string]string
 	work      map[string]uint64
 	untracked bool
+	seconds   [2]float64 // each instrumented pass's time
 }
 
 func compareRuns(first, second execution) (baseline, error) {

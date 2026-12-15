@@ -45,7 +45,7 @@ func TestClaim(t *testing.T) {
 func TestExistingOut(t *testing.T) {
 	out := t.TempDir()
 	var output bytes.Buffer
-	code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--diff-base", "no-such-revision", "--out", out}, &output)
+	code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--diff-base", "no-such-revision", "--out", out}, &output, &output)
 	if code != 2 || !strings.Contains(output.String(), "\nrefused: --diff-base \"no-such-revision\" names no commit") {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}

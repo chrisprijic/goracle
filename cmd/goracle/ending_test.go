@@ -25,7 +25,7 @@ func TestEndings(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out strings.Builder
-		if code := end(&out, dir, tc.err); code != tc.code {
+		if code := end(&out, &out, dir, tc.err); code != tc.code {
 			t.Errorf("%v: exit %d, want %d", tc.err, code, tc.code)
 		}
 		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

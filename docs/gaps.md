@@ -7,7 +7,7 @@ go build -o /tmp/goracle ./cmd/goracle
 /tmp/goracle gaps --package ./examples/quota --source quota.go --fail-on-gaps
 ```
 
-Pass `--out DIR`, or read the path on the final `goracle gaps: done` line. Without `--out`, each check makes a new directory in the OS temporary directory. The directory may exist. A run claims it with `run.pid`, which holds its process id, and removes the file when it ends. A `run.pid` that is there refuses the run, whether its process runs or not, and nothing is taken over. The directory holds `summary.md`, `results.json`, `results.jsonl`, `stream.log` and `test-output.log`. `results.jsonl` gets one line per mutant as its result finishes, so a stopped check keeps the results it reached. A check empties it when mutants start. Each gap line gives the mutation ID, category, key and edit. A complete report covers the selected source files, operators and tests. It cannot prove correctness.
+Pass `--out DIR`, or read the path on the final `goracle gaps: done` line. Without `--out`, each check makes a new directory in the OS temporary directory. The directory may exist. A run claims it with `run.pid`, which holds its process id, and removes the file when it ends. A `run.pid` that is there refuses the run, whether its process runs or not, and nothing is taken over. The directory holds `summary.md`, `results.json`, `results.jsonl`, `stream.log` and `test-output.log`. `results.jsonl` gets one line per mutant as its result finishes, so a stopped check keeps the results it reached. A check empties it when mutants start. A complete report covers the selected source files, operators and tests. It cannot prove correctness.
 
 ## Separate implementation findings from mutation results
 
@@ -15,7 +15,8 @@ Read **Unchanged code** first. The `findings` array in `results.json` lists
 behavioral violations from the plain run. Each property record identifies
 its `Comparison` (`contract` or `history-relation`), the law, checkpoint,
 and supplied authority and limits. Hand-written campaigns use `custom`.
-The CLI prints `goracle gaps: finding` for each such record. Several units
+The baseline prints a `baseline fail` line for the file of each such record,
+with its law, counterexample and replay command. Several units
 may witness the same discrepancy. Inspect the replay, including the
 driver and expected result, before attributing a defect to production.
 Self-check failures, unstable runs and setup errors require separate
@@ -93,6 +94,26 @@ On Linux, pbt imports `net`, which can link cgo even in tests that only use Tape
 
 `--no-store` runs fresh. `--audit-reuse F` judges a fraction F of the mutants that stored runs judged again from fresh runs, and `--audit-reuse 1` judges all of them. The hash of a mutant's store key picks it, so one key is audited in every run or in none, where upstream draws at random. The report gives the fresh results. `evidence.differed` lists each audited mutant whose stored class or outcome differs, as `{id, stored, computed}`, and a `note` line says what the audit found. `--daemon` starts or reuses the package daemon. Stop it with `--stop-daemon --package DIR`. See [reuse](reuse.md) for the cache key and daemon lifetime. Add file inputs that live outside the package to `inputs`. Use `--no-store` when inputs cannot be enumerated. A test process that ends early leaves no log of the files it read. The check stores nothing for that mutant and judges it fresh each time. It still stores the other mutants.
 
+## The stream
+
+Every line a check prints starts with `goracle gaps: ` and its kind, so `grep '^goracle gaps: '` finds them on either stream. The stream goes to stderr and to `stream.log` as the check runs. The summary of a completed check goes to stdout. The `note log` line and the `done` line go to both.
+
+| Kind | Line |
+| --- | --- |
+| `config` | The `--config` file, or `none`. |
+| `baseline` | `pass <file>: <n> tests`, or `fail <file>: <k> of <n> tests failed` with indented `failing:`, `law:`, `counterexample:` and `replay:` lines. Then `all <n> oracle files pass`, or `<k> of <n> oracle files failed (provisional)`. A test file that did not compile is `fail <file>: did not load`. |
+| `blocked` | A test that fails with no mutant active, so it judges nothing. |
+| `progress` | The two baseline passes with their times and the count of nondeterministic tests, then `judged <n> of <m> mutants` every 25 mutants. |
+| `gap` | `<kind> L<line> <id> <original> → <replacement>`, or the intent of an authored mutant, with `(cause: <detail>)` after a timeout. Pass the id to `--only` to check it again. |
+| `busy` | A mutant run that has run for a while. |
+| `note` | Anything else worth reading: the log paths, selections, reuse, unowned functions, the results path. |
+| `summary` | `<run id>: <n> mutants, <k> killed, <g> gaps, <u> unowned (warnings). <inputs>.` |
+| `legend` | What each gap kind present means and what to do. |
+| `function` | The function whose gaps follow, with its owning tests. |
+| `error`, `done` | The ending. |
+
+The summary repeats the baseline lines, then prints the `summary` line, a `legend` line for each gap kind, each function's gaps under a `function` line, and the notes, and ends with `done`.
+
 ## Endings and exit codes
 
 The last line of every check is `goracle gaps: done <status>`.
@@ -101,8 +122,8 @@ The last line of every check is `goracle gaps: done <status>`.
 | --- | --- | --- |
 | 0 | `done completed, <n> gaps, report <path>` | The check ran to its end, whatever its gaps. |
 | 1 | `done completed, ...` | Only with `--fail-on-gaps`: the check found a gap or is provisional. |
-| 2 | `done refused, report <path>` | A problem the author can fix. A `refused: <cause>` line and a `fix: <step>` line come first. |
-| 3 | `done error, log <path>` | A bug in goracle gaps. An `error` line names it, and `error.log` keeps the details. |
+| 2 | `done refused, report <path>` | A problem the author can fix. A `refused: <cause>` line and a `fix: <step>` line come first, on stderr. |
+| 3 | `done error, log <path>` | A bug in goracle gaps. An `error` line on stderr names it, and `error.log` keeps the details. |
 | 130, 143 | `done stopped (SIGINT)`, `done stopped (SIGTERM)` | A signal stopped the check after every process it started ended. |
 
 A refusal or an error writes `results.json` and `summary.md` into the run's directory when it has one, with `status` `refused` or `internal-error`. A refusal before the run claims its directory, such as one for a `run.pid` that is there, writes nothing into it. `go run` maps every nonzero status to 1, so use a built binary when the code matters.

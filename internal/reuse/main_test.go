@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "starting test daemon")
 		time.Sleep(100 * time.Millisecond)
 	}
-	if ServeIfRequested(demoRun) {
+	if ServeIfRequested(func(ctx context.Context, args []string, stdout, _ io.Writer) int { return demoRun(ctx, args, stdout) }) {
 		os.Exit(0)
 	}
 	if os.Getenv("REUSE_TEST_CLI") == "1" {

@@ -91,11 +91,11 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 // ServeIfRequested serves as a package's daemon when Dispatch started this
 // process for that, and reports whether it did. Call it first in main, before
 // parsing flags, and return when it reports true. run is the check: it
-// parses args, writes its stream to w, and returns the exit code. The daemon
+// parses args, writes to stdout and stderr, and returns the exit code. The daemon
 // calls it for one request at a time, in-process, with the client's
 // environment, working directory, and standard streams. ctx ends when the
 // client leaves, and run then stops and writes nothing more.
-func ServeIfRequested(run func(ctx context.Context, args []string, w io.Writer) int) bool {
+func ServeIfRequested(run func(ctx context.Context, args []string, stdout, stderr io.Writer) int) bool {
 	pkg, ok := os.LookupEnv(daemonEnv)
 	if !ok {
 		return false
@@ -112,7 +112,7 @@ type daemon struct {
 	st      state
 	socket  string
 	code    string
-	run     func(context.Context, []string, io.Writer) int
+	run     func(context.Context, []string, io.Writer, io.Writer) int
 	log     *log.Logger
 	turn    chan struct{} // holds a token while a request runs
 	done    chan struct{} // closed once the daemon closes
@@ -124,7 +124,7 @@ type daemon struct {
 	stopped chan struct{} // closed once the socket, address, and lock are released
 }
 
-func serve(pkg string, run func(context.Context, []string, io.Writer) int, logger *log.Logger) error {
+func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer) int, logger *log.Logger) error {
 	st, err := stateOf(pkg)
 	if err != nil {
 		return err
@@ -393,7 +393,7 @@ func (d *daemon) call(ctx context.Context, args []string, stdout, stderr *os.Fil
 			d.close("a run panicked")
 		}
 	}()
-	return d.run(ctx, args, stdout)
+	return d.run(ctx, args, stdout, stderr)
 }
 
 // drain waits for a pump to read a pipe to its end. A process the run started

@@ -113,7 +113,7 @@ func TestDiffBase(t *testing.T) {
 func TestOnlyNarrowsBaseline(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	var output bytes.Buffer
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--only", "meter.go:16:8", "--out", dir}, &output); code != 0 {
+	if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--only", "meter.go:16:8", "--out", dir}, &output, &output); code != 0 {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
