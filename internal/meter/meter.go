@@ -62,7 +62,8 @@ type tally struct {
 var mutant = os.Getenv(string(protocol.Mutant))
 
 // units is the window lock, held from Begin to Release. Its holder alone
-// reads and writes routines and leaked.
+// reads and writes routines and leaked, and alone writes window.open, so
+// it reads that without the window's lock.
 var units sync.Mutex
 
 var (
@@ -87,10 +88,12 @@ var window = struct {
 	unit       tally
 	startup    tally
 	beforeCut  func(Stats)
-	// saved is closed once the cut's beforeCut has returned, and nil until
-	// the cut. Ticks past the limit and closing the window wait for it, so
-	// no tick ends the process before the cut is saved, and no cut is saved
-	// after its unit ended.
+	// saved is closed once the cut's beforeCut has returned. Later ticks
+	// past the limit, and closing a window that was cut, wait for it, so no
+	// tick ends the process before the cut is saved, and no cut is saved
+	// after its unit ended. Begin makes it, outside any testing/synctest
+	// bubble, because a channel made in a bubble belongs to the bubble and
+	// End waits on it from outside.
 	saved chan struct{}
 }{startup: tally{marks: map[string]*mark{}}}
 
@@ -106,7 +109,7 @@ func Begin(limit uint64, beforeCut func(Stats)) uint64 {
 	window.Lock()
 	defer window.Unlock()
 	window.seq++
-	window.open, window.limit, window.beforeCut, window.saved = true, limit, beforeCut, nil
+	window.open, window.limit, window.beforeCut, window.saved = true, limit, beforeCut, make(chan struct{})
 	window.unit = tally{clocked: leaked, marks: map[string]*mark{}}
 	routines = runtime.NumGoroutine()
 	return window.seq
@@ -118,9 +121,9 @@ func End() Stats {
 	window.Lock()
 	window.open = false
 	s := window.unit.stats(window.seq)
-	saved := window.saved
+	limit, saved := window.limit, window.saved
 	window.Unlock()
-	if saved != nil {
+	if limit != 0 && s.Work > limit {
 		<-saved
 	}
 	for wait := time.Microsecond; !leaked && runtime.NumGoroutine() > routines; wait *= 2 {
@@ -137,7 +140,9 @@ func End() Stats {
 // Release closes the window if End did not, as after a unit that panicked,
 // and gives the window lock back.
 func Release() {
-	End()
+	if window.open {
+		End()
+	}
 	units.Unlock()
 }
 
@@ -193,13 +198,11 @@ func Tick(opaque bool) {
 		return
 	}
 	saved := window.saved
-	if saved != nil {
+	if t.work > limit+1 {
 		window.Unlock()
 		<-saved
 		panic(BudgetExceeded{limit})
 	}
-	saved = make(chan struct{})
-	window.saved = saved
 	defer close(saved)
 	cut, s := window.beforeCut, t.stats(window.seq)
 	window.Unlock()

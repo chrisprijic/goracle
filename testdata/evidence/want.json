@@ -46,6 +46,8 @@
     "Args": ["-run", "^TestEnds$"],
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Records": {
+      "TestEnds/ends/clock": {"Kind": "violation", "Law": "bounded work", "Work": 101},
+      "TestEnds/ends/late_clock": {"Kind": "timeout", "Law": "", "Work": 101},
       "TestEnds/ends/late": {"Kind": "timeout", "Law": "", "Work": 101},
       "TestEnds/ends/cut": {"Kind": "violation", "Law": "bounded work", "Work": 101},
       "TestEnds/ends/deadlock": {"Kind": "violation", "Law": "no progress"},

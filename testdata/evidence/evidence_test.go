@@ -94,15 +94,28 @@ func TestLeftBehind(t *testing.T) {
 }
 
 // A cut after the unit's deadline is its timeout, and a cut in time stays
-// a cut when the unit then runs past its deadline. A controlled clock that
-// deadlocks, as one does when its callback leaves a goroutine blocked, is
-// no progress, also behind the driver's own error, unless the driver
-// recorded a broken law first.
+// a cut when the unit then runs past its deadline. A cut on a controlled
+// clock goes by the wall clock too, whatever virtual time says, and the
+// units after it still run. A controlled clock that deadlocks, as one does
+// when its callback leaves a goroutine blocked, is no progress, also
+// behind the driver's own error, unless the driver recorded a broken law
+// first.
 func TestEnds(t *testing.T) {
-	p := property("ends", goracle.Enumerated[string]{Cases: []string{"late", "cut", "deadlock", "violate"}})
+	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "violate"}})
 	p.Timeout = 50 * time.Millisecond
 	p.Driver = func(ctx context.Context, h string, observe goracle.Observe) error {
 		switch h {
+		case "clock", "late clock":
+			if h == "late clock" {
+				<-ctx.Done()
+			}
+			years := 40 * 365 * 24 * time.Hour
+			return goracle.UseClock(ctx, goracle.ClockOptions{MaxTime: 2 * years}, func(context.Context) error {
+				time.Sleep(years)
+				for {
+					site.Tick(false)
+				}
+			})
 		case "late":
 			<-ctx.Done()
 			for {
