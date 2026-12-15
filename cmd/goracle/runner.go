@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/ownership"
 )
 
 type runner struct {
@@ -28,6 +29,7 @@ type runner struct {
 	mu           sync.Mutex
 	backstop     time.Duration
 	omitted      []string
+	judgedOnly   string // the --diff-base note, which summary.md repeats
 }
 
 func (r *runner) say(kind, format string, args ...any) {
@@ -225,12 +227,57 @@ func (w *watch) Write(p []byte) (int, error) {
 	}
 }
 
-func (r *runner) baseline(plain, instrumented string, graph interface{ Declarations() map[string][]string }) (baseline, []string, error) {
-	decl := graph.Declarations()
+func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, selected []mutation) (baseline, []string, error) {
+	decl := g.Declarations()
+	// The ordinary tests are the listed tests that declare no Owns and record
+	// nothing in the plain run.
+	var listed []string
+	if r.ordinary {
+		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
+		cmd.Dir = r.pkg
+		list, err := cmd.Output()
+		if err != nil {
+			return baseline{}, nil, err
+		}
+		for _, name := range strings.Fields(string(list)) {
+			if _, ok := decl[name]; strings.HasPrefix(name, "Test") && !ok {
+				listed = append(listed, name)
+			}
+		}
+	}
+	filter := "^Test"
+	if len(r.only) > 0 || r.gapsOf != "" {
+		// A run that names its mutants runs only their owner tests, and the
+		// ordinary tests with --ordinary (check.mjs:3024-3045). A test whose
+		// Owns the analysis could not read may own one, so it runs too. When
+		// no test owns them, every test runs, and they are unowned.
+		run := map[string]bool{}
+		for root, entries := range decl {
+			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
+				run[root] = true
+			}
+		}
+		if len(run) > 0 {
+			for root := range decl {
+				if !run[root] {
+					delete(decl, root)
+				}
+			}
+			for _, p := range g.Problems() {
+				if p.Test != "" {
+					run[p.Test] = true
+				}
+			}
+			for _, name := range listed {
+				run[name] = true
+			}
+			filter = rootsOf(names(run))
+		}
+	}
 	// The baseline has no backstop, so a test past the per-test limit ends the
 	// process and leaves the tests after it unrun.
 	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s with no mutant active", r.timeout)
-	all, err := r.execute(plain, "", "^Test", 0)
+	all, err := r.execute(plain, "", filter, 0)
 	if err != nil {
 		return baseline{}, nil, err
 	}
@@ -249,17 +296,9 @@ func (r *runner) baseline(plain, instrumented string, graph interface{ Declarati
 		return baseline{}, nil, refuse("Declare Owns on a goracle property that names code in --source, then check again.", "no test of the package declares an owner")
 	}
 	var ordinary []string
-	if r.ordinary {
-		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
-		cmd.Dir = r.pkg
-		list, err := cmd.Output()
-		if err != nil {
-			return baseline{}, nil, err
-		}
-		for _, name := range strings.Fields(string(list)) {
-			if strings.HasPrefix(name, "Test") && !tests[name] && !slices.Contains(all.Failed, name) {
-				ordinary = append(ordinary, name)
-			}
+	for _, name := range listed {
+		if !tests[name] && !slices.Contains(all.Failed, name) {
+			ordinary = append(ordinary, name)
 		}
 	}
 	var passes [2]execution

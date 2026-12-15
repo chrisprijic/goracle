@@ -25,6 +25,7 @@ type report struct {
 	Killed      int               `json:"killed"`
 	Unowned     int               `json:"unowned"`
 	Evidence    totals            `json:"evidence"`
+	judgedOnly  string            // the --diff-base note
 }
 
 type totals struct {
@@ -149,6 +150,9 @@ func (r report) write(dir string) error {
 	}
 	if r.Partial {
 		md.WriteString("\nThis run covers a selection of mutations.\n")
+	}
+	if r.judgedOnly != "" {
+		fmt.Fprintf(&md, "\n%s.\n", r.judgedOnly)
 	}
 	md.WriteString("\n## Baseline\n")
 	for _, name := range r.Omitted {

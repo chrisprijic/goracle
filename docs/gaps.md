@@ -38,10 +38,10 @@ intended behavior with the developer when adopting or revising the law.
 
 Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A symbol owns its static dependency tree within the package. A whole-file entry covers just that file. See [ownership](ownership.md) and [instrumentation](instrument.md).
 
-- `--only ID,ID` selects mutations by report ID. A stable key containing `#` is taken as one argument. Repeat the flag to add more.
-- `--gaps-of DIR` adds the remaining gaps from a completed report for this package, by stable key.
-- `--diff-base REV` restricts the selection to new or changed lines since a Git commit.
-- `--sample N` takes a deterministic sample per source. `--seed N` sets the selection seed and declares the campaign seed fixed. Without that flag the checker supplies a consistent draw across copies and treats the random route as random.
+- `--only ID,ID` selects mutations by report ID. A stable key containing `#` is taken as one argument. Repeat the flag to add more. A name that is no mutant of this run prints a `note` and is not judged.
+- `--gaps-of DIR` adds the gaps of a completed report for this package to the `--only` names, by stable key, and prints a `note` with their count. A run that names its mutants this way, or with `--only`, runs only their owner tests in the baseline, and the ordinary tests only with `--ordinary`.
+- `--diff-base REV` keeps the selected mutants on lines added or changed since a Git commit, every mutant of a file Git does not track, and every authored mutant that does not apply. A `note` in the stream and in `summary.md` says how many of the selected mutants it keeps.
+- `--sample N` keeps N operator mutants of each source, the first N of a shuffle with a fixed seed, so a survey samples the same mutants every run. It keeps every authored mutant. `--seed N` declares the campaign seed fixed and does not change the sample. Without that flag the checker supplies a consistent draw across copies and treats the random route as random.
 - `--ordinary` reruns ordinary Go tests on surviving faults. A repeat failure appears alongside the gap. It earns no oracle credit.
 - `--contexts N` limits concurrent checks. Go runs each mutated copy in its own test process. The Go runner accepts both upstream pool names. Both use process isolation.
 - `--test-timeout N` is the per-test limit in milliseconds, 65000 by default. The clock restarts each time a test starts or ends in the `-test.v` output. A mutant run past it is a `timeout` gap, never a kill. A baseline test past it refuses the check, because the process ends and the tests after it never run.

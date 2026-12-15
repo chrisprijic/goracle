@@ -56,6 +56,7 @@ func (r *runner) check() (report, error) {
 	if err != nil {
 		return out, err
 	}
+	out.judgedOnly = r.judgedOnly
 	for _, problem := range g.Problems() {
 		r.say("note", "%s", problem.Error())
 	}
@@ -81,7 +82,7 @@ func (r *runner) check() (report, error) {
 	if err != nil {
 		return out, err
 	}
-	b, ordinary, err := r.baseline(plain, compiled, g)
+	b, ordinary, err := r.baseline(plain, compiled, g, mutations)
 	if err != nil {
 		return out, err
 	}
