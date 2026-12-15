@@ -82,6 +82,14 @@ func TestCompiledCommand(t *testing.T) {
 			if want == "killed" && found[0].Law != "strict" {
 				t.Fatalf("wrong law: %s", data)
 			}
+			// The report shows the failure with what replays it.
+			summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
+			lines := map[string][]string{"killed": {"\nSaved: "}, "random-only-kill": {"\nCounterexample: 0\n", "\nReplay: ", "\nSaved: "}}[want]
+			for _, line := range lines {
+				if !strings.Contains(string(summary), line) {
+					t.Errorf("the report lacks %q: %v\n%s", line, err, summary)
+				}
+			}
 		})
 	}
 }
@@ -257,8 +265,10 @@ func TestOffDriverFailures(t *testing.T) {
 	}
 }
 
+// A law broken or a work limit passed before a hang or an exit kills the
+// mutant, though the unit never ends.
 func TestVerdictOutlivesTheUnit(t *testing.T) {
-	for _, end := range []string{"hang", "exit"} {
+	for end, law := range map[string]string{"hang": "next", "exit": "next", "cut hang": "bounded work", "cut exit": "bounded work"} {
 		t.Setenv("EARLY_END", end)
 		dir := filepath.Join(t.TempDir(), "out")
 		var output strings.Builder
@@ -277,8 +287,8 @@ func TestVerdictOutlivesTheUnit(t *testing.T) {
 			t.Fatalf("%s: no mutants: %s", end, output.String())
 		}
 		for _, v := range r.Results {
-			if v.Outcome != "killed" || v.Law != "next" {
-				t.Errorf("a mutant that breaks a law and then does %s: %s %q: %s", end, v.Outcome, v.Law, v.Detail)
+			if v.Outcome != "killed" || v.Law != law {
+				t.Errorf("%s: %s %q: %s", end, v.Outcome, v.Law, v.Detail)
 			}
 		}
 	}

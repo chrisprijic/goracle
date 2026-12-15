@@ -43,7 +43,7 @@ func compareRuns(first, second execution) baseline {
 		switch {
 		case a.Kind != "":
 			b.excluded[name] = "failing " + a.Kind
-		case !ok || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
+		case !ok || z.Key != a.Key || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
 			b.excluded[name] = "nondeterministic"
 		case a.Work == z.Work && !a.Clocked && !z.Clocked && a.Route != route.Calibration:
 			b.work[name] = a.Work
@@ -144,15 +144,21 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		groups[outcome] = append(groups[outcome], verdict{name, a.Law, msg})
 	}
 	for _, name := range eligible {
+		// A unit of another file or label can take the baseline unit's test
+		// name in the mutant's run. It is another unit.
 		base := b.rows[name]
+		a, ok := run.Records[name]
 		// A verdict that a unit wrote as it accepted it counts even when a
 		// cut, a hang or the end of its process came after it, as
 		// upstream's early rows do (oracle-gaps/check.mjs lines 170 to 190).
+		// A record of the same law on the same route stands for it, with
+		// the counterexample.
 		for _, v := range run.Verdicts[name] {
-			fail(name, base, v)
+			if v.Key == base.Key && (v.Law != a.Law || v.Route != a.Route) {
+				fail(name, base, v)
+			}
 		}
-		a, ok := run.Records[name]
-		if !ok {
+		if !ok || a.Key != base.Key {
 			missing = append(missing, name)
 			continue
 		}

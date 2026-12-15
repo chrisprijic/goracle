@@ -87,6 +87,25 @@ func TestVerdictBeforeCutKills(t *testing.T) {
 	}
 }
 
+// A unit of another file or label can take a baseline unit's test name.
+// It is another unit, so the baseline runs disagree, and its failures in a
+// mutant's run kill nothing.
+func TestTestNameIsNoUnit(t *testing.T) {
+	a := checkRecord("T", route.Case)
+	b := a
+	b.File = "other_test.go"
+	if base := compareRuns(execution{Records: records{"T": a}}, execution{Records: records{"T": b}}); base.excluded["T"] != "nondeterministic" {
+		t.Errorf("the baseline runs agree: %+v", base)
+	}
+	b.Kind, b.Law = "violation", "balance"
+	verdict := b
+	verdict.Phase = evidence.Verdict
+	row := baseline{rows: records{"T": a}}.classify(result{}, []string{"T"}, execution{Records: records{"T": b}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	if row.Outcome != "setup-error" {
+		t.Errorf("another unit's failure decided %+v", row)
+	}
+}
+
 func TestSurvivorEvidence(t *testing.T) {
 	a := checkRecord("T", route.FixedSeed)
 	for _, tc := range []struct {

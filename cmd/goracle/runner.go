@@ -142,7 +142,9 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		ctx, cancel = context.WithTimeout(ctx, r.backstop)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.run="+filter)
+	// As under go test, an os.Exit(0) in a test panics, so a process that
+	// exits 0 ended every unit it started.
+	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.paniconexit0", "-test.run="+filter)
 	actions := filepath.Join(dir, "inputs")
 	if !r.noStore {
 		cmd.Args = append(cmd.Args, "-test.testlogfile="+actions)
@@ -222,14 +224,20 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
-	switch {
-	case ctx.Err() != nil:
+	// A cut that the active record saved stands even when the backstop
+	// ends the process after it, as upstream reads a spin row from a copy
+	// that never returned (oracle-gaps/check.mjs lines 1411 to 1413).
+	if ctx.Err() != nil {
 		x.Status = "timeout"
-		return x, nil
+		if active == nil || active.Kind == "" {
+			return x, nil
+		}
+	}
+	switch {
 	case active == nil:
 		x.Status = "crashed"
 		return x, nil
-	case active.Kind == "violation":
+	case active.Kind != "":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
 		active.Kind, active.Law, active.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
 		active.Difference = active.Detail
