@@ -106,6 +106,11 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
 			t.Fatalf("unstable key %v", s)
 		}
+		// A key is readable: the statement's tokens, as upstream's anchor is
+		// (report.mjs lines 17 to 21).
+		if s.Function == "Compare" && s.Operator == "binary-swap" && s.Key != "sample.go#Compare:binary-swap:return a < b" {
+			t.Errorf("key %q", s.Key)
+		}
 		ops[s.Operator] = true
 		if s.Function == "Fraction" && s.Original == "<" && s.Outside == "" {
 			t.Error("missing evidence for integral input")

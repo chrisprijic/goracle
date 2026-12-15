@@ -4,7 +4,7 @@ Read when adding an operator or diagnosing an unexpected gap.
 
 `goracle gaps` reads the active files and their Go types from the same analysis as [ownership](ownership.md). It prepares replacements in a temporary directory. A `go test -c -overlay` build produces one test executable for all operator edits in a package. Each execution selects a site with `GORACLE_MUTANT`. The original files remain untouched. The build sets `-cover=false` because coverage rewriting can bypass overlays. A compiled regression runs with `GOFLAGS=-cover=true` in the caller's environment.
 
-Each ID gives a file, line and column, with an operator suffix when more than one edit starts there. A stable key combines the file, owning symbol, operator, normalized statement hash and occurrence. New lines before that statement preserve the key. Identical repeated statements can change ordinal after insertion.
+Each ID gives a file, line and column, with an operator suffix when more than one edit starts there. A stable key is the file, the owning symbol, the operator, and the tokens of the innermost statement that holds the site joined by single spaces, as upstream's is, such as `quota.go#Quota.Spend:binary-swap:if amount <= 0 { return false }`. The nth repeat of one key in a file ends in `~n`. Reformatting, comments and new lines elsewhere preserve the key. Identical repeated statements can change ordinal after insertion.
 
 ## Operators
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -301,11 +302,16 @@ func (r report) write(dir string) error {
 	if err := os.WriteFile(filepath.Join(dir, "summary.md"), []byte(md.String()), 0600); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
+	// Keys and code keep their characters, as upstream's JSON.stringify
+	// writes them, rather than HTML escapes.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(r); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "results.json"), append(b, '\n'), 0600)
+	return os.WriteFile(filepath.Join(dir, "results.json"), b.Bytes(), 0600)
 }
 
 func names[T any](m map[string]T) []string {
