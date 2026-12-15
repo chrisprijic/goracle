@@ -18,7 +18,7 @@ Package `internal/data` decides what a history or an observation may hold. It fo
 
 None of these functions calls a method on the value it reads. `MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `String`, `GoString`, `Error`, `Format`, and `IsZero` never run.
 
-`Inspect` prints a pointer as `&` and its target, a pointer, map, or slice met again inside itself as `<cycle>`, a func as `<func T>`, and a channel as `<chan T>`. It sorts map entries by the text of their keys and includes unexported fields. To sort, it writes each key once more, and keys can share structure, so the keys of all maps in one call share a budget of 32,000 bytes. A map whose keys pass what is left prints as `T{…}`, whatever order Go iterates it in.
+`Inspect` prints a pointer as `&` and its target, a pointer, map, or slice met again inside itself as `<cycle>`, a func as `<func T>`, and a channel as `<chan T>`. It sorts map entries by the text of their keys and includes unexported fields. Its work is bounded whatever the value: one call spends at most 8,000 units, one for each value it visits, taken before it descends, and one for each byte of map key it writes in order to sort the keys. A value reached past that prints as `…`, and a map whose keys spend the rest prints as `T{…}`, whatever order Go iterates it in. It quotes no more of a string than its text can show.
 
 ## What counts as data
 
@@ -28,7 +28,7 @@ None of these functions calls a method on the value it reads. `MarshalJSON`, `Un
 | `float32`, `float64` | Always, including NaN, the infinities, and -0. |
 | Pointers | Nil is data. A non-nil pointer is data when its target is data and does not encode as `null`, so `&nilSlice` is not data. |
 | Slices, arrays | Every element is data. A nil slice and an empty slice are different data. |
-| Maps | Every key and value is data. |
+| Maps | Every key and value is data. When several are not, the error does not follow Go's random map order. A key that is not data is reported before any value, a limit before any other key, and otherwise the error with the first text. Among values, the value of the first key in sorted order is reported. |
 | Interfaces | The dynamic value is data, and its type name stands for no other type in the same value. Nil is data. |
 | Structs | Every field in the `encoding/json` form is data, and every other field holds its zero value. |
 | Complex numbers, channels, funcs, `unsafe.Pointer` | Never. |
@@ -47,7 +47,7 @@ Quiet: a non-nil embedded pointer whose fields are all omitted is not data: its 
 
 These rules, with the one type per name below and the exact rebuild of standard library errors, make the encoding exact. Two data values of one type with the same encoding decode to values that encode the same, and a decoded value encodes to the bytes it came from, so a saved replay token replays the history that failed, when it decodes at all (see the limits below and named types in interfaces).
 
-A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error that wraps `data.ErrLimit`, because a Go stack overflow cannot be recovered. `Decode` reports JSON nested more than 10,000 arrays and objects deep the same way. The two limits count different things. A map in the array-of-pairs form takes two JSON levels for one Go level, so a deep value can encode and then fail to decode with `ErrLimit`. A replay token is saved only after its bytes decode and encode again to the same bytes, so such a history gets no token. A limit error is not a `*data.Error`: the value may be data that the codec cannot handle, so callers report it as a framework limit.
+A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error that wraps `data.ErrLimit`, because a Go stack overflow cannot be recovered. An interface adds no level, because it always holds a concrete value, so `Clone[any](v)`, `Encode(v)` and `EncodeTyped` count the same depth for the same value. `Decode` reports JSON nested more than 10,000 arrays and objects deep the same way. The two limits count different things. A map in the array-of-pairs form takes two JSON levels for one Go level, so a deep value can encode and then fail to decode with `ErrLimit`. A replay token is saved only after its bytes decode and encode again to the same bytes, so such a history gets no token. A limit error is not a `*data.Error`: the value may be data that the codec cannot handle, so callers report it as a framework limit.
 
 ## Encoding
 
@@ -71,7 +71,7 @@ An empty interface such as `any` holds `bool`, `float64`, `string`, `[]any`, and
 [{"$type":"int","$value":1},1.5,"s",null,{"$type":"[]int","$value":[3]}]
 ```
 
-Type names use full package paths at every level, such as `example.com/quota.Spend` and `struct { X *html/template.Template }`, so two types that Go prints alike still get different names. Reflection cannot tell two function-local types of one name apart, such as a `type op struct` that each of two tests declares. One value that holds both is not data:
+Type names use full package paths at every level, such as `example.com/quota.Spend` and `struct { X *html/template.Template }`, so two types that Go prints alike still get different names. A struct's name lists every field by name, and an embedded field as `Name = Type`, so two structs that embed one type through the aliases `East` and `West` get the names `struct { East = example.com/b.Badge }` and `struct { West = example.com/b.Badge }`. Reflection cannot tell two function-local types of one name apart, such as a `type op struct` that each of two tests declares. One value that holds both is not data:
 
 ```text
 [1]: two types share the name example.com/quota.op, which reflection cannot tell apart

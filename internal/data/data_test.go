@@ -41,6 +41,15 @@ type history struct {
 
 type pair struct{ A, B *node }
 
+// Badge is embedded through two aliases, whose field names tell the two
+// structs apart.
+type Badge struct{ X int }
+
+type (
+	East = Badge
+	West = Badge
+)
+
 type withErr struct{ Err error }
 
 // loud panics in every method a codec could be tempted to call.
@@ -226,6 +235,42 @@ func TestDeepDataFailsAsALimit(t *testing.T) {
 	if err := data.Decode([]byte(`[1,`), &v); errors.Is(err, data.ErrLimit) || pathOf(t, err) != "" {
 		t.Fatalf("Decode of short bad JSON: %v", err)
 	}
+	// An interface adds no level, so a value copied through any is as deep
+	// as Encode counts it: here exactly at the limit.
+	var edge *node
+	for range 5000 {
+		edge = &node{Next: edge}
+	}
+	if _, err := data.Encode(*edge); err != nil {
+		t.Fatalf("Encode at the limit: %v", err)
+	}
+	if _, err := data.Clone[any](*edge); err != nil {
+		t.Fatalf("Clone through any at the limit: %v", err)
+	}
+}
+
+// Go iterates a map in a random order. When several parts of a map are not
+// data, the error must not follow that order: a key that is not data comes
+// first, a limit before any other key, and then the value of the first key
+// in sorted order.
+func TestAMapFailsTheSameWayInAnyOrder(t *testing.T) {
+	var deep *node
+	for range 6000 {
+		deep = &node{Next: deep}
+	}
+	values := map[string]any{"a": make(chan int), "b": deep}
+	keys := map[any]bool{make(chan int): true, deep: true}
+	for range 100 {
+		if _, err := data.Encode(values); errors.Is(err, data.ErrLimit) || pathOf(t, err) != `["a"]` {
+			t.Fatalf("Encode of a channel and a deep value: %v", err)
+		}
+		if eq, err := data.EqualChecked(values, values); !eq || err != nil {
+			t.Fatalf("EqualChecked of a map with itself = %v, %v", eq, err)
+		}
+		if _, err := data.Encode(keys); !errors.Is(err, data.ErrLimit) {
+			t.Fatalf("Encode of a channel key and a deep key: %v", err)
+		}
+	}
 }
 
 func TestEqualComparesData(t *testing.T) {
@@ -301,6 +346,12 @@ func TestTypeNamesIdentifyOneType(t *testing.T) {
 	}
 	if !data.Equal([]any{secondID()}, []any{secondID()}) {
 		t.Fatal("a local type named ID differs from itself")
+	}
+	east, west := struct{ East }{}, struct{ West }{}
+	fe, _ := data.Frame("x", east)
+	fw, _ := data.Frame("x", west)
+	if _, err := data.Encode([]any{east, west}); bytes.Equal(fe, fw) || err != nil {
+		t.Fatalf("struct{ East } and struct{ West } share the frame %q: %v", fe, err)
 	}
 }
 

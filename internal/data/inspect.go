@@ -1,10 +1,10 @@
 package data
 
 import (
+	"bytes"
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Inspect renders any value for a report, mainly one that is not data, in
@@ -14,30 +14,36 @@ import (
 // a String, Error, GoString or Format method that panics cannot stop a
 // report. A pointer, map or slice met again inside itself prints as
 // <cycle>, and funcs and channels print as <func T> and <chan T>. Map
-// entries are sorted by their keys' text. The keys of every map in one call
-// share a budget of 32,000 bytes, and a map whose keys pass what is left
-// prints as T{…}. The result is at most 2000 bytes, an ellipsis included.
+// entries are sorted by their keys' text. The result is at most 2000 bytes,
+// an ellipsis included.
+//
+// One call does at most 8,000 units of work: one for each value it visits,
+// taken before it descends, and one for each byte of map key it writes to
+// sort the keys. A value it reaches past that prints as …, and a map whose
+// keys spend the rest prints as T{…}, whatever order Go iterates it in.
 func Inspect(v any) string {
-	limit, keys := displayLimit, 16*displayLimit
-	in := inspector{open: make(map[ref]bool), limit: &limit, keys: &keys}
+	work := 4 * displayLimit
+	in := inspector{open: make(map[ref]bool), work: &work}
 	in.value(reflect.ValueOf(v))
 	return capped(in.buf)
 }
 
-// inspector writes a value until its text passes *limit, so the walk of a
-// large or heavily shared value stops early. A map's keys are written once
-// to sort them, by inspectors whose limit is *keys: the bytes the keys of
-// every map in the call may still take. Without that shared budget, keys
-// that share structure would each be written in full, once per path.
+// inspector writes a value until its text passes displayLimit, so the walk
+// of a large value stops early. A map's keys are written once to sort them,
+// each by an inspector of its own, and every inspector of one call takes
+// from one count of work.
 type inspector struct {
-	buf   []byte
-	open  map[ref]bool
-	limit *int
-	keys  *int
+	buf  []byte
+	open map[ref]bool
+	work *int
 }
 
 func (in *inspector) value(v reflect.Value) {
-	if len(in.buf) > *in.limit {
+	if len(in.buf) > displayLimit {
+		return
+	}
+	if *in.work--; *in.work < 0 {
+		in.buf = append(in.buf, "…"...)
 		return
 	}
 	if !v.IsValid() {
@@ -57,7 +63,9 @@ func (in *inspector) value(v reflect.Value) {
 	case reflect.Complex64, reflect.Complex128:
 		in.buf = append(in.buf, strconv.FormatComplex(v.Complex(), 'g', -1, t.Bits())...)
 	case reflect.String:
-		in.buf = strconv.AppendQuote(in.buf, v.String())
+		// Quoting more than the text can show is wasted work.
+		str := v.String()
+		in.buf = strconv.AppendQuote(in.buf, str[:min(len(str), displayLimit+1-len(in.buf))])
 	case reflect.Interface:
 		in.value(v.Elem())
 	case reflect.Pointer:
@@ -117,7 +125,7 @@ func (in *inspector) enter(r ref, body func()) {
 func (in *inspector) items(v reflect.Value) {
 	in.buf = append(in.buf, typeName(v.Type())+"{"...)
 	for i := range v.Len() {
-		if len(in.buf) > *in.limit {
+		if len(in.buf) > displayLimit {
 			break
 		}
 		if i > 0 {
@@ -130,31 +138,31 @@ func (in *inspector) items(v reflect.Value) {
 
 func (in *inspector) mapValue(v reflect.Value) {
 	type entry struct {
-		key string
+		key []byte
 		val reflect.Value
 	}
-	entries := make([]entry, 0, v.Len())
+	var entries []entry
 	for it := v.MapRange(); it.Next(); {
-		key := inspector{open: in.open, limit: in.keys, keys: in.keys}
+		key := inspector{open: in.open, work: in.work}
 		key.value(it.Key())
-		// Keys past the budget would be cut in map order, which changes
-		// from run to run, so the whole map is abbreviated instead.
-		if *in.keys -= len(key.buf); *in.keys < 0 {
+		// Keys past the work would be cut in map order, which changes from
+		// run to run, so the whole map is abbreviated instead.
+		if *in.work -= len(key.buf); *in.work < 0 {
 			in.buf = append(in.buf, typeName(v.Type())+"{…}"...)
 			return
 		}
-		entries = append(entries, entry{string(key.buf), it.Value()})
+		entries = append(entries, entry{key.buf, it.Value()})
 	}
-	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.key, b.key) })
+	slices.SortFunc(entries, func(a, b entry) int { return bytes.Compare(a.key, b.key) })
 	in.buf = append(in.buf, typeName(v.Type())+"{"...)
 	for i, e := range entries {
-		if len(in.buf) > *in.limit {
+		if len(in.buf) > displayLimit {
 			break
 		}
 		if i > 0 {
 			in.buf = append(in.buf, ", "...)
 		}
-		in.buf = append(in.buf, e.key+": "...)
+		in.buf = append(append(in.buf, e.key...), ": "...)
 		in.value(e.val)
 	}
 	in.buf = append(in.buf, '}')

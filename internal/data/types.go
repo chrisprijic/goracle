@@ -22,9 +22,12 @@ var (
 
 // typeName writes a type as Go source would, with the full package path at
 // every level, such as []example.com/quota.Op or
-// struct { X *html/template.Template }. Distinct types get distinct names,
-// except function-local types of one name, which reflection cannot tell
-// apart. The encoder refuses a value that holds two of those.
+// struct { X *html/template.Template }. A struct names every field, and an
+// embedded one as Name = Type, so struct { East = example.com/b.Badge }
+// differs from struct { West = example.com/b.Badge } when East and West
+// alias one type. Distinct types get distinct names, except function-local
+// types of one name, which reflection cannot tell apart. The encoder
+// refuses a value that holds two of those.
 func typeName(t reflect.Type) string {
 	if t == nil {
 		return "nil"
@@ -67,10 +70,13 @@ func typeName(t reflect.Type) string {
 		fields := make([]string, t.NumField())
 		for i := range fields {
 			f := t.Field(i)
-			fields[i] = typeName(f.Type)
-			if !f.Anonymous {
-				fields[i] = qualified(f.PkgPath, f.Name) + " " + fields[i]
+			// An embedded field keeps its name, which an alias can make
+			// differ from its type's, and " = " marks it as embedded.
+			sep := " "
+			if f.Anonymous {
+				sep = " = "
 			}
+			fields[i] = qualified(f.PkgPath, f.Name) + sep + typeName(f.Type)
 			if f.Tag != "" {
 				fields[i] += " " + strconv.Quote(string(f.Tag))
 			}

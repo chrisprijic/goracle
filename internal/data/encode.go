@@ -2,8 +2,10 @@ package data
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"slices"
@@ -36,6 +38,12 @@ type encoder struct {
 // value appends the encoding of v. It reads v only through reflection, so it
 // works on values reached through unexported fields and runs no methods.
 func (e *encoder) value(v reflect.Value, quoted bool) error {
+	// An interface adds no level: it always holds a concrete value, and
+	// counting it would make a value copied through any deeper than Encode
+	// counts the same value.
+	if v.Kind() == reflect.Interface {
+		return e.iface(v)
+	}
 	e.depth++
 	defer func() { e.depth-- }()
 	if e.depth > maxDepth {
@@ -63,8 +71,6 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 			return fail("a non-nil pointer to a nil value is not data: its encoding cannot tell it from a nil pointer")
 		}
 		return e.enter(ref{v.Pointer(), v.Type(), 0}, func() error { return e.value(v.Elem(), quoted) })
-	case reflect.Interface:
-		return e.iface(v)
 	case reflect.Slice:
 		if v.IsNil() {
 			e.buf = append(e.buf, "null"...)
@@ -251,37 +257,53 @@ func natural(v reflect.Value) bool {
 }
 
 type entry struct {
-	key  string // the object key, in object form
-	k, v []byte
+	key    string // the object key, in object form
+	k, v   []byte
+	kv, vv reflect.Value
 }
 
 // mapValue writes an object when encoding/json could, with keys sorted as
 // encoding/json sorts them, and otherwise an array of [key, value] pairs
-// sorted by their encodings.
+// sorted by their encodings. It encodes every key and sorts the entries
+// before it encodes a value, so the error it returns does not follow Go's
+// random map order: among keys that are not data, a limit comes first and
+// then the error text decides, and otherwise the value of the first key in
+// order decides.
 func (e *encoder) mapValue(v reflect.Value) error {
 	object := objectKeys(v)
 	entries := make([]entry, 0, v.Len())
+	var keyErrs []error
 	for it := v.MapRange(); it.Next(); {
-		var en entry
-		k, val := it.Key(), it.Value()
+		en := entry{kv: it.Key(), vv: it.Value()}
 		if object {
-			en.key = objectKey(k)
+			en.key = objectKey(en.kv)
+		} else if b, err := e.sub(en.kv); err != nil {
+			keyErrs = append(keyErrs, within(err, "[<map key>]"))
 		} else {
-			b, err := e.sub(k)
-			if err != nil {
-				return within(err, "[<map key>]")
-			}
 			en.k = b
 		}
-		b, err := e.sub(val)
-		if err != nil {
-			return within(err, "["+keyText(k)+"]")
-		}
-		en.v = b
 		entries = append(entries, en)
 	}
+	if len(keyErrs) > 0 {
+		for _, err := range keyErrs {
+			if errors.Is(err, ErrLimit) {
+				return err
+			}
+		}
+		return slices.MinFunc(keyErrs, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+	}
+	order := func(a, b entry) int {
+		return cmp.Or(strings.Compare(a.key, b.key), bytes.Compare(a.k, b.k), bytes.Compare(a.v, b.v))
+	}
+	slices.SortFunc(entries, order)
+	for i, en := range entries {
+		b, err := e.sub(en.vv)
+		if err != nil {
+			return within(err, "["+keyText(en.kv)+"]")
+		}
+		entries[i].v = b
+	}
 	if object {
-		slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.key, b.key) })
 		e.buf = append(e.buf, '{')
 		for i, en := range entries {
 			if i > 0 {
@@ -294,12 +316,9 @@ func (e *encoder) mapValue(v reflect.Value) error {
 		e.buf = append(e.buf, '}')
 		return nil
 	}
-	slices.SortFunc(entries, func(a, b entry) int {
-		if c := bytes.Compare(a.k, b.k); c != 0 {
-			return c
-		}
-		return bytes.Compare(a.v, b.v)
-	})
+	// Keys with one encoding, such as two pointers to equal values, sort
+	// by their values.
+	slices.SortFunc(entries, order)
 	e.buf = append(e.buf, '[')
 	for i, en := range entries {
 		if i > 0 {
