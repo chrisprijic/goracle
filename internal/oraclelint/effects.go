@@ -80,6 +80,12 @@ func (l *loader) classify(f *File, c *ast.CallExpr) call {
 				return call{kind: callProperty, name: types.ExprString(sel), prop: p}
 			}
 		}
+		// The runner in next registers with Run(t, p).
+		if _, ok := l.member(f, sel, l.framework.path, "Run"); ok && len(c.Args) > 1 && l.testingParam(f, c.Args[0]) != "" {
+			if p, ok := l.property(f, c.Args[1]); ok {
+				return call{kind: callProperty, name: types.ExprString(sel), prop: p}
+			}
+		}
 	}
 	if h := l.function(f, c.Fun); h != nil {
 		return call{kind: callHelper, name: h.name, helper: h}

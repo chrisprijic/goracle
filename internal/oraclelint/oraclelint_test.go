@@ -230,3 +230,41 @@ func TestParseError(t *testing.T) {
 		t.Error("Lint accepted a file that does not parse")
 	}
 }
+
+// Until the runner in next replaces the root package, lint reads it as the
+// framework: Run(t, p) registers p, and a test that registers nothing is
+// still reported.
+func TestNextRunner(t *testing.T) {
+	dir := t.TempDir()
+	src := `package q_test
+
+import (
+	"context"
+	"testing"
+
+	goracle "github.com/chrisprijic/goracle/next"
+)
+
+var p = goracle.Property[int, goracle.Trace]{
+	ID:     "p",
+	Model:  func(int, goracle.Trace) goracle.Trace { return nil },
+	Driver: func(context.Context, int, goracle.Observe) error { return nil },
+}
+
+func TestP(t *testing.T) { goracle.Run(t, p) }
+
+func TestUnit(t *testing.T) { t.Log("unit") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "q_oracle_test.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range lint(t, Options{Dir: dir}) {
+		if d.Rule == "oracle/no-unit-test" {
+			got = append(got, render(d))
+		}
+	}
+	if want := []string{"q_oracle_test.go:18:6 unitTest"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

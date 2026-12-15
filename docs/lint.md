@@ -34,7 +34,7 @@ Each file has one or more roles, and a config reads only the roles it lists.
 - A production file is any `.go` file that is not a test file.
 - A test file is any `_test.go` file.
 
-The framework's own package tests the machinery, so its files are never oracle files.
+The framework's own package tests the machinery, so its files are never oracle files. Until the runner in `next/` replaces the root package, lint reads an import of `github.com/chrisprijic/goracle/next` as the framework, counts `goracle.Run(t, p)` as a registration of `p`, and treats `next/` as the framework's own package. Rules that name an old type, such as `GeneratedHistories` or `goracle.Probe`, do not see the new runner's `Generated` or `probe.Report`.
 
 ## Configs
 

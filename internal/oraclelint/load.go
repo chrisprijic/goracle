@@ -106,6 +106,11 @@ func (l *loader) index(f *File) {
 		if err != nil {
 			continue
 		}
+		// Until the runner in next replaces the root package, an import of
+		// it reads as the framework.
+		if p == l.framework.path+"/next" {
+			p = l.framework.path
+		}
 		switch {
 		case spec.Name == nil:
 			f.imports[l.packageName(p, f.Pkg.Dir)] = p
