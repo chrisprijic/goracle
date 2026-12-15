@@ -38,6 +38,17 @@ The gap checker targets one pure Go package per invocation. It uses Go build con
 
 The benchmark accepts upstream manifests and Node reproduction scripts. Oracles run as Go tests. The public manifests point at upstream projects and may require their own toolchains. Private answers and live patches are external inputs. The automation tests use isolated local Git histories and a fixture judge. They do not contact a live judge.
 
+### The runner in `next/`
+
+`next/` holds the new runner until it replaces the root package. It differs from upstream on purpose in these places.
+
+- `Observe` never panics for bad data. The first value that is not data fails the history after the driver returns, even when the driver recovered. Later calls record nothing. Upstream throws into the driver instead.
+- Default reach takes a value of string kind at checkpoint `reach` as the state's name. Any other value names the state by its data encoding, so no `String` or `Error` method runs. Upstream calls `String(value)`.
+- An observation is a deep copy, except that error values inside it are shared, so `errors.Is` still matches sentinels.
+- `Exact` marks an owed observation that was never recorded. That violation never outranks a driver error, even when an earlier observation has the owed checkpoint. Upstream compares checkpoint names only.
+- Determinism compares two recordings by data equality, so map order never counts.
+- `RunOne` runs under the property's `Timeout`, as a campaign unit does.
+
 ## Cross-checking upstream
 
 With Node installed and a checkout of the reference revision, run the following command from this module.

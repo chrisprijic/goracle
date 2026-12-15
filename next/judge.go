@@ -1,0 +1,251 @@
+package goracle
+
+import (
+	"cmp"
+	"fmt"
+	"reflect"
+	"runtime/debug"
+	"slices"
+
+	"github.com/chrisprijic/goracle/internal/data"
+)
+
+// kind is what a history's first failure was. A shrink keeps it, so a
+// smaller history that fails another way does not replace the failure.
+// Kinds come from where a failure arose, never from an error's type: a
+// driver that returns a *ModelError fails as setup.
+type kind string
+
+const (
+	kindSetup      kind = "setup"
+	kindData       kind = "data"
+	kindModel      kind = "model"
+	kindUndeclared kind = "undeclared"
+)
+
+// lawKind is the kind of a violation of law, after the checkpoint default.
+func lawKind(law string) kind { return kind("law:" + law) }
+
+// sample is one history the runner holds.
+type sample[H any] struct {
+	value H
+	// data says the value is in the data domain, so it is copied before
+	// each Resolve. A generated draw that is not data is borrowed instead,
+	// and read-only by contract.
+	data bool
+	// name is the history's name in messages, such as a case's label.
+	name string
+}
+
+// text renders the history for a failure without calling its methods.
+func (s sample[H]) text() string {
+	if s.data {
+		return data.Display(s.value)
+	}
+	return data.Inspect(s.value)
+}
+
+// judged is what one execution decided before any caller's own checks: a
+// framework failure and its kind, or a verdict, nil for a pass, and the
+// states the history reached.
+type judged struct {
+	err     error
+	kind    kind
+	verdict *Violation
+	reached reach
+}
+
+// reach is an ordered set of state names. A name removed and added again
+// moves to the end, as in a JavaScript Set.
+type reach []string
+
+func (r *reach) add(name string) {
+	if !slices.Contains(*r, name) {
+		*r = append(*r, name)
+	}
+}
+
+func (r *reach) remove(name string) {
+	*r = slices.DeleteFunc(*r, func(n string) bool { return n == name })
+}
+
+// exec resolves and records one history and judges the recording, ranked
+// as upstream's runOne and judge rank it (oracle-property.ts lines 1605 to
+// 1823): a resolve panic, then a latched observation, then the model, then
+// a driver or callback error, then the verdict.
+func (p *property[H, P, E]) exec(u *unitState, s sample[H]) judged {
+	plan, err := p.plan(s)
+	if err != nil {
+		return judged{err: err, kind: kindSetup}
+	}
+	rec := record(u, p.spec.Driver, plan)
+	if rec.err != nil {
+		if _, ok := rec.err.(*DataError); ok {
+			return judged{err: rec.err, kind: kindData}
+		}
+		return judged{err: rec.err, kind: kindSetup}
+	}
+	return p.judge(plan, rec)
+}
+
+// plan resolves a copy of a data history, or the borrowed history itself.
+func (p *property[H, P, E]) plan(s sample[H]) (P, error) {
+	return guard("resolve", func() P {
+		if s.data {
+			return p.resolve(clone(s.value))
+		}
+		return p.resolve(s.value)
+	})
+}
+
+// judge runs the model, the check and Predict once each, then reach and
+// the probe agreement.
+func (p *property[H, P, E]) judge(plan P, rec recording) judged {
+	tr, driverErr := rec.trace, rec.driverErr
+	expected, err := guard("model", func() E { return p.spec.Model(plan, cloneTrace(tr)) })
+	if err != nil {
+		if _, panicked := err.(*PanicError); panicked && driverErr != nil {
+			return judged{kind: kindModel, err: &ModelError{Cut: "a driver error", Observations: len(tr), Cause: err, DriverError: driverErr}}
+		}
+		return judged{kind: kindSetup, err: err}
+	}
+	v, err := guard("check", func() *Violation { return p.spec.Check(plan, cloneTrace(tr), expected) })
+	var predicted map[string]bool
+	if err == nil && p.spec.Predict != nil {
+		predicted, err = guard("predict", func() map[string]bool { return p.spec.Predict(plan) })
+	}
+	if err != nil {
+		// A trace cut short that the check cannot read leaves the driver's
+		// error to decide; a codec limit is the framework's and stays.
+		if _, panicked := err.(*PanicError); panicked && driverErr != nil {
+			err = driverErr
+		}
+		return judged{kind: kindSetup, err: err}
+	}
+	if v != nil {
+		c := *v
+		c.Law = cmp.Or(c.Law, c.Checkpoint)
+		v = &c
+	}
+	if driverErr != nil {
+		recorded := v != nil && !v.missing && slices.ContainsFunc(tr, func(o Observation) bool { return o.Checkpoint == v.Checkpoint })
+		if !recorded {
+			return judged{kind: kindSetup, err: driverErr}
+		}
+		v.Cause = driverErr
+	}
+	reached, err := guard("reached", func() reach { return p.reach(plan, tr, expected) })
+	if err != nil {
+		return judged{kind: kindSetup, err: err}
+	}
+	for _, b := range p.probes {
+		predicts := predicted[b.name]
+		entered, called := rec.probes[b.probe]
+		reached.remove(b.name)
+		if predicts && entered {
+			reached.add(b.name)
+		}
+		if predicts == entered || v != nil {
+			continue
+		}
+		difference := fmt.Sprintf("probe %s was entered, but the model predicts that this history does not enter %q", b.probe, b.name)
+		if predicts {
+			how := "was never reached"
+			if called {
+				how = "was reached with a false condition"
+			}
+			difference = fmt.Sprintf("the model predicts that this history enters %q, but probe %s %s", b.name, b.probe, how)
+		}
+		v = &Violation{Checkpoint: "states", Law: "reach agreement", Difference: difference}
+	}
+	return judged{verdict: v, reached: reached}
+}
+
+// reach is Reached in its order, or by default every value at checkpoint
+// "reach" in trace order: a string as is, and anything else by its data
+// encoding, so no String or Error method runs.
+func (p *property[H, P, E]) reach(plan P, tr Trace, expected E) reach {
+	var r reach
+	if p.spec.Reached != nil {
+		for _, name := range p.spec.Reached(plan, cloneTrace(tr), expected) {
+			r.add(name)
+		}
+		return r
+	}
+	for _, o := range tr {
+		if o.Checkpoint != "reach" {
+			continue
+		}
+		if v := reflect.ValueOf(o.Value); v.Kind() == reflect.String {
+			r.add(v.String())
+			continue
+		}
+		enc, err := data.Encode(o.Value)
+		if err != nil {
+			panic(limitSignal{err})
+		}
+		r.add(string(enc))
+	}
+	return r
+}
+
+// decide is the second stage for RunOne and an enumerated case: a framework
+// failure, then a state outside a closed domain, which upstream asserts
+// before it throws the violation (oracle-property.ts line 1049), then the
+// verdict.
+func (p *property[H, P, E]) decide(j judged, s sample[H]) (kind, error) {
+	if j.err != nil {
+		return j.kind, j.err
+	}
+	if p.declared != nil {
+		var undeclared []string
+		for _, name := range j.reached {
+			if _, ok := p.declared[name]; !ok {
+				undeclared = append(undeclared, name)
+			}
+		}
+		if len(undeclared) > 0 {
+			return kindUndeclared, &ReachError{Property: p.spec.ID, History: cmp.Or(s.name, s.text()), Undeclared: undeclared}
+		}
+	}
+	if j.verdict == nil {
+		return "", nil
+	}
+	return lawKind(j.verdict.Law), &ViolationError{Property: p.spec.ID, Law: p.spec.Law, Violation: *j.verdict, History: s.text()}
+}
+
+// guard runs one callback and turns its panic into a *PanicError with the
+// panicking goroutine's stack. A codec limit that a judgment helper or a
+// copy raised inside the callback is the framework's, not the callback's,
+// and returns as the limit error.
+func guard[T any](phase string, body func() T) (v T, err error) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case limitSignal:
+			err = r.err
+		default:
+			err = &PanicError{Phase: phase, Value: r, Stack: debug.Stack()}
+		}
+	}()
+	return body(), nil
+}
+
+// clone copies a value the data domain already accepted, for one callback.
+func clone[T any](v T) T {
+	c, err := data.Clone(v)
+	if err != nil {
+		panic(limitSignal{err})
+	}
+	return c
+}
+
+// cloneTrace copies each observation's value on its own, so the trace
+// adds no nesting depth to what the codec reads.
+func cloneTrace(tr Trace) Trace {
+	c := make(Trace, len(tr))
+	for i, o := range tr {
+		c[i] = Observation{Checkpoint: o.Checkpoint, Value: clone(o.Value)}
+	}
+	return c
+}

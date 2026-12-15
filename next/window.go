@@ -1,0 +1,111 @@
+package goracle
+
+import (
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"sync"
+
+	"github.com/chrisprijic/goracle/internal/data"
+	"github.com/chrisprijic/goracle/internal/probehook"
+)
+
+// window is one driver run's recording. One lock orders observations,
+// probe reports, the latched recording error and close, so a driver may
+// observe from any goroutine it starts.
+type window struct {
+	unit   *unitState
+	mu     sync.Mutex
+	trace  Trace
+	probes map[string]bool // each probe reported, and whether it was entered
+	err    error           // the first *DataError or encoding-limit error
+	closed bool
+}
+
+// recording is a closed window and what the driver returned.
+type recording struct {
+	trace  Trace
+	probes map[string]bool
+	// err is a latched recording error, which decides before anything is
+	// judged, whatever the driver recovered.
+	err       error
+	driverErr error
+}
+
+// record runs driver on plan on its own goroutine and waits for it to
+// return, also past the unit's deadline: Go cannot stop a goroutine, and a
+// result that arrives late is discarded by the unit.
+func record[P any](u *unitState, driver Driver[P], plan P) recording {
+	w := &window{unit: u, probes: make(map[string]bool)}
+	ctx := probehook.With(u.ctx, w.report)
+	var driverErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if v := recover(); v != nil {
+				driverErr = &PanicError{Phase: "driver", Value: v, Stack: debug.Stack()}
+			}
+		}()
+		driverErr = driver(ctx, plan, w.observe)
+	}()
+	<-done
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
+	return recording{trace: w.trace, probes: w.probes, err: w.err, driverErr: driverErr}
+}
+
+func (w *window) observe(checkpoint string, value any) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.late("observe") || w.err != nil {
+		return
+	}
+	v, err := data.Clone(value)
+	if err != nil {
+		w.err = dataError(fmt.Sprintf("observation %d (%q)", len(w.trace), checkpoint), err)
+		return
+	}
+	w.trace = append(w.trace, Observation{Checkpoint: checkpoint, Value: v})
+}
+
+func (w *window) report(probe string, entered bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.late("probe.Report") {
+		w.probes[probe] = w.probes[probe] || entered
+	}
+}
+
+// late reports whether call came after the driver returned. Such a call
+// is ignored once the unit's deadline has passed, when a driver that
+// outlived it may still have goroutines running. Before that it panics at
+// the call site, because a driver joins every goroutine it starts.
+func (w *window) late(call string) bool {
+	if !w.closed {
+		return false
+	}
+	if w.unit.expired() {
+		return true
+	}
+	panic("goracle: " + call + " was called after the driver returned; a driver must join every goroutine it starts")
+}
+
+// dataError places a codec error at where: a value outside the data domain
+// becomes a *DataError, and a limit stays a limit error.
+func dataError(where string, err error) error {
+	var e *data.Error
+	if !errors.As(err, &e) {
+		return fmt.Errorf("%s: %w", where, err)
+	}
+	path := where
+	switch {
+	case e.Path == "":
+	case e.Path[0] == '[':
+		path += e.Path
+	default:
+		path += "." + e.Path
+	}
+	return &DataError{Path: path, Reason: e.Reason}
+}
