@@ -115,16 +115,22 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 // the stream of the random unit of this unit's name, at seed.
 func (c *campaigns[H, P, E]) replayLine(t *testing.T, name string, seed uint64, path string) func() string {
 	return func() string {
-		random, prefix := "random seed: "+name, c.col.config.prefix
+		r, prefix := replayOf(t, name, seed, path), c.col.config.prefix
 		env := []setting{
-			{name: prefix.Name(protocol.Seed), value: strconv.FormatUint(seed, 10)},
-			{name: prefix.Name(protocol.Path), value: path},
+			{name: prefix.Name(protocol.Seed), value: strconv.FormatUint(r.Seed, 10)},
+			{name: prefix.Name(protocol.Path), value: r.Path},
 			{name: prefix.Name(protocol.Property), value: c.spec.ID, quote: true},
-			{name: prefix.Name(protocol.Unit), value: random, quote: true},
+			{name: prefix.Name(protocol.Unit), value: r.Unit, quote: true},
 		}
-		sibling := t.Name()[:strings.LastIndexByte(t.Name(), '/')+1] + final(random)
-		return newCommand(env, pattern(sibling), c.col.file).lines("Replay")
+		return newCommand(env, pattern(r.Test), c.col.file).lines("Replay")
 	}
+}
+
+// replayOf is what the Replay line of the history at path in name's
+// stream of seed selects: name's random unit, beside the unit t runs.
+func replayOf(t *testing.T, name string, seed uint64, path string) evidence.Replay {
+	unit := "random seed: " + name
+	return evidence.Replay{Test: t.Name()[:strings.LastIndexByte(t.Name(), '/')+1] + final(unit), Unit: unit, Seed: seed, Path: path}
 }
 
 // report is f as the unit's failure, in the order upstream prints it: the
@@ -132,8 +138,8 @@ func (c *campaigns[H, P, E]) replayLine(t *testing.T, name string, seed uint64, 
 // replaced it, the rejected reductions, the drawn-base note, the panic
 // that ended the walk, then a Rerun line for a fixed-seed unit, the Replay
 // line and the Saved line. A random unit has no Rerun line, because a rerun
-// draws other histories.
-func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, f failure[H]) error {
+// draws other histories. The unit u keeps what the Replay line selects.
+func (c *campaigns[H, P, E]) report(t *testing.T, u *unitState, raw, name string, fixed bool, f failure[H]) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %s failed at path %s", c.spec.ID, raw, f.path)
 	if f.shrinks > 0 {
@@ -160,6 +166,8 @@ func (c *campaigns[H, P, E]) report(t *testing.T, raw, name string, fixed bool, 
 	if fixed {
 		fmt.Fprintf(&b, "\n%s", newCommand(nil, pattern(t.Name()), c.col.file).lines("Rerun"))
 	}
+	r := replayOf(t, name, f.seed, f.path)
+	u.replay = &r
 	fmt.Fprintf(&b, "\n%s", c.replayLine(t, name, f.seed, f.path)())
 	origin := "generated"
 	if name != origin {

@@ -149,17 +149,12 @@ func TestPlaceboCountsEachPairKind(t *testing.T) {
 	}
 }
 
-func TestPlanReplaysOnlyFailuresWithAWitness(t *testing.T) {
+func TestPlanReplaysEveryFailure(t *testing.T) {
 	a, b := fail("p", "[1]"), fail("p", "[2]")
-	b.Replay.Lacks = []string{"GORACLE_REPLAY"}
 	classes := []KeyClass{{ID: "B1", Pairs: []KeyPair{{SHA: "s1", Before: "/t/before", After: "/t/after"}}}}
 	jobs := replays(classes, RealSide, map[fixRef]Exploration{{"B1", "s1"}: {Failures: []Failure{a, b}}}, "/snap", func(k KeyPair) string { return k.After })
-	if len(jobs) != 2 || jobs[0].Tree != "/snap" || jobs[1].Tree != "/t/after" || jobs[0].Failure.History != "[1]" {
+	if len(jobs) != 4 || jobs[0].Tree != "/snap" || jobs[1].Tree != "/t/after" || jobs[0].Failure.History != "[1]" || jobs[2].Failure.History != "[2]" {
 		t.Fatalf("%+v", jobs)
-	}
-	bug := BugRuns{ID: "B1", Fixes: []FixRuns{{Explore: Exploration{Failures: []Failure{b}}}}}
-	if s := score([]BugRuns{bug}, nil); !s.Bugs[0].CouldNotRun {
-		t.Fatal("a failure without a witness did not count as couldn't run")
 	}
 	if placebo(placeboInput{ParentSHA: "k"}, map[SHA]bool{"k": true}) != Confounded ||
 		placebo(placeboInput{ParentSHA: "p"}, nil) != NoGrandparent ||

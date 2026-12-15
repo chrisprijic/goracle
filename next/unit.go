@@ -31,6 +31,9 @@ type unitState struct {
 	path string
 	// histories counts the histories the unit judged.
 	histories int
+	// replay is what the Replay line of the failure the unit reports
+	// selects, once it reports one.
+	replay *evidence.Replay
 	// digest hashes every recording of a unit that keeps evidence. It is
 	// nil otherwise.
 	digest *digest

@@ -163,8 +163,10 @@ The repro environment drops `NODE_OPTIONS`, `VITEST*` and `GORACLE_*`, and sets 
 For each run, the runner builds a scratch module. It copies the staged files to their relative paths, symlinks every other entry of the tree, and joins the goracle framework through a generated `go.work`. Then it runs this command once per oracle package:
 
 ```sh
-go test -json -count=1 -timeout=0 [-run PATTERN] ./PKG
+go test -json -count=1 -timeout=0 -parallel=1 [-run PATTERN] ./PKG
 ```
+
+`-parallel=1` runs one test body at a time, so two units never keep evidence at once.
 
 The framework is the module at `BUG_SEARCH_FRAMEWORK`, or the module the binary was built from. A tree without a `go.mod` gets one at the go command's own version, as `go mod init` writes it. A staged `go.mod` takes the place of the tree's. The `go.work` version is the higher `go` line of the scratch module and the framework, or the go command's own when neither `go.mod` has one. The runner reads each `go.mod` with `go mod edit -json`, as the go command parses it, comments included. Each `use` path is quoted, so a path may hold spaces. When the tree is the framework module, the framework is not added a second time.
 
@@ -177,9 +179,10 @@ The runner sets `GORACLE_EVIDENCE_DIR` and reads the framework's `internal/evide
 | Run | Environment |
 | --- | --- |
 | Exploration on `fix^` | `GORACLE_SEED=<seed>`, `GORACLE_RUNS_MULTIPLIER=50` |
-| Replay on the snapshot and on `fix` | `GORACLE_REPLAY=<token>`, with `-run` set to `evidence.Pattern(record.Test)` |
+| Replay on the snapshot and on `fix` | `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY` and `GORACLE_UNIT` from `record.Replay`, with `-run` set to `evidence.Pattern(record.Replay.Test)` |
+| Replay of a failure with no `record.Replay` | No variable, with `-run` set to `evidence.Pattern(record.Test)` |
 
-A record of kind `violation` is a failure. Its property is `record.Property`, or `record.Test` when that is empty. Its law, history and replay token are `record.Law`, `record.History` and `record.Token`, and its difference is the first line of `record.Detail`. A failure without a token is kept but not replayed, and the bug is marked `couldnt_run`. When several tests record the same property and history, they are one failure, in the place of the first and with the record of the last, as upstream keeps it.
+A record of kind `violation` is a failure. Its property is `record.Property`, or `record.Test` when that is empty. Its law and history are `record.Law` and `record.History`, and its difference is the first line of `record.Detail`. `record.Replay` is what the failure's Replay line selects: the random unit beside the failing one, at the seed and path of the failing history. A case or fixed history prints no Replay line, so its replay reruns the failing test, as upstream's does. When several tests record the same property and history, they are one failure, in the place of the first and with the record of the last, as upstream keeps it.
 
 A run cannot run when a test passes its limit, a package fails to build or load, a test fails without a violation, its evidence cannot be read, or the output does not end the way a finished `go test -json` run does.
 
@@ -359,7 +362,6 @@ Every live commit has the author and committer `bug-search <bug-search@invalid>`
 ## Limits
 
 - Each oracle package is one `go test` process. One slow package holds its lane until its own limit.
-- Replay requires the structured history and token in the violation record. A hand-written campaign without a token cannot prove a flip.
 - Unix systems with `flock` only: Linux, macOS, the BSDs and illumos. On other systems every command refuses to start, because setup commands run with `sh -c`, a limit kills a whole process group, a snapshot run holds a `flock`, and trees rely on symlinks and file modes. `tar` and `git` must be present.
 
 ## Tests

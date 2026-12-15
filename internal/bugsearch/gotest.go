@@ -422,7 +422,8 @@ func oracleEnv(set ...string) []string {
 }
 
 func (o OracleRun) runPackage(ctx context.Context, job OracleJob, mod, pkg, work, evDir string) (RunRecord, error) {
-	args := []string{"test", "-json", "-count=1", "-timeout=0"}
+	// One test body at a time, so no two units keep evidence at once.
+	args := []string{"test", "-json", "-count=1", "-timeout=0", "-parallel=1"}
 	if job.Test != "" {
 		args = append(args, "-run", job.Test)
 	}

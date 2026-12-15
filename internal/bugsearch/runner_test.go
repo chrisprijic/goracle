@@ -18,31 +18,35 @@ func ev(action, test, output string) testEvent {
 	return testEvent{Action: action, Package: "example.com/lib/q", Test: test, Output: output}
 }
 
-const violationDetail = "seed 1, draw 3: violation law \"admission\" at \"allowed\": observation 0: got true, want false\nOnly positive counts are allowed.\ncounterexample: 0\nreplay: go run github.com/chrisprijic/goracle/cmd/goracle replay -case TOKEN"
+const violationDetail = "allowed: fixed seed 1: generated failed at path 3.\nCounterexample: 0\nviolation law \"admission\" at \"allowed\": observation 0: got true, want false"
 
 func TestPackageRecordReadsTestsAndEvidence(t *testing.T) {
 	events := []testEvent{
 		ev("start", "", ""), ev("run", "TestQ", ""), ev("run", "TestQ/allowed", ""),
-		ev("output", "TestQ/allowed", "violation\n"), ev("fail", "TestQ/allowed", ""),
+		ev("run", "TestQ/allowed/fixed_seed_1:_generated", ""), ev("output", "TestQ/allowed/fixed_seed_1:_generated", "violation\n"),
+		ev("fail", "TestQ/allowed/fixed_seed_1:_generated", ""), ev("fail", "TestQ/allowed", ""),
 		ev("run", "TestQ/clamp", ""), ev("pass", "TestQ/clamp", ""), ev("fail", "TestQ", ""),
 		ev("output", "", "FAIL\n"), ev("fail", "", ""),
 	}
+	seeded := "TestQ/allowed/fixed_seed_1:_generated"
 	records := map[string]evidence.Record{
-		"TestQ/allowed": {Test: "TestQ/allowed", Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0", Token: "TOKEN"},
-		"TestQ/clamp":   {Test: "TestQ/clamp", Property: "clamp"},
+		seeded: {Test: seeded, Property: "allowed", Kind: "violation", Law: "admission", Detail: violationDetail, History: "0",
+			Replay: &evidence.Replay{Test: "TestQ/allowed/random_seed:_generated", Unit: "random seed: generated", Seed: 1, Path: "3"}},
+		"TestQ/clamp": {Test: "TestQ/clamp", Property: "clamp"},
 	}
 	rec := packageRecord("q", events, RunResult{Code: 1}, records)
-	if !rec.Reported || rec.TimedOut || len(rec.Unhandled)+len(rec.LoadErrors) != 0 || len(rec.Tests) != 3 {
+	if !rec.Reported || rec.TimedOut || len(rec.Unhandled)+len(rec.LoadErrors) != 0 || len(rec.Tests) != 4 {
 		t.Fatalf("%+v", rec)
 	}
 	e := exploration(rec)
 	want := []Failure{{Property: "allowed", Law: "admission", History: "0",
-		Difference: `seed 1, draw 3: violation law "admission" at "allowed": observation 0: got true, want false`,
-		Replay:     Replay{Package: "./q", Test: "TestQ/allowed", Env: map[string]string{"GORACLE_REPLAY": "TOKEN"}}}}
+		Difference: "allowed: fixed seed 1: generated failed at path 3.",
+		Replay: Replay{Package: "./q", Test: "TestQ/allowed/random_seed:_generated",
+			Env: map[string]string{"GORACLE_SEED": "1", "GORACLE_PATH": "3", "GORACLE_PROPERTY": "allowed", "GORACLE_UNIT": "random seed: generated"}}}}
 	if e.CouldNotRun != "" || !reflect.DeepEqual(e.Failures, want) {
 		t.Fatalf("%+v", e)
 	}
-	if r := replayResult(rec, want[0]); !r.fail() {
+	if r := replayResult(rec, Failure{Replay: Replay{Test: seeded}}); !r.fail() {
 		t.Fatalf("replay %+v", r)
 	}
 	other := want[0]
@@ -68,22 +72,22 @@ func TestCouldNotRunReasons(t *testing.T) {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}
-	noToken := evidence.Record{Test: "TestQ/p", Kind: "violation", Detail: "violation", History: "1"}
-	e := exploration(RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ/p", State: Failed, Evidence: &noToken}}})
-	if len(e.Failures) != 1 || !reflect.DeepEqual(e.Failures[0].Replay.Lacks, []string{"GORACLE_REPLAY"}) || e.Failures[0].Property != "TestQ/p" {
+	// A case prints no Replay line, so its replay reruns its own test.
+	caseRecord := evidence.Record{Test: "TestQ/p/0", Kind: "violation", Detail: "violation", History: "1"}
+	e := exploration(RunRecord{Tests: []TestRecord{{Package: "q", Name: "TestQ/p/0", State: Failed, Evidence: &caseRecord}}})
+	if len(e.Failures) != 1 || !reflect.DeepEqual(e.Failures[0].Replay, Replay{Package: "./q", Test: "TestQ/p/0"}) || e.Failures[0].Property != "TestQ/p/0" {
 		t.Fatalf("%+v", e)
 	}
 }
 
 // A failure that several tests found is one failure, in the place of the
-// first and with the replay of the last, as upstream keeps it, so a later
-// test's replay token is not lost.
+// first and with the replay of the last, as upstream keeps it.
 func TestRepeatedFailureKeepsTheLastReplay(t *testing.T) {
-	violation := func(test, property, token string) TestRecord {
+	violation := func(test, property string) TestRecord {
 		return TestRecord{Package: "q", Name: test, State: Failed,
-			Evidence: &evidence.Record{Test: test, Kind: "violation", Property: property, History: "H", Token: token}}
+			Evidence: &evidence.Record{Test: test, Kind: "violation", Property: property, History: "H"}}
 	}
-	e := exploration(RunRecord{Tests: []TestRecord{violation("TestA", "P", ""), violation("TestB", "Q", "B"), violation("TestC", "P", "C")}})
+	e := exploration(RunRecord{Tests: []TestRecord{violation("TestA", "P"), violation("TestB", "Q"), violation("TestC", "P")}})
 	var got []string
 	for _, f := range e.Failures {
 		got = append(got, f.Property+" "+f.Replay.Test)

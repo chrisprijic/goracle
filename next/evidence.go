@@ -60,7 +60,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	// A goroutine the unit left behind may still be cut and read rec, so
 	// the final record is a copy.
 	out := rec
-	out.Path, out.Histories, out.Digest = s.path, s.histories, hex.EncodeToString(s.digest.sum.Sum(nil))
+	out.Path, out.Histories, out.Replay, out.Digest = s.path, s.histories, s.replay, hex.EncodeToString(s.digest.sum.Sum(nil))
 	if s.seed != nil {
 		out.Seed = *s.seed
 	}

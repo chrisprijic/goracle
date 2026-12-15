@@ -32,7 +32,16 @@ type Record struct {
 	Statement                  string `json:",omitempty"`
 	Limits                     string `json:",omitempty"`
 	History                    string `json:",omitempty"`
-	Token                      string `json:",omitempty"`
+	// Replay is what the failure's Replay line selects, if it prints one.
+	Replay *Replay `json:",omitempty"`
+	Token  string  `json:",omitempty"`
+}
+
+// Replay is what a Replay line selects: the history at Path in the stream
+// of Seed, judged by the random unit Unit, which runs as the test Test.
+type Replay struct {
+	Test, Unit, Path string
+	Seed             uint64
 }
 
 func (r Record) Write(dir string) error {

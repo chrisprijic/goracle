@@ -84,6 +84,15 @@
   {
     "Args": ["-run", "^TestWitness$"],
     "Env": ["GORACLE_SEED=1"],
-    "Witnesses": []
+    "Witnesses": [],
+    "Records": {
+      "TestWitness/both/random_seed:_generated": {"Kind": "violation", "Replay": {"Test": "TestWitness/both/random_seed:_generated", "Unit": "random seed: generated", "Seed": 1, "Path": "0"}},
+      "TestWitness/both/fixed_seed_2:_generated": {"Kind": "violation", "Replay": {"Test": "TestWitness/both/random_seed:_generated", "Unit": "random seed: generated", "Seed": 2, "Path": "0"}},
+      "TestWitness/both/fixed_history:_violate": {"Kind": "violation", "Replay": null},
+      "TestWitness/both/determinism:_fixed_history:_violate": {"Kind": ""},
+      "TestWitness/both/determinism:_generated_0": {"Kind": ""},
+      "TestWitness/both/determinism:_generated_1": {"Kind": ""},
+      "TestWitness/both/determinism:_generated_2": {"Kind": ""}
+    }
   }
 ]

@@ -88,7 +88,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 				f.note = fmt.Sprintf("Drawn base: history %d is base %d of constructed history %q drawn from the run's random seed %d (its GORACLE_SEED line), not from seed %d. The counterexample above is its full history, and the Replay line runs it with the run's seed; a rerun draws other bases, so it would hide this failure. Before you rerun, replay this history on the base commit: the Replay line, or the counterexample as a fixed history. If the base fails too, the failure is not this change's: file it with its full history, or find its issue, and do not block on it.",
 					i, i, name, drawnFrom, seed)
 			}
-			report := func(f failure[H]) error { return c.report(t, raw, name, fixed, f) }
+			report := func(f failure[H]) error { return c.report(t, u, raw, name, fixed, f) }
 			return c.shrink(u, f, k, report)
 		}
 		for _, s := range reached {
@@ -244,7 +244,7 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 	}
 	d.replay = c.replayLine(t, name, seed, path)
 	if _, _, err := c.try(u, d); err != nil {
-		return c.report(t, "random seed: "+name, name, false, failure[H]{at: steps[0], path: path, last: d, err: err, seed: seed})
+		return c.report(t, u, "random seed: "+name, name, false, failure[H]{at: steps[0], path: path, last: d, err: err, seed: seed})
 	}
 	return nil
 }

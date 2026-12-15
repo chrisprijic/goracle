@@ -86,7 +86,7 @@ func TestLeftBehind(t *testing.T) {
 // Its draws are "pass" and "violate", which shrinks to "pass".
 func TestWitness(t *testing.T) {
 	goracle.Run(t, property("both", goracle.Generated[string]{
-		Arbitrary: gen.ConstantFrom("pass", "violate"), Runs: 10,
+		Arbitrary: gen.ConstantFrom("pass", "violate"), Runs: 10, FixedSeeds: []uint64{2},
 		Fixed: []goracle.FixedHistory[string]{{Name: "violate", History: "violate"}},
 	}))
 }

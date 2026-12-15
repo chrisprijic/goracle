@@ -11,15 +11,13 @@ import (
 // fix^ and every failure it found was replayed on the snapshot and on the
 // fix. A stable flip fails on the snapshot and passes on the fix. Pure.
 
-// Replay selects one failure again: the package, the failing test's full
-// name (run alone), and the framework's replay variables.
+// Replay selects one failure again: the package, the full name of the test
+// that runs it (run alone), and the framework's replay variables.
 type Replay struct {
 	// Package is the oracle package's folder, slash-relative to the tree.
 	Package string            `json:"package"`
 	Test    string            `json:"test"`
 	Env     map[string]string `json:"env,omitempty"`
-	// Lacks names what the failure's replay line lacks: kept, not replayed.
-	Lacks []string `json:"lacks,omitempty"`
 }
 
 // Failure is one law violation an exploration found.
@@ -131,8 +129,8 @@ func runCouldNotRun(e Exploration, before, after Replays) bool {
 	if e.CouldNotRun != "" {
 		return true
 	}
-	for k, f := range found(e) {
-		if len(f.Replay.Lacks) > 0 || before[k].CouldNotRun != "" || after[k].CouldNotRun != "" {
+	for k := range found(e) {
+		if before[k].CouldNotRun != "" || after[k].CouldNotRun != "" {
 			return true
 		}
 	}
