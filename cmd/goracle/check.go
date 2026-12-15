@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -152,7 +153,15 @@ func (r *runner) check() (report, error) {
 		return out, err
 	}
 	defer partial.Close()
+	// The first error ends the check, as upstream's check throws at its
+	// first: the jobs after it do not start, and the runs it cuts short
+	// report nothing. The runs see the cancel through r.ctx.
+	outer := r.ctx
+	ctx, cancel := context.WithCancel(outer)
+	defer cancel()
+	r.ctx = ctx
 	var mu sync.Mutex
+	var failure error
 	judged, gaps := 0, 0
 	var wg sync.WaitGroup
 	pending := make(chan *job)
@@ -168,12 +177,19 @@ func (r *runner) check() (report, error) {
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
 					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
 				}
-				line, err := json.Marshal(j.row)
 				mu.Lock()
-				if err == nil {
-					_, err = partial.Write(append(line, '\n'))
+				if j.err == nil {
+					var line []byte
+					if line, j.err = json.Marshal(j.row); j.err == nil {
+						_, j.err = partial.Write(append(line, '\n'))
+					}
 				}
-				j.err = cmp.Or(j.err, err)
+				if j.err != nil {
+					failure = cmp.Or(failure, j.err)
+					cancel()
+					mu.Unlock()
+					continue
+				}
 				// Each gap as its mutant is judged, and a count every 25
 				// mutants (check.mjs lines 3541 to 3558).
 				judged++
@@ -188,12 +204,16 @@ func (r *runner) check() (report, error) {
 			}
 		}()
 	}
-	for i := range jobs {
-		pending <- &jobs[i]
+	for i := 0; i < len(jobs) && ctx.Err() == nil; i++ {
+		select {
+		case pending <- &jobs[i]:
+		case <-ctx.Done():
+		}
 	}
 	close(pending)
 	wg.Wait()
-	if err := r.ctx.Err(); err != nil {
+	r.ctx = outer
+	if err := cmp.Or(outer.Err(), failure); err != nil {
 		return out, err
 	}
 	if store != nil {
@@ -203,9 +223,6 @@ func (r *runner) check() (report, error) {
 		}
 	}
 	for _, j := range jobs {
-		if j.err != nil {
-			return out, j.err
-		}
 		v := j.row
 		if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
