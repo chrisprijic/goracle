@@ -29,7 +29,10 @@ type baseline struct {
 	seconds   [2]float64 // each instrumented pass's time
 }
 
-func compareRuns(first, second execution) (baseline, error) {
+// compareRuns sets aside each test that failed in the first instrumented
+// pass or ran differently in the second, and keeps the work of each that
+// ran alike with no clock.
+func compareRuns(first, second execution) baseline {
 	b := baseline{rows: first.Records, excluded: map[string]string{}, work: map[string]uint64{}}
 	for name, a := range first.Records {
 		z, ok := second.Records[name]
@@ -48,7 +51,7 @@ func compareRuns(first, second execution) (baseline, error) {
 			b.excluded[name] = "nondeterministic"
 		}
 	}
-	return b, nil
+	return b
 }
 
 type ownershipGraph interface {

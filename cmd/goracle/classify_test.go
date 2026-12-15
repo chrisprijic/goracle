@@ -21,10 +21,7 @@ func TestJudgingEligibility(t *testing.T) {
 	b.Kind = "driver"
 	d := c
 	d.Digest = "b"
-	base, err := compareRuns(execution{Records: records{"A": a, "B": b, "C": c}}, execution{Records: records{"A": a, "B": b, "C": d}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	base := compareRuns(execution{Records: records{"A": a, "B": b, "C": c}}, execution{Records: records{"A": a, "B": b, "C": d}})
 	m := mutation{ID: "m"}
 	row, targets := base.targets(owned(true), m)
 	if len(targets) != 1 || targets[0] != "A" || row.Outcome != "" {

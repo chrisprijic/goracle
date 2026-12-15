@@ -337,10 +337,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
 		}
 	}
-	b, err := compareRuns(passes[0], passes[1])
-	if err != nil {
-		return b, nil, err
-	}
+	b := compareRuns(passes[0], passes[1])
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
 	b.seconds = seconds
 	for name := range b.rows {
