@@ -23,6 +23,12 @@ type Declaration interface {
 // then registers one subtest per declaration ID, with one subtest per unit.
 // Call it from the test's own goroutine, never inside a unit. A test may
 // call Run more than once, and independent tests may call t.Parallel.
+//
+// The goracle command steers Run through two variables. With
+// GORACLE_TARGET_FILE set, a Run called from another test file does
+// nothing. With GORACLE_MANIFEST set, Run appends one JSON line per
+// declaration to that file, checks every declaration as usual and
+// registers no subtest.
 func Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
 	Config{}.run(t, callerFile(), declarations)
@@ -69,6 +75,9 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if config.target != "" && config.target != file {
+		return
+	}
 	col := &collection{t: t, file: file, config: config, ids: make(map[string]string)}
 	var regs []*registration
 	for _, d := range declarations {
@@ -87,6 +96,9 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 		return
 	}
 	claim(t, col.ids)
+	if config.manifest != "" {
+		return
+	}
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
 			named(t, r.id)

@@ -127,7 +127,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			return nil, err
 		}
 	}
-	calibrations, err := p.calibrationUnits(c.pick, c.candidates)
+	calibrations, err := p.calibrationUnits(col, c.pick, c.candidates)
 	if err != nil {
 		return nil, err
 	}

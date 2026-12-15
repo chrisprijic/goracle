@@ -40,8 +40,9 @@ type premise[H any] struct {
 // calibration, named "calibration: <name>": the authored ones, then the
 // probe controls. pick resolves a bound calibration's selector to its
 // premise at registration. An unbound one searches what candidates lists
-// when its unit runs.
-func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration string) (premise[H], error), candidates func(*unitState) ([]sample[H], error)) ([]unit, error) {
+// when its unit runs. A collect-only run prints no warning about unbound
+// calibrations, as upstream's prints none (oracle-property.ts line 2183).
+func (p *property[H, P, E]) calibrationUnits(col *collection, pick func(sel Selector, calibration string) (premise[H], error), candidates func(*unitState) ([]sample[H], error)) ([]unit, error) {
 	controls, err := p.controls()
 	if err != nil {
 		return nil, err
@@ -60,7 +61,7 @@ func (p *property[H, P, E]) calibrationUnits(pick func(sel Selector, calibration
 			searching = append(searching, `"`+cal.Name+`"`)
 		}
 	}
-	if len(searching) > 0 {
+	if len(searching) > 0 && col.config.manifest == "" {
 		if _, warned := warnedSearch.LoadOrStore(p.spec.ID, true); !warned {
 			fmt.Fprintf(os.Stderr, "%s: calibrations %s have no history binding; using transitional candidate search. Bind their histories before search is removed.\n", p.spec.ID, strings.Join(searching, ", "))
 		}

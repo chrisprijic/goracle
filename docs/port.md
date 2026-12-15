@@ -62,6 +62,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - A calibration's corruption returns a trace whose every value must be data, or the unit fails. Upstream judges whatever the corruption returns.
 - A bound calibration whose clean run breaks the law prints that violation in full. Upstream names only its law.
 - A calibration without a history searches candidates, as upstream's does, and its corruption receives a copy of the clean trace, as a bound one's does. Upstream's search hands the corruption the recorded trace itself. When a candidate fails to build, resolve, record or judge, the failure names the calibration and the candidate. Upstream throws the bare error.
+- A collect-only run, with `GORACLE_MANIFEST` set, appends one line per declaration as upstream's does, and adds the test's name and `Owns`. It names the file relative to the repository root, as a printed command does, where upstream writes the path Vitest gives. With `GORACLE_TARGET_FILE` set, a `Run` called from another test file registers nothing, whether or not the run collects, so the goracle command can run one file of a package. Upstream has no such variable.
 - A probe control's clean histories are set in `State.Histories`, beside the `Probe` they force. Upstream keys them by state name in an option of their own. A repeated state takes them from its last declaration with a `Probe`, and a declaration with `Histories` but no `Probe` fails registration.
 
 ## Cross-checking upstream

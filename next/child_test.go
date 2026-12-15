@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -40,6 +42,9 @@ type childRun struct {
 	Absent []string
 	// Once must appear exactly once in the output.
 	Once []string
+	// Manifest, when set, are the lines the run must append to the
+	// GORACLE_MANIFEST file it gets, in order, each compared as JSON.
+	Manifest []json.RawMessage
 	// Replays runs each Replay and Saved line of the output in a POSIX
 	// shell, from the directory its file is relative to. Each must fail one
 	// unit after one driver call, which the fixture's drivers count by
@@ -79,6 +84,10 @@ func TestChildFixtures(t *testing.T) {
 				if run.Token != nil {
 					cmd.Env = append(cmd.Env, "GORACLE_REPLAY="+base64.RawURLEncoding.EncodeToString(run.Token))
 				}
+				manifest := filepath.Join(t.TempDir(), "manifest")
+				if run.Manifest != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_MANIFEST="+manifest)
+				}
 				out, _ := cmd.CombinedOutput()
 				tests, outputs := readChild(out)
 				text := string(out)
@@ -108,11 +117,32 @@ func TestChildFixtures(t *testing.T) {
 						t.Errorf("go test %s: the output holds %q %d times, not once\n%s", where, s, n, text)
 					}
 				}
+				if run.Manifest != nil {
+					sameLines(t, "go test "+where+": the manifest", manifest, run.Manifest)
+				}
 				if run.Replays {
 					replayAll(t, env, root, where, text, outputs)
 				}
 			}
 		})
+	}
+}
+
+// sameLines fails t unless the file at path holds want's lines, in order,
+// each equal to its line as JSON. A missing file holds none.
+func sameLines(t *testing.T, what, path string, want []json.RawMessage) {
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	got := slices.Collect(strings.Lines(string(b)))
+	same := len(got) == len(want)
+	for i := 0; same && i < len(got); i++ {
+		var g, w any
+		same = json.Unmarshal([]byte(got[i]), &g) == nil && json.Unmarshal(want[i], &w) == nil && reflect.DeepEqual(g, w)
+	}
+	if !same {
+		t.Errorf("%s holds\n%s\nwant\n%s", what, b, want)
 	}
 }
 

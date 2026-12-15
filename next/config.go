@@ -51,6 +51,10 @@ type RunConfig struct {
 	replay     Replay
 	// saved is the token GORACLE_REPLAY holds, if it holds one.
 	saved *evidence.Token
+	// manifest is the file a collect-only run appends each declaration to,
+	// and target the one test file whose Run calls register anything. Each
+	// is empty when unset.
+	manifest, target string
 }
 
 // Replay is a replay selection: upstream's OracleReplayConfig plus the
@@ -76,11 +80,11 @@ type Replay struct {
 
 // Read validates the configuration and reads the process environment into an
 // immutable snapshot, in upstream's order: the prefix and registry, retired
-// variables, the runs multiplier, GORACLE_DRAWN_SEED, then the Go runner's
-// GORACLE_REPLAY token, then seed, path, property and unit presence, the
-// seed, the path, the property and its registration. A replay variable that
-// is set but empty counts as set, as upstream reads one; an empty tool
-// variable counts as unset.
+// variables, the runs multiplier, GORACLE_DRAWN_SEED, then the goracle
+// command's tool variables and the GORACLE_REPLAY token, then seed, path,
+// property and unit presence, the seed, the path, the property and its
+// registration. A replay variable that is set but empty counts as set, as
+// upstream reads one; an empty tool variable counts as unset.
 func (c Config) Read() (RunConfig, error) { return c.read(os.LookupEnv) }
 
 // Parse validates the configuration and reads env instead of the process
@@ -136,6 +140,8 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	if v, _ := lookup(string(protocol.DrawnSeed)); v != "" && v != "true" && v != "false" {
 		return RunConfig{}, fmt.Errorf(`%s must be "true" or "false"`, protocol.DrawnSeed)
 	}
+	r.manifest, _ = lookup(string(protocol.Manifest))
+	r.target, _ = lookup(string(protocol.TargetFile))
 	if v, _ := lookup(string(protocol.Replay)); v != "" {
 		tok, err := evidence.ParseToken(v)
 		if err != nil {

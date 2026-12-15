@@ -1,8 +1,11 @@
 package goracle
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -37,6 +40,9 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if err != nil {
 		return nil, err
 	}
+	if err := c.manifest(col); err != nil {
+		return nil, err
+	}
 	var units []unit
 	if c.cases != nil {
 		units, err = c.enumeratedUnits(col)
@@ -57,6 +63,43 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 		return nil, err
 	}
 	return &registration{id: p.ID, timeout: p.Timeout, units: units}, nil
+}
+
+// manifest appends p's line to the manifest of a collect-only run, as
+// upstream's recordRegistration does (oracle-property.ts lines 2955 to
+// 2974), with the test and Owns beside it. Histories counts the cases, or
+// holds a generated source's runs before the multiplier.
+func (p *property[H, P, E]) manifest(col *collection) error {
+	if col.config.manifest == "" {
+		return nil
+	}
+	var histories any
+	if p.cases != nil {
+		histories = len(p.cases.Cases)
+	} else {
+		histories = map[string]int{"runs": p.grammar.Runs}
+	}
+	err := appendJSON(col.config.manifest, struct {
+		ID        string   `json:"id"`
+		File      string   `json:"file"`
+		Test      string   `json:"test"`
+		Authority string   `json:"authority"`
+		Owns      []string `json:"owns"`
+		Histories any      `json:"histories"`
+	}{p.spec.ID, col.file, col.t.Name(), p.spec.Law.Authority, p.spec.Owns, histories})
+	if err != nil {
+		return fmt.Errorf("%s: %s: %w", p.spec.ID, protocol.Manifest, err)
+	}
+	return nil
+}
+
+// appendJSON appends v to the file at path as one line of JSON.
+func appendJSON(path string, v any) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(json.NewEncoder(f).Encode(v), f.Close())
 }
 
 // selectReplay keeps only the unit a saved token or a path replay selects.
