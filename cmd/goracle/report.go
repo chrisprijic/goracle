@@ -1,31 +1,125 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
+// A report is results.json: the run's identity and options, the baseline,
+// and one result per mutant, under upstream's names (check.mjs lines 3756
+// to 3794). Omitted and Findings are Go's own: test files that did not
+// compile, and the law violations of the unchanged code.
 type report struct {
-	Omitted     []string          `json:"omitted,omitempty"`
-	Package     string            `json:"package"`
-	Seed        uint64            `json:"seed"`
-	Partial     bool              `json:"partial"`
+	Run         identity          `json:"run"`
+	Options     settings          `json:"options"`
 	Provisional bool              `json:"provisional"`
+	Omitted     []string          `json:"omitted,omitempty"`
 	Findings    []evidence.Record `json:"findings"`
 	Baseline    []evidence.Record `json:"baseline"`
 	Excluded    map[string]string `json:"excluded"`
-	Results     []result          `json:"results"`
-	Gaps        int               `json:"gaps"`
-	Killed      int               `json:"killed"`
-	Unowned     int               `json:"unowned"`
 	Evidence    totals            `json:"evidence"`
+	Results     []result          `json:"results"`
 	judgedOnly  string            // the --diff-base note
+}
+
+// An identity names a run by what decides its results, so the same inputs
+// give the same id, and says what it read (check.mjs lines 3880 to 3920).
+type identity struct {
+	ID     string `json:"id"`
+	Inputs string `json:"inputs"`
+}
+
+// settings are the options a report records, by upstream's names
+// (args.mjs lines 300 to 360).
+type settings struct {
+	Pkg         string   `json:"pkg"`
+	EnvPrefix   string   `json:"envPrefix"`
+	Daemon      bool     `json:"daemon"`
+	NoStore     bool     `json:"noStore"`
+	Ordinary    bool     `json:"ordinary"`
+	Contexts    int      `json:"contexts"`
+	Sources     []string `json:"sources"`
+	Seed        uint64   `json:"seed"`
+	DiffBase    string   `json:"diffBase,omitempty"`
+	Out         string   `json:"out"`
+	Only        []string `json:"only,omitempty"`
+	GapsOf      string   `json:"gapsOf,omitempty"`
+	Sample      int      `json:"sample,omitempty"`
+	AuditReuse  float64  `json:"auditReuse,omitempty"`
+	TestTimeout int64    `json:"testTimeout"`
+	HangLimit   int64    `json:"hangLimit"`
+	Pool        string   `json:"pool"`
+	Mutants     string   `json:"mutants,omitempty"`
+	Config      string   `json:"config,omitempty"`
+}
+
+func (o options) settings() settings {
+	return settings{
+		Pkg: o.pkg, EnvPrefix: o.prefix, Daemon: o.daemon, NoStore: o.noStore, Ordinary: o.ordinary,
+		Contexts: o.contexts, Sources: o.sources, Seed: o.seed, DiffBase: o.diffBase, Out: o.out,
+		Only: o.only, GapsOf: o.gapsOf, Sample: o.sample, AuditReuse: o.audit,
+		TestTimeout: o.timeout.Milliseconds(), HangLimit: o.hang.Milliseconds(), Pool: o.pool,
+		Mutants: o.mutants, Config: o.config,
+	}
+}
+
+// identity hashes the source and test files by name, the authored
+// mutants, and the options that decide results. The output directory, the
+// daemon, the store, --gaps-of and the reuse audit change how a result is
+// produced, never the result, so they are left out.
+func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error) {
+	tests, err := filepath.Glob(filepath.Join(r.pkg, "*_test.go"))
+	if err != nil {
+		return identity{}, err
+	}
+	files := slices.Clone(tests)
+	for _, name := range r.sources {
+		files = append(files, filepath.Join(r.pkg, name))
+	}
+	slices.Sort(files)
+	h := sha256.New()
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return identity{}, err
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00", filepath.Base(file), b)
+	}
+	decisive := r.settings()
+	decisive.Pkg, decisive.Out, decisive.Daemon, decisive.NoStore, decisive.Mutants, decisive.GapsOf, decisive.AuditReuse = "", "", false, false, "", "", 0
+	enc := json.NewEncoder(h)
+	if err := errors.Join(enc.Encode(authored), enc.Encode(decisive)); err != nil {
+		return identity{}, err
+	}
+	inputs := fmt.Sprintf("%d source files, %d oracle files, %d ordinary test files, %d authored mutants, seed %d, pool %s", len(r.sources), oracleFiles, len(tests)-oracleFiles, len(authored), r.seed, r.pool)
+	if len(r.only) > 0 || r.sample != 0 || r.diffBase != "" {
+		inputs += "; a partial run (--only, --sample, or --diff-base)"
+	}
+	return identity{ID: fmt.Sprintf("%x", h.Sum(nil))[:12], Inputs: inputs}, nil
+}
+
+// tally counts the killed, the gaps and the unowned among the results.
+func (r report) tally() (killed, gaps, unowned int) {
+	for _, m := range r.Results {
+		switch m.Outcome {
+		case "killed":
+			killed++
+		case "unowned":
+			unowned++
+		default:
+			gaps++
+		}
+	}
+	return killed, gaps, unowned
 }
 
 // totals counts how the results were produced: mutants judged from stored
@@ -55,7 +149,6 @@ type work struct {
 
 type result struct {
 	mutation
-	Status     string   `json:"status"`
 	Outcome    string   `json:"outcome"`
 	Class      string   `json:"class,omitempty"`
 	Owners     []string `json:"owners"`
@@ -83,23 +176,6 @@ func (m result) category() string {
 		return m.Class
 	}
 	return m.Outcome
-}
-
-func (m *result) finish() {
-	m.Status = m.Outcome
-	switch m.Outcome {
-	case "unreached":
-		m.Status = "uncovered"
-	case "survived":
-		switch m.Class {
-		case "indeterminate":
-			m.Status = "indeterminate"
-		case "not-judged":
-			m.Status = "survived"
-		default:
-			m.Status = "unobserved"
-		}
-	}
 }
 
 var explanations = map[string]string{
@@ -155,11 +231,12 @@ func (r report) write(dir string) error {
 			}
 		}
 	}
-	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d unowned. Seed %d.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), r.Killed, r.Gaps, r.Unowned, r.Seed)
+	killed, gaps, unowned := r.tally()
+	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d unowned. Seed %d.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), killed, gaps, unowned, r.Options.Seed)
 	if r.Provisional {
 		md.WriteString("\nProvisional. Some baseline tests cannot judge changes.\n")
 	}
-	if r.Partial {
+	if o := r.Options; len(o.Only) > 0 || o.Sample != 0 || o.DiffBase != "" {
 		md.WriteString("\nThis run covers a selection of mutations.\n")
 	}
 	if r.judgedOnly != "" {
@@ -180,7 +257,7 @@ func (r report) write(dir string) error {
 		}
 	}
 	for _, m := range r.Results {
-		fmt.Fprintf(&md, "\n## %s at %s in %s\n\nChanged %s to %s. %s\n\nKey %s\n", m.category(), codeSpan(m.ID), codeSpan(m.Function), codeSpan(m.From), codeSpan(m.To), explanations[m.category()], codeSpan(m.Key))
+		fmt.Fprintf(&md, "\n## %s at %s in %s\n\nChanged %s to %s. %s\n\nKey %s\n", m.category(), codeSpan(m.ID), codeSpan(m.Function), codeSpan(m.Original), codeSpan(m.Replacement), explanations[m.category()], codeSpan(m.Key))
 		if m.Intent != "" {
 			fmt.Fprintf(&md, "\n%s (%s)\n", m.Intent, m.Author)
 		}

@@ -45,7 +45,7 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	}
 	var all []mutation
 	for _, s := range sites {
-		all = append(all, mutation{ID: s.ID, Key: s.Key, File: s.File, Function: s.Function, Line: s.Line, EndLine: s.EndLine, Column: s.Column, Operator: s.Operator, From: s.From, To: s.To, Evidence: s.Evidence, Outside: s.Outside})
+		all = append(all, mutation{ID: s.ID, Key: s.Key, File: s.File, Function: s.Function, Line: s.Line, EndLine: s.EndLine, Column: s.Column, Operator: s.Operator, Original: s.Original, Replacement: s.Replacement, Evidence: s.Evidence, Outside: s.Outside})
 	}
 	selected, err := r.selectMutations(append(all, authored...))
 	if err != nil {

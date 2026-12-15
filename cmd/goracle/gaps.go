@@ -126,13 +126,14 @@ func (o options) check(ctx context.Context, output io.Writer) int {
 	if err != nil {
 		return end(output, o.out, err)
 	}
-	r.say("summary", "%d mutants, %d killed, %d gaps, %d unowned. %d reused, %d audited.", len(report.Results), report.Killed, report.Gaps, report.Unowned, report.Evidence.Reused, report.Evidence.Audited)
+	killed, gaps, unowned := report.tally()
+	r.say("summary", "%d mutants, %d killed, %d gaps, %d unowned. %d reused, %d audited.", len(report.Results), killed, gaps, unowned, report.Evidence.Reused, report.Evidence.Audited)
 	status := ""
 	if report.Provisional {
 		status = " (provisional)"
 	}
-	r.say("done", "completed, %s%s, report %s", counted(report.Gaps, "gap"), status, filepath.Join(o.out, "summary.md"))
-	if o.failOnGaps && (report.Gaps > 0 || report.Provisional) {
+	r.say("done", "completed, %s%s, report %s", counted(gaps, "gap"), status, filepath.Join(o.out, "summary.md"))
+	if o.failOnGaps && (gaps > 0 || report.Provisional) {
 		return 1
 	}
 	return 0

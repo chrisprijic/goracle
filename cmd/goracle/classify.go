@@ -203,7 +203,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		return row
 	}
 	row.Outcome = "survived"
-	comparison := row.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, row.From)
+	comparison := row.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, row.Original)
 	switch {
 	case len(row.Changed) > 0:
 		row.Class, row.Test = "not-judged", row.Changed[0]

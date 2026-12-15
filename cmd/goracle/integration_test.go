@@ -28,7 +28,7 @@ func TestCompiledCommand(t *testing.T) {
 	}
 	original := read()
 	for mode, want := range map[string]string{
-		"strong": "killed", "weak": "survived", "blind": "unobserved",
+		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
 		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
 	} {
@@ -58,16 +58,20 @@ func TestCompiledCommand(t *testing.T) {
 			}
 			other := "unowned"
 			if mode == "file" {
-				other = "uncovered"
+				other = "unreached"
 			}
 			var found []result
 			for _, v := range got.Results {
-				if v.From == ">" && v.To == ">=" {
+				if v.Original == ">" && v.Replacement == ">=" {
 					found = append(found, v)
 				}
 			}
-			if len(found) != 2 || found[0].Status != want || found[1].Status != other {
-				t.Fatalf("want %s and %s, got %s", want, other, data)
+			if len(found) != 2 || found[0].category() != want || found[1].category() != other {
+				var got []string
+				for _, v := range found {
+					got = append(got, v.category())
+				}
+				t.Fatalf("want %s and %s, got %v in %s", want, other, got, data)
 			}
 			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
 				t.Fatalf("no ordinary catches: %+v", found[0])
@@ -109,7 +113,7 @@ func TestPersistentReports(t *testing.T) {
 		return got
 	}
 	cold := check("cold")
-	if cold.Killed == 0 || cold.Evidence.Computed == 0 {
+	if !slices.ContainsFunc(cold.Results, func(m result) bool { return m.Outcome == "killed" }) || cold.Evidence.Computed == 0 {
 		t.Fatalf("expected judgments: %+v", cold)
 	}
 	t.Cleanup(func() {
@@ -159,7 +163,7 @@ func TestPersistentReports(t *testing.T) {
 		t.Errorf("missing %v", want)
 	}
 	repeat := check("again", "--mutants", dir, "--gaps-of", filepath.Join(temp, "authored"))
-	if len(repeat.Results) != 2 || !repeat.Partial {
+	if len(repeat.Results) != 2 || len(repeat.Options.Only) == 0 {
 		t.Fatalf("gap selection: %+v", repeat.Results)
 	}
 }
@@ -183,12 +187,12 @@ func TestDeterministicWork(t *testing.T) {
 		var shortcut, spin, branch bool
 		for _, v := range r.Results {
 			switch {
-			case v.From == "==":
+			case v.Original == "==":
 				shortcut = v.Class == "extra-work" && v.Work != nil && v.Work.After > v.Work.Before
 				if bound != "" {
 					shortcut = v.Outcome == "killed" && v.Law == "work bound"
 				}
-			case v.From == "--":
+			case v.Original == "--":
 				spin = v.Outcome == "killed" && v.Law == "bounded work"
 			case v.Operator == "if-true":
 				branch = v.Class == "branch-never-taken" && v.Wanted == "false"
@@ -220,7 +224,7 @@ func TestOffDriverFailures(t *testing.T) {
 		t.Helper()
 		var found []result
 		for _, v := range r.Results {
-			if v.Function == function && v.From == from {
+			if v.Function == function && v.Original == from {
 				found = append(found, v)
 			}
 		}

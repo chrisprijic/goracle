@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,7 +38,7 @@ func digest(parts ...any) string {
 }
 
 func (r *runner) check() (report, error) {
-	out := report{Package: r.pkg, Seed: r.seed, Partial: r.sample != 0 || r.diffBase != "" || r.gapsOf != "" || len(r.only) > 0, Results: []result{}}
+	out := report{Results: []result{}}
 	var store *reuse.Store
 	var fp string
 	var err error
@@ -56,7 +58,8 @@ func (r *runner) check() (report, error) {
 	if err != nil {
 		return out, err
 	}
-	out.judgedOnly = r.judgedOnly
+	// The options after the selection, whose only holds the --gaps-of keys.
+	out.Options, out.judgedOnly = r.settings(), r.judgedOnly
 	for _, problem := range g.Problems() {
 		r.say("note", "%s", problem.Error())
 	}
@@ -106,6 +109,15 @@ func (r *runner) check() (report, error) {
 		}
 	}
 	out.Provisional = len(b.excluded)+len(r.omitted) > 0
+	oracleFiles := map[string]bool{}
+	for _, rec := range out.Baseline {
+		if len(rec.Owns) > 0 && rec.File != "" {
+			oracleFiles[rec.File] = true
+		}
+	}
+	if out.Run, err = r.identity(slices.DeleteFunc(slices.Clone(mutations), func(m mutation) bool { return !m.authored() }), len(oracleFiles)); err != nil {
+		return out, err
+	}
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
 		store = nil
@@ -130,6 +142,14 @@ func (r *runner) check() (report, error) {
 		}
 	}
 	r.say("run", "%d mutants, %d contexts, %s", len(jobs), r.contexts, r.pool)
+	// Results are appended as they finish, so a stopped check keeps them
+	// (check.mjs lines 3295 to 3298 and 3549).
+	partial, err := os.Create(filepath.Join(r.out, "results.jsonl"))
+	if err != nil {
+		return out, err
+	}
+	defer partial.Close()
+	var mu sync.Mutex
 	var wg sync.WaitGroup
 	pending := make(chan *job)
 	for range min(len(jobs), r.contexts) {
@@ -144,9 +164,15 @@ func (r *runner) check() (report, error) {
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
 					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
 				}
-				j.row.finish()
+				line, err := json.Marshal(j.row)
+				mu.Lock()
+				if err == nil {
+					_, err = partial.Write(append(line, '\n'))
+				}
+				j.err = cmp.Or(j.err, err)
+				mu.Unlock()
 				if j.row.gap() {
-					r.say("gap", "%s %s [%s] %s to %s", j.row.ID, j.row.category(), j.row.Key, j.row.From, j.row.To)
+					r.say("gap", "%s %s [%s] %s to %s", j.row.ID, j.row.category(), j.row.Key, j.row.Original, j.row.Replacement)
 				} else {
 					r.say("progress", "%s %s", j.row.ID, j.row.category())
 				}
@@ -191,14 +217,6 @@ func (r *runner) check() (report, error) {
 					r.say("note", "cache write failed: %v", err)
 				}
 			}
-		}
-		switch v.Outcome {
-		case "unowned":
-			out.Unowned++
-		case "killed":
-			out.Killed++
-		default:
-			out.Gaps++
 		}
 		out.Results = append(out.Results, v)
 	}

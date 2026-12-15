@@ -19,8 +19,8 @@ import (
 )
 
 type Mutation struct {
-	ID, Key, File, Function, Operator, From, To, Evidence, Outside string
-	Line, Column, EndLine                                          int
+	ID, Key, File, Function, Operator, Original, Replacement, Evidence, Outside string
+	Line, Column, EndLine                                                       int
 }
 
 type change struct {
@@ -184,7 +184,7 @@ func (f *file) add(n ast.Node, pos token.Pos, op, from, to string) string {
 	hash := sha256.Sum256(buf.Bytes())
 	key := fmt.Sprintf("%s#%s:%s:%x", f.name, f.owner, op, hash[:10])
 	f.keys[key]++
-	m := Mutation{ID: id, Key: fmt.Sprintf("%s:%d", key, f.keys[key]), File: f.name, Function: f.owner, Line: p.Line, Column: p.Column, EndLine: f.offsets.PositionFor(n.End(), false).Line, Operator: op, From: from, To: to}
+	m := Mutation{ID: id, Key: fmt.Sprintf("%s:%d", key, f.keys[key]), File: f.name, Function: f.owner, Line: p.Line, Column: p.Column, EndLine: f.offsets.PositionFor(n.End(), false).Line, Operator: op, Original: from, Replacement: to}
 	f.sites = append(f.sites, m)
 	return strconv.Quote(id)
 }

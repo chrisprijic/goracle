@@ -21,22 +21,22 @@ import (
 )
 
 type mutation struct {
-	ID       string            `json:"id"`
-	Key      string            `json:"key"`
-	File     string            `json:"source"`
-	Function string            `json:"function"`
-	Line     int               `json:"line"`
-	EndLine  int               `json:"endLine"`
-	Column   int               `json:"column"`
-	Operator string            `json:"operator"`
-	From     string            `json:"from"`
-	To       string            `json:"to"`
-	Author   string            `json:"author,omitempty"`
-	Intent   string            `json:"intent,omitempty"`
-	Evidence string            `json:"evidence,omitempty"`
-	Outside  string            `json:"outside,omitempty"`
-	patch    []byte            // an authored mutant's source file, patched
-	overlay  map[string][]byte // an authored mutant's build overlay
+	ID          string            `json:"id"`
+	Key         string            `json:"key"`
+	File        string            `json:"source"`
+	Function    string            `json:"function"`
+	Line        int               `json:"line"`
+	EndLine     int               `json:"endLine"`
+	Column      int               `json:"column"`
+	Operator    string            `json:"operator"`
+	Original    string            `json:"original"`
+	Replacement string            `json:"replacement"`
+	Author      string            `json:"author,omitempty"`
+	Intent      string            `json:"intent,omitempty"`
+	Evidence    string            `json:"evidence,omitempty"`
+	Outside     string            `json:"outside,omitempty"`
+	patch       []byte            // an authored mutant's source file, patched
+	overlay     map[string][]byte // an authored mutant's build overlay
 }
 
 func (m mutation) authored() bool { return m.Operator == "authored" }
@@ -76,7 +76,7 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 			if !ok {
 				continue
 			}
-			m := mutation{ID: "authored:" + d.ID, Key: d.Source + "#authored:" + d.ID, File: d.Source, Operator: "authored", Author: d.Author, Intent: d.Intent, From: d.Find, To: d.Replace}
+			m := mutation{ID: "authored:" + d.ID, Key: d.Source + "#authored:" + d.ID, File: d.Source, Operator: "authored", Author: d.Author, Intent: d.Intent, Original: d.Find, Replacement: d.Replace}
 			i := bytes.Index(src, []byte(d.Find))
 			if i >= 0 && !bytes.Contains(src[i+1:], []byte(d.Find)) {
 				m.patch = bytes.Replace(src, []byte(d.Find), []byte(d.Replace), 1)
@@ -188,8 +188,8 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 		if err := json.Unmarshal(b, &prev); err != nil || prev.Results == nil {
 			return nil, refuse("Pass --gaps-of the output directory of a check that completed, not one that was refused or stopped.", "--gaps-of %s holds no completed check's results", r.gapsOf)
 		}
-		if theirs, err := filepath.EvalSymlinks(prev.Package); err != nil || theirs != r.pkg {
-			return nil, refuse("Pass --gaps-of the output directory of a check of this --package.", "--gaps-of %s is a check of %s, not of %s", r.gapsOf, prev.Package, r.pkg)
+		if theirs, err := filepath.EvalSymlinks(prev.Options.Pkg); err != nil || theirs != r.pkg {
+			return nil, refuse("Pass --gaps-of the output directory of a check of this --package.", "--gaps-of %s is a check of %s, not of %s", r.gapsOf, prev.Options.Pkg, r.pkg)
 		}
 		gaps := 0
 		for _, m := range prev.Results {
@@ -199,6 +199,7 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 			}
 		}
 		r.say("note", "--gaps-of %s: that check reported %d gaps, and this run selects them by their keys", r.gapsOf, gaps)
+		r.only = only // the report's options name them, as upstream's only does
 	}
 	byName := len(only) > 0 || r.gapsOf != ""
 	if byName {

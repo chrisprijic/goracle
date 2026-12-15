@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 				t.Fatal(md)
 			}
 			if tc.comparison == "" {
-				if rep.Provisional || len(rep.Findings) > 0 || rep.Killed == 0 || strings.Contains(string(log), "goracle gaps: finding") {
+				if rep.Provisional || len(rep.Findings) > 0 || !slices.ContainsFunc(rep.Results, func(m result) bool { return m.Outcome == "killed" }) || strings.Contains(string(log), "goracle gaps: finding") {
 					t.Fatal(string(log))
 				}
 				return
