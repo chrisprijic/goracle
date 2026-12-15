@@ -203,8 +203,12 @@ func (e *encoder) iface(v reflect.Value) error {
 	if v.NumMethod() == 0 && natural(inner) {
 		return e.value(inner, false)
 	}
+	name, err := nameOf(inner.Type())
+	if err != nil {
+		return err
+	}
 	e.buf = append(e.buf, `{"$type":`...)
-	e.buf = appendString(e.buf, typeName(inner.Type()))
+	e.buf = appendString(e.buf, name)
 	e.buf = append(e.buf, `,"$value":`...)
 	if err := e.value(inner, false); err != nil {
 		return err

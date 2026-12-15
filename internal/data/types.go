@@ -20,9 +20,11 @@ var (
 	stringType   = reflect.TypeFor[string]()
 )
 
-// typeName writes a type as Go source would, with full package paths, such
-// as []example.com/quota.Op. It names the dynamic type of a tagged
-// interface value.
+// typeName writes a type as Go source would, with the full package path at
+// every level, such as []example.com/quota.Op or
+// struct { X *html/template.Template }. Distinct types get distinct names,
+// except function-local types of one name, which reflection cannot tell
+// apart. nameOf refuses those.
 func typeName(t reflect.Type) string {
 	if t == nil {
 		return "nil"
@@ -42,12 +44,95 @@ func typeName(t reflect.Type) string {
 		return "[" + strconv.Itoa(t.Len()) + "]" + typeName(t.Elem())
 	case reflect.Map:
 		return "map[" + typeName(t.Key()) + "]" + typeName(t.Elem())
-	case reflect.Interface:
-		if t.NumMethod() == 0 {
-			return "interface {}"
+	case reflect.Chan:
+		switch e := t.Elem(); {
+		case t.ChanDir() == reflect.RecvDir:
+			return "<-chan " + typeName(e)
+		case t.ChanDir() == reflect.SendDir:
+			return "chan<- " + typeName(e)
+		case e.Kind() == reflect.Chan && e.Name() == "" && e.ChanDir() == reflect.RecvDir:
+			return "chan (" + typeName(e) + ")"
 		}
+		return "chan " + typeName(t.Elem())
+	case reflect.Func:
+		return "func" + signature(t)
+	case reflect.Interface:
+		methods := make([]string, t.NumMethod())
+		for i := range methods {
+			m := t.Method(i)
+			methods[i] = qualified(m.PkgPath, m.Name) + signature(m.Type)
+		}
+		return braced("interface", methods)
+	case reflect.Struct:
+		fields := make([]string, t.NumField())
+		for i := range fields {
+			f := t.Field(i)
+			fields[i] = typeName(f.Type)
+			if !f.Anonymous {
+				fields[i] = qualified(f.PkgPath, f.Name) + " " + fields[i]
+			}
+			if f.Tag != "" {
+				fields[i] += " " + strconv.Quote(string(f.Tag))
+			}
+		}
+		return braced("struct", fields)
 	}
 	return t.String()
+}
+
+// qualified prefixes an unexported field or method name with its package
+// path, which is part of its identity.
+func qualified(pkgPath, name string) string {
+	if pkgPath == "" {
+		return name
+	}
+	return pkgPath + "." + name
+}
+
+func braced(kind string, parts []string) string {
+	if len(parts) == 0 {
+		return kind + " {}"
+	}
+	return kind + " { " + strings.Join(parts, "; ") + " }"
+}
+
+// signature writes a func type's parameters and results.
+func signature(t reflect.Type) string {
+	in := make([]string, t.NumIn())
+	for i := range in {
+		in[i] = typeName(t.In(i))
+	}
+	if t.IsVariadic() {
+		in[len(in)-1] = "..." + typeName(t.In(len(in)-1).Elem())
+	}
+	out := make([]string, t.NumOut())
+	for i := range out {
+		out[i] = typeName(t.Out(i))
+	}
+	s := "(" + strings.Join(in, ", ") + ")"
+	switch len(out) {
+	case 0:
+		return s
+	case 1:
+		return s + " " + out[0]
+	}
+	return s + " (" + strings.Join(out, ", ") + ")"
+}
+
+// names maps every type name this process wrote as an identity, or
+// registered, to its type.
+var names sync.Map
+
+// nameOf returns typeName(t) to write as t's identity, in a type tag or a
+// frame. It refuses a name that already stood for another type in this
+// process, as two function-local types of one name do, because the name
+// would then identify neither.
+func nameOf(t reflect.Type) (string, error) {
+	name := typeName(t)
+	if known, _ := names.LoadOrStore(name, t); known != t {
+		return "", fail("the type name " + name + " already stands for another type in this process")
+	}
+	return name, nil
 }
 
 // named holds the types that Decode can build from a name. Go cannot look a
@@ -55,15 +140,17 @@ func typeName(t reflect.Type) string {
 // the standard library errors that stdErrors rebuilds.
 var named = map[string]reflect.Type{}
 
+// registered holds the types Register added to the names Decode can build.
 var registered sync.Map
 
 // Register adds a concrete interface member to this process's replay vocabulary.
 func Register[T any]() {
 	t := reflect.TypeFor[T]()
-	name := typeName(t)
-	if old, loaded := registered.LoadOrStore(name, t); loaded && old != t {
-		panic("ambiguous replay type " + name)
+	name, err := nameOf(t)
+	if err != nil {
+		panic("ambiguous replay type: " + err.Error())
 	}
+	registered.Store(name, t)
 }
 
 // resolve parses a name that typeName wrote. It builds pointer, slice,

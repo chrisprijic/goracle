@@ -7,7 +7,7 @@ Package `internal/data` decides what a history or an observation may hold. It fo
 | Function | Result |
 | --- | --- |
 | `Clone[T](v T) (T, error)` | A deep copy of `v`, or a `*data.Error` when `v` is not data. |
-| `EqualChecked(a, b any) (bool, error)` | True when `a` and `b` have the same dynamic type and the same encoding. A value outside the domain compares with `reflect.DeepEqual`. A value past the limit returns the limit error. |
+| `EqualChecked(a, b any) (bool, error)` | True when `a` and `b` have the same dynamic type and the same encoding. A value past the limit on either side returns the limit error, even when the types differ. Otherwise a value outside the domain compares with `reflect.DeepEqual`. |
 | `Equal(a, b any) bool` | `EqualChecked` without the error. A value past the limit is never equal. |
 | `Encode(v any) ([]byte, error)` | The canonical encoding of `v` under its dynamic type. |
 | `EncodeTyped[T](v T) ([]byte, error)` | The canonical encoding of `v` under its static type `T`, which `Decode` reads back into a `T`. |
@@ -29,7 +29,7 @@ None of these functions calls a method on the value it reads. `MarshalJSON`, `Un
 | Pointers | Nil is data. A non-nil pointer is data when its target is data and does not encode as `null`, so `&nilSlice` is not data. |
 | Slices, arrays | Every element is data. A nil slice and an empty slice are different data. |
 | Maps | Every key and value is data. |
-| Interfaces | The dynamic value is data. Nil is data. |
+| Interfaces | The dynamic value is data, and its type name stands for no other type in the process. Nil is data. |
 | Structs | Every field in the `encoding/json` form is data, and every other field holds its zero value. |
 | Complex numbers, channels, funcs, `unsafe.Pointer` | Never. |
 
@@ -71,7 +71,13 @@ An empty interface such as `any` holds `bool`, `float64`, `string`, `[]any`, and
 [{"$type":"int","$value":1},1.5,"s",null,{"$type":"[]int","$value":[3]}]
 ```
 
-Type names use full package paths, such as `example.com/quota.Spend`. `Encode` takes `any`, so it sees an interface type only when the interface sits inside another value. To keep the type of a variable that is itself an interface, encode it with `EncodeTyped(op)`, which encodes under the static type, and decode with `Decode(b, &op)`. `EncodeTyped` is also the way to save any history: `Encode(&h)` rejects a nil `h`, because a non-nil pointer to a nil value is not data.
+Type names use full package paths at every level, such as `example.com/quota.Spend` and `struct { X *html/template.Template }`, so two types that Go prints alike still get different names. Reflection cannot tell two function-local types of one name apart. The first type written under a name keeps it for the life of the process, and a value that holds a second type under the same name is not data:
+
+```text
+[0]: the type name example.com/quota.ID already stands for another type in this process
+```
+
+`Encode` takes `any`, so it sees an interface type only when the interface sits inside another value. To keep the type of a variable that is itself an interface, encode it with `EncodeTyped(op)`, which encodes under the static type, and decode with `Decode(b, &op)`. `EncodeTyped` is also the way to save any history: `Encode(&h)` rejects a nil `h`, because a non-nil pointer to a nil value is not data.
 
 ### Errors
 

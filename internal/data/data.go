@@ -85,14 +85,14 @@ func Clone[T any](v T) (T, error) {
 // EqualChecked reports whether a and b have the same dynamic type and the
 // same canonical encoding. NaN equals NaN, -0 differs from 0, a nil slice
 // differs from an empty one, a nil pointer differs from a pointer to a zero
-// value, and map order and pointer sharing do not count. When either value
-// is outside the domain, the two compare with reflect.DeepEqual. When either
-// is past the codec's limit, the comparison returns that error, because an
-// encoding the codec cannot finish must never pass as equal.
+// value, and map order and pointer sharing do not count. Every interface
+// inside counts its dynamic type too, because a type name in an encoding
+// stands for one type only. When either value is past the codec's limit,
+// the comparison returns that error, whatever the types, because an
+// encoding the codec cannot finish must never pass as equal or as
+// different. Otherwise, when either value is outside the domain, the two
+// compare with reflect.DeepEqual.
 func EqualChecked(a, b any) (bool, error) {
-	if reflect.TypeOf(a) != reflect.TypeOf(b) {
-		return false, nil
-	}
 	x, errA := Encode(a)
 	y, errB := Encode(b)
 	for _, err := range []error{errA, errB} {
@@ -103,7 +103,7 @@ func EqualChecked(a, b any) (bool, error) {
 	if errA != nil || errB != nil {
 		return reflect.DeepEqual(a, b), nil
 	}
-	return bytes.Equal(x, y), nil
+	return reflect.TypeOf(a) == reflect.TypeOf(b) && bytes.Equal(x, y), nil
 }
 
 // Equal is EqualChecked for callers that cannot return an error. A value
@@ -140,14 +140,17 @@ func Decode(b []byte, dst any) error {
 // Frame returns the bytes that stand for one observation in a comparison or
 // a digest: the checkpoint, the full name of v's dynamic type, and v's
 // canonical encoding, each preceded by its length as a uvarint. A sequence
-// of frames splits only one way, so two different sequences of observations
-// never produce the same bytes.
+// of frames splits only one way, and a type name stands for one type, so two
+// different sequences of observations never produce the same bytes.
 func Frame(cp string, v any) ([]byte, error) {
 	enc, err := Encode(v)
 	if err != nil {
 		return nil, err
 	}
-	t := typeName(reflect.TypeOf(v))
+	t, err := nameOf(reflect.TypeOf(v))
+	if err != nil {
+		return nil, err
+	}
 	b := make([]byte, 0, 3*binary.MaxVarintLen64+len(cp)+len(t)+len(enc))
 	for _, part := range [][]byte{[]byte(cp), []byte(t), enc} {
 		b = binary.AppendUvarint(b, uint64(len(part)))

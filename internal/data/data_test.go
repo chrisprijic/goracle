@@ -1,10 +1,13 @@
 package data_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	mrand "math/rand"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -207,8 +210,10 @@ func TestDeepDataFailsAsALimit(t *testing.T) {
 	if !errors.Is(err, data.ErrLimit) || errors.As(err, &de) {
 		t.Fatalf("want a limit error that is not a *data.Error, got %T: %v", err, err)
 	}
-	if eq, err := data.EqualChecked(head, head); eq || !errors.Is(err, data.ErrLimit) {
-		t.Fatalf("EqualChecked = %v, %v; want false and the limit", eq, err)
+	for _, other := range []any{head, 0} {
+		if eq, err := data.EqualChecked(head, other); eq || !errors.Is(err, data.ErrLimit) {
+			t.Fatalf("EqualChecked(head, %T) = %v, %v; want false and the limit", other, eq, err)
+		}
 	}
 	if data.Equal(head, head) {
 		t.Fatal("Equal passed a value past the limit")
@@ -258,6 +263,38 @@ func TestEqualComparesData(t *testing.T) {
 	other, errOther := data.EqualChecked(ch, make(chan int))
 	if !same || other || errSame != nil || errOther != nil {
 		t.Error("values outside the domain should compare with reflect.DeepEqual")
+	}
+}
+
+func firstID() any {
+	type ID int
+	return ID(3)
+}
+
+func secondID() any {
+	type ID int
+	return ID(3)
+}
+
+// Types that Go prints alike are still different data. A name carries the
+// full package path at every level, and a name that two function-local
+// types share is refused instead of trusted for either.
+func TestTypeNamesIdentifyOneType(t *testing.T) {
+	a, b := struct{ R *mrand.Rand }{}, struct{ R *rand.Rand }{}
+	fa, _ := data.Frame("x", a)
+	fb, _ := data.Frame("x", b)
+	if bytes.Equal(fa, fb) || data.Equal([]any{a}, []any{b}) {
+		t.Fatalf("two types share the frame %q", fa)
+	}
+	if _, err := data.Encode([]any{firstID()}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := data.Encode([]any{secondID()})
+	if pathOf(t, err) != "[0]" || !strings.Contains(err.Error(), "another type") {
+		t.Fatalf("a second local type named ID: %v", err)
+	}
+	if data.Equal([]any{firstID()}, []any{secondID()}) {
+		t.Fatal("two local types named ID compare equal")
 	}
 }
 
