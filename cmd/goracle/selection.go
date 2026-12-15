@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,21 +21,22 @@ import (
 )
 
 type mutation struct {
-	ID       string `json:"id"`
-	Key      string `json:"key"`
-	File     string `json:"source"`
-	Function string `json:"function"`
-	Line     int    `json:"line"`
-	EndLine  int    `json:"endLine"`
-	Column   int    `json:"column"`
-	Operator string `json:"operator"`
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Author   string `json:"author,omitempty"`
-	Intent   string `json:"intent,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-	Outside  string `json:"outside,omitempty"`
-	patch    []byte
+	ID          string            `json:"id"`
+	Key         string            `json:"key"`
+	File        string            `json:"source"`
+	Function    string            `json:"function"`
+	Line        int               `json:"line"`
+	EndLine     int               `json:"endLine"`
+	Column      int               `json:"column"`
+	Operator    string            `json:"operator"`
+	Original    string            `json:"original"`
+	Replacement string            `json:"replacement"`
+	Author      string            `json:"author,omitempty"`
+	Intent      string            `json:"intent,omitempty"`
+	Evidence    string            `json:"evidence,omitempty"`
+	Outside     string            `json:"outside,omitempty"`
+	patch       []byte            // an authored mutant's source file, patched
+	overlay     map[string][]byte // an authored mutant's build overlay
 }
 
 func (m mutation) authored() bool { return m.Operator == "authored" }
@@ -64,18 +65,18 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 		}
 		var defs []struct{ ID, Source, Find, Replace, Intent, Author string }
 		if err := json.Unmarshal(b, &defs); err != nil || defs == nil {
-			return nil, fmt.Errorf("%s: expected authored mutant object or array", entry.Name())
+			return nil, refuse(authoredFix, "--mutants %s holds no authored mutant object or array", entry.Name())
 		}
 		for _, d := range defs {
 			if d.ID == "" || d.Source == "" || d.Find == "" || d.Replace == "" || d.Intent == "" || d.Author == "" || ids[d.ID] {
-				return nil, fmt.Errorf("%s: each mutant needs a unique id, source, find, replace, intent and author", entry.Name())
+				return nil, refuse(authoredFix, "--mutants %s has a mutant without a unique id, source, find, replace, intent and author", entry.Name())
 			}
 			ids[d.ID] = true
 			src, ok := files[d.Source]
 			if !ok {
 				continue
 			}
-			m := mutation{ID: "authored:" + d.ID, Key: d.Source + "#authored:" + d.ID, File: d.Source, Operator: "authored", Author: d.Author, Intent: d.Intent, From: d.Find, To: d.Replace}
+			m := mutation{ID: "authored:" + d.ID, Key: d.Source + "#authored:" + d.ID, File: d.Source, Operator: "authored", Author: d.Author, Intent: d.Intent, Original: d.Find, Replacement: d.Replace}
 			i := bytes.Index(src, []byte(d.Find))
 			if i >= 0 && !bytes.Contains(src[i+1:], []byte(d.Find)) {
 				m.patch = bytes.Replace(src, []byte(d.Find), []byte(d.Replace), 1)
@@ -89,6 +90,8 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 	}
 	return changes, nil
 }
+
+const authoredFix = "Give each authored mutant a unique id, source, find, replace, intent and author, " + help + "."
 
 func symbolAt(name string, src []byte, offset int) string {
 	fs := token.NewFileSet()
@@ -118,17 +121,44 @@ func symbolAt(name string, src []byte, offset int) string {
 	return ""
 }
 
-var hunk = regexp.MustCompile(`(?m)^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@`)
+var hunk = regexp.MustCompile(`(?m)^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@`)
 
-func changedLines(pkg, rev, name string) (map[int]bool, error) {
-	cmd := exec.Command("git", "diff", "--no-ext-diff", "--unified=0", rev, "--", name)
-	cmd.Dir = pkg
-	b, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("git diff: %s", b)
+// changedLines returns the lines of the source file name that changed since
+// commit: every line of a file that git does not track, since git diff
+// leaves such a file out, and otherwise each line the diff adds or changes.
+// Paths are literal, so a name with * or : names one file (check.mjs:3920-3960).
+func changedLines(pkg, commit, name string) (map[int]bool, error) {
+	git := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", append([]string{"--literal-pathspecs"}, args...)...)
+		cmd.Dir = pkg
+		b, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("git %s failed: %s", strings.Join(args, " "), stderrOf(err))
+		}
+		return b, nil
 	}
 	lines := map[int]bool{}
-	for _, m := range hunk.FindAllSubmatch(b, -1) {
+	tracked, err := git("ls-files", "-z", "--", name)
+	if err != nil {
+		return nil, err
+	}
+	if len(tracked) == 0 {
+		src, err := os.ReadFile(filepath.Join(pkg, name))
+		if err != nil {
+			return nil, err
+		}
+		for n := range bytes.Count(src, []byte("\n")) + 1 {
+			lines[n+1] = true
+		}
+		return lines, nil
+	}
+	// A repository's diff.interHunkContext would join two near hunks across
+	// the unchanged lines between them, which -U0 alone does not undo.
+	diff, err := git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0", "--inter-hunk-context=0", commit, "--", name)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range hunk.FindAllSubmatch(diff, -1) {
 		start, _ := strconv.Atoi(string(m[1]))
 		count := 1
 		if len(m[2]) > 0 {
@@ -141,77 +171,125 @@ func changedLines(pkg, rev, name string) (map[int]bool, error) {
 	return lines, nil
 }
 
-func (o options) selectMutations(all []mutation) ([]mutation, error) {
-	wanted := map[string]bool{}
-	for _, s := range o.only {
-		wanted[s] = true
-	}
-	if o.gapsOf != "" {
-		b, err := os.ReadFile(filepath.Join(o.gapsOf, "results.json"))
+// selectMutations returns the mutants this run judges, as upstream's
+// keyAndSelect and its --diff-base filter choose them (report.mjs:76-101,
+// check.mjs:2934-3023). --only and --gaps-of name mutants by id or key.
+// --sample then keeps a fixed count of each source's operator mutants.
+// --diff-base then keeps the mutants on changed lines, and an authored
+// mutant that does not apply, which every run reports.
+func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
+	only := slices.Clone(r.only)
+	if r.gapsOf != "" {
+		b, err := os.ReadFile(filepath.Join(r.gapsOf, "results.json"))
 		if err != nil {
-			return nil, err
+			return nil, refuse("Pass --gaps-of the output directory of a completed check, which holds its results.json.", "--gaps-of %s has no readable results.json", r.gapsOf)
 		}
 		var prev report
-		if err := json.Unmarshal(b, &prev); err != nil || prev.Package != o.pkg || prev.Results == nil {
-			return nil, fmt.Errorf("expected a completed report for %s", o.pkg)
+		if err := json.Unmarshal(b, &prev); err != nil || prev.Results == nil {
+			return nil, refuse("Pass --gaps-of the output directory of a check that completed, not one that was refused or stopped.", "--gaps-of %s holds no completed check's results", r.gapsOf)
 		}
+		if theirs, err := filepath.EvalSymlinks(prev.Options.Pkg); err != nil || theirs != r.pkg {
+			return nil, refuse("Pass --gaps-of the output directory of a check of this --package.", "--gaps-of %s is a check of %s, not of %s", r.gapsOf, prev.Options.Pkg, r.pkg)
+		}
+		gaps := 0
 		for _, m := range prev.Results {
 			if m.gap() {
-				wanted[m.Key] = true
+				only = append(only, m.Key)
+				gaps++
 			}
 		}
+		r.say("note", "--gaps-of %s: that check reported %d gaps, and this run selects them by their keys", r.gapsOf, gaps)
+		r.only = only // the report's options name them, as upstream's only does
 	}
-	diff := map[string]map[int]bool{}
-	if o.diffBase != "" {
-		cmd := exec.Command("git", "rev-parse", "--verify", "--end-of-options", o.diffBase+"^{commit}")
-		cmd.Dir = o.pkg
-		b, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("unknown --diff-base %q", o.diffBase)
+	byName := len(only) > 0 || r.gapsOf != ""
+	if byName {
+		known := map[string]bool{}
+		for _, m := range all {
+			known[m.ID], known[m.Key] = true, true
 		}
-		for _, name := range o.sources {
-			lines, err := changedLines(o.pkg, strings.TrimSpace(string(b)), name)
-			if err != nil {
-				return nil, err
+		var unknown []string
+		for _, name := range only {
+			if !known[name] && !slices.Contains(unknown, name) {
+				unknown = append(unknown, name)
 			}
-			diff[name] = lines
+		}
+		if n := len(unknown); n > 0 {
+			more := ""
+			if n > 10 {
+				unknown, more = unknown[:10], fmt.Sprintf(", and %d more", n-10)
+			}
+			r.say("note", "%d of the selected names are no mutant of this run, so it does not judge them: %s%s", n, strings.Join(unknown, ", "), more)
 		}
 	}
-	var selected []mutation
+	var operators, authored []mutation
 	for _, m := range all {
-		if len(o.only) > 0 || o.gapsOf != "" {
-			if !wanted[m.ID] && !wanted[m.Key] {
-				continue
-			}
-			delete(wanted, m.Key)
-			delete(wanted, m.ID)
+		switch {
+		case byName && !slices.Contains(only, m.ID) && !slices.Contains(only, m.Key):
+		case m.authored():
+			authored = append(authored, m)
+		default:
+			operators = append(operators, m)
 		}
-		if lines := diff[m.File]; lines != nil {
-			hit := false
-			for n := m.Line; n <= max(m.Line, m.EndLine); n++ {
-				if lines[n] {
-					hit = true
-					break
+	}
+	if r.sample > 0 {
+		// A fixed-seed shuffle of each source's mutants, so a survey samples
+		// the same mutants every run, whatever --seed is. The draws are
+		// upstream's, computed in float64 as JavaScript computes them.
+		seed := 20251102.0
+		random := func() float64 {
+			seed = math.Mod(float64(seed*1103515245)+12345, 1<<31)
+			return seed / (1 << 31)
+		}
+		var sampled []mutation
+		for _, name := range r.sources {
+			var own []mutation
+			for _, m := range operators {
+				if m.File == name {
+					own = append(own, m)
 				}
 			}
-			if !hit {
-				continue
+			for i := len(own) - 1; i > 0; i-- {
+				j := int(random() * float64(i+1))
+				own[i], own[j] = own[j], own[i]
+			}
+			sampled = append(sampled, own[:min(len(own), r.sample)]...)
+		}
+		operators = sampled
+	}
+	selected := append(operators, authored...)
+	if r.diffBase != "" {
+		cmd := exec.Command("git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
+		cmd.Dir = r.pkg
+		b, err := cmd.Output()
+		if err != nil {
+			return nil, refuse("Pass --diff-base a commit, branch, or tag of the package's git repository, such as HEAD.", "--diff-base %q names no commit of the git repository that holds the package", r.diffBase)
+		}
+		diff := map[string]map[int]bool{}
+		for _, name := range r.sources {
+			if diff[name], err = changedLines(r.pkg, strings.TrimSpace(string(b)), name); err != nil {
+				return nil, err
 			}
 		}
-		selected = append(selected, m)
-	}
-	for _, id := range o.only {
-		if wanted[id] {
-			return nil, fmt.Errorf("unknown mutation %q", id)
+		total := len(selected)
+		selected = slices.DeleteFunc(selected, func(m mutation) bool {
+			if m.authored() && m.patch == nil {
+				return false
+			}
+			for n := m.Line; n <= max(m.Line, m.EndLine); n++ {
+				if diff[m.File][n] {
+					return false
+				}
+			}
+			return true
+		})
+		judged := len(selected)
+		for _, m := range selected {
+			if m.authored() && m.patch == nil {
+				judged--
+			}
 		}
-	}
-	if o.sample > 0 {
-		score := func(m mutation) string {
-			return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(o.seed, "/", m.Key))))
-		}
-		sort.SliceStable(selected, func(i, j int) bool { return score(selected[i]) < score(selected[j]) })
-		count := map[string]int{}
-		selected = slices.DeleteFunc(selected, func(m mutation) bool { count[m.File]++; return count[m.File] > o.sample })
+		r.judgedOnly = fmt.Sprintf("--diff-base %s: %d of %d mutants are on changed lines; the others are not judged in this run", r.diffBase, judged, total)
+		r.say("note", "%s", r.judgedOnly)
 	}
 	sort.SliceStable(selected, func(i, j int) bool {
 		a, b := selected[i], selected[j]

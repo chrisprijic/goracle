@@ -3,6 +3,7 @@ package reuse
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,42 +18,48 @@ import (
 
 // Dispatch runs a check through the daemon of the package in directory pkg
 // (absolute), starting one when none runs, and returns the check's exit code.
-// args are the CLI's flags without its daemon flags, with paths made
-// absolute. The daemon's output goes to this process's standard output and
-// error as it arrives.
+// args are the CLI's arguments, with --out naming the run's directory, so the
+// daemon writes where a cold run would. The daemon's standard output and
+// error go to stdout and stderr as they arrive.
 //
 // When no daemon can take the check (none starts, or it refuses, or it dies,
 // or it sends nothing for the silence bound, in which case it is killed so it
-// writes nothing more), Dispatch notes why on standard error and returns
-// run(args, os.Stdout), the check without the daemon.
-//
-// With stop, Dispatch stops the package's daemon after its running check, if
-// one runs, and returns once it has released the store, its socket, and its
-// lock. It returns an error only for a stop that did not complete.
-func Dispatch(pkg string, args []string, stop bool, run func([]string, io.Writer) int) (int, error) {
+// writes nothing more), Dispatch notes why on stderr and returns cold(), the
+// check without the daemon. When ctx ends first, Dispatch closes its
+// connection, the daemon drops the check, and Dispatch returns 0.
+func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.Writer, cold func() int) int {
 	st, err := stateOf(pkg)
-	if stop {
-		if err != nil {
-			return 2, err
-		}
-		return st.stop()
-	}
 	o := outcome{kind: unserved, why: "this platform has no daemon support"}
 	if err != nil {
 		o.why = err.Error()
 	} else if daemonSupported {
-		o = st.dispatch(args)
+		o = st.dispatch(ctx, args, stdout, stderr)
+	}
+	if ctx.Err() != nil {
+		return 0
 	}
 	if o.kind == served {
-		return o.code, nil
+		return o.code
 	}
-	note("the check runs without the daemon: %s", o.why)
-	return run(args, os.Stdout), nil
+	note(stderr, "%s; this check runs cold", o.why)
+	return cold()
+}
+
+// Stop stops the daemon of the package in directory pkg after its running
+// check, if one runs, and returns once it has released the store, its
+// socket, and its lock. It notes what it did on w, and returns an error only
+// for a stop that did not complete.
+func Stop(pkg string, w io.Writer) error {
+	st, err := stateOf(pkg)
+	if err != nil {
+		return err
+	}
+	return st.stop(w)
 }
 
 // dispatch asks the daemon to run the check, starting a fresh daemon in place
 // of one that closes or runs other code.
-func (st state) dispatch(args []string) outcome {
+func (st state) dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) outcome {
 	code, err := codeIdentity()
 	if err != nil {
 		return outcome{kind: unserved, why: err.Error()}
@@ -64,7 +71,7 @@ func (st state) dispatch(args []string) outcome {
 	req := request{Code: code, Package: st.pkg, Args: args, Env: os.Environ(), Dir: dir}
 	var o outcome
 	for range 3 {
-		if o = st.ask(req); o.kind != retry {
+		if o = st.ask(ctx, req, stdout, stderr); o.kind != retry || ctx.Err() != nil {
 			return o
 		}
 	}
@@ -86,13 +93,15 @@ type outcome struct {
 	why  string
 }
 
-// ask sends one request and relays the daemon's frames until the run ends.
-func (st state) ask(req request) outcome {
+// ask sends one request and relays the daemon's frames until the run ends,
+// or until ctx ends, which closes the connection.
+func (st state) ask(ctx context.Context, req request, stdout, stderr io.Writer) outcome {
 	c, err := st.connect(true)
 	if err != nil {
 		return outcome{kind: unserved, why: err.Error()}
 	}
 	defer c.Close()
+	defer context.AfterFunc(ctx, func() { c.Close() })()
 	body, err := json.Marshal(req)
 	if err == nil {
 		err = writeFrame(c, kindRequest, body)
@@ -108,14 +117,12 @@ func (st state) ask(req request) outcome {
 		var nerr net.Error
 		switch {
 		case errors.As(err, &nerr) && nerr.Timeout():
-			why := fmt.Sprintf("the daemon sent nothing for %s", silence)
 			if pid > 0 {
 				killTree(pid)
 				st.waitGone()
 				st.clearStale()
-				why += ", so it was killed"
 			}
-			return outcome{kind: unserved, why: why}
+			return outcome{kind: unserved, why: fmt.Sprintf("the package's daemon sent nothing for %.0f s", silence.Seconds())}
 		case err != nil && !started:
 			return outcome{kind: retry, why: "the daemon closed the connection before the check began"}
 		case err != nil:
@@ -127,9 +134,9 @@ func (st state) ask(req request) outcome {
 		case kindStart:
 			started = true
 		case kindStdout:
-			os.Stdout.Write(body)
+			stdout.Write(body)
 		case kindStderr:
-			os.Stderr.Write(body)
+			stderr.Write(body)
 		case kindExit:
 			code, _ := strconv.Atoi(string(body))
 			return outcome{kind: served, code: code}
@@ -288,18 +295,18 @@ func (st state) spawn() (<-chan struct{}, error) {
 }
 
 // stop asks the daemon to stop and waits until it has released its lock.
-func (st state) stop() (int, error) {
+func (st state) stop(w io.Writer) error {
 	if !daemonSupported {
-		note("no daemon runs for %s", st.pkg)
-		return 0, nil
+		note(w, "no daemon runs for %s", st.pkg)
+		return nil
 	}
 	c, err := st.connect(false)
 	if errors.Is(err, errAbsent) {
-		note("no daemon runs for %s", st.pkg)
-		return 0, nil
+		note(w, "no daemon runs for %s", st.pkg)
+		return nil
 	}
 	if err != nil {
-		return 2, err
+		return err
 	}
 	defer c.Close()
 	body, _ := json.Marshal(request{Stop: true, Package: st.pkg})
@@ -324,10 +331,10 @@ func (st state) stop() (int, error) {
 		}
 	}
 	if !st.waitGone() {
-		return 2, fmt.Errorf("the daemon of %s did not stop within %s", st.pkg, startWait)
+		return fmt.Errorf("the daemon of %s did not stop within %s", st.pkg, startWait)
 	}
-	note("stopped the daemon for %s", st.pkg)
-	return 0, nil
+	note(w, "stopped the daemon for %s", st.pkg)
+	return nil
 }
 
 // logTail is the end of the daemon's log, for an error that names no cause.
@@ -340,6 +347,7 @@ func (st state) logTail() string {
 	return "; the daemon log ends:\n" + strings.Join(lines[max(0, len(lines)-10):], "\n")
 }
 
-func note(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "goracle gaps: note: "+format+"\n", args...)
+// note writes a note line of the gap check's stream.
+func note(w io.Writer, format string, args ...any) {
+	fmt.Fprintf(w, "goracle gaps: note "+format+"\n", args...)
 }

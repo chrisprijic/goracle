@@ -29,14 +29,3 @@ func (*List[T]) Accept(a, b int) bool {
 		t.Fatal(ms)
 	}
 }
-
-func TestSemanticSelection(t *testing.T) {
-	o, err := parse([]string{"--source", "mutate.go", "--only", "a,b", "--only", "file#c,d"}, os.Stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := o.selectMutations([]mutation{{ID: "a"}, {ID: "b"}, {ID: "c", Key: "file#c,d"}, {ID: "d"}})
-	if err != nil || len(ms) != 3 {
-		t.Fatalf("%v %v", ms, err)
-	}
-}

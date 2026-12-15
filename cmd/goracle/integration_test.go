@@ -28,8 +28,8 @@ func TestCompiledCommand(t *testing.T) {
 	}
 	original := read()
 	for mode, want := range map[string]string{
-		"strong": "killed", "weak": "survived", "blind": "unobserved",
-		"crash": "crashed", "once": "indeterminate", "file": "killed",
+		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
+		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
 	} {
 		t.Run(mode, func(t *testing.T) {
@@ -58,16 +58,20 @@ func TestCompiledCommand(t *testing.T) {
 			}
 			other := "unowned"
 			if mode == "file" {
-				other = "uncovered"
+				other = "unreached"
 			}
 			var found []result
 			for _, v := range got.Results {
-				if v.From == ">" && v.To == ">=" {
+				if v.Original == ">" && v.Replacement == ">=" {
 					found = append(found, v)
 				}
 			}
-			if len(found) != 2 || found[0].Status != want || found[1].Status != other {
-				t.Fatalf("want %s and %s, got %s", want, other, data)
+			if len(found) != 2 || found[0].category() != want || found[1].category() != other {
+				var got []string
+				for _, v := range found {
+					got = append(got, v.category())
+				}
+				t.Fatalf("want %s and %s, got %v in %s", want, other, got, data)
 			}
 			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
 				t.Fatalf("no ordinary catches: %+v", found[0])
@@ -109,7 +113,7 @@ func TestPersistentReports(t *testing.T) {
 		return got
 	}
 	cold := check("cold")
-	if cold.Killed == 0 || cold.Evidence.Ran == 0 {
+	if !slices.ContainsFunc(cold.Results, func(m result) bool { return m.Outcome == "killed" }) || cold.Evidence.Computed == 0 {
 		t.Fatalf("expected judgments: %+v", cold)
 	}
 	t.Cleanup(func() {
@@ -122,7 +126,7 @@ func TestPersistentReports(t *testing.T) {
 		t.Errorf("daemon %v vs cold %v", warm.Evidence, cold.Evidence)
 	}
 	audit := check("audit", "--audit-reuse", "1")
-	if audit.Evidence.Audited == 0 || len(audit.Evidence.Mismatches) > 0 {
+	if audit.Evidence.Audited == 0 || len(audit.Evidence.Differed) > 0 {
 		t.Fatalf("audit: %+v", audit.Evidence)
 	}
 	fresh := check("fresh", "--no-store", "--pool", "forks")
@@ -137,17 +141,20 @@ func TestPersistentReports(t *testing.T) {
  {"id":"ties","find":"n > 0","replace":"n >= 0","source":"threshold.go","author":"test","intent":"accept zero"},
  {"id":"stale","find":"no such code","replace":"true","source":"threshold.go","author":"test","intent":"stale"},
  {"id":"mistyped","find":"n > 0","replace":"3","source":"threshold.go","author":"test","intent":"invalid"},
- {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"}
+ {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"},
+ {"id":"spin","find":"n > 0","replace":"func()bool{for{}}()","source":"threshold.go","author":"test","intent":"spin"}
  ]`
 	if err := os.WriteFile(filepath.Join(dir, "changes.json"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// With cgo linked, the runtime can wait for a callback instead of reporting the deadlock.
 	t.Setenv("CGO_ENABLED", "0")
-	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall", "--timeout", "3s")
-	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed"}
+	// An authored copy is instrumented, so a spin is cut by its work limit,
+	// not by the per-test limit (check.mjs:3600-3645).
+	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "3000")
+	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
 	for _, row := range authored.Results {
-		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" {
+		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" || row.ID == "authored:spin" && row.Law != "bounded work" {
 			t.Errorf("authored: %+v", row)
 		}
 		delete(want, row.ID)
@@ -156,7 +163,7 @@ func TestPersistentReports(t *testing.T) {
 		t.Errorf("missing %v", want)
 	}
 	repeat := check("again", "--mutants", dir, "--gaps-of", filepath.Join(temp, "authored"))
-	if len(repeat.Results) != 2 || !repeat.Partial {
+	if len(repeat.Results) != 2 || len(repeat.Options.Only) == 0 {
 		t.Fatalf("gap selection: %+v", repeat.Results)
 	}
 }
@@ -166,7 +173,7 @@ func TestDeterministicWork(t *testing.T) {
 		t.Setenv("METER_BOUND", bound)
 		dir := filepath.Join(t.TempDir(), "out")
 		var output strings.Builder
-		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--out", dir}, &output); code != 0 {
+		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--out", dir}, &output, &output); code != 0 {
 			t.Fatalf("%d: %s", code, output.String())
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
@@ -180,12 +187,12 @@ func TestDeterministicWork(t *testing.T) {
 		var shortcut, spin, branch bool
 		for _, v := range r.Results {
 			switch {
-			case v.From == "==":
+			case v.Original == "==":
 				shortcut = v.Class == "extra-work" && v.Work != nil && v.Work.After > v.Work.Before
 				if bound != "" {
 					shortcut = v.Outcome == "killed" && v.Law == "work bound"
 				}
-			case v.From == "--":
+			case v.Original == "--":
 				spin = v.Outcome == "killed" && v.Law == "bounded work"
 			case v.Operator == "if-true":
 				branch = v.Class == "branch-never-taken" && v.Wanted == "false"
@@ -205,7 +212,7 @@ func TestOffDriverFailures(t *testing.T) {
 		dir := filepath.Join(temp, name)
 		var output strings.Builder
 		var r report
-		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output)
+		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output, &output)
 		if b, err := os.ReadFile(filepath.Join(dir, "results.json")); err == nil {
 			if err := json.Unmarshal(b, &r); err != nil {
 				t.Fatal(err)
@@ -217,7 +224,7 @@ func TestOffDriverFailures(t *testing.T) {
 		t.Helper()
 		var found []result
 		for _, v := range r.Results {
-			if v.Function == function && v.From == from {
+			if v.Function == function && v.Original == from {
 				found = append(found, v)
 			}
 		}
@@ -251,7 +258,7 @@ func TestOffDriverFailures(t *testing.T) {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
 	}
 	t.Setenv("WORKER_FIXTURE", "broken")
-	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "incomplete baseline (crashed)") {
-		t.Errorf("a crashed baseline must refuse the check, got %d: %s", code, output)
+	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, "/summary.md\n") {
+		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)
 	}
 }

@@ -106,11 +106,16 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
 			t.Fatalf("unstable key %v", s)
 		}
+		// A key is readable: the statement's tokens, as upstream's anchor is
+		// (report.mjs lines 17 to 21).
+		if s.Function == "Compare" && s.Operator == "binary-swap" && s.Key != "sample.go#Compare:binary-swap:return a < b" {
+			t.Errorf("key %q", s.Key)
+		}
 		ops[s.Operator] = true
-		if s.Function == "Fraction" && s.From == "<" && s.Outside == "" {
+		if s.Function == "Fraction" && s.Original == "<" && s.Outside == "" {
 			t.Error("missing evidence for integral input")
 		}
-		if s.Function == "Shadow" && s.Operator == "field-drop" && s.From == "buf" || s.Function == "Fold" && s.Operator == "value-zero" {
+		if s.Function == "Shadow" && s.Operator == "field-drop" && s.Original == "buf" || s.Function == "Fold" && s.Operator == "value-zero" {
 			shadowed++
 		}
 		if s.Function == "Mask" && s.Operator == "arithmetic-swap" {
@@ -122,10 +127,10 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Function == "Hidden" && s.Operator == "value-zero" {
 			t.Error("imported an internal package from outside its tree")
 		}
-		if s.Function == "Once" && s.From == "&&" {
+		if s.Function == "Once" && s.Original == "&&" {
 			logical = s.ID
 		}
-		if s.Function == "Both" && s.From == "&&" && s.Evidence != "dead code" {
+		if s.Function == "Both" && s.Original == "&&" && s.Evidence != "dead code" {
 			t.Error("no redundant expression evidence")
 		}
 	}

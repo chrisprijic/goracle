@@ -26,9 +26,13 @@ type baseline struct {
 	excluded  map[string]string
 	work      map[string]uint64
 	untracked bool
+	seconds   [2]float64 // each instrumented pass's time
 }
 
-func compareRuns(first, second execution) (baseline, error) {
+// compareRuns sets aside each test that failed in the first instrumented
+// pass or ran differently in the second, and keeps the work of each that
+// ran alike with no clock.
+func compareRuns(first, second execution) baseline {
 	b := baseline{rows: first.Records, excluded: map[string]string{}, work: map[string]uint64{}}
 	for name, a := range first.Records {
 		z, ok := second.Records[name]
@@ -47,7 +51,7 @@ func compareRuns(first, second execution) (baseline, error) {
 			b.excluded[name] = "nondeterministic"
 		}
 	}
-	return b, nil
+	return b
 }
 
 type ownershipGraph interface {
@@ -166,10 +170,12 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 			}
 		}
 	}
-	if run.Status == "timeout" || run.Status == "setup-error" {
-		groups[run.Status] = append(groups[run.Status], verdict{detail: run.Log})
+	// Both wall limits are the backstop to the report, as upstream's per-test
+	// limit is (classify.mjs:61-86).
+	if run.Status == "timeout" {
+		groups["timeout"] = append(groups["timeout"], verdict{detail: "backstop"})
 	}
-	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "indeterminate", "crashed", "framework-error", "setup-error"} {
+	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "indeterminate", "crashed", "framework-error"} {
 		vs := groups[kind]
 		if len(vs) == 0 {
 			continue
@@ -201,6 +207,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		return row
 	}
 	row.Outcome = "survived"
+	comparison := row.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, row.Original)
 	switch {
 	case len(row.Changed) > 0:
 		row.Class, row.Test = "not-judged", row.Changed[0]
@@ -212,15 +219,23 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		row.Class = "dead-code"
 	case row.Outside != "":
 		row.Class = "outside-annotation"
-	case row.InfectedBy != "":
-		row.Class = "not-observed"
-	case row.Operator == "if-true" || row.Operator == "if-false":
+	case unmeasured[row.Operator] || row.Operator == "binary-swap" && !comparison:
+		row.Class = "not-distinguished"
+	case (row.Operator == "if-true" || row.Operator == "if-false") && row.InfectedBy == "":
 		row.Class = "branch-never-taken"
 		row.Wanted = fmt.Sprint(row.Operator == "if-false")
-	case slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, row.From):
+	case comparison && row.InfectedBy == "":
 		row.Class = "not-infected"
 	default:
-		row.Class = "not-distinguished"
+		row.Class = "not-observed"
 	}
 	return row
 }
+
+// The operators whose infection no site measures, since each changes a value
+// only on some inputs: upstream's loop-false, value-undefined, field-drop,
+// delete-call and return-undefined, and a logical binary-swap
+// (classify.mjs:393-417). Every other operator records where it infects:
+// an if where the condition took the other outcome, a comparison where its
+// operators disagree, and the rest wherever they change the value.
+var unmeasured = map[string]bool{"loop-false": true, "value-zero": true, "field-drop": true, "delete-call": true, "return-zero": true}
