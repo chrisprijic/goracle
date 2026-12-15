@@ -13,7 +13,8 @@ import (
 // kind is what a history's first failure was. A shrink keeps it, so a
 // smaller history that fails another way does not replace the failure.
 // Kinds come from where a failure arose, never from an error's type: a
-// driver that returns a *ModelError fails as setup.
+// driver that returns a *ModelError fails as setup. A violation's kind is
+// "law:" and its law.
 type kind string
 
 const (
@@ -22,9 +23,6 @@ const (
 	kindModel      kind = "model"
 	kindUndeclared kind = "undeclared"
 )
-
-// lawKind is the kind of a violation of law, after the checkpoint default.
-func lawKind(law string) kind { return kind("law:" + law) }
 
 // sample is one history the runner holds.
 type sample[H any] struct {
@@ -220,7 +218,7 @@ func (p *property[H, P, E]) decide(j judged, s sample[H]) (kind, error) {
 	if j.verdict == nil {
 		return "", nil
 	}
-	return lawKind(j.verdict.Law), &ViolationError{Property: p.spec.ID, Law: p.spec.Law, Violation: *j.verdict, History: s.text()}
+	return kind("law:" + j.verdict.Law), &ViolationError{Property: p.spec.ID, Law: p.spec.Law, Violation: *j.verdict, History: s.text()}
 }
 
 // guard runs one callback and turns its panic into a *PanicError with the
