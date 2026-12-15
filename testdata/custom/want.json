@@ -49,7 +49,8 @@
       {"Test": "TestTimeout", "Result": "fail"},
       {"Test": "TestTimeout/timeout", "Result": "fail"},
       {"Test": "TestTimeout/timeout/waits", "Result": "fail"},
-      {"Test": "TestTimeout/timeout/shrinks", "Result": "fail"}
+      {"Test": "TestTimeout/timeout/shrinks", "Result": "fail"},
+      {"Test": "TestTimeout/timeout/on_a_clock", "Result": "fail"}
     ],
     "Output": [
       "timeout: waits did not finish within its Timeout of 50ms",
@@ -58,9 +59,11 @@
       "The unit found this failure before its Timeout:\n",
       "Original trace: 1\n",
       "Reduced trace: 1\n",
-      "goracle replay -run '^TestTimeout$/^timeout$' testdata/custom/custom_test.go"
+      "goracle replay -run '^TestTimeout$/^timeout$' testdata/custom/custom_test.go",
+      "late on a clock: context deadline exceeded\n"
     ],
-    "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}, "TestTimeout/timeout/shrinks": {"Kind": "timeout"}}
+    "Absent": ["found late"],
+    "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}, "TestTimeout/timeout/shrinks": {"Kind": "timeout"}, "TestTimeout/timeout/on_a_clock": {"Kind": "timeout"}}
   },
   {
     "Args": ["-json", "-run", "^TestPlans$"],

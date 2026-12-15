@@ -451,6 +451,7 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 // record, as upstream's assert does (oracle-failure-fidelity.ts lines 117
 // to 135), whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
+	u.campaign = true
 	name := t.Name()
 	rerun := evidence.NewCommand(nil, evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), col.file).Lines("Rerun")
 	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", rerun: rerun, route: u.route}

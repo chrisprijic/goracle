@@ -59,6 +59,9 @@ type unitState struct {
 	digest *digest
 	// timedOut says the unit failed with its timeout.
 	timedOut bool
+	// campaign says the unit is custom, so its checks may run inside a
+	// ClockTest, where time.Now is virtual.
+	campaign bool
 
 	mu sync.Mutex
 	// running describes the history whose driver runs, if one does, and
@@ -85,7 +88,7 @@ func (u *unitState) run(body func(*unitState) error) error {
 		defer stop()
 		u.ctx = ctx
 	}
-	if err := body(u); !u.expired() {
+	if err := body(u); !u.past() {
 		return err
 	}
 	u.timedOut = true
@@ -135,8 +138,18 @@ func (u *unitState) find(report string) {
 }
 
 // expired reads the wall clock itself, so a check before new work or a
-// commit sees the deadline even before the context's timer has fired.
+// commit sees the deadline even before the context's timer has fired. A
+// campaign's check may run on a virtual clock, so it asks the context,
+// whose timer runs on the wall clock.
 func (u *unitState) expired() bool {
+	if u.campaign {
+		return u.ctx.Err() == context.DeadlineExceeded
+	}
+	return u.past()
+}
+
+// past reads the clock of the calling goroutine.
+func (u *unitState) past() bool {
 	return !u.deadline.IsZero() && !time.Now().Before(u.deadline)
 }
 

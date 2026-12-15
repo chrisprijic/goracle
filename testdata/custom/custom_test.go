@@ -77,8 +77,9 @@ func TestFidelity(t *testing.T) {
 }
 
 // TestTimeout's units wait for their context, which their Timeout
-// cancels. One waits before a history and one in the body of its second,
-// after its first failed.
+// cancels. One waits before a history, one in the body of its second,
+// after its first failed, and one in a body on a controlled clock, whose
+// time the Timeout does not read.
 func TestTimeout(t *testing.T) {
 	goracle.Run(t, goracle.Custom{
 		ID:      "timeout",
@@ -94,6 +95,13 @@ func TestTimeout(t *testing.T) {
 				return c.Run(2, nil, func() error {
 					<-ctx.Done()
 					return errors.New("found")
+				})
+			}},
+			{Name: "on a clock", Run: func(ctx context.Context, c *goracle.Campaign) error {
+				return goracle.ClockTest(t, goracle.ClockOptions{}, func(context.Context) error {
+					err := c.Run(1, nil, func() error { <-ctx.Done(); return errors.New("found late") })
+					fmt.Println("late on a clock:", err)
+					return err
 				})
 			}},
 		},
