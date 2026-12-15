@@ -55,6 +55,9 @@ type childRun struct {
 	Records  map[string]json.RawMessage
 	Selected []string
 	Active   json.RawMessage
+	// Witnesses, when set, are the lines the run must append to the
+	// GORACLE_REPLAY_WITNESS file it gets, in order, each compared as JSON.
+	Witnesses []json.RawMessage
 	// Replays runs each Replay and Saved line of the output in a POSIX
 	// shell, from the directory its file is relative to. Each must fail one
 	// unit after one driver call, which the fixture's drivers count by
@@ -101,6 +104,10 @@ func TestChildFixtures(t *testing.T) {
 				if run.Records != nil {
 					cmd.Env = append(cmd.Env, "GORACLE_EVIDENCE_DIR="+dir)
 				}
+				witness := filepath.Join(dir, "witness")
+				if run.Witnesses != nil {
+					cmd.Env = append(cmd.Env, "GORACLE_REPLAY_WITNESS="+witness)
+				}
 				if run.Selected != nil {
 					b, _ := json.Marshal(run.Selected)
 					if err := os.WriteFile(filepath.Join(dir, "selected"), b, 0o600); err != nil {
@@ -141,6 +148,9 @@ func TestChildFixtures(t *testing.T) {
 				}
 				if run.Records != nil {
 					sameRecords(t, where, dir, run.Records, run.Active)
+				}
+				if run.Witnesses != nil {
+					sameLines(t, "go test "+where+": the witness file", witness, run.Witnesses)
 				}
 				if run.Replays {
 					replayAll(t, env, root, where, text, outputs)

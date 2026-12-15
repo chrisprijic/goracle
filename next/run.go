@@ -30,11 +30,14 @@ type Declaration interface {
 // Call it from the test's own goroutine, never inside a unit. A test may
 // call Run more than once, and independent tests may call t.Parallel.
 //
-// The goracle command steers Run through two variables. With
+// The goracle command steers Run through its variables. With
 // GORACLE_TARGET_FILE set, a Run called from another test file does
 // nothing. With GORACLE_MANIFEST set, Run appends one JSON line per
 // declaration to that file, checks every declaration as usual and
-// registers no subtest.
+// registers no subtest. With GORACLE_EVIDENCE_DIR set, each unit writes
+// its evidence record there. With <prefix>_REPLAY_WITNESS set, a unit
+// that a path or token replay selects appends one witness line to that
+// file once it has judged its history in time.
 func Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
 	Config{}.run(t, callerFile(), declarations)

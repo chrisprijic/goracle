@@ -62,6 +62,9 @@ type RunConfig struct {
 	// fixedSeed says the selected seed was chosen, not drawn by the goracle
 	// command, so a random unit that runs it is on the fixed seed route.
 	fixedSeed bool
+	// witness is the file a replayed unit appends its witness to, empty
+	// for none.
+	witness string
 }
 
 // Replay is a replay selection: upstream's OracleReplayConfig plus the
@@ -171,6 +174,7 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 		r.saved = &tok
 	}
 	r.replay.Calibration, _ = lookup(name(protocol.Calibration))
+	r.witness, _ = lookup(name(protocol.ReplayWitness))
 	seed, hasSeed := lookup(name(protocol.Seed))
 	path, hasPath := lookup(name(protocol.Path))
 	property, hasProperty := lookup(name(protocol.Property))

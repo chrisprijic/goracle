@@ -40,5 +40,43 @@
     "Records": {},
     "Active": {"Route": "case", "Kind": "violation", "Test": "TestLeftBehind/left/pass", "Unit": "pass", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
     "Output": ["panic: work exceeded 100 operations"]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=1", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
+    "Records": {
+      "TestWitness/both/random_seed:_generated": {"Route": "fixed history", "Seed": 1, "Path": "1", "Histories": 1, "Kind": ""}
+    },
+    "Witnesses": [
+      {"property": "both", "seed": 1, "path": "1", "numRuns": 1, "failed": false, "file": "next/testdata/evidence/evidence_test.go", "test": "TestWitness/both/random_seed:_generated", "unit": "random seed: generated"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
+    "Witnesses": [
+      {"property": "both", "seed": 1, "path": "0", "numRuns": 1, "failed": true, "file": "next/testdata/evidence/evidence_test.go", "test": "TestWitness/both/random_seed:_generated", "unit": "random seed: generated"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Token": {"Version": 2, "Test": "TestWitness", "File": "next/testdata/evidence/evidence_test.go", "Property": "both", "Unit": "fixed history: violate", "History": "violate", "Enters": [], "Origin": "fixed violate"},
+    "Records": {
+      "TestWitness/both/fixed_history:_violate": {"Route": "fixed history", "Seed": 0, "Path": "", "Histories": 1, "Kind": "violation"}
+    },
+    "Witnesses": [
+      {"property": "both", "seed": null, "path": null, "numRuns": 1, "failed": true, "file": "next/testdata/evidence/evidence_test.go", "test": "TestWitness/both/fixed_history:_violate", "unit": "fixed history: violate"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=1:0", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
+    "Witnesses": [],
+    "Output": ["path 1:0: the history at step 1 has no shrink child 0"]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1"],
+    "Witnesses": []
   }
 ]

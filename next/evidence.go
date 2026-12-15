@@ -4,11 +4,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/site"
 )
 
@@ -17,7 +19,11 @@ import (
 // command classifies, derived from the facts the unit gathered as it ran.
 func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	s := &unitState{property: r.id, name: u.raw, timeout: r.timeout, route: u.route}
-	body := func(s *unitState) error { return u.run(t, s) }
+	body := func(s *unitState) error {
+		err := u.run(t, s)
+		col.witness(t, s, err)
+		return err
+	}
 	dir := col.config.evidence
 	if dir == "" {
 		return s.run(body)
@@ -74,4 +80,34 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		out.Kind, out.Law, out.Checkpoint, out.History = "violation", v.Violation.Law, v.Violation.Checkpoint, v.History
 	}
 	return errors.Join(err, out.Write(dir), os.Remove(active))
+}
+
+// witness appends the line a guarded replay counts, as upstream's
+// oracleReplayReporter does (oracle-replay-witness.ts lines 20 to 59 and
+// 111 to 154), once s has judged the history a path or token replays
+// before its deadline. A unit that judged nothing, such as one whose path
+// selects no history, writes none. A failed write never fails the unit,
+// and goes to standard error where upstream drops it.
+func (col *collection) witness(t *testing.T, s *unitState, err error) {
+	config := col.config
+	if config.witness == "" || config.saved == nil && config.replay.Path == "" || s.histories == 0 || s.expired() {
+		return
+	}
+	var path *string
+	if s.path != "" {
+		path = &s.path
+	}
+	line := struct {
+		Property string  `json:"property"`
+		Seed     *uint64 `json:"seed"`
+		Path     *string `json:"path"`
+		NumRuns  int     `json:"numRuns"`
+		Failed   bool    `json:"failed"`
+		File     string  `json:"file"`
+		Test     string  `json:"test"`
+		Unit     string  `json:"unit"`
+	}{s.property, s.seed, path, s.histories, err != nil, col.file, t.Name(), s.name}
+	if err := appendJSON(config.witness, line); err != nil {
+		fmt.Fprintf(os.Stderr, "goracle: %s: %s: %s: %v\n", s.property, s.name, config.prefix.Name(protocol.ReplayWitness), err)
+	}
 }
