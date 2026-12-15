@@ -73,3 +73,13 @@ func TestLocateModuleFallsBackToTheModuleCache(t *testing.T) {
 		t.Fatalf("a development build without its source: %v", err)
 	}
 }
+
+// A source folder holds the module when its go.mod names it, as the go
+// command reads the module line, a comment included.
+func TestLocateModuleReadsTheModuleLineAsGoDoes(t *testing.T) {
+	source := t.TempDir()
+	writeFiles(t, source, map[string]string{"go.mod": "module example.com/fw // the framework\n"})
+	if dir, err := locateModule(t.Context(), source, "example.com/fw", "(devel)"); err != nil || dir != source {
+		t.Fatalf("got %q %v, want the source folder", dir, err)
+	}
+}

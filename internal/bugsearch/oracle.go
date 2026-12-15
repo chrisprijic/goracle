@@ -1,17 +1,17 @@
 package bugsearch
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // This file is the contract with the goracle framework: the variables a
@@ -22,7 +22,7 @@ const violationKind = "violation"
 
 // exploreEnv fixes the fresh campaign's seed and multiplies every property's runs.
 func exploreEnv(seed uint64) map[string]string {
-	return map[string]string{evidence.CampaignSeed: fmt.Sprint(seed), evidence.Multiplier: fmt.Sprint(RunsMultiplier)}
+	return map[string]string{protocol.Prefix{}.Name(protocol.Seed): fmt.Sprint(seed), protocol.Prefix{}.Name(protocol.RunsMultiplier): fmt.Sprint(RunsMultiplier)}
 }
 
 // RunsMultiplier multiplies each property's declared runs during exploration.
@@ -36,9 +36,9 @@ func failureOf(pkg string, r evidence.Record) Failure {
 	f.Difference, _, _ = strings.Cut(r.Detail, "\n")
 	f.History = r.History
 	if r.Token != "" {
-		f.Replay.Env = map[string]string{evidence.Replay: r.Token}
+		f.Replay.Env = map[string]string{string(protocol.Replay): r.Token}
 	} else {
-		f.Replay.Lacks = []string{evidence.Replay}
+		f.Replay.Lacks = []string{string(protocol.Replay)}
 	}
 	return f
 }
@@ -79,20 +79,26 @@ func explained(r RunRecord, t TestRecord) bool {
 	return false
 }
 
-// exploration is what a run found: its distinct law violations, or why it couldn't run.
+// exploration is what a run found: its distinct law violations, or why it
+// couldn't run. A failure that several tests found is one failure, in the
+// place of the first and with the replay of the last, as upstream's Map
+// keeps it (prefix/run.ts:187).
 func exploration(r RunRecord) Exploration {
 	if why := couldNotRun(r); why != "" {
 		return Exploration{CouldNotRun: why}
 	}
 	var e Exploration
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, t := range r.Tests {
 		if !isViolation(t) {
 			continue
 		}
 		f := failureOf(t.Package, *t.Evidence)
-		if k := failureKey(f); !seen[k] {
-			seen[k] = true
+		k := failureKey(f)
+		if i, ok := at[k]; ok {
+			e.Failures[i] = f
+		} else {
+			at[k] = len(e.Failures)
 			e.Failures = append(e.Failures, f)
 		}
 	}
@@ -112,52 +118,45 @@ func replayResult(r RunRecord, f Failure) ReplayResult {
 	return ReplayResult{CouldNotRun: "the replay selected no test"}
 }
 
-// cacheKey keys a run record by the oracle files and their contents, the
-// settings, the snapshot's seal, the framework, the go version the job runs
-// under, the tree (its folder and commit) and what the job runs. Never its id.
-func cacheKey(job OracleJob, files [][2]string, testLimitSec float64, seal, framework, goVersion string) string {
+// cacheKey keys a run record by the oracle files and the sha256 of each
+// one's bytes, the settings, the snapshot's seal, the framework, the go
+// settings the job runs under, the tree (its folder and commit) and what the
+// job runs. Never its id. A file's bytes are hashed, not put in the key's
+// JSON text, which would turn every invalid UTF-8 sequence into U+FFFD.
+func cacheKey(job OracleJob, files [][2]string, testLimitSec float64, seal, framework, goSettings string) string {
+	digests := make([][2]string, len(files))
+	for i, f := range files {
+		digests[i] = [2]string{f[0], sha256Hex([]byte(f[1]))}
+	}
 	tree := []string{filepath.Base(filepath.Dir(job.Tree)), filepath.Base(job.Tree)}
-	text := jsonText([]any{files, map[string]float64{"timeoutSec": testLimitSec}, seal, framework, goVersion, tree, job.Env, job.Package, job.Test})
-	h := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(h[:])
+	text := jsonText([]any{digests, map[string]float64{"timeoutSec": testLimitSec}, seal, framework, goSettings, tree, job.Env, job.Package, job.Test})
+	return sha256Hex([]byte(text))
 }
 
-// frameworkID identifies the framework the runs load: its go.mod and every
-// file a build of its packages may compile or embed, as upstream hashes all
-// its built files (run.ts:298-314). Files that build constraints leave out
-// here count too, since a job may run under another go version.
-func frameworkID(ctx context.Context, dir string) (string, error) {
-	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if err != nil {
-		return "", err
-	}
-	list, err := output(ctx, "reading the framework at "+dir, "go", []string{"list", "-json", "./..."},
-		RunOptions{Dir: dir, Env: environ(nil, "GOWORK=off")})
-	if err != nil {
-		return "", err
-	}
+// frameworkID identifies the framework the runs load: every file of its
+// module, by path and content, as upstream hashes all of its built files
+// (run.ts:298-314). Which files a build compiles or embeds depends on the
+// toolchain and the go settings of each job, so every file counts. Version
+// control folders and nested modules are no part of the module.
+func frameworkID(dir string) (string, error) {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00", mod)
-	for dec := json.NewDecoder(strings.NewReader(list)); dec.More(); {
-		var pkg struct {
-			Dir                                                  string
-			GoFiles, CgoFiles, IgnoredGoFiles, IgnoredOtherFiles []string
-			CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles     []string
-			SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles       []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
 		}
-		if err := dec.Decode(&pkg); err != nil {
-			return "", err
-		}
-		for _, f := range slices.Concat(pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles, pkg.IgnoredOtherFiles,
-			pkg.CFiles, pkg.CXXFiles, pkg.MFiles, pkg.HFiles, pkg.FFiles, pkg.SFiles,
-			pkg.SwigFiles, pkg.SwigCXXFiles, pkg.SysoFiles, pkg.EmbedFiles) {
-			data, err := os.ReadFile(filepath.Join(pkg.Dir, f))
-			if err != nil {
-				return "", err
+		if d.IsDir() {
+			if slices.Contains([]string{".bzr", ".git", ".hg", ".svn"}, d.Name()) || exists(filepath.Join(p, "go.mod")) {
+				return filepath.SkipDir
 			}
-			rel, _ := filepath.Rel(dir, filepath.Join(pkg.Dir, f))
-			fmt.Fprintf(h, "%s\x00%s\x00", rel, data)
+			return nil
 		}
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		fmt.Fprintf(h, "%s\x00%x\n", filepath.ToSlash(rel), sha256.Sum256(data))
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil)), err
 }

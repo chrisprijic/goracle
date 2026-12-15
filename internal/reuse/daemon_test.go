@@ -1,7 +1,9 @@
 package reuse
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +11,15 @@ import (
 	"sync"
 	"testing"
 )
+
+// An empty marker means unset, as for every tool variable, so a person's
+// empty export cannot turn the goracle command into a daemon.
+func TestAnEmptyMarkerStartsNoDaemon(t *testing.T) {
+	t.Setenv(daemonEnv, "")
+	if ServeIfRequested(func(context.Context, []string, io.Writer, io.Writer) int { return 0 }) {
+		t.Fatal("an empty marker started a daemon")
+	}
+}
 
 func TestDaemonStartsOnDemandMatchesColdAndStops(t *testing.T) {
 	c := newCLI(t)

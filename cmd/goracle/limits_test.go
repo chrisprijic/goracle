@@ -11,9 +11,11 @@ import (
 	"testing"
 )
 
-// The per-test limit bounds each test, not the whole process. Three owner
-// tests of 500 ms each pass a 1200 ms limit together, and the mutant that
-// makes one sleep 5 s is cut as a timeout.
+// The per-test limit bounds each test, not the whole process. Six owner
+// tests of 500 ms each pass a 2500 ms limit, though together they take
+// 3 s, and the mutant that makes one sleep 5 s is cut as a timeout. Each
+// test has 2 s to spare, because a loaded machine has stretched a 500 ms
+// test past 1200 ms.
 func TestPerTestLimit(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -59,6 +61,9 @@ func check(t *testing.T) {
 func TestA(t *testing.T) { check(t) }
 func TestB(t *testing.T) { check(t) }
 func TestC(t *testing.T) { check(t) }
+func TestD(t *testing.T) { check(t) }
+func TestE(t *testing.T) { check(t) }
+func TestF(t *testing.T) { check(t) }
 `,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
@@ -71,7 +76,7 @@ func TestC(t *testing.T) { check(t) }
 	}
 	out := filepath.Join(dir, "out")
 	var output bytes.Buffer
-	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "1200", "--only", "slow.go:6:5:if-false", "--out", out}, &output, &output); code != 0 {
+	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "2500", "--only", "slow.go:6:5:if-false", "--out", out}, &output, &output); code != 0 {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(out, "results.json"))

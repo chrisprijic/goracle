@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // noDisabledRule reports the edits that stop an oracle's laws from
@@ -57,9 +57,9 @@ type env struct {
 }
 
 func envFor(prefix string) env {
-	p := prefix + "_"
-	shared := []string{p + "SEED", p + "PATH", p + "PROPERTY", p + "UNIT", evidence.Replay}
-	return env{seed: p + "SEED", shared: shared, writes: append(slices.Clone(shared), p+"RUNS_MULTIPLIER")}
+	name := func(k protocol.Key) string { return prefix + "_" + string(k) }
+	shared := []string{name(protocol.Seed), name(protocol.Path), name(protocol.Property), name(protocol.Unit), string(protocol.Replay)}
+	return env{seed: name(protocol.Seed), shared: shared, writes: append(slices.Clone(shared), name(protocol.RunsMultiplier))}
 }
 
 func checkNoDisabled(p *pass) {
@@ -108,16 +108,16 @@ func (p *pass) disabledCall(ce *ast.CallExpr, stack []ast.Node) {
 		p.report(ce.Pos(), "skip", c.name, "")
 	case callProperty, callSubtest:
 		if guarded(stack, ce) {
-			p.report(ce.Pos(), "guarded", "", evidence.Replay)
+			p.report(ce.Pos(), "guarded", "", string(protocol.Replay))
 		}
 	case callHelper:
 		h := p.summarize(c.helper)
 		elsewhere := c.helper.file != f
 		switch {
 		case h.registers && guarded(stack, ce):
-			p.report(ce.Pos(), "guarded", "", evidence.Replay)
+			p.report(ce.Pos(), "guarded", "", string(protocol.Replay))
 		case h.guarded && elsewhere:
-			p.report(ce.Pos(), "guarded", " inside `"+c.helper.name+"`", evidence.Replay)
+			p.report(ce.Pos(), "guarded", " inside `"+c.helper.name+"`", string(protocol.Replay))
 		}
 		if h.skip != "" && elsewhere && p.passesTesting(f, ce) {
 			p.report(ce.Pos(), "skip", h.skip, " through `"+h.skipper+"`")

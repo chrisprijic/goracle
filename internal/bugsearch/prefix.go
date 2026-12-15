@@ -84,13 +84,13 @@ type prefixRun struct {
 func (p prefixRun) cachedRuns(ctx context.Context, jobs []OracleJob) (map[string]RunRecord, error) {
 	run := OracleRun{OracleRoot: p.OracleRoot, OracleFiles: p.OracleFiles, StagedFiles: p.StagedFiles,
 		Framework: p.Framework, TestLimit: p.TestLimit, ScratchDir: filepath.Join(p.CacheRoot, "scratch")}
-	toolchains, err := run.toolchains(ctx, jobs)
+	settings, err := run.goSettings(ctx, jobs)
 	if err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(p.CacheRoot, p.Repo.Name, "runs")
 	file := func(j OracleJob) string {
-		return filepath.Join(dir, cacheKey(j, p.files, p.TestLimit.Seconds(), p.seal, p.framework, toolchains[j.ID])+".json")
+		return filepath.Join(dir, cacheKey(j, p.files, p.TestLimit.Seconds(), p.seal, p.framework, settings[j.ID])+".json")
 	}
 	out := map[string]RunRecord{}
 	var todo []OracleJob
@@ -158,7 +158,7 @@ func (o PrefixOptions) run(ctx context.Context, seal string) (PrefixResult, erro
 		}
 		p.files = append(p.files, [2]string{f, string(data)})
 	}
-	if p.framework, err = frameworkID(ctx, o.Framework); err != nil {
+	if p.framework, err = frameworkID(o.Framework); err != nil {
 		return PrefixResult{}, err
 	}
 	keyShas := map[SHA]bool{}

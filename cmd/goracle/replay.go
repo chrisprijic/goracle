@@ -22,6 +22,7 @@ import (
 
 	"github.com/chrisprijic/goracle"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // A replay is what goracle replay runs: a test file and the -run pattern,
@@ -138,9 +139,9 @@ func parseReplay(argv []string) (replay, error) {
 	if q.prefix == "" {
 		var set []string
 		for key := range env {
-			prefix, ok := strings.CutSuffix(key, "_PROPERTY")
-			_, seed := env[prefix+"_SEED"]
-			if _, path := env[prefix+"_PATH"]; ok && seed && path {
+			prefix, ok := strings.CutSuffix(key, "_"+string(protocol.Property))
+			_, seed := env[replayName(prefix, protocol.Seed)]
+			if _, path := env[replayName(prefix, protocol.Path)]; ok && seed && path {
 				set = append(set, prefix)
 			}
 		}
@@ -158,7 +159,7 @@ func parseReplay(argv []string) (replay, error) {
 		return q, err
 	}
 	if cfg.Path == "" || cfg.Seed == nil || cfg.Property == "" {
-		return q, fmt.Errorf("set %[1]s_SEED, %[1]s_PATH and %[1]s_PROPERTY", q.prefix)
+		return q, fmt.Errorf("set %s, %s and %s", replayName(q.prefix, protocol.Seed), replayName(q.prefix, protocol.Path), replayName(q.prefix, protocol.Property))
 	}
 	q.witness = &evidence.Witness{File: filepath.Base(q.file), Seed: *cfg.Seed, Property: cfg.Property, Unit: cfg.Unit, Path: cfg.Path}
 	return q, nil
@@ -177,7 +178,12 @@ func (q replay) run(ctx context.Context, stdout io.Writer) (int, error) {
 	cmd := exec.CommandContext(ctx, "go", "test", "-v", "-count=1", "-run", q.pattern, ".")
 	cmd.Dir = filepath.Dir(q.file)
 	if q.witness != nil {
-		cmd.Env = append(os.Environ(), evidence.Dir+"="+dir, evidence.Replay+"="+q.token, "GORACLE_MANIFEST=", "GORACLE_TARGET_FILE="+q.witness.File, "GORACLE_RUNNING_PREFIX="+q.prefix)
+		cmd.Env = append(os.Environ(),
+			string(protocol.EvidenceDir)+"="+dir,
+			string(protocol.Replay)+"="+q.token,
+			string(protocol.Manifest)+"=",
+			string(protocol.TargetFile)+"="+q.witness.File,
+			string(protocol.RunningPrefix)+"="+q.prefix)
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, &out), io.MultiWriter(stdout, &out)
@@ -253,7 +259,7 @@ func (q replay) run(ctx context.Context, stdout io.Writer) (int, error) {
 	where := fmt.Sprintf("%s, seed %d, path %s", q.file, w.Seed, w.Path)
 	switch {
 	case reached == 0:
-		say("never ran: %s in %s. No test recorded a run of this property at this seed and path in that file, so the replay proves nothing. Check that the id and the file are the failure's line's, and that the package configures the prefix %s.", w.Property, where, cmp.Or(q.prefix, "GORACLE"))
+		say("never ran: %s in %s. No test recorded a run of this property at this seed and path in that file, so the replay proves nothing. Check that the id and the file are the failure's line's, and that the package configures the prefix %s.", w.Property, where, cmp.Or(q.prefix, protocol.DefaultPrefix))
 		return failing(), nil
 	case failed:
 		say("property failed: %s in %s", w.Property, where)

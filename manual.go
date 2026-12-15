@@ -11,6 +11,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // Campaign lets a custom runner register its route and completed histories.
@@ -55,19 +56,19 @@ func RunCampaign(t *testing.T, id, unit string, owns []string, run func(*Campaig
 		t.Fatal("RunCampaign needs a property, owner and run function")
 	}
 	file := testFile()
-	if target := os.Getenv("GORACLE_TARGET_FILE"); target != "" && target != file {
+	if target := os.Getenv(string(protocol.TargetFile)); target != "" && target != file {
 		return
 	}
-	if cfg.Skips(id) || cfg.Path != "" && cfg.Unit != unit || os.Getenv(evidence.Replay) != "" {
+	if cfg.Skips(id) || cfg.Path != "" && cfg.Unit != unit || os.Getenv(string(protocol.Replay)) != "" {
 		return
 	}
-	if path := os.Getenv("GORACLE_MANIFEST"); path != "" {
+	if path := os.Getenv(string(protocol.Manifest)); path != "" {
 		if err := appendJSON(path, map[string]any{"id": id, "test": t.Name(), "unit": unit, "owns": owns, "file": file}); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	dir := os.Getenv(evidence.Dir)
+	dir := os.Getenv(string(protocol.EvidenceDir))
 	if !selectedTests(t, dir)(t.Name()) {
 		return
 	}

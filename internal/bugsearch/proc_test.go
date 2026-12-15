@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,7 +23,11 @@ func waitGone(t *testing.T, file string) {
 	if err != nil {
 		t.Fatalf("no pid in %s: %q", file, data)
 	}
-	for deadline := time.Now().Add(10 * time.Second); alive(pid); time.Sleep(20 * time.Millisecond) {
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); proc.Signal(syscall.Signal(0)) == nil; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("pid %d outlived its group", pid)
 		}
@@ -143,8 +148,8 @@ func TestReproRunnerRemovesItsWorkFolder(t *testing.T) {
 	}
 }
 
-// SIGINT stops a snapshot run: its setup command dies, its lock goes, and
-// the runner exits 130 as upstream does (proc.ts:88).
+// SIGINT stops a snapshot run: its setup command dies, its lock is free,
+// and the runner exits 130 as upstream does (proc.ts:88).
 func TestInterruptStopsTheRunAndCleansUp(t *testing.T) {
 	f := newFixture(t)
 	f.libraryHistory()
@@ -166,7 +171,7 @@ func TestInterruptStopsTheRunAndCleansUp(t *testing.T) {
 		t.Fatalf("exit %d, output %q", code, out.String())
 	}
 	waitGone(t, pidFile)
-	if lock := filepath.Join(f.cache, "locks", "lib.snapshot.lock"); exists(lock) {
-		t.Fatal("the interrupted run left its lock")
+	if err := lockFree(t, f.cache); err != nil {
+		t.Fatalf("the interrupted run kept its lock: %v", err)
 	}
 }

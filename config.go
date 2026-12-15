@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // Config sets the process-wide replay vocabulary before any property runs.
@@ -44,7 +46,7 @@ var pathPattern = regexp.MustCompile("^[0-9]+(:[0-9]+)*$")
 
 func (c Config) prefix() string {
 	if c.EnvPrefix == "" {
-		return "GORACLE"
+		return protocol.DefaultPrefix
 	}
 	return c.EnvPrefix
 }
@@ -75,19 +77,19 @@ func (c Config) Parse(env map[string]string) (RunConfig, error) {
 			return r, fmt.Errorf("retired replay variable %s is set", key)
 		}
 	}
-	prefix += "_"
+	name := func(k protocol.Key) string { return prefix + "_" + string(k) }
 	r.Multiplier = 1
-	if v, ok := env[prefix+"RUNS_MULTIPLIER"]; ok {
+	if v, ok := env[name(protocol.RunsMultiplier)]; ok {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return r, fmt.Errorf("%sRUNS_MULTIPLIER must be a positive integer", prefix)
+			return r, fmt.Errorf("%s must be a positive integer", name(protocol.RunsMultiplier))
 		}
 		r.Multiplier = n
 	}
-	r.Calibration = env[prefix+"CALIBRATION"]
-	r.Witness = env[prefix+"REPLAY_WITNESS"]
-	r.WitnessMode = env[prefix+"REPLAY_WITNESS_MODE"]
-	if s, ok := env[prefix+"SEED"]; ok {
+	r.Calibration = env[name(protocol.Calibration)]
+	r.Witness = env[name(protocol.ReplayWitness)]
+	r.WitnessMode = env[name(protocol.ReplayWitnessMode)]
+	if s, ok := env[name(protocol.Seed)]; ok {
 		n, err := strconv.ParseUint(s, 10, 64)
 		if strings.HasPrefix(s, "-") {
 			var signed int64
@@ -95,29 +97,29 @@ func (c Config) Parse(env map[string]string) (RunConfig, error) {
 			n = uint64(signed)
 		}
 		if err != nil {
-			return r, fmt.Errorf("%sSEED must be an integer", prefix)
+			return r, fmt.Errorf("%s must be an integer", name(protocol.Seed))
 		}
 		r.Seed = &n
 	}
-	path, hasPath := env[prefix+"PATH"]
-	prop, hasProp := env[prefix+"PROPERTY"]
-	unit, hasUnit := env[prefix+"UNIT"]
+	path, hasPath := env[name(protocol.Path)]
+	prop, hasProp := env[name(protocol.Property)]
+	unit, hasUnit := env[name(protocol.Unit)]
 	switch {
 	case hasPath && r.Seed == nil:
-		return r, fmt.Errorf("%sPATH requires %sSEED", prefix, prefix)
+		return r, fmt.Errorf("%s requires %s", name(protocol.Path), name(protocol.Seed))
 	case hasPath && !pathPattern.MatchString(path):
-		return r, fmt.Errorf("%sPATH needs colon-separated nonnegative integers", prefix)
+		return r, fmt.Errorf("%s needs colon-separated nonnegative integers", name(protocol.Path))
 	case hasPath && strings.TrimSpace(prop) == "":
-		return r, fmt.Errorf("%sPATH requires %sPROPERTY", prefix, prefix)
+		return r, fmt.Errorf("%s requires %s", name(protocol.Path), name(protocol.Property))
 	case hasProp && !hasPath:
-		return r, fmt.Errorf("%sPROPERTY requires %sPATH", prefix, prefix)
+		return r, fmt.Errorf("%s requires %s", name(protocol.Property), name(protocol.Path))
 	case hasUnit && (!hasProp || unit == ""):
-		return r, fmt.Errorf("%sUNIT requires a unit name and %sPROPERTY", prefix, prefix)
+		return r, fmt.Errorf("%s requires a unit name and %s", name(protocol.Unit), name(protocol.Property))
 	}
 	if hasPath {
 		for _, n := range strings.Split(path, ":") {
 			if _, err := strconv.ParseUint(n, 10, 31); err != nil {
-				return r, fmt.Errorf("%sPATH segment out of range", prefix)
+				return r, fmt.Errorf("%s segment out of range", name(protocol.Path))
 			}
 		}
 	}
@@ -173,7 +175,7 @@ func configFor(id string) (RunConfig, error) {
 	settings.Lock()
 	defer settings.Unlock()
 	if settings.run == nil {
-		settings.config.EnvPrefix = os.Getenv("GORACLE_RUNNING_PREFIX")
+		settings.config.EnvPrefix = os.Getenv(string(protocol.RunningPrefix))
 		r, err := settings.config.Parse(currentEnvironment())
 		if err != nil {
 			return r, err
@@ -183,7 +185,7 @@ func configFor(id string) (RunConfig, error) {
 	settings.read = true
 	r := *settings.run
 	if r.Seed != nil {
-		if os.Getenv("GORACLE_DRAWN_SEED") != "true" {
+		if os.Getenv(string(protocol.DrawnSeed)) != "true" {
 			r.fixed = r.Seed
 		}
 		seed := *r.Seed

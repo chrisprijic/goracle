@@ -15,6 +15,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // Diagnostic is one report. ID names the message within its rule.
@@ -128,7 +130,7 @@ func Lint(opts Options, patterns ...string) ([]Diagnostic, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := newLoader(frameworkOf(), cmp.Or(opts.EnvPrefix, "GORACLE"))
+	l := newLoader(frameworkOf(), cmp.Or(opts.EnvPrefix, protocol.DefaultPrefix))
 	var out []Diagnostic
 	for _, t := range targets {
 		pkgs, err := l.packages(t.dir)

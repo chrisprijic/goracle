@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // TestMain lets the test binary act as a CLI built on this package, the way
@@ -186,10 +188,10 @@ func newCLI(t *testing.T, env ...string) *cli {
 	t.Helper()
 	c := &cli{t: t, pkg: t.TempDir(), cache: t.TempDir()}
 	// A race-enabled binary otherwise sleeps a second as it exits.
-	c.env = append(os.Environ(), "REUSE_TEST_CLI=1", CacheEnv+"="+c.cache,
+	c.env = append(os.Environ(), "REUSE_TEST_CLI=1", string(protocol.GapsCache)+"="+c.cache,
 		"REUSE_TEST_BEAT=50ms", "REUSE_TEST_START=5s", "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	c.env = append(c.env, env...)
-	t.Setenv(CacheEnv, c.cache)
+	t.Setenv(string(protocol.GapsCache), c.cache)
 	t.Cleanup(c.cleanup)
 	return c
 }

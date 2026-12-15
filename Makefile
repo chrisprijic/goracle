@@ -7,13 +7,31 @@ STATICCHECK = go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 # The linter fixtures contain deliberately unresolved and unused imports.
 IMPORT_FILES = find . \( -name .git -o -name vendor -o -path ./internal/oraclelint/testdata \) -prune -o -name '*.go' -type f
 
+# What each foundation package may import directly, as paths inside the
+# module, where std stands for any standard package. probe and route compile
+# into production binaries, so they import almost nothing. deps checks each
+# package on its own, for every CROSS target with and without the
+# goracle_noprobe tag, because a file for one build can add an import.
+MODULE = github.com/chrisprijic/goracle
+IMPORTS = probe:context,internal/probehook route: internal/probehook:context \
+	gen:std,internal/data internal/data:std internal/protocol:std site:std,internal/protocol
+DEPS_PACKAGES = $(foreach rule,$(IMPORTS),./$(firstword $(subst :, ,$(rule))))
+# DEPS_AWK reads go list lines that hold a package and its imports, and
+# prints each import that IMPORTS does not allow.
+DEPS_AWK = BEGIN { n = split(allowed, rules, " "); for (i = 1; i <= n; i++) { split(rules[i], r, ":"); ok[r[1]] = "," r[2] "," } } \
+	{ pkg = substr($$1, length(module) + 1); \
+	for (i = 2; i <= NF; i++) { dep = $$i; std = dep !~ /^[^\/]*\./; \
+	if (index(dep, module) == 1) dep = substr(dep, length(module) + 1); \
+	if (index(ok[pkg], "," dep ",") == 0 && !(std && index(ok[pkg], ",std,") > 0)) { print pkg " imports " $$i build; bad = 1 } } } \
+	END { exit bad }
+
 # Each platform's packages and tests must type-check, and its packages must
 # link, wherever the gate runs.
 CROSS = linux/amd64 windows/amd64 darwin/arm64
 
-.PHONY: check check-supported fmt fmt-check goimports tidy vet cross lint test race docs build
+.PHONY: check check-supported fmt fmt-check goimports tidy vet deps cross lint test race docs build
 
-check: fmt-check goimports tidy vet cross lint race docs build
+check: fmt-check goimports tidy vet deps cross lint race docs build
 
 check-supported:
 	GOTOOLCHAIN=$(GO_PREVIOUS) $(MAKE) check
@@ -37,6 +55,14 @@ tidy:
 vet:
 	go vet ./...
 
+deps:
+	@for target in $(CROSS); do for tags in '' goracle_noprobe; do \
+		list="$$(GOOS=$${target%/*} GOARCH=$${target#*/} go list -tags "$$tags" \
+			-f '{{.ImportPath}} {{join .Imports " "}}' $(DEPS_PACKAGES))" || exit 1; \
+		echo "$$list" | awk -v allowed='$(IMPORTS)' -v module='$(MODULE)/' \
+			-v build=" on $$target $$tags" '$(DEPS_AWK)' || exit 1; \
+	done; done
+
 cross:
 	@for target in $(CROSS); do \
 		for step in vet build; do \
@@ -54,6 +80,7 @@ test:
 
 race:
 	go test -race -count=1 ./...
+	go test -race -count=1 -tags goracle_noprobe ./probe
 
 docs:
 	go doc . >/dev/null

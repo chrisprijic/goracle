@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"go.ymotongpoo.com/pbt"
 )
 
@@ -135,7 +136,7 @@ func (p propertyRun[H, V]) discover(t *testing.T, cfg RunConfig) {
 		}
 		search := func(name string, seed uint64) {
 			t.Run(name, func(t *testing.T) {
-				t.Logf("GORACLE_SEED=%d, %d checks", seed, params.Runs)
+				t.Logf("%s=%d, %d checks", protocol.SeedTag, seed, params.Runs)
 				p.checkSeed(t, seed, params.Runs)
 			})
 		}

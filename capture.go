@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/site"
 )
 
@@ -45,7 +46,7 @@ func capture(t *testing.T, dir string, r *evidence.Record) (end, save func()) {
 	if dir == "" {
 		return func() {}, save
 	}
-	if v, ok := os.LookupEnv("GORACLE_WORK_LIMIT"); ok {
+	if v, ok := os.LookupEnv(string(protocol.WorkLimit)); ok {
 		limit, err := strconv.ParseUint(v, 10, 64)
 		if err != nil {
 			t.Fatal(err)
