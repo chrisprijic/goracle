@@ -77,9 +77,6 @@ func (p *property[H, P, E]) enumeratedReach(u *unitState, cases []sample[H], pub
 	for i, s := range cases {
 		reached := published[i]
 		if !started[i] {
-			if u.expired() {
-				return nil
-			}
 			if j := p.exec(u, s); j.err == nil {
 				reached = j.reached
 			}

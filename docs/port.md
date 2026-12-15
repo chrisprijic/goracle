@@ -48,7 +48,7 @@ The benchmark accepts upstream manifests and Node reproduction scripts. Oracles 
 - `Exact` marks an owed observation that was never recorded. That violation never outranks a driver error, even when an earlier observation has the owed checkpoint. Upstream compares checkpoint names only.
 - Determinism compares two recordings by data equality, so map order never counts.
 - `RunOne` runs under the property's `Timeout`, as a campaign unit does.
-- Upstream fails a test at its timeout. Go cannot stop a goroutine, so a unit waits for its driver to return and then fails. A driver still running at the deadline gets a notice on standard error at once, and `go test -timeout` ends one that never returns.
+- Upstream fails a test at its timeout. Go cannot stop a goroutine, so a unit waits for its driver to return and then fails, and its failure names the history whose driver ran at the deadline. A driver still running at the deadline gets one notice on standard error at once, and `go test -timeout` ends one that never returns. A driver that returns as soon as its context is cancelled may get no notice, since nothing waits for it.
 - `Run` checks every declaration and reports the first problem of each, then registers nothing if any failed. Upstream throws at the first problem of the first failing call.
 - An ID or unit name may hold any character. Its subtest name escapes `%`, `/` and `#`, and an empty name runs as `%empty`. Go rejects a blank ID, which a replay could never select, and two names that Go's subtest rewriting makes equal.
 - A Rerun line selects exactly one unit: each element of the test's name is anchored and quoted, and characters a shell reads are hex escapes. Upstream turns those characters into `.`, which can match a sibling.

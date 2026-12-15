@@ -21,14 +21,16 @@ type unitState struct {
 	deadline       time.Time     // zero when there is none
 	ctx            context.Context
 
-	mu      sync.Mutex
-	late    bool          // the deadline's timer has fired
-	running func() string // describes the history whose driver runs, if one does
+	mu sync.Mutex
+	// running describes the history whose driver runs, if one does, and
+	// late the one whose driver ran at the deadline, if one did.
+	running, late func() string
 }
 
 // runUnit runs body as the unit name of property under one deadline taken
 // now. Past the deadline the body's result is discarded, whatever it was,
-// and the unit fails with the timeout.
+// and the unit fails with the timeout, which names the history whose
+// driver ran at the deadline.
 func runUnit(property, name string, timeout time.Duration, body func(*unitState) error) error {
 	u := &unitState{property: property, name: name, timeout: cmp.Or(timeout, defaultTimeout), ctx: context.Background()}
 	if u.timeout > 0 {
@@ -41,8 +43,12 @@ func runUnit(property, name string, timeout time.Duration, body func(*unitState)
 		u.ctx = ctx
 	}
 	err := body(u)
-	if u.expired() {
-		return fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w", property, name, u.timeout, context.DeadlineExceeded)
+	if !u.expired() {
+		return err
+	}
+	err = fmt.Errorf("%s: %s did not finish within its Timeout of %v, so its result is discarded: %w", property, name, u.timeout, context.DeadlineExceeded)
+	if u.late != nil {
+		err = fmt.Errorf("%w\nHistory: %s", err, u.late())
 	}
 	return err
 }
@@ -53,31 +59,39 @@ func (u *unitState) expired() bool {
 	return !u.deadline.IsZero() && !time.Now().Before(u.deadline)
 }
 
-// expire latches the deadline and gives notice of a driver still running.
+// expire gives notice of a driver still running at the deadline. It runs
+// once, so the notice prints at most once.
 func (u *unitState) expire() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.late = true
 	if u.running != nil {
 		u.notice(u.running())
 	}
 }
 
-// begin marks a driver as running history. One that starts after the
-// deadline's timer fired gets its notice at once.
-func (u *unitState) begin(history func() string) {
+// begin marks a driver as running history, or reports false past the
+// deadline, when no driver starts. It reads the clock under the lock that
+// expire takes, so a driver that starts in time is running when expire
+// looks.
+func (u *unitState) begin(history func() string) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.running = history
-	if u.late {
-		u.notice(history())
+	if u.expired() {
+		return false
 	}
+	u.running = history
+	return true
 }
 
-// end marks the driver as returned.
+// end marks the driver as returned. A driver that returns past the
+// deadline started before it, so it ran at the deadline, whether or not
+// expire has run yet.
 func (u *unitState) end() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.expired() {
+		u.late = u.running
+	}
 	u.running = nil
 }
 

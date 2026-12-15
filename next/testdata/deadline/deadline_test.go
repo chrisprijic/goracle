@@ -57,20 +57,3 @@ func TestDriverReturnsAfterTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-// A driver that a slow Resolve starts after the deadline still gets its
-// notice.
-func TestDriverStartsAfterTimeout(t *testing.T) {
-	p := property()
-	p.Resolve = func(h int) int {
-		time.Sleep(80 * time.Millisecond)
-		return h
-	}
-	p.Driver = func(context.Context, int, goracle.Observe) error {
-		time.Sleep(100 * time.Millisecond)
-		return nil
-	}
-	if err := p.RunOne(t, 0); err != nil {
-		t.Fatal(err)
-	}
-}

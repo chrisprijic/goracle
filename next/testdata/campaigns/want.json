@@ -57,7 +57,7 @@
     "Replays": true
   },
   {
-    "Args": ["-run", "^(TestDiscardedBuild|TestBuildsBeforeChecks|TestBuildTimeout|TestDrawPanics|TestTakeBackPanics|TestMapWithFixed|TestCheckTimeout)$"],
+    "Args": ["-run", "^(TestDiscardedBuild|TestBuildsBeforeChecks|TestBuildTimeout|TestDrawPanics|TestTakeBackPanics|TestMapWithFixed|TestCheckTimeout|TestDeepDraw)$"],
     "Env": ["GORACLE_SEED=20261214"],
     "Output": [
       "discarded: constructed history \"c\", base 0 at seed 20261214: build panicked: the run seed's first base\n",
@@ -66,9 +66,10 @@
       "draws: history 0 at seed 1: draw panicked: no draw\n",
       "takes: fixed history 0 (\"f\"): take back panicked: no take back\n",
       "mapped: fixed history 0 (\"f\"): the arbitrary cannot take it back, so its failures could not shrink: gen.Map: it has no inverse; use gen.MapBack. Either the arbitrary cannot draw it, or it passes through a part that cannot map it back, such as gen.Map without an inverse or gen.Chain",
-      "late: fixed seed 1: generated did not finish within its Timeout of 50ms, so its result is discarded"
+      "late: fixed seed 1: generated did not finish within its Timeout of 50ms, so its result is discarded",
+      "deep: history 0 at seed 1: history: the value is deeper or larger than the framework's encoding limit"
     ],
-    "Absent": ["Rerun:", "Replay:", "builds: constructed history \"c\", base 0", "violated at checkpoint", "slow fixed seed 1: c reach", "late fixed seed 1: generated reach"]
+    "Absent": ["Rerun:", "Replay:", "builds: constructed history \"c\", base 0", "violated at checkpoint", "slow fixed seed 1: c reach", "late fixed seed 1: generated reach", "the driver ran"]
   },
   {
     "Args": ["-json", "-run", "^TestPathReplay$"],

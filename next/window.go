@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -34,12 +35,14 @@ type recording struct {
 
 // record runs driver on plan on its own goroutine and waits for it to
 // return, also past the unit's deadline: Go cannot stop a goroutine, and a
-// result that arrives late is discarded by the unit. history describes the
-// history for the deadline's notice. A driver that ends through
-// runtime.Goexit leaves a partial trace, so that counts as a driver error,
-// never as a return.
+// result that arrives late is discarded by the unit. Past the deadline it
+// starts no driver. history describes the history for the deadline's
+// notice. A driver that ends through runtime.Goexit leaves a partial
+// trace, so that counts as a driver error, never as a return.
 func record[P any](u *unitState, driver Driver[P], plan P, history func() string) recording {
-	u.begin(history)
+	if !u.begin(history) {
+		return recording{err: context.DeadlineExceeded}
+	}
 	defer u.end()
 	w := &window{unit: u, probes: make(map[string]bool)}
 	ctx := probehook.With(u.ctx, w.report)

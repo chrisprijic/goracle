@@ -54,7 +54,8 @@ type Generated[H any] struct {
 	// be data, as upstream permits for generated histories: such a history
 	// is borrowed and read-only by contract, never copied, printed without
 	// calling its methods, and replayed by seed and path but never saved as
-	// a value. The zero Arbitrary is rejected.
+	// a value. A draw past the codec's limits fails its unit as setup with
+	// the limit error. The zero Arbitrary is rejected.
 	Arbitrary gen.Arbitrary[H]
 	// Runs is each campaign's base count of generated draws, before the runs
 	// multiplier. Zero draws none; negative is rejected.

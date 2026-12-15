@@ -15,18 +15,12 @@ import (
 // runs. A recording error or driver error ends the unit with that error.
 func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) error {
 	for _, s := range histories {
-		if u.expired() {
-			return nil
-		}
-		plan, err := p.plan(s)
+		plan, err := p.plan(u, s)
 		if err != nil {
 			return err
 		}
 		var runs [2]Trace
 		for i := range runs {
-			if u.expired() {
-				return nil
-			}
 			rec := record(u, p.spec.Driver, plan, s.describe)
 			if rec.err != nil {
 				return rec.err

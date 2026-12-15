@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	goracle "github.com/chrisprijic/goracle/next"
@@ -65,24 +66,29 @@ func TestObserveAfterTheDriverReturnedPanics(t *testing.T) {
 	}
 }
 
+// A driver that returns as soon as its context is cancelled may return
+// before the deadline's notice prints, so the timeout itself names the
+// history.
 func TestRunOneCancelsTheDriverAtTheTimeoutAndDiscardsItsResult(t *testing.T) {
-	p := prop()
-	p.Timeout = 20 * time.Millisecond
-	var observe goracle.Observe
-	var ctx context.Context
-	p.Driver = func(c context.Context, _ int, o goracle.Observe) error {
-		ctx, observe = c, o
-		<-c.Done()
-		o("after the deadline", 1)
-		return nil
-	}
-	p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation {
-		return &goracle.Violation{Checkpoint: "any"}
-	}
-	err := p.RunOne(t, 0)
-	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		t.Fatalf("got %v with the driver's context at %v, want the timeout", err, ctx.Err())
-	}
-	observe("late", 1)
-	probe.Report(ctx, "p#q", true)
+	synctest.Test(t, func(t *testing.T) {
+		p := prop()
+		p.Timeout = time.Second
+		var observe goracle.Observe
+		var ctx context.Context
+		p.Driver = func(c context.Context, _ int, o goracle.Observe) error {
+			ctx, observe = c, o
+			<-c.Done()
+			o("after the deadline", 1)
+			return nil
+		}
+		p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation {
+			return &goracle.Violation{Checkpoint: "any"}
+		}
+		err := p.RunOne(t, 0)
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(ctx.Err(), context.DeadlineExceeded) || !strings.HasSuffix(err.Error(), "\nHistory: 0") {
+			t.Fatalf("got %v with the driver's context at %v, want the timeout naming history 0", err, ctx.Err())
+		}
+		observe("late", 1)
+		probe.Report(ctx, "p#q", true)
+	})
 }

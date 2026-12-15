@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/data"
@@ -9,15 +10,17 @@ import (
 // RunOne judges one history as a campaign would. It checks the property's
 // structure only: the callbacks, the source's kind, probe-bound states
 // paired with Predict, and the calibrations' shape. For an enumerated
-// source it then checks that h is data; a generated source accepts any h,
-// as its draws may be any value. A data h is copied, any other h is
-// borrowed read-only. It resolves h, records the driver with probes
+// source it then checks that h is data. A generated source accepts an h
+// the data domain rejects, as its draws may be any value, but not one past
+// the codec's limits. A data h is copied, any other h is borrowed
+// read-only. It resolves h, records the driver with probes
 // available, ranks the outcome, repairs probe reach and checks declared
 // states, all as one unit under the property's Timeout, which t names.
 //
 // It returns nil for a pass, a *ViolationError, or the framework error that
 // decided. Past the Timeout it returns an error that wraps
-// context.DeadlineExceeded, once the driver has returned. It has no source
+// context.DeadlineExceeded, once the driver has returned, and names the
+// history whose driver ran at the deadline. It has no source
 // metadata, so it checks no Enters obligation. It registers no subtests,
 // draws, builds, takes back and shrinks nothing, writes no evidence and
 // earns no mutation credit. Regressions belong in Generated.Fixed, where
@@ -33,7 +36,7 @@ func (p ResolvedProperty[H, P, E]) RunOne(t *testing.T, h H) error {
 	s := sample[H]{value: h}
 	if _, err := data.EncodeTyped(h); err == nil {
 		s.data = true
-	} else if c.cases != nil {
+	} else if c.cases != nil || errors.Is(err, data.ErrLimit) {
 		return dataError("history", err)
 	}
 	return runUnit(p.ID, t.Name(), p.Timeout, func(u *unitState) error {

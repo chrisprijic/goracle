@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/internal/data"
@@ -84,6 +87,48 @@ func TestRunOneFailsAValuePastTheEncodingLimitAsTheFramework(t *testing.T) {
 			t.Errorf("%s: got %v, want the encoding limit", name, err)
 		}
 	}
+	generated := goracle.Property[any, goracle.Trace]{
+		ID:        "p",
+		Histories: goracle.Generated[any]{Arbitrary: gen.Constant[any](nil)},
+		Model:     func(any, goracle.Trace) goracle.Trace { return nil },
+		Driver: func(context.Context, any, goracle.Observe) error {
+			t.Error("the driver ran on a generated history past the encoding limit")
+			return nil
+		},
+		Check: goracle.Exact[any],
+	}
+	if err := generated.RunOne(t, deep(10002)); !errors.Is(err, data.ErrLimit) {
+		t.Errorf("generated: got %v, want the encoding limit", err)
+	}
+}
+
+// Past its Timeout a unit starts no callback. Each run makes one callback
+// return after the Timeout and expects none of the later ones to start.
+func TestRunOneStartsNoCallbackPastTheTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		order := []string{"resolve", "driver", "model", "check", "predict", "reached"}
+		for i, slow := range order[:len(order)-1] {
+			var ran []string
+			call := func(phase string) {
+				ran = append(ran, phase)
+				if phase == slow {
+					time.Sleep(2 * time.Second)
+				}
+			}
+			p := prop()
+			p.Timeout = time.Second
+			p.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 3), States: []goracle.State{{Name: "s", Probe: "p#s"}}}
+			p.Resolve = func(h int) int { call("resolve"); return h }
+			p.Driver = func(context.Context, int, goracle.Observe) error { call("driver"); return nil }
+			p.Model = func(int, goracle.Trace) goracle.Trace { call("model"); return nil }
+			p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { call("check"); return nil }
+			p.Predict = func(int) map[string]bool { call("predict"); return nil }
+			p.Reached = func(int, goracle.Trace, goracle.Trace) []string { call("reached"); return nil }
+			if err := p.RunOne(t, 0); !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(ran, order[:i+1]) {
+				t.Errorf("%s past the Timeout: got %v after %v, want the timeout after %v", slow, err, ran, order[:i+1])
+			}
+		}
+	})
 }
 
 func TestRunOneFailsAModelThatRejectsATraceCutShort(t *testing.T) {

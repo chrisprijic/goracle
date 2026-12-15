@@ -59,10 +59,15 @@ func (c *campaigns[H, P, E]) shrink(t *testing.T, u *unitState, name string, fir
 	for tree := f.last.tree; !spent(); {
 		j, accepted := 0, false
 		for child := range tree.Shrinks() {
-			d := draw[H]{sample: sampleOf(child.Value()), tree: child}
+			s, err := sampleOf(child.Value())
+			d := draw[H]{sample: s, tree: child}
 			path := f.path + ":" + strconv.Itoa(j)
 			d.replay = c.replayLine(t, name, f.seed, path)
-			switch _, ck, err := c.try(u, d); {
+			ck := kindSetup
+			if err == nil {
+				_, ck, err = c.try(u, d)
+			}
+			switch {
 			case err == nil:
 			case ck == k:
 				f.last, f.err, f.path = d, err, path

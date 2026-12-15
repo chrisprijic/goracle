@@ -149,6 +149,29 @@ func TestCheckTimeout(t *testing.T) {
 	goracle.Run(t, p)
 }
 
+// link nests two levels of data per node.
+type link struct{ Next *link }
+
+func TestDeepDraw(t *testing.T) {
+	var deep *link
+	for range 10000 {
+		deep = &link{deep}
+	}
+	goracle.Run(t, goracle.Property[*link, bool]{
+		ID: "deep", Law: law, Owns: []string{"x.go"},
+		Histories: goracle.Generated[*link]{
+			Arbitrary: gen.Custom(
+				func(*rand.Rand) *link { return deep },
+				func(*link) iter.Seq[*link] { return func(func(*link) bool) {} },
+				func(*link) bool { return true }),
+			Runs: 1, FixedSeeds: []uint64{1},
+		},
+		Model:  func(*link, goracle.Trace) bool { return true },
+		Driver: func(context.Context, *link, goracle.Observe) error { panic("the driver ran") },
+		Check:  func(*link, goracle.Trace, bool) *goracle.Violation { return nil },
+	})
+}
+
 func TestSlashID(t *testing.T) {
 	goracle.Run(t, below200("team/spending", goracle.Generated[int]{Arbitrary: gen.Integer(200, 255), Runs: 1, FixedSeeds: []uint64{1}}))
 }

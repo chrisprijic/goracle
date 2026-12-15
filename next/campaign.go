@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -19,10 +20,16 @@ type draw[H any] struct {
 	what   string
 }
 
-// sampleOf holds a drawn value, which is data or borrowed.
-func sampleOf[H any](h H) sample[H] {
+// sampleOf holds a drawn value, which is data or borrowed. Only a value
+// the data domain rejects is borrowed: one past the codec's limits fails
+// as setup with the limit error, and the sample, borrowed, only prints it.
+func sampleOf[H any](h H) (sample[H], error) {
 	_, err := data.EncodeTyped(h)
-	return sample[H]{value: h, data: err == nil}
+	s := sample[H]{value: h, data: err == nil}
+	if errors.Is(err, data.ErrLimit) {
+		return s, dataError("history", err)
+	}
+	return s, nil
 }
 
 // campaign runs one campaign unit at seed: construction k's bases, or past
@@ -126,10 +133,12 @@ func (c *campaigns[H, P, E]) built(k int, seed uint64, count int) ([]draw[H], er
 	bases := make([]sample[H], count)
 	for i := range bases {
 		tree, err := guard("draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed+uint64(k), i), i) })
+		if err == nil {
+			bases[i], err = sampleOf(tree.Value())
+		}
 		if err != nil {
 			return fail(i, err)
 		}
-		bases[i] = sampleOf(tree.Value())
 	}
 	draws := make([]draw[H], count)
 	for i, base := range bases {
@@ -156,10 +165,14 @@ func (c *campaigns[H, P, E]) built(k int, seed uint64, count int) ([]draw[H], er
 // drawAt is draw i of the generated stream at seed.
 func (c *campaigns[H, P, E]) drawAt(seed uint64, i int) (draw[H], error) {
 	tree, err := guard("draw", func() gen.Tree[H] { return c.grammar.Arbitrary.Draw(stream(seed, i), i) })
+	var s sample[H]
+	if err == nil {
+		s, err = sampleOf(tree.Value())
+	}
 	if err != nil {
 		return draw[H]{}, fmt.Errorf("%s: history %d at seed %d: %w", c.spec.ID, i, seed, err)
 	}
-	return draw[H]{sample: sampleOf(tree.Value()), tree: tree}, nil
+	return draw[H]{sample: s, tree: tree}, nil
 }
 
 // try runs one history and decides it. A history that passes must then
@@ -207,7 +220,11 @@ func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k i
 		if !ok {
 			return fmt.Errorf("%s: path %s: the history at step %d has no shrink child %d", c.spec.ID, path, n+1, j)
 		}
-		d = draw[H]{sample: sampleOf(child.Value()), tree: child}
+		s, err := sampleOf(child.Value())
+		if err != nil {
+			return fmt.Errorf("%s: path %s: %w", c.spec.ID, path, err)
+		}
+		d = draw[H]{sample: s, tree: child}
 	}
 	d.replay = c.replayLine(t, name, seed, path)
 	if _, _, err := c.try(u, d); err != nil {

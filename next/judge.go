@@ -2,6 +2,7 @@ package goracle
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"reflect"
 	"runtime/debug"
@@ -91,7 +92,7 @@ func (r *reach) remove(name string) {
 // 1823): a resolve panic, then a latched observation, then the model, then
 // a driver or callback error, then the verdict.
 func (p *property[H, P, E]) exec(u *unitState, s sample[H]) judged {
-	plan, err := p.plan(s)
+	plan, err := p.plan(u, s)
 	if err != nil {
 		return judged{err: err, kind: kindSetup}
 	}
@@ -102,12 +103,12 @@ func (p *property[H, P, E]) exec(u *unitState, s sample[H]) judged {
 		}
 		return judged{err: rec.err, kind: kindSetup}
 	}
-	return p.judge(plan, rec)
+	return p.judge(u, plan, rec)
 }
 
 // plan resolves a copy of a data history, or the borrowed history itself.
-func (p *property[H, P, E]) plan(s sample[H]) (P, error) {
-	return guard("resolve", func() P {
+func (p *property[H, P, E]) plan(u *unitState, s sample[H]) (P, error) {
+	return callback(u, "resolve", func() P {
 		if s.data {
 			return p.resolve(clone(s.value))
 		}
@@ -117,19 +118,19 @@ func (p *property[H, P, E]) plan(s sample[H]) (P, error) {
 
 // judge runs the model, the check and Predict once each, then reach and
 // the probe agreement.
-func (p *property[H, P, E]) judge(plan P, rec recording) judged {
+func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 	tr, driverErr := rec.trace, rec.driverErr
-	expected, err := guard("model", func() E { return p.spec.Model(plan, cloneTrace(tr)) })
+	expected, err := callback(u, "model", func() E { return p.spec.Model(plan, cloneTrace(tr)) })
 	if err != nil {
 		if _, panicked := err.(*PanicError); panicked && driverErr != nil {
 			return judged{kind: kindModel, err: &ModelError{Cut: "a driver error", Observations: len(tr), Cause: err, DriverError: driverErr}}
 		}
 		return judged{kind: kindSetup, err: err}
 	}
-	v, err := guard("check", func() *Violation { return p.spec.Check(plan, cloneTrace(tr), expected) })
+	v, err := callback(u, "check", func() *Violation { return p.spec.Check(plan, cloneTrace(tr), expected) })
 	var predicted map[string]bool
 	if err == nil && p.spec.Predict != nil {
-		predicted, err = guard("predict", func() map[string]bool { return p.spec.Predict(plan) })
+		predicted, err = callback(u, "predict", func() map[string]bool { return p.spec.Predict(plan) })
 	}
 	if err != nil {
 		// A trace cut short that the check cannot read leaves the driver's
@@ -151,7 +152,7 @@ func (p *property[H, P, E]) judge(plan P, rec recording) judged {
 		}
 		v.Cause = driverErr
 	}
-	reached, err := guard("reached", func() reach { return p.reach(plan, tr, expected) })
+	reached, err := callback(u, "reached", func() reach { return p.reach(plan, tr, expected) })
 	if err != nil {
 		return judged{kind: kindSetup, err: err}
 	}
@@ -254,6 +255,16 @@ func guard[T any](phase string, body func() T) (v T, err error) {
 		}
 	}()
 	return body(), nil
+}
+
+// callback runs one of the unit's callbacks through guard, and starts none
+// past the unit's deadline.
+func callback[T any](u *unitState, phase string, body func() T) (T, error) {
+	if u.expired() {
+		var zero T
+		return zero, context.DeadlineExceeded
+	}
+	return guard(phase, body)
 }
 
 // clone copies a value the data domain already accepted, for one callback.
