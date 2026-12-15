@@ -150,6 +150,7 @@ func specialValue() special {
 		Errs: []error{
 			errors.New("plain"),
 			fmt.Errorf("%w and %w", io.EOF, io.ErrUnexpectedEOF),
+			fmt.Errorf("%[1]w, again %[1]w", io.EOF),
 			errors.Join(errors.New("a"), fmt.Errorf("b: %w", io.EOF)),
 			nil,
 		},
@@ -272,7 +273,6 @@ func TestDecodeRejects(t *testing.T) {
 		{"wrong interface", `{"Err":{"$type":"int","$value":1}}`, new(withErr), "Err"},
 		{"untagged error", `{"Err":"boom"}`, new(withErr), "Err"},
 		{"bad tag", `[{"$type":"int"}]`, new([]any), "[0]"},
-		{"null joined error", `{"Err":{"$type":"*errors.joinError","$value":{"errs":[null]}}}`, new(withErr), "Err.errs[0]"},
 		{"wrong array length", `[1]`, new([2]int), ""},
 		{"not a pointer", `1`, 0, ""},
 	}

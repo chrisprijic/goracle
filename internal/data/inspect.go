@@ -14,23 +14,30 @@ import (
 // a String, Error, GoString or Format method that panics cannot stop a
 // report. A pointer, map or slice met again inside itself prints as
 // <cycle>, and funcs and channels print as <func T> and <chan T>. Map
-// entries are sorted by their keys' text. The result is at most 2000
-// bytes, an ellipsis included.
+// entries are sorted by their keys' text. The keys of every map in one call
+// share a budget of 32,000 bytes, and a map whose keys pass what is left
+// prints as T{…}. The result is at most 2000 bytes, an ellipsis included.
 func Inspect(v any) string {
-	in := inspector{open: make(map[ref]bool)}
+	limit, keys := displayLimit, 16*displayLimit
+	in := inspector{open: make(map[ref]bool), limit: &limit, keys: &keys}
 	in.value(reflect.ValueOf(v))
 	return capped(in.buf)
 }
 
-// inspector writes a value until its text passes displayLimit, so the walk
-// of a large or heavily shared value stops early.
+// inspector writes a value until its text passes *limit, so the walk of a
+// large or heavily shared value stops early. A map's keys are written once
+// to sort them, by inspectors whose limit is *keys: the bytes the keys of
+// every map in the call may still take. Without that shared budget, keys
+// that share structure would each be written in full, once per path.
 type inspector struct {
-	buf  []byte
-	open map[ref]bool
+	buf   []byte
+	open  map[ref]bool
+	limit *int
+	keys  *int
 }
 
 func (in *inspector) value(v reflect.Value) {
-	if len(in.buf) > displayLimit {
+	if len(in.buf) > *in.limit {
 		return
 	}
 	if !v.IsValid() {
@@ -110,7 +117,7 @@ func (in *inspector) enter(r ref, body func()) {
 func (in *inspector) items(v reflect.Value) {
 	in.buf = append(in.buf, typeName(v.Type())+"{"...)
 	for i := range v.Len() {
-		if len(in.buf) > displayLimit {
+		if len(in.buf) > *in.limit {
 			break
 		}
 		if i > 0 {
@@ -128,14 +135,20 @@ func (in *inspector) mapValue(v reflect.Value) {
 	}
 	entries := make([]entry, 0, v.Len())
 	for it := v.MapRange(); it.Next(); {
-		key := inspector{open: in.open}
+		key := inspector{open: in.open, limit: in.keys, keys: in.keys}
 		key.value(it.Key())
+		// Keys past the budget would be cut in map order, which changes
+		// from run to run, so the whole map is abbreviated instead.
+		if *in.keys -= len(key.buf); *in.keys < 0 {
+			in.buf = append(in.buf, typeName(v.Type())+"{…}"...)
+			return
+		}
 		entries = append(entries, entry{string(key.buf), it.Value()})
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.key, b.key) })
 	in.buf = append(in.buf, typeName(v.Type())+"{"...)
 	for i, e := range entries {
-		if len(in.buf) > displayLimit {
+		if len(in.buf) > *in.limit {
 			break
 		}
 		if i > 0 {

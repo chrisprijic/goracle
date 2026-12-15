@@ -51,6 +51,24 @@ func TestInspectStaysWithinTheDisplayLimit(t *testing.T) {
 	}
 }
 
+// Inspect renders a map's keys before it sorts them. Keys that share
+// structure used to render once per path, each with a fresh limit, so a
+// value of a few hundred bytes took exponential work.
+func TestInspectBoundsTheWorkOfMapKeys(t *testing.T) {
+	type tree map[*tree]func()
+	var v tree
+	for range 14 {
+		x, y := v, v
+		v = tree{&x: nil, &y: nil}
+	}
+	if allocs := testing.AllocsPerRun(1, func() { data.Inspect(v) }); allocs > 10_000 {
+		t.Fatalf("Inspect made %.0f allocations", allocs)
+	}
+	if a, b := data.Inspect(v), data.Inspect(v); a != b {
+		t.Fatalf("Inspect changed between calls\n%s\n%s", a, b)
+	}
+}
+
 // Determinism compares frames and evidence hashes them, so a frame must
 // change with each of its parts, and no frame may be a prefix of another:
 // a run of frames then splits only one way.

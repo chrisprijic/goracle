@@ -53,7 +53,7 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 			e.buf = append(e.buf, "null"...)
 			return nil
 		}
-		if _, ok := stdErrors[v.Type()]; ok {
+		if stdErrors[v.Type()] {
 			return e.opaque(v.Elem())
 		}
 		if encodesNull(v.Elem()) {
@@ -361,16 +361,15 @@ func (e *encoder) structValue(v reflect.Value) error {
 		}
 	}
 	e.buf = append(e.buf, '{')
-	var written [][]int
+	start := len(e.buf)
 	for _, fl := range f.fields {
 		fv, ok := fieldAt(v, fl.index)
 		if !ok || fl.omits(fv) {
 			continue
 		}
-		if written != nil {
+		if len(e.buf) > start {
 			e.buf = append(e.buf, ',')
 		}
-		written = append(written, fl.index)
 		e.buf = appendString(e.buf, fl.name)
 		e.buf = append(e.buf, ':')
 		if err := e.value(fv, fl.quoted); err != nil {
@@ -381,8 +380,7 @@ func (e *encoder) structValue(v reflect.Value) error {
 	// Decode allocates an embedded pointer only for a field written through
 	// it, so a non-nil one that contributed nothing would come back nil.
 	for _, p := range f.embeds {
-		ptr, ok := fieldAt(v, p)
-		if ok && !ptr.IsNil() && !slices.ContainsFunc(written, func(index []int) bool { return len(index) > len(p) && slices.Equal(index[:len(p)], p) }) {
+		if ptr, ok := fieldAt(v, p); ok && !ptr.IsNil() && !f.writesThrough(v, p) {
 			return &Error{Path: fieldPath(v.Type(), p), Reason: "a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil"}
 		}
 	}

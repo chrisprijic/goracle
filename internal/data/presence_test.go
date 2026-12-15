@@ -17,6 +17,10 @@ type quietInner struct {
 
 type embedsQuiet struct{ *quietInner }
 
+type namesQuiet struct {
+	*quietInner `json:"inner"`
+}
+
 type Quiet struct {
 	X int `json:",omitempty"`
 }
@@ -61,8 +65,8 @@ func TestNonNilPointerToNilIsNotData(t *testing.T) {
 	}
 }
 
-// Review finding 5: P nil and P pointing at an empty slice are different
-// histories, and each must replay as itself.
+// P nil and P pointing at an empty slice are different histories, and each
+// must replay as itself.
 func TestPointerPresenceRoundTrips(t *testing.T) {
 	absent := presence{}
 	present := presence{P: &[]int{}}
@@ -109,8 +113,16 @@ func TestEmbeddedPointerMustWriteAField(t *testing.T) {
 			t.Fatalf("nested: got path %q: %v", got, err)
 		}
 	}
-	if _, err := data.Encode(embedsQuiet{quietInner: &quietInner{X: 1}}); err == nil {
-		t.Fatal("an unexported embedded pointer is still not data")
+	// Reflection cannot set an unexported embedded pointer, with a JSON
+	// name or without, so Clone would drop it and Decode could not set it.
+	for _, v := range []any{embedsQuiet{quietInner: &quietInner{X: 1}}, namesQuiet{quietInner: &quietInner{X: 1}}} {
+		if _, err := data.Clone(v); err == nil {
+			t.Fatalf("Clone accepted the unexported embedded pointer of %T", v)
+		}
+	}
+	var named namesQuiet
+	if err := data.Decode([]byte(`{"inner":{"X":1}}`), &named); pathOf(t, err) != "quietInner" {
+		t.Fatalf("Decode set an unexported embedded pointer: %v", err)
 	}
 	for _, v := range []any{
 		EmbedsQuiet{},

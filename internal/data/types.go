@@ -137,7 +137,7 @@ func nameOf(t reflect.Type) (string, error) {
 
 // named holds the types that Decode can build from a name. Go cannot look a
 // type up by name at run time, so this is the predeclared types, error, and
-// the standard library errors that stdErrors rebuilds.
+// the standard library errors in stdErrors.
 var named = map[string]reflect.Type{}
 
 // registered holds the types Register added to the names Decode can build.
@@ -209,82 +209,17 @@ func resolve(s string) (reflect.Type, bool) {
 	return t, ok
 }
 
-// rebuild decodes the form that encoder.opaque wrote for a standard library
-// error and calls the constructor that made it.
-type rebuild func(node any) (error, error)
-
-// stdErrors covers the errors that errors.New, fmt.Errorf with %w, and
-// errors.Join return. Their fields are unexported, so only their own
-// constructors can build them.
-var stdErrors map[reflect.Type]rebuild
-
-// wrapsAll rejects a null wrapped error, which the constructors would drop
-// or print instead of wrapping.
-func wrapsAll(errs []error) error {
-	for i, err := range errs {
-		if err == nil {
-			return within(fail("a wrapped error cannot be null"), "errs["+strconv.Itoa(i)+"]")
-		}
-	}
-	return nil
+// stdErrors holds the error types that errors.New, fmt.Errorf with %w, and
+// errors.Join return. Their fields are unexported, so the codec reads and
+// sets those fields by name.
+var stdErrors = map[reflect.Type]bool{
+	reflect.TypeOf(errors.New("")):                     true,
+	reflect.TypeOf(fmt.Errorf("%w", io.EOF)):           true,
+	reflect.TypeOf(fmt.Errorf("%w%w", io.EOF, io.EOF)): true,
+	reflect.TypeOf(errors.Join(io.EOF)):                true,
 }
 
 func init() {
-	stdErrors = map[reflect.Type]rebuild{
-		reflect.TypeOf(errors.New("")): func(node any) (error, error) {
-			var f struct {
-				S string `json:"s"`
-			}
-			if err := decodeNode(&f, node); err != nil {
-				return nil, err
-			}
-			return errors.New(f.S), nil
-		},
-		reflect.TypeOf(fmt.Errorf("%w", io.EOF)): func(node any) (error, error) {
-			var f struct {
-				Msg string `json:"msg"`
-				Err error  `json:"err"`
-			}
-			if err := decodeNode(&f, node); err != nil {
-				return nil, err
-			}
-			if f.Err == nil {
-				return nil, within(fail("a wrapped error cannot be null"), "err")
-			}
-			// %.0w wraps the error and prints none of its text, so the
-			// message stays exactly Msg.
-			return fmt.Errorf("%s%.0w", f.Msg, f.Err), nil
-		},
-		reflect.TypeOf(fmt.Errorf("%w%w", io.EOF, io.EOF)): func(node any) (error, error) {
-			var f struct {
-				Msg  string  `json:"msg"`
-				Errs []error `json:"errs"`
-			}
-			if err := decodeNode(&f, node); err != nil {
-				return nil, err
-			}
-			if err := wrapsAll(f.Errs); err != nil {
-				return nil, err
-			}
-			args := []any{f.Msg}
-			for _, e := range f.Errs {
-				args = append(args, e)
-			}
-			return fmt.Errorf("%s"+strings.Repeat("%.0w", len(f.Errs)), args...), nil
-		},
-		reflect.TypeOf(errors.Join(io.EOF)): func(node any) (error, error) {
-			var f struct {
-				Errs []error `json:"errs"`
-			}
-			if err := decodeNode(&f, node); err != nil {
-				return nil, err
-			}
-			if err := wrapsAll(f.Errs); err != nil {
-				return nil, err
-			}
-			return errors.Join(f.Errs...), nil
-		},
-	}
 	for _, t := range []reflect.Type{
 		boolType, stringType, errorType,
 		reflect.TypeFor[int](), reflect.TypeFor[int8](), reflect.TypeFor[int16](),

@@ -18,7 +18,7 @@ Package `internal/data` decides what a history or an observation may hold. It fo
 
 None of these functions calls a method on the value it reads. `MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `String`, `GoString`, `Error`, `Format`, and `IsZero` never run.
 
-`Inspect` prints a pointer as `&` and its target, a pointer, map, or slice met again inside itself as `<cycle>`, a func as `<func T>`, and a channel as `<chan T>`. It sorts map entries by the text of their keys and includes unexported fields.
+`Inspect` prints a pointer as `&` and its target, a pointer, map, or slice met again inside itself as `<cycle>`, a func as `<func T>`, and a channel as `<chan T>`. It sorts map entries by the text of their keys and includes unexported fields. To sort, it writes each key once more, and keys can share structure, so the keys of all maps in one call share a budget of 32,000 bytes. A map whose keys pass what is left prints as `T{…}`, whatever order Go iterates it in.
 
 ## What counts as data
 
@@ -33,7 +33,7 @@ None of these functions calls a method on the value it reads. `MarshalJSON`, `Un
 | Structs | Every field in the `encoding/json` form is data, and every other field holds its zero value. |
 | Complex numbers, channels, funcs, `unsafe.Pointer` | Never. |
 
-A struct's JSON form follows `encoding/json`: exported fields, `json` tag names, promoted fields of embedded structs, and its rules for conflicting names. A field outside that form must be zero, because leaving it out of the encoding would lose it. Such fields include unexported fields, fields tagged `json:"-"`, fields that another field hides, and unexported embedded pointers. A zero `sync.Mutex` is data. A `time.Time` from `time.Now()` is not:
+A struct's JSON form follows `encoding/json`: exported fields, `json` tag names, promoted fields of embedded structs, and its rules for conflicting names. A field outside that form must be zero, because leaving it out of the encoding would lose it. Such fields include unexported fields, fields tagged `json:"-"`, fields that another field hides, and unexported embedded pointers. An unexported embedded pointer must be nil even when a `json` tag names it, because reflection can neither allocate nor set it, so `Clone` would drop it and `Decode` could not rebuild it. A zero `sync.Mutex` is data. A `time.Time` from `time.Now()` is not:
 
 ```text
 At.wall: a nonzero unexported field is not data
@@ -45,9 +45,9 @@ A non-nil embedded pointer must write at least one promoted field. `Decode` allo
 Quiet: a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil
 ```
 
-These two rules make the encoding exact. Two data values of one type with the same encoding decode to values that encode the same, and a decoded value encodes to the bytes it came from, so a saved replay token replays the history that failed.
+These rules, with the one type per name below and the exact rebuild of standard library errors, make the encoding exact. Two data values of one type with the same encoding decode to values that encode the same, and a decoded value encodes to the bytes it came from, so a saved replay token replays the history that failed, when it decodes at all (see the limits below and named types in interfaces).
 
-A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error that wraps `data.ErrLimit`, because a Go stack overflow cannot be recovered. `Decode` reports JSON nested more than 10,000 arrays and objects deep the same way. A limit error is not a `*data.Error`: the value may be data that the codec cannot handle, so callers report it as a framework limit.
+A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error that wraps `data.ErrLimit`, because a Go stack overflow cannot be recovered. `Decode` reports JSON nested more than 10,000 arrays and objects deep the same way. The two limits count different things. A map in the array-of-pairs form takes two JSON levels for one Go level, so a deep value can encode and then fail to decode with `ErrLimit`. A replay token is saved only after its bytes decode and encode again to the same bytes, so such a history gets no token. A limit error is not a `*data.Error`: the value may be data that the codec cannot handle, so callers report it as a framework limit.
 
 ## Encoding
 
@@ -81,7 +81,7 @@ Type names use full package paths at every level, such as `example.com/quota.Spe
 
 ### Errors
 
-The standard library builds `errors.New`, `fmt.Errorf` with `%w`, and `errors.Join` errors from unexported fields. `internal/data` reads those fields without calling `Error`, encodes them by field name, and rebuilds each error with the constructor that made it.
+The standard library builds `errors.New`, `fmt.Errorf` with `%w`, and `errors.Join` errors from unexported fields. `internal/data` reads those fields without calling `Error`, encodes them by field name, and sets them again when it decodes. It calls no constructor, because `fmt.Errorf` formats the errors it wraps, which runs their `Error` or `Format` methods and can change the message. So every such error decodes to its own type and message, including a repeated cause such as `fmt.Errorf("%[1]w %[1]w", io.EOF)`.
 
 ```text
 {"$type":"*fmt.wrapError","$value":{"msg":"spend 5: over budget","err":{"$type":"*errors.errorString","$value":{"s":"over budget"}}}}

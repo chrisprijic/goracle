@@ -323,6 +323,12 @@ func TestNoUserMethodRuns(t *testing.T) {
 	if err := data.Decode(b, &l); err != nil || l.X != 1 {
 		t.Fatalf("Decode(loud) = %+v, %v", l, err)
 	}
+	data.Register[loudErr]()
+	b = mustEncode(t, withErr{Err: fmt.Errorf("%w", loudErr{5})})
+	var w withErr
+	if err := data.Decode(b, &w); err != nil || !bytes.Equal(mustEncode(t, w), b) {
+		t.Fatalf("Decode(%s) = %s, %v", b, data.Display(w), err)
+	}
 	if got := data.Display(struct{ F func() }{}); !strings.Contains(got, "F") {
 		t.Fatalf("Display of non-data should name the path: %s", got)
 	}

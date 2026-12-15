@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+	"unsafe"
 )
 
 func decodeInto(b []byte, dst any) error {
@@ -67,10 +68,6 @@ func nesting(b []byte) int {
 	return deepest
 }
 
-func decodeNode(dst any, node any) error {
-	return decode(reflect.ValueOf(dst).Elem(), node, false)
-}
-
 // decode sets dst, a settable zero value, from node.
 func decode(dst reflect.Value, node any, quoted bool) error {
 	switch dst.Kind() {
@@ -78,8 +75,11 @@ func decode(dst reflect.Value, node any, quoted bool) error {
 		if node == nil {
 			return nil
 		}
-		if rebuild, ok := stdErrors[dst.Type()]; ok {
-			return decodeStdError(dst, node, rebuild)
+		if !dst.CanSet() {
+			return fail("an unexported embedded pointer cannot be set")
+		}
+		if stdErrors[dst.Type()] {
+			return decodeOpaque(dst, node)
 		}
 		p := reflect.New(dst.Type().Elem())
 		if err := decode(p.Elem(), node, quoted); err != nil {
@@ -259,15 +259,27 @@ func decodeTagged(dst reflect.Value, obj map[string]any) error {
 	return nil
 }
 
-func decodeStdError(dst reflect.Value, node any, rebuild rebuild) error {
-	built, err := rebuild(node)
-	if err != nil {
-		return err
+// decodeOpaque rebuilds a standard library error from the fields that
+// encoder.opaque wrote, and sets them directly. Its constructor cannot be
+// called instead, because fmt.Errorf formats the errors it wraps, which
+// runs their Error or Format methods and can change the message.
+func decodeOpaque(dst reflect.Value, node any) error {
+	obj, ok := node.(map[string]any)
+	if !ok {
+		return fail("want an object, got " + describe(node))
 	}
-	if reflect.TypeOf(built) != dst.Type() {
-		return fail("this data does not rebuild a " + typeName(dst.Type()))
+	p := reflect.New(dst.Type().Elem())
+	for key, item := range obj {
+		f := p.Elem().FieldByName(key)
+		if !f.IsValid() {
+			return fail("unknown field " + strconv.Quote(key))
+		}
+		f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
+		if err := decode(f, item, false); err != nil {
+			return within(err, key)
+		}
 	}
-	dst.Set(reflect.ValueOf(built))
+	dst.Set(p)
 	return nil
 }
 
@@ -301,7 +313,7 @@ func settableField(v reflect.Value, index []int) (reflect.Value, error) {
 		if i > 0 && v.Kind() == reflect.Pointer {
 			if v.IsNil() {
 				if !v.CanSet() {
-					return reflect.Value{}, fail("an unexported embedded pointer cannot be allocated")
+					return reflect.Value{}, fail("an unexported embedded pointer cannot be set")
 				}
 				v.Set(reflect.New(v.Type().Elem()))
 			}
