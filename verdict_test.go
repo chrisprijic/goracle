@@ -2,6 +2,7 @@ package goracle_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -105,6 +106,22 @@ func (mute) Error() string { panic("no text") }
 
 // A panic value prints without running into itself or a method that
 // panics.
+// A recorded nil, such as a nil error, reads as the zero value of a type
+// nil can stand for. Read as an int it still panics.
+func TestObservedReadsNilAsTheZeroValue(t *testing.T) {
+	trace := goracle.Trace{{Checkpoint: "x", Value: nil}}
+	e, a, p, s := goracle.Observed[error](trace, "x"), goracle.Observed[any](trace, "x"), goracle.Observed[*int](trace, "x"), goracle.Observed[[]int](trace, "x")
+	if len(e) != 1 || e[0] != nil || len(a) != 1 || a[0] != nil || len(p) != 1 || p[0] != nil || len(s) != 1 || s[0] != nil {
+		t.Fatalf("got %v %v %v %v, want one nil each", e, a, p, s)
+	}
+	defer func() {
+		if r := recover(); !strings.Contains(fmt.Sprint(r), `observation 0 ("x") holds <nil>, not int`) {
+			t.Fatalf("got %v, want a panic for nil read as an int", r)
+		}
+	}()
+	goracle.Observed[int](trace, "x")
+}
+
 func TestPanicErrorPrintsAnyValue(t *testing.T) {
 	self := map[string]any{}
 	self["self"] = self

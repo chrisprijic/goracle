@@ -8,6 +8,7 @@ import (
 	"iter"
 	"math/rand/v2"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,20 +35,57 @@ func below(id string, limit int, g goracle.Generated[int]) goracle.Property[int,
 	}
 }
 
-// TestBudget's shrink gets its first child after half its Timeout, so it
-// keeps the first failure.
+// TestBudget's shrink gets a child every 800ms. It accepts two, and gets
+// the third after half its Timeout, so it keeps the second without judging
+// the third.
 func TestBudget(t *testing.T) {
 	slow := gen.Custom(
 		func(*rand.Rand) int { return 15 },
 		func(v int) iter.Seq[int] {
 			return func(yield func(int) bool) {
-				time.Sleep(time.Second)
+				time.Sleep(800 * time.Millisecond)
 				yield(v - 1)
 			}
 		},
 		func(int) bool { return true })
 	p := below("budget", 1, goracle.Generated[int]{Arbitrary: slow, Runs: 1, FixedSeeds: []uint64{1}})
-	p.Timeout = 2 * time.Second
+	p.Timeout = 4 * time.Second
+	goracle.Run(t, p)
+}
+
+// held is a driver error whose text needs the lock that TestHeld's shrink
+// holds while it yields a child.
+type held struct{ mu *sync.Mutex }
+
+func (e held) Error() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return "held"
+}
+
+// TestHeld's smaller history fails the same way, and the shrink renders
+// that failure once the iterator has returned, so the unit does not hang.
+func TestHeld(t *testing.T) {
+	var mu sync.Mutex
+	p := below("held", 1, goracle.Generated[int]{
+		Arbitrary: gen.Custom(
+			func(*rand.Rand) int { return 10 },
+			func(v int) iter.Seq[int] {
+				return func(yield func(int) bool) {
+					mu.Lock()
+					defer mu.Unlock()
+					if v == 10 {
+						yield(5)
+					}
+				}
+			},
+			func(int) bool { return true }),
+		Runs: 1, FixedSeeds: []uint64{1},
+	})
+	p.Driver = func(context.Context, int, goracle.Observe) error {
+		fmt.Println("driver called")
+		return held{&mu}
+	}
 	goracle.Run(t, p)
 }
 

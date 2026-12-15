@@ -1,10 +1,13 @@
 [
   {
-    "Args": ["-json", "-run", "^Test(Budget|Broken|Rejected|MapChain|Goexit)$/.*/^fixed_seed_1:_generated$"],
+    "Args": ["-json", "-run", "^Test(Budget|Held|Broken|Rejected|MapChain|Goexit)$/.*/^fixed_seed_1:_generated$"],
     "Tests": [
       {"Test": "TestBudget", "Result": "fail"},
       {"Test": "TestBudget/budget", "Result": "fail"},
       {"Test": "TestBudget/budget/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestHeld", "Result": "fail"},
+      {"Test": "TestHeld/held", "Result": "fail"},
+      {"Test": "TestHeld/held/fixed_seed_1:_generated", "Result": "fail"},
       {"Test": "TestBroken", "Result": "fail"},
       {"Test": "TestBroken/broken", "Result": "fail"},
       {"Test": "TestBroken/broken/fixed_seed_1:_generated", "Result": "fail"},
@@ -19,9 +22,12 @@
       {"Test": "TestGoexit/exits/fixed_seed_1:_generated", "Result": "fail"}
     ],
     "Output": [
-      "budget: fixed seed 1: generated failed at path 0.\n",
-      "Counterexample: 15\n",
+      "budget: fixed seed 1: generated failed at path 0:0:0, shrunk 2 time(s) from history 0.\n",
+      "Counterexample: 13\n",
       "budget violated at checkpoint \"a\" (law: l).",
+      "held: fixed seed 1: generated failed at path 0:0, shrunk 1 time(s) from history 0.\n",
+      "Counterexample: 5\n",
+      "held\n",
       "broken: fixed seed 1: generated failed at path 0:0, shrunk 1 time(s) from history 0.\n",
       "Counterexample: 5\n",
       "broken violated at checkpoint \"a\" (law: l).",

@@ -2,7 +2,6 @@ package goracle
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -231,8 +230,7 @@ func (e *ReachError) Error() string {
 	}
 	missing := strings.Join(e.Missing, ", ")
 	if e.History == "reach" {
-		counts, _ := json.Marshal(e.Counts)
-		return fmt.Sprintf("%s: no enumerated history entered %s. Every enumerated history runs, so a required state must be entered by at least one of them; a state that is only counted belongs in Measured. Reach: %s", e.Property, missing, counts)
+		return fmt.Sprintf("%s: no enumerated history entered %s. Every enumerated history runs, so a required state must be entered by at least one of them; a state that is only counted belongs in Measured. Reach: %s", e.Property, missing, countsText(e.Counts))
 	}
 	entered := strings.Join(e.Entered, ", ")
 	if entered == "" {

@@ -107,9 +107,6 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 // too, then dropped, as upstream builds them.
 func (c *campaigns[H, P, E]) constructedBases(u *unitState, k int, seed, drawnFrom uint64) ([]draw[H], error) {
 	d := c.drawn(k)
-	if d == 0 {
-		return c.built(u, k, seed, 0, c.bases)
-	}
 	if seed == drawnFrom {
 		return c.built(u, k, seed, 0, c.bases+d)
 	}

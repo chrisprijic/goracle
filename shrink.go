@@ -53,7 +53,8 @@ type failure[H any] struct {
 // of an error. The text is rendered when the walk starts and ends, and
 // when the failure or one of the three rejected reductions it lists
 // changes, not for each rejection it only counts, since a long walk counts
-// thousands.
+// thousands. An accepted failure is rendered once the tree's iterator has
+// returned, so its text may need a lock the iterator holds while it yields.
 func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, report func(failure[H]) error) (reported error) {
 	f := first
 	hold := func() {
@@ -93,7 +94,6 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 				f.last, f.err, f.path, f.original = d, err, path, first.err
 				f.shrinks++
 				tree, accepted = child, true
-				hold()
 			case len(f.rejected) < 3:
 				f.rejected = append(f.rejected, err)
 				hold()
@@ -108,6 +108,7 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 		if !accepted {
 			break
 		}
+		hold()
 	}
 	return reported
 }

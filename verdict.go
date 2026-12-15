@@ -144,9 +144,11 @@ func Exact[P any](_ P, actual, expected Trace) *Violation {
 	return nil
 }
 
-// Observed returns the values recorded at checkpoint, in trace order. It
-// panics when one of them is not a T, which fails the check as a setup
-// error: the driver and the check disagree about the checkpoint's type.
+// Observed returns the values recorded at checkpoint, in trace order. A
+// recorded nil, such as a nil error, reads as the zero T when T is a type
+// that nil can stand for. It panics when a value is not a T, which fails
+// the check as a setup error: the driver and the check disagree about the
+// checkpoint's type.
 func Observed[T any](trace Trace, checkpoint string) []T {
 	var values []T
 	for i, o := range trace {
@@ -154,6 +156,12 @@ func Observed[T any](trace Trace, checkpoint string) []T {
 			continue
 		}
 		v, ok := o.Value.(T)
+		if !ok && o.Value == nil {
+			switch reflect.TypeFor[T]().Kind() {
+			case reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Map, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+				ok = true
+			}
+		}
 		if !ok {
 			panic(fmt.Sprintf("goracle.Observed: observation %d (%q) holds %T, not %v", i, checkpoint, o.Value, reflect.TypeFor[T]()))
 		}
