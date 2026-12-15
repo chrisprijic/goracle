@@ -127,3 +127,19 @@ The last line of every check is `goracle gaps: done <status>`.
 | 130, 143 | `done stopped (SIGINT)`, `done stopped (SIGTERM)` | A signal stopped the check after every process it started ended. |
 
 A refusal or an error writes `results.json` and `summary.md` into the run's directory when it has one, with `status` `refused` or `internal-error`. A refusal before the run claims its directory, such as one for a `run.pid` that is there, writes nothing into it. `go run` maps every nonzero status to 1, so use a built binary when the code matters.
+
+## Deliberate differences
+
+Where goracle gaps does what upstream `oracle-gaps` does differently, this list says how and why.
+
+- A mutant ID is `file.go:line:column`, with `:operator` when two edits start at one position, where upstream numbers each file's mutants as `x.ts:M3`. Go has no single site order that survives an edit, and a position reads as a place in the file. Keys, which `--gaps-of` uses, have upstream's form.
+- `--config` names a JSON file of goracle settings (`sources`, `envPrefix`, `inputs`), where upstream's names a Vitest config. `go test` has no config file to pass.
+- Go runs each package's tests in one process, with `-test.parallel=1`. So `owners` in a result lists the owning tests by name, where upstream's `oracleFiles` lists files. The backstop adds 300 times one baseline pass of the package, where upstream's adds 300 times one test file's time. A baseline test past the per-test limit refuses the check, since it ends the process and the tests after it never run. The store fingerprints the whole package, since one test binary holds every file.
+- The work limit applies to each unit: 10 times the most work any owner unit did with no mutant active, and at least 100000. Upstream gives a mutant's copies together 10 times their owner files' work, and at least 100000 (check.mjs lines 192 to 200). The Go runtime counts work per unit, so a per-unit limit cuts the unit that spins.
+- Go has no `undefined`. `value-undefined` and `return-undefined` are `value-zero` and `return-zero`. `optional-chain` has no Go form. `arithmetic-swap` covers every numeric `+` and `-`, where upstream needs a numeric literal operand (schemata.mjs line 19), since JavaScript's `+` also joins strings. Go's types say which operands are numbers.
+- `findings` and `omitted` in `results.json` are Go's own: the law violations of the unchanged code, and test files that did not compile.
+- Without `--out`, a check makes a new directory in the OS temporary directory, where upstream makes one under the package's state directory there. The `done` line names it either way.
+- `--audit-reuse F` picks the audited mutants by the hash of their store keys, where upstream draws at random. The same mutants are audited in every run, so an audit that finds a difference finds it again.
+- A client whose daemon sends nothing for 60 seconds kills it before it runs the check cold, where upstream leaves it. See [reuse](reuse.md).
+- `goracle replay` also replays a saved token with `-case`. Go tests run under `go test -v`, so a rerun reads its verdict from that output.
+- The baseline prints a `replay:` line for POSIX shells only, where upstream adds PowerShell and cmd lines on Windows.
