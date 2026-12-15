@@ -60,8 +60,10 @@ type unitState struct {
 	// timedOut says the unit failed with its timeout.
 	timedOut bool
 
-	// limit guards timer, which fires at the deadline and is nil without
-	// one, and past, which says it did.
+	// limit guards timer, which fires at the deadline, and past, which
+	// says it did. timer is nil without a deadline, and once it fired or
+	// the unit ended, since a unit that ran on a controlled clock leaves a
+	// timer that nothing outside that clock may touch.
 	limit sync.Mutex
 	timer *time.Timer
 	past  bool
@@ -97,6 +99,9 @@ func (u *unitState) run(body func(*unitState) error) error {
 		u.ctx = ctx
 	}
 	if err := body(u); !u.expired() {
+		u.limit.Lock()
+		u.timer = nil
+		u.limit.Unlock()
 		return err
 	}
 	u.timedOut = true
@@ -145,17 +150,18 @@ func (u *unitState) find(report string) {
 	u.found = report
 }
 
-// expired reports whether the deadline has passed, at once and on any
-// goroutine. A controlled clock makes time.Now virtual, and the context's
-// cancellation can come late on a busy machine. A receive from a timer
-// compares it with the clock it was started on, so neither matters here.
+// expired reports whether the deadline passed before the unit ended, at
+// once and on any goroutine. A controlled clock makes time.Now virtual,
+// and the context's cancellation can come late on a busy machine. A
+// receive from a timer compares it with the clock it was started on, so
+// neither matters here.
 func (u *unitState) expired() bool {
 	u.limit.Lock()
 	defer u.limit.Unlock()
 	if u.timer != nil {
 		select {
 		case <-u.timer.C:
-			u.past = true
+			u.past, u.timer = true, nil
 		default:
 		}
 	}

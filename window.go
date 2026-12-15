@@ -137,9 +137,9 @@ func (w *window) report(probe string, entered bool) {
 }
 
 // late reports whether call came after the driver returned. Such a call
-// is ignored once the unit's deadline has passed, when a driver that
-// outlived it may still have goroutines running. Before that it panics at
-// the call site, because a driver joins every goroutine it starts.
+// is ignored when the unit timed out, since a driver that outlived the
+// deadline may still have goroutines running. Otherwise it panics at the
+// call site, because a driver joins every goroutine it starts.
 func (w *window) late(call string) bool {
 	if !w.closed {
 		return false
