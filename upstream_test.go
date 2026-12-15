@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -170,9 +169,6 @@ func TestUpstream(t *testing.T) {
 		})
 		for i, r := range s.Replays {
 			t.Run(fmt.Sprintf("%s replay %d", s.ID, i+1), func(t *testing.T) {
-				if runtime.GOOS == "windows" {
-					t.Skip("the printed commands need a POSIX shell")
-				}
 				var line []string
 				for name, c := range units {
 					if strings.HasPrefix(name, "Test_"+s.ID+"/") && strings.HasSuffix(name, "/"+final(r.Of)) {
@@ -183,7 +179,7 @@ func TestUpstream(t *testing.T) {
 					t.Fatalf("%s printed no Replay line", r.Of)
 				}
 				if i > 0 {
-					line[1] = seedSetting.ReplaceAllString(line[1], "GORACLE_SEED="+strconv.FormatUint(r.Env.Seed, 10))
+					line[1] = seedSetting.ReplaceAllString(line[1], "${1}"+strconv.FormatUint(r.Env.Seed, 10))
 				}
 				root, _ := printedDir(t, "testdata/ports")
 				replayed := childUnits(replay(t, cleanEnv(), root, line[1]))
@@ -288,8 +284,10 @@ type childUnit struct {
 }
 
 var (
-	replayLine     = regexp.MustCompile(`(?m)^\s*Replay: (.*)$`)
-	seedSetting    = regexp.MustCompile(`\bGORACLE_SEED=\d+`)
+	// The Replay line a shell runs: POSIX, or on Windows the PowerShell
+	// line, which sets the seed in quotes.
+	replayLine     = regexp.MustCompile(`(?m)^\s*Replay(?: \(PowerShell\))?: (.*)$`)
+	seedSetting    = regexp.MustCompile(`\b(GORACLE_SEED='?)\d+`)
 	violated       = regexp.MustCompile(`violated at checkpoint "([^"]*)"(?: \(law: ([^)]*)\))?\.`)
 	counterexample = regexp.MustCompile(`(?m)Counterexample: (.*)$`)
 	calibrated     = regexp.MustCompile(`: calibration ".*"`)

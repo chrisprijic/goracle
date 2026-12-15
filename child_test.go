@@ -288,18 +288,25 @@ func replayAll(t *testing.T, env []string, root, where, text string, outputs map
 	}
 }
 
-// replay runs line, a printed Replay or Saved command, in a POSIX shell
-// from root, with env, and returns its output. The goracle that the shell
-// finds runs go test -json with the pattern on the package of the file.
+// replay runs line, a printed Replay or Saved command, from root, with env,
+// and returns its output: in a POSIX shell, or on Windows in PowerShell,
+// whose line Windows prints first. The goracle that the shell finds runs
+// go test -json with the pattern on the package of the file.
 func replay(t *testing.T, env []string, root, line string) []byte {
-	bin := t.TempDir()
-	stub := "#!/bin/sh\n[ \"$1 $2\" = 'replay -run' ] || exit 2\nexec go test -count=1 -json -run \"$3\" \"./$(dirname \"$4\")\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "goracle"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	sh := exec.Command("sh", "-c", line)
+	if runtime.GOOS == "windows" {
+		stub := "function goracle { if (($args[0] + ' ' + $args[1]) -ne 'replay -run') { exit 2 }; go test -count=1 -json -run $args[2] ('./' + (Split-Path $args[3])) }; "
+		sh = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", stub+line)
+	} else {
+		bin := t.TempDir()
+		stub := "#!/bin/sh\n[ \"$1 $2\" = 'replay -run' ] || exit 2\nexec go test -count=1 -json -run \"$3\" \"./$(dirname \"$4\")\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "goracle"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		env = append(slices.Clip(env), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	sh.Dir = root
-	sh.Env = append(slices.Clip(env), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	sh.Env = env
 	out, _ := sh.CombinedOutput()
 	return out
 }
