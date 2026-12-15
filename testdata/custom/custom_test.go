@@ -108,6 +108,28 @@ func TestTimeout(t *testing.T) {
 	})
 }
 
+// TestBusy runs on one processor, which its history keeps busy until
+// after the Timeout. So the unit's context is not cancelled yet when the
+// history fails, and the failure still comes too late to keep.
+func TestBusy(t *testing.T) {
+	const timeout = 5 * time.Millisecond
+	goracle.Run(t, goracle.Custom{
+		ID:      "busy",
+		Owns:    []string{"x.go"},
+		Timeout: timeout,
+		Units: []goracle.CustomUnit{{Name: "works", Run: func(_ context.Context, c *goracle.Campaign) error {
+			start := time.Now()
+			err := c.Run(1, nil, func() error {
+				for time.Since(start) <= timeout {
+				}
+				return errors.New("found late")
+			})
+			fmt.Println("late on a busy processor:", err)
+			return err
+		}}},
+	})
+}
+
 // plan prints the plans a unit builds and replays its selection: Parameters
 // of 3 histories, the same with two examples, and a fresh plan for a path
 // without a seed.

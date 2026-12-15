@@ -1,7 +1,6 @@
 package goracle
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -35,10 +34,8 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	}
 	// The active record names the unit when its process ends inside it.
 	// Each change to it is written whole under mu, so a cut on another
-	// goroutine and the unit's own first write land in either order. mu
-	// also guards the unit's context, which the cut reads.
+	// goroutine and the unit's own first write land in either order.
 	var mu sync.Mutex
-	var ctx context.Context
 	active := rec
 	active.Phase = evidence.Active
 	publish := func(change func(*evidence.Record)) error {
@@ -51,14 +48,12 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	// a unit that another goroutine starts never replaces them.
 	seq := meter.Begin(limit, func(stats meter.Stats) {
 		// The cut may end the process, so a failed write has no one to
-		// tell. The active record then still names the unit. A cut once
-		// the unit's context has passed its deadline records its timeout,
-		// since the unit discards what it does after its deadline. The
-		// context runs on the wall clock, while time.Now inside UseClock
-		// reads virtual time.
+		// tell. The active record then still names the unit. A cut past
+		// the unit's deadline records its timeout, since the unit discards
+		// what it does after that.
 		_ = publish(func(a *evidence.Record) {
 			a.Seq, a.Work, a.Clocked = stats.Seq, stats.Work, stats.Clocked
-			if ctx != nil && ctx.Err() == context.DeadlineExceeded {
+			if s.expired() {
 				a.Kind = "timeout"
 				return
 			}
@@ -89,12 +84,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		}
 	}
 	s.digest = newDigest()
-	err := s.run(func(s *unitState) error {
-		mu.Lock()
-		ctx = s.ctx
-		mu.Unlock()
-		return body(s)
-	})
+	err := s.run(body)
 	// End waits for a cut to be saved, so active holds what the cut
 	// decided.
 	stats := meter.End()

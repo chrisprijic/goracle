@@ -66,6 +66,12 @@
     "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}, "TestTimeout/timeout/shrinks": {"Kind": "timeout"}, "TestTimeout/timeout/on_a_clock": {"Kind": "timeout"}}
   },
   {
+    "Args": ["-run", "^TestBusy$"],
+    "Env": ["GOMAXPROCS=1"],
+    "Output": ["late on a busy processor: context deadline exceeded\n", "busy: works did not finish within its Timeout of 5ms"],
+    "Absent": ["found late"]
+  },
+  {
     "Args": ["-json", "-run", "^TestPlans$"],
     "Tests": [
       {"Test": "TestPlans", "Result": "pass"},

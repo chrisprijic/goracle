@@ -59,9 +59,12 @@ type unitState struct {
 	digest *digest
 	// timedOut says the unit failed with its timeout.
 	timedOut bool
-	// campaign says the unit is custom, so its checks may run inside a
-	// ClockTest, where time.Now is virtual.
-	campaign bool
+
+	// limit guards timer, which fires at the deadline and is nil without
+	// one, and past, which says it did.
+	limit sync.Mutex
+	timer *time.Timer
+	past  bool
 
 	mu sync.Mutex
 	// running describes the history whose driver runs, if one does, and
@@ -80,6 +83,11 @@ type unitState struct {
 func (u *unitState) run(body func(*unitState) error) error {
 	u.timeout, u.ctx = cmp.Or(u.timeout, defaultTimeout), context.Background()
 	if u.timeout > 0 {
+		// Started before the context's, so a driver that the deadline
+		// cancelled never finds the unit still in time.
+		u.limit.Lock()
+		u.timer = time.NewTimer(u.timeout)
+		u.limit.Unlock()
 		u.deadline = time.Now().Add(u.timeout)
 		ctx, cancel := context.WithDeadline(u.ctx, u.deadline)
 		defer cancel()
@@ -88,7 +96,7 @@ func (u *unitState) run(body func(*unitState) error) error {
 		defer stop()
 		u.ctx = ctx
 	}
-	if err := body(u); !u.past() {
+	if err := body(u); !u.expired() {
 		return err
 	}
 	u.timedOut = true
@@ -137,20 +145,21 @@ func (u *unitState) find(report string) {
 	u.found = report
 }
 
-// expired reads the wall clock itself, so a check before new work or a
-// commit sees the deadline even before the context's timer has fired. A
-// campaign's check may run on a virtual clock, so it asks the context,
-// whose timer runs on the wall clock.
+// expired reports whether the deadline has passed, at once and on any
+// goroutine. A controlled clock makes time.Now virtual, and the context's
+// cancellation can come late on a busy machine. A receive from a timer
+// compares it with the clock it was started on, so neither matters here.
 func (u *unitState) expired() bool {
-	if u.campaign {
-		return u.ctx.Err() == context.DeadlineExceeded
+	u.limit.Lock()
+	defer u.limit.Unlock()
+	if u.timer != nil {
+		select {
+		case <-u.timer.C:
+			u.past = true
+		default:
+		}
 	}
-	return u.past()
-}
-
-// past reads the clock of the calling goroutine.
-func (u *unitState) past() bool {
-	return !u.deadline.IsZero() && !time.Now().Before(u.deadline)
+	return u.past
 }
 
 // expire gives notice of a driver still running at the deadline. It runs
