@@ -1,0 +1,19 @@
+[
+  {
+    "Args": ["-json"],
+    "Tests": [
+      {"Test": "TestStopBeforeBudget", "Result": "fail"},
+      {"Test": "TestStopAfterBudget", "Result": "fail"},
+      {"Test": "TestStopInClockTest", "Result": "fail"}
+    ],
+    "Output": [
+      "stopped inside the clock",
+      "the driver's goroutine ended through runtime.Goexit",
+      "stopped inside the clock",
+      "(law: bounded clock)",
+      "Cause: the driver's goroutine ended through runtime.Goexit",
+      "stopped inside the clock"
+    ],
+    "Absent": ["cannot advance", "ClockTest returned"]
+  }
+]

@@ -1,9 +1,6 @@
 package goracle
 
 import (
-	crand "crypto/rand"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -132,22 +129,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.runSeed = sync.OnceValue(func() uint64 {
-		var seed uint64
-		if s := col.config.replay.Seed; s != nil {
-			seed = *s
-		} else {
-			var b [8]byte
-			crand.Read(b[:])
-			seed = binary.LittleEndian.Uint64(b[:])
-		}
-		line, _ := json.Marshal(struct {
-			Property string `json:"property"`
-			Seed     uint64 `json:"seed"`
-		}{id, seed})
-		fmt.Printf("GORACLE_SEED %s\n", line)
-		return seed
-	})
+	c.runSeed = sync.OnceValue(func() uint64 { return selectSeed(id, col.config.replay.Seed) })
 	names = append(names, "generated")
 	var units []unit
 	for _, seed := range g.FixedSeeds {

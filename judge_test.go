@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/probe"
@@ -18,7 +19,7 @@ func run[H, P, E any](t *testing.T, p ResolvedProperty[H, P, E], body func(*prop
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := &unitState{property: p.ID, name: t.Name(), timeout: p.Timeout}
+	u := &unitState{t: t, property: p.ID, name: t.Name(), timeout: p.Timeout}
 	return u.run(func(u *unitState) error { return body(c, u) })
 }
 
@@ -73,6 +74,29 @@ func TestDeterminismComparesObservationsThenProbes(t *testing.T) {
 				return nil
 			}
 		}, `observation 1 ("probes").` + "\nFirst run:  probes {\"Reached\":[\"p#q\"],\"Entered\":[\"p#q\"]}\nSecond run: probes {\"Reached\":[\"p#q\"],\"Entered\":null}"},
+		{"a clock cut", func(runs int) Driver[int] {
+			return func(ctx context.Context, _ int, observe Observe) error {
+				return UseClock(ctx, ClockOptions{MaxTime: time.Second}, func(context.Context) error {
+					observe("same", 1)
+					if runs == 1 {
+						time.Sleep(2 * time.Second)
+					}
+					return nil
+				})
+			}
+		}, `observation 1 ("clock").` + "\nFirst run:  clock 1\nSecond run: probes {\"Reached\":null,\"Entered\":null}"},
+		{"a cut and an observation at clock", func(runs int) Driver[int] {
+			return func(ctx context.Context, _ int, observe Observe) error {
+				if runs == 1 {
+					observe("clock", 0)
+					return nil
+				}
+				return UseClock(ctx, ClockOptions{}, func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				})
+			}
+		}, `observation 0 ("clock").` + "\nFirst run:  clock 0\nSecond run: clock 0\nThe values print alike but are a int and a goracle.clockCut.\n"},
 		{"a type", func(runs int) Driver[int] {
 			return func(_ context.Context, _ int, observe Observe) error {
 				var id any = 1

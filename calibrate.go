@@ -146,9 +146,9 @@ var warnedSearch sync.Map
 
 // bound runs cal on its premise pr, as upstream's runBoundCalibration does
 // (oracle-property.ts lines 1992 to 2098). The clean run must record
-// without a driver error, pass, and enter pr's states, and a probe
-// control's clean run must answer its probe the other way. Then the fault
-// must apply, and the check must reject it under cal's law.
+// without a driver error or a clock overrun, pass, and enter pr's states,
+// and a probe control's clean run must answer its probe the other way.
+// Then the fault must apply, and the check must reject it under cal's law.
 func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H]) error {
 	fail := func(reason string, err error) error {
 		if err == nil {
@@ -168,6 +168,9 @@ func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H
 	rec := record(u, p.spec.Driver, plan, nil, s.describe)
 	if err := cmp.Or(rec.err, rec.driverErr); err != nil {
 		return fail("selected clean run failed", err)
+	}
+	if rec.cut != nil {
+		return fail("selected clean run failed", &ClockError{MaxTime: rec.cut.budget})
 	}
 	clean := p.judge(u, plan, rec)
 	if _, err := p.decide(clean, s); err != nil {
@@ -245,7 +248,7 @@ func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates 
 				continue
 			}
 		}
-		if rec.driverErr != nil {
+		if rec.driverErr != nil || rec.cut != nil {
 			continue
 		}
 		clean := p.judge(u, plan, rec)

@@ -13,12 +13,14 @@ IMPORT_FILES = find . \( -name .git -o -name vendor -o -path ./internal/oracleli
 # production binaries, so they import almost nothing, and nothing they reach
 # may import testing. deps checks each package on its own, for every CROSS
 # target with and without the goracle_noprobe tag, because a file for one
-# build can add an import. The root package still imports site for its work
-# meter.
+# build can add an import. site is what instrumented code calls, and it
+# only forwards to internal/meter, which the root package reads directly, so
+# the root package never imports site.
 MODULE = github.com/chrisprijic/goracle
-IMPORTS = .:std,gen,route,internal/*,site probe:context,internal/probehook route: \
+IMPORTS = .:std,gen,route,internal/* probe:context,internal/probehook route: \
 	internal/probehook:context gen:std,internal/data internal/data:std internal/protocol:std \
-	site:std,internal/protocol internal/evidence:std,internal/data,internal/protocol,route \
+	site:std,internal/meter internal/meter:std,internal/protocol \
+	internal/evidence:std,internal/data,internal/protocol,route \
 	declarations:std,internal/ownership internal/ownership:std \
 	internal/oraclelint:std,internal/ownership,internal/protocol
 DEPS_PACKAGES = $(foreach rule,$(IMPORTS),./$(firstword $(subst :, ,$(rule))))

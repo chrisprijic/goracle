@@ -135,6 +135,11 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 		t.Run(subname(r.id), func(t *testing.T) {
 			t.Helper()
 			named(t, r.id)
+			// A custom failure's Rerun line selects this subtest, so it names
+			// the file too, for a test declared in another file.
+			if config.target != "" {
+				t.Attr(string(protocol.TargetFile), config.target)
+			}
 			for _, u := range r.units {
 				t.Run(subname(u.raw), func(t *testing.T) {
 					t.Helper()

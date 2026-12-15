@@ -3,13 +3,16 @@ package goracle
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 // defaultTimeout is a unit's wall-clock limit when ResolvedProperty.Timeout
@@ -20,11 +23,16 @@ const defaultTimeout = 120 * time.Second
 // deadline taken when it starts and the context its drivers receive,
 // cancelled at that deadline, and the facts its evidence derives from.
 type unitState struct {
+	// t is the test the unit runs as, which UseClock's bubbles belong to.
+	t              *testing.T
 	property, name string
 	timeout        time.Duration // zero for the default, negative for none
 	deadline       time.Time     // zero when there is none
 	ctx            context.Context
 
+	// route is the route the unit's records name: its own, or for a custom
+	// unit the route its campaign registered last.
+	route route.Route
 	// seed is the seed of the stream the unit draws from or replays, and
 	// path the history it replays, if it replays one.
 	seed *uint64
@@ -37,19 +45,36 @@ type unitState struct {
 	// verdict is the violation the unit accepted as its failure, if its
 	// failure is a broken law.
 	verdict *ViolationError
+	// deadlock says the failure the unit accepted, if it is no broken law,
+	// is its driver's and holds a deadlock of the unit's own clock.
+	deadlock bool
+	// early, in a unit that keeps evidence, writes a verdict the unit
+	// accepts in time on route on, before the shrink begins. reroute names
+	// a custom unit's route in the unit's active record: the running
+	// history's, or between histories the one registered last.
+	early   func(v *Violation, on route.Route)
+	reroute func(route.Route)
 	// digest hashes every recording of a unit that keeps evidence. It is
 	// nil otherwise.
 	digest *digest
 	// timedOut says the unit failed with its timeout.
 	timedOut bool
 
+	// limit guards timer, which fires at the deadline, and past, which
+	// says it did. timer is nil without a deadline, and once it fired or
+	// the unit ended, since a unit that ran on a controlled clock leaves a
+	// timer that nothing outside that clock may touch.
+	limit sync.Mutex
+	timer *time.Timer
+	past  bool
+
 	mu sync.Mutex
 	// running describes the history whose driver runs, if one does, and
 	// late the one whose driver ran at the deadline, if one did.
 	running, late func() string
-	// found is the report of the failure a shrink holds, once one has
-	// started. The shrink renders it before it publishes it under mu, so
-	// the notice calls no method of an error while it holds mu.
+	// found is the report of the failure a shrink or a custom campaign
+	// holds, once it holds one. It is rendered before it is published under
+	// mu, so the notice calls no method of an error while it holds mu.
 	found string
 }
 
@@ -60,6 +85,11 @@ type unitState struct {
 func (u *unitState) run(body func(*unitState) error) error {
 	u.timeout, u.ctx = cmp.Or(u.timeout, defaultTimeout), context.Background()
 	if u.timeout > 0 {
+		// Started before the context's, so a driver that the deadline
+		// cancelled never finds the unit still in time.
+		u.limit.Lock()
+		u.timer = time.NewTimer(u.timeout)
+		u.limit.Unlock()
 		u.deadline = time.Now().Add(u.timeout)
 		ctx, cancel := context.WithDeadline(u.ctx, u.deadline)
 		defer cancel()
@@ -69,6 +99,9 @@ func (u *unitState) run(body func(*unitState) error) error {
 		u.ctx = ctx
 	}
 	if err := body(u); !u.expired() {
+		u.limit.Lock()
+		u.timer = nil
+		u.limit.Unlock()
 		return err
 	}
 	u.timedOut = true
@@ -93,24 +126,46 @@ func (u *unitState) held(history func() string) string {
 // accept takes err, which failed with kind k, as the unit's failure. A
 // law's failure is the *ViolationError that decide made, and the record
 // takes its law from that, never from an error a driver returned, which
-// may wrap another property's violation.
+// may wrap another property's violation. A deadlock counts only in the
+// driver's own failure and only on this unit's clock. A model that panics
+// after it fails as the model, and a property the driver ran with RunOne
+// deadlocked on a unit of its own.
 func (u *unitState) accept(k kind, err error) {
-	if strings.HasPrefix(string(k), "law:") {
-		u.verdict = err.(*ViolationError)
+	if !strings.HasPrefix(string(k), "law:") {
+		e, ok := errors.AsType[*ClockDeadlockError](err)
+		u.deadlock = ok && k == kindSetup && e.unit == u
+		return
 	}
+	v := err.(*ViolationError)
+	if u.verdict == nil && u.early != nil && !u.expired() {
+		u.early(&v.Violation, u.route)
+	}
+	u.verdict = v
 }
 
-// find publishes the report of the failure a shrink holds.
+// find publishes the report of the failure a shrink or a campaign holds.
 func (u *unitState) find(report string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.found = report
 }
 
-// expired reads the wall clock itself, so a check before new work or a
-// commit sees the deadline even before the context's timer has fired.
+// expired reports whether the deadline passed before the unit ended, at
+// once and on any goroutine. A controlled clock makes time.Now virtual,
+// and the context's cancellation can come late on a busy machine. A
+// receive from a timer compares it with the clock it was started on, so
+// neither matters here.
 func (u *unitState) expired() bool {
-	return !u.deadline.IsZero() && !time.Now().Before(u.deadline)
+	u.limit.Lock()
+	defer u.limit.Unlock()
+	if u.timer != nil {
+		select {
+		case <-u.timer.C:
+			u.past, u.timer = true, nil
+		default:
+		}
+	}
+	return u.past
 }
 
 // expire gives notice of a driver still running at the deadline. It runs

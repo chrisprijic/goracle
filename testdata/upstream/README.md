@@ -18,7 +18,7 @@ Each scenario here is an `oracleProperty` that runs on upstream TanStack Oracles
 
 | Path | In the repository |
 | --- | --- |
-| `scenarios/*.test.ts` | yes, one file per scenario |
+| `scenarios/*.test.ts` | yes, one file per scenario, and `fidelity.test.ts` for custom campaigns |
 | `scenarios/catalog.ts` | yes, the scenario list: id, file, what it shows, history source, chance fields |
 | `scenarios/common.ts` | yes, the law, owned files and check shared by scenarios |
 | `setup.ts` | yes, the Vitest setup that captures what upstream reports besides its error |
@@ -35,7 +35,7 @@ From the module root:
 testdata/upstream/record.sh ef99779 [CHECKOUT]
 ```
 
-It takes upstream at the commit from `CHECKOUT`, a clone of upstream, or clones https://github.com/TanStack/oracles when none is given. In a temporary folder it extracts the commit with `git archive`, installs it with `npx -y pnpm@11.1.0 install --frozen-lockfile --ignore-scripts`, type-checks the scenarios with upstream's `tsc`, and runs `record.ts`. Then it compares the recording with `recorded.json`. It prints `no difference from recorded.json at ef99779` and exits 0, or prints the difference as a unified diff, replaces `recorded.json` with the new recording and exits 1. It removes the temporary folder, so it adds no file to the checkout. With a local clone and a warm pnpm store it takes about 10 seconds for 2,175 tests.
+It takes upstream at the commit from `CHECKOUT`, a clone of upstream, or clones https://github.com/TanStack/oracles when none is given. In a temporary folder it extracts the commit with `git archive`, installs it with `npx -y pnpm@11.1.0 install --frozen-lockfile --ignore-scripts`, type-checks the scenarios with upstream's `tsc`, and runs `record.ts`. Then it compares the recording with `recorded.json`. It prints `no difference from recorded.json at ef99779` and exits 0, or prints the difference as a unified diff, replaces `recorded.json` with the new recording and exits 1. It removes the temporary folder, so it adds no file to the checkout. With a local clone and a warm pnpm store it takes about 10 seconds for 2,185 tests.
 
 Run `go test -count=1 -run TestUpstream .` after a recording changes. To move the pinned commit, run the command with the new commit, then update the versions above. A second run that reports no difference shows that the recording is deterministic.
 
@@ -48,8 +48,9 @@ Upstream draws the run seed from `Math.random` when `ORACLE_SEED` is unset (`pac
 ## Format
 
 ```text
-{ upstream: { commit, fastCheck, vitest }, runSeed, scenarios: [Scenario] }
+{ upstream: { commit, fastCheck, vitest }, runSeed, scenarios: [Scenario], fidelity: [Fidelity] }
 Scenario = { id, shows, source, units: [Unit], share?, replays? }
+Fidelity = { steps, outcomes, reports, final }
 ```
 
 `source` holds the history domain, `runs` and fixed `seeds` where they apply, and a `note` where the source differs from the Go scenario. `units` lists every test upstream registered, in upstream's order, except the campaigns that `share` counts. The file holds one unit per line, so a diff names the units that changed. A field that does not apply is absent.
@@ -110,6 +111,12 @@ A Go port with the same bias, measured over its own 1,000 campaigns, should diff
 
 `dr` has `replays`. `record.ts` runs the first failing campaign unit's Replay line as printed, then the same line with the unit's own fixed seed in place of the run seed. Each replay records the units that ran.
 
+### Fidelity
+
+`fidelity` holds what upstream's `createOracleFailureFidelity` did with each sequence of calls that `scenarios/fidelity.test.ts` runs. A step `""` passes, a law's name fails a comparison that `atOracleCheckpoint` marks with that law at checkpoint `x`, `!text` throws an unmarked error, and `a+!b` throws an `AggregateError` of the parts in order, here a failure under law `a`, then the unmarked error `b`. History `i` is the step's number from 1. `outcomes` says per call whether it passed, threw a report or returned after a failure, `reports` holds the message of each report when it was thrown, and `final` the report that `assert` builds when the campaign throws at its end. The catalog lists no scenario for it.
+
+`TestUpstreamFidelity` runs the same steps through a `Campaign` and compares all three. Both sides read an unmarked failure's fingerprint as one placeholder, since upstream's holds JavaScript's `typeof` and the error's name and Go's the error's type.
+
 ## The Go side
 
 [`../ports`](../ports) holds the Go half of each ported scenario, one test per scenario named `Test_<id>`, registered with `Run`. `TestUpstream` runs that package in a child `go test -json` with `GORACLE_SEED` pinned to the recorded run seed, so random units draw the same histories on every run. It compares `result`, `kind`, `law`, `checkpoint` and `history` of each unit with the recording, in upstream's order, and skips the fields a unit lists in `chance`. A unit that did not run has result `none`. A scenario that `go test -timeout` ends runs in a child of its own. Every other `Test_` function runs in the first child, so a port whose scenario is not in the recording fails the test.
@@ -150,12 +157,12 @@ The kind comes from the unit's failure text, as the recording reads upstream's: 
 | STRAY | `fixed seed 1: c` fails under law `l` at `777`, then shrinks to `0`, which enters the undeclared `stray`; it ends as `undeclared`.                                                                                                                                                                              | The undeclared check runs outside the kind filter (P:2614), so it replaces the first failure.                                                                        | Differs: a Go port keeps `undeclared` as its own kind, so the unit stays at `777` under law `l`.                                              |
 | DATA  | Both cases and determinism fail with kind `data`: `observation 0 ("handle"): a function is not observation data` and `Date is not observation data`, although the driver catches the error.                                                                                                                     | P:1289                                                                                                                                                               | Same kind and message.                                                                                                                        |
 | PROBE | Generated campaigns fail under law `reach agreement` at checkpoint `states` with `50`: the probe was reached with a false condition. The construction, fixed history `low` and both forced probe calibrations pass.                                                                                             | P:843, P:1815                                                                                                                                                        | Same law, checkpoint and `50`.                                                                                                                |
+| CLOCK | Cases `1`, `3` and `4` fail under law `bounded clock` at checkpoint `clock`, `4` with the driver's error as cause. Case `2` fails under law `l` at `a`. Determinism fails with the driver error of `4`. In `CLOCK schedule` case `0` passes and `1` and `2` fail under law `l` at `a`, with the release orders the model owes. | The trace is judged up to the spin, which ranks as a driver error does (P:1621 to P:1661). `scheduleFrom` (P:511).                                                   | Same. Go's clock stops at one second of virtual time instead of 100 timer firings.                                                            |
 
 Every unit of the `PRIM` port fails at a base of `0`, so the port never shows its difference. `TestReachAtBase` in [`../shrink`](../shrink) shows it with two bases that build to `40` and `0`.
 
 ## Not covered
 
-- The virtual clock (`useOracleClock`, `maxTimers`) and its Go counterpart.
 - Registration errors: options upstream rejects before any test runs.
 - Shrink budgets that time out: the recording avoids them because they depend on machine speed.
 - Message forms on Windows, and the Windows forms of the printed commands.

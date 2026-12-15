@@ -60,6 +60,8 @@ func TestObserveRecordsACopyOfADataHistory(t *testing.T) {
 	}
 }
 
+// The unit ends inside a controlled clock and the calls come after that
+// clock has ended.
 func TestObserveAfterTheDriverReturnedPanics(t *testing.T) {
 	p := prop()
 	var observe goracle.Observe
@@ -68,9 +70,11 @@ func TestObserveAfterTheDriverReturnedPanics(t *testing.T) {
 		ctx, observe = c, o
 		return nil
 	}
-	if err := p.RunOne(t, 0); err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if err := p.RunOne(t, 0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for name, late := range map[string]func(){
 		"observe":      func() { observe("x", 1) },
 		"probe.Report": func() { probe.Report(ctx, "p#q", true) },
@@ -88,13 +92,14 @@ func TestObserveAfterTheDriverReturnedPanics(t *testing.T) {
 
 // A driver that returns as soon as its context is cancelled may return
 // before the deadline's notice prints, so the timeout itself names the
-// history.
+// history. Calls after the timeout are ignored, also once the controlled
+// clock that the unit ran on has ended.
 func TestRunOneCancelsTheDriverAtTheTimeoutAndDiscardsItsResult(t *testing.T) {
+	var observe goracle.Observe
+	var ctx context.Context
 	synctest.Test(t, func(t *testing.T) {
 		p := prop()
 		p.Timeout = time.Second
-		var observe goracle.Observe
-		var ctx context.Context
 		p.Driver = func(c context.Context, _ int, o goracle.Observe) error {
 			ctx, observe = c, o
 			<-c.Done()
@@ -108,7 +113,7 @@ func TestRunOneCancelsTheDriverAtTheTimeoutAndDiscardsItsResult(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(ctx.Err(), context.DeadlineExceeded) || !strings.HasSuffix(err.Error(), "\nHistory: 0") {
 			t.Fatalf("got %v with the driver's context at %v, want the timeout naming history 0", err, ctx.Err())
 		}
-		observe("late", 1)
-		probe.Report(ctx, "p#q", true)
 	})
+	observe("late", 1)
+	probe.Report(ctx, "p#q", true)
 }

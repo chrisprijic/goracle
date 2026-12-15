@@ -15,6 +15,8 @@ func elsewhere(f func() int) int {
 	return <-done
 }
 
+// TestTotal leaves a goroutine running on WORKER_FIXTURE=leak, as a
+// shared HTTP client's idle connection does.
 func TestTotal(t *testing.T) {
 	goracle.Run(t, goracle.Property[[]int, goracle.Trace]{
 		ID:        "total",
@@ -24,6 +26,9 @@ func TestTotal(t *testing.T) {
 		Label:     func([]int) string { return "pair" },
 		Model:     func([]int, goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "total", Value: 5}} },
 		Driver: func(_ context.Context, xs []int, observe goracle.Observe) error {
+			if os.Getenv("WORKER_FIXTURE") == "leak" {
+				go func() { select {} }()
+			}
 			observe("total", elsewhere(func() int {
 				if os.Getenv("WORKER_FIXTURE") == "broken" {
 					panic("broken baseline")

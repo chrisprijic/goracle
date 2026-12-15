@@ -354,6 +354,113 @@
         {"property":"PROBE","unit":"determinism: generated 1","result":"pass","chance":[]},
         {"property":"PROBE","unit":"determinism: generated 2","result":"pass","chance":[]}
       ]
+    },
+    {
+      "id": "CLOCK",
+      "shows": "A controlled clock cuts a history that never goes quiet: the trace up to the cut is judged, a violation recorded before the cut wins, and an observation or driver error after it does not decide. A schedule from data releases held tasks in the order its choices give.",
+      "source": {
+        "domain": "cases [0, 1, 2, 3, 4] and [0, 1, 2]",
+        "note": "Upstream's clock stops after 100 timer firings. The Go port's stops after one second of virtual time."
+      },
+      "units": [
+        {"property":"CLOCK","unit":"0","result":"pass","chance":[]},
+        {"property":"CLOCK","unit":"1","result":"fail","kind":"law","law":"bounded clock","checkpoint":"clock","message":["CLOCK violated at checkpoint \"clock\" (law: bounded clock).","Law: s","Difference: the controlled clock fired more than 100 timers in one history: work that never goes quiet (raise maxTimers if a legal history needs more)"],"chance":[]},
+        {"property":"CLOCK","unit":"2","result":"fail","kind":"law","law":"l","checkpoint":"a","message":["CLOCK violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":[]},
+        {"property":"CLOCK","unit":"3","result":"fail","kind":"law","law":"bounded clock","checkpoint":"clock","message":["CLOCK violated at checkpoint \"clock\" (law: bounded clock).","Law: s","Difference: the controlled clock fired more than 100 timers in one history: work that never goes quiet (raise maxTimers if a legal history needs more)"],"chance":[]},
+        {"property":"CLOCK","unit":"4","result":"fail","kind":"law","law":"bounded clock","checkpoint":"clock","cause":"driver failed after the spin","message":["CLOCK violated at checkpoint \"clock\" (law: bounded clock).","Law: s","Difference: the controlled clock fired more than 100 timers in one history: work that never goes quiet (raise maxTimers if a legal history needs more)"],"chance":[]},
+        {"property":"CLOCK","unit":"determinism","result":"fail","kind":"setup","message":["driver failed after the spin"],"chance":[]},
+        {"property":"CLOCK schedule","unit":"0","result":"pass","chance":[]},
+        {"property":"CLOCK schedule","unit":"1","result":"fail","kind":"law","law":"l","checkpoint":"a","message":["CLOCK schedule violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":[]},
+        {"property":"CLOCK schedule","unit":"2","result":"fail","kind":"law","law":"l","checkpoint":"a","message":["CLOCK schedule violated at checkpoint \"a\" (law: l).","Law: s","Difference: the observed value differs from the owed value"],"chance":[]},
+        {"property":"CLOCK schedule","unit":"determinism","result":"pass","chance":[]}
+      ]
     }
+  ],
+  "fidelity": [
+    {
+      "steps": ["a","b","","a"],
+      "outcomes": ["report","kept","pass","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        null,
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"b\",\"x\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"b\",\"x\"]"
+    },
+    {
+      "steps": ["a","a","a"],
+      "outcomes": ["report","report","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 2",
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 3"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 3"
+    },
+    {
+      "steps": ["","b","a","b","a"],
+      "outcomes": ["pass","report","kept","report","kept"],
+      "reports": [
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 2\nReduced trace: 2",
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 2\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]",
+        null
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 2\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]; [\"comparison\",\"a\",\"x\"]"
+    },
+    {
+      "steps": ["a","!boom","!boom","a"],
+      "outcomes": ["report","kept","kept","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        null,
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"unmarked\",\"object\",\"Error\",\"boom\"]; [\"unmarked\",\"object\",\"Error\",\"boom\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"unmarked\",\"object\",\"Error\",\"boom\"]; [\"unmarked\",\"object\",\"Error\",\"boom\"]"
+    },
+    {
+      "steps": ["!boom","!boom","a"],
+      "outcomes": ["report","report","kept"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 1",
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 2",
+        null
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 2\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+    },
+    {
+      "steps": ["!boom","!bang"],
+      "outcomes": ["report","kept"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 1",
+        null
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"boom\"]\nOriginal trace: 1\nReduced trace: 1\nNon-reproducing reductions: [\"unmarked\",\"object\",\"Error\",\"bang\"]"
+    },
+    {
+      "steps": ["b","a+b","b+a"],
+      "outcomes": ["report","kept","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 1",
+        null,
+        "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 3\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"comparison\",\"b\",\"x\"]\nOriginal trace: 1\nReduced trace: 3\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+    },
+    {
+      "steps": ["!read+a","!read+b","a+!read","!read"],
+      "outcomes": ["report","report","kept","report"],
+      "reports": [
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 1",
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 2",
+        null,
+        "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+      ],
+      "final": "Oracle reduction reproduced the original failure [\"unmarked\",\"object\",\"Error\",\"read\"]\nOriginal trace: 1\nReduced trace: 4\nNon-reproducing reductions: [\"comparison\",\"a\",\"x\"]"
+    },
+    {"steps":["",""],"outcomes":["pass","pass"],"reports":[null,null],"final":null}
   ]
 }

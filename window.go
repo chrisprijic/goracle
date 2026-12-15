@@ -1,11 +1,13 @@
 package goracle
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"runtime/debug"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/probehook"
@@ -21,6 +23,23 @@ type window struct {
 	probes map[string]bool // each probe reported, and whether it was entered
 	err    error           // the first *DataError or encoding-limit error
 	closed bool
+
+	// scoped says a UseClock scope runs, cut is where a scope first passed
+	// its budget, and overruns are the *ClockError results scopes returned.
+	scoped   bool
+	cut      *cut
+	overruns []*ClockError
+}
+
+// windowKey is the context key of the window, which UseClock reads.
+type windowKey struct{}
+
+// cut is where a controlled clock first passed its budget in a recording.
+type cut struct {
+	// at counts the observations recorded before the budget passed.
+	at int
+	// budget is the MaxTime of the scope that passed it.
+	budget time.Duration
 }
 
 // recording is a closed window and what the driver returned.
@@ -31,6 +50,8 @@ type recording struct {
 	// judged, whatever the driver recovered.
 	err       error
 	driverErr error
+	// cut is where a controlled clock first passed its budget, if one did.
+	cut *cut
 }
 
 // record runs driver on plan on its own goroutine and waits for it to
@@ -43,41 +64,54 @@ type recording struct {
 // the driver reported, as upstream's close does (oracle-property.ts line
 // 1715). The driver's own reports see nothing of it. A unit that keeps
 // evidence adds the trace to its digest, as upstream's gap report hashes
-// every observation of a test (capture-setup.mjs line 1110).
+// every observation of a test (capture-setup.mjs line 1110). A driver that
+// returns, as is, the *ClockError one of its scopes returned has returned
+// that error's Later.
 func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, history func() string) recording {
 	if !u.begin(history) {
 		return recording{err: context.DeadlineExceeded}
 	}
 	defer u.end()
 	w := &window{unit: u, probes: make(map[string]bool)}
-	ctx := probehook.With(u.ctx, w.report)
-	var driverErr error
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		returned := false
-		defer func() {
-			if v := recover(); v != nil {
-				driverErr = &PanicError{Phase: "driver", Value: v, Stack: debug.Stack()}
-			} else if !returned {
-				driverErr = errors.New("the driver's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its trace stops short. A driver reports a failure by returning an error")
-			}
-		}()
-		driverErr = driver(ctx, plan, w.observe)
-		returned = true
-	}()
-	<-done
+	ctx := context.WithValue(probehook.With(u.ctx, w.report), windowKey{}, w)
+	driverErr := apart("driver", errDriverExit, func() error { return driver(ctx, plan, w.observe) })
 	w.mu.Lock()
 	w.closed = true
 	if forced != nil {
 		w.probes[forced.probe] = forced.entered
+	}
+	if e, ok := driverErr.(*ClockError); ok && slices.Contains(w.overruns, e) {
+		driverErr = e.Later
 	}
 	w.mu.Unlock()
 	if u.digest != nil {
 		// observe cloned each value, which encodes it, so its frame encodes.
 		_ = u.digest.history(w.trace)
 	}
-	return recording{trace: w.trace, probes: w.probes, err: w.err, driverErr: driverErr}
+	return recording{trace: w.trace, probes: w.probes, err: w.err, driverErr: driverErr, cut: w.cut}
+}
+
+// errDriverExit and errRunnerExit are what apart returns for a driver
+// and for a CustomUnit.Run that ended through runtime.Goexit.
+var (
+	errDriverExit = errors.New("the driver's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its trace stops short. A driver reports a failure by returning an error")
+	errRunnerExit = errors.New("the runner's goroutine ended through runtime.Goexit, as t.FailNow, t.Fatal and require helpers end it, so its campaign stops short. A runner reports a failure by returning it from CustomUnit.Run")
+)
+
+// apart runs f on a goroutine of its own and waits for it, recovering a
+// panic as guard does for phase. A t.FailNow, even on an enclosing test,
+// ends only that goroutine, and apart returns exited, so the caller still
+// finishes its work.
+func apart(phase string, exited error, f func() error) (err error) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err = exited // kept only when runtime.Goexit ends f
+		ret, panicked := guard(phase, f)
+		err = cmp.Or(panicked, ret)
+	}()
+	<-done
+	return err
 }
 
 func (w *window) observe(checkpoint string, value any) {
@@ -103,9 +137,9 @@ func (w *window) report(probe string, entered bool) {
 }
 
 // late reports whether call came after the driver returned. Such a call
-// is ignored once the unit's deadline has passed, when a driver that
-// outlived it may still have goroutines running. Before that it panics at
-// the call site, because a driver joins every goroutine it starts.
+// is ignored when the unit timed out, since a driver that outlived the
+// deadline may still have goroutines running. Otherwise it panics at the
+// call site, because a driver joins every goroutine it starts.
 func (w *window) late(call string) bool {
 	if !w.closed {
 		return false

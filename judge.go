@@ -114,6 +114,9 @@ func (p *property[H, P, E]) plan(u *unitState, s sample[H]) (P, error) {
 // judge runs the model, the check and Predict once each, then reach and
 // the probe agreement.
 func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
+	if rec.cut != nil {
+		return p.clocked(u, plan, rec)
+	}
 	tr, driverErr := rec.trace, rec.driverErr
 	expected, err := callback(u, "model", func() E { return p.spec.Model(plan, cloneTrace(tr)) })
 	if err != nil {
@@ -141,8 +144,7 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 		v = &c
 	}
 	if driverErr != nil {
-		recorded := v != nil && !v.missing && slices.ContainsFunc(tr, func(o Observation) bool { return o.Checkpoint == v.Checkpoint })
-		if !recorded {
+		if !recordedViolation(v, tr) {
 			return judged{kind: kindSetup, err: driverErr}
 		}
 		v.Cause = driverErr
@@ -171,6 +173,46 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 		v = &Violation{Checkpoint: "states", Law: "reach agreement", Difference: difference}
 	}
 	return judged{verdict: v, reached: reached}
+}
+
+// recordedViolation reports whether v is a violation at a checkpoint that
+// tr records, which a driver error or a clock cut after it cannot hide.
+// Exact's report of a missing observation never is.
+func recordedViolation(v *Violation, tr Trace) bool {
+	return v != nil && !v.missing && slices.ContainsFunc(tr, func(o Observation) bool { return o.Checkpoint == v.Checkpoint })
+}
+
+// clocked judges a recording whose controlled clock passed its budget, as
+// upstream judges a clock spin (oracle-property.ts lines 1621 to 1661). It
+// judges the trace up to the cut with no driver error. The cut shortened
+// the trace when anything followed it, an observation or a driver error.
+// Then a model that panics on the prefix fails with a *ModelError, and a
+// panic of the check, Predict or Reached leaves the clock to decide, with
+// no reach. A violation at a checkpoint the prefix records decides, and
+// otherwise law "bounded clock" at checkpoint "clock". The driver's error
+// never decides. It becomes the Cause of what does.
+func (p *property[H, P, E]) clocked(u *unitState, plan P, rec recording) judged {
+	tr := rec.trace[:rec.cut.at]
+	j := p.judge(u, plan, recording{trace: tr, probes: rec.probes})
+	if e, ok := j.err.(*PanicError); ok && (len(tr) < len(rec.trace) || rec.driverErr != nil) {
+		if e.Phase == "model" {
+			return judged{kind: kindModel, err: &ModelError{Cut: "a clock spin", Observations: len(tr), Cause: e, DriverError: rec.driverErr}}
+		}
+		j = judged{}
+	} else if j.err != nil {
+		return j
+	}
+	if !recordedViolation(j.verdict, tr) {
+		j.verdict = &Violation{
+			Checkpoint: "clock",
+			Law:        "bounded clock",
+			Difference: fmt.Sprintf("the controlled clock passed %v of virtual time in one history: work that never goes quiet (raise MaxTime if a legal history needs more)", rec.cut.budget),
+		}
+	}
+	if rec.driverErr != nil {
+		j.verdict.Cause = rec.driverErr
+	}
+	return j
 }
 
 // reach is Reached in its order, or by default every value at checkpoint

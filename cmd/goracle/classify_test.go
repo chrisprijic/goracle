@@ -13,7 +13,7 @@ type owned bool
 func (g owned) Owns(_ []string, _, _ string) bool { return bool(g) }
 
 func checkRecord(name string, route route.Route) evidence.Record {
-	return evidence.Record{Test: name, Route: route, Digest: "a", Hits: map[string]bool{"m": true}, Work: 100}
+	return evidence.Record{Key: evidence.Key{Test: name}, Route: route, Digest: "a", Hits: map[string]bool{"m": true}, Work: 100}
 }
 func TestJudgingEligibility(t *testing.T) {
 	a := checkRecord("A", route.Case)
@@ -58,6 +58,7 @@ func TestRouteIsEvidence(t *testing.T) {
 		{route.FixedHistory, "violation", "bounded work", "killed"},
 		{route.RandomSeed, "violation", "balance", "random-only-kill"},
 		{route.Case, "violation", "reach agreement", "agreement-only-kill"},
+		{route.Case, "violation", "", "killed"},
 		{route.Calibration, "violation", "balance", "framework-error"},
 		{"", "violation", "balance", "unregistered-kill"},
 		{route.FixedSeed, "driver", "", "crashed"},
@@ -70,6 +71,83 @@ func TestRouteIsEvidence(t *testing.T) {
 		if r.category() != tc.want {
 			t.Errorf("%+v: %+v", tc, r)
 		}
+	}
+}
+
+// A custom unit can register routes as it runs, so its record names the
+// route its failure was found on, which need not be the route its passing
+// baseline ended on. The failure's own route decides, as upstream's
+// verdicts each keep theirs (oracle-gaps/classify.mjs lines 135 to 140).
+// A failure found on a fixed seed and reproduced on a random one kills
+// with the counterexample of the final record. A property's units keep
+// their routes, so a record on another route is another unit. Only a unit
+// on a production route counts work.
+func TestCustomRoutes(t *testing.T) {
+	base := checkRecord("T", route.RandomSeed)
+	property := baseline{rows: records{"T": base}}
+	base.Comparison = "custom"
+	custom := baseline{rows: records{"T": base}}
+	a := base
+	a.Route, a.Kind, a.Law, a.Detail = route.FixedSeed, "violation", "balance", "Original trace: 1"
+	if row := custom.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "killed" {
+		t.Errorf("a failure on a fixed seed: %+v", row)
+	}
+	if row := property.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "unregistered-kill" {
+		t.Errorf("a property's failure on another route: %+v", row)
+	}
+	verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: "balance"}
+	a.Route = route.RandomSeed
+	row := custom.classify(result{}, []string{"T"}, execution{Records: records{"T": a}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	if row.Outcome != "killed" || !row.RandomAlso || row.Detail != a.Detail {
+		t.Errorf("a fixed seed failure reproduced on a random seed: %+v", row)
+	}
+	none := checkRecord("T", "")
+	if base := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}); len(base.work) != 0 {
+		t.Errorf("a unit on no route counts work: %+v", base.work)
+	}
+}
+
+// A unit that broke a law on a fixed seed and then passed its work limit
+// or its Timeout is killed by that law, as upstream's early rows make it
+// (check.mjs lines 170 to 190). The cut alone, which a clock may explain,
+// decides nothing. A law of the property's own named bounded work is a
+// broken law, which kills though the unit is clocked, and so is a law with
+// no name.
+func TestVerdictBeforeCutKills(t *testing.T) {
+	a := checkRecord("T", route.FixedSeed)
+	b := baseline{rows: records{"T": a}}
+	for _, law := range []string{"balance", "bounded work", ""} {
+		for _, end := range []string{"violation", "timeout"} {
+			verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: law, Checkpoint: "total"}
+			final := a
+			final.Kind, final.Clocked = end, true
+			if end == "violation" {
+				final.Law = "bounded work"
+			}
+			row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+			if row.Outcome != "killed" || row.Law != law || len(row.By) != 1 {
+				t.Errorf("%q then %s: %+v", law, end, row)
+			}
+		}
+	}
+}
+
+// A unit of another file or label can take a baseline unit's test name.
+// It is another unit, so the baseline runs disagree, and its failures in a
+// mutant's run kill nothing.
+func TestTestNameIsNoUnit(t *testing.T) {
+	a := checkRecord("T", route.Case)
+	b := a
+	b.File = "other_test.go"
+	if base := compareRuns(execution{Records: records{"T": a}}, execution{Records: records{"T": b}}); base.excluded["T"] != "nondeterministic" {
+		t.Errorf("the baseline runs agree: %+v", base)
+	}
+	b.Kind, b.Law = "violation", "balance"
+	verdict := b
+	verdict.Phase = evidence.Verdict
+	row := baseline{rows: records{"T": a}}.classify(result{}, []string{"T"}, execution{Records: records{"T": b}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	if row.Outcome != "setup-error" {
+		t.Errorf("another unit's failure decided %+v", row)
 	}
 }
 
@@ -104,6 +182,8 @@ func TestSurvivorEvidence(t *testing.T) {
 		{"extra-work", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 110 }},
 		{"killed", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 111 }},
 		{"indeterminate", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "bounded work", true }},
+		// A deadlock is a state, which no clock explains.
+		{"killed", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "no progress", true }},
 		{"dead-code", func(_, _ *evidence.Record, m *mutation) { m.Evidence = "dead code" }},
 		{"outside-annotation", func(_, _ *evidence.Record, m *mutation) { m.Outside = "negative number" }},
 	} {

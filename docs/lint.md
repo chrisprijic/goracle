@@ -103,7 +103,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 
 ### no-unit-test
 
-A `Test` or `Fuzz` function in an oracle file may register properties with `goracle.Run(t, p)` or `Config.Run`, declare properties, call `t.Parallel` or `t.Helper`, branch or loop around those statements, run subtests, and call helpers whose bodies keep to the same statements. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
+A `Test` or `Fuzz` function in an oracle file may register properties with `goracle.Run(t, p)`, `Config.Run` or `p.Fuzz(f)`, declare properties, call `t.Parallel` or `t.Helper`, branch or loop around those statements, run subtests, and call helpers whose bodies keep to the same statements. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
 
 - `unitTest` reports a test or subtest that does anything else, a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
 - `emptyTest` reports a test or subtest that registers nothing.
