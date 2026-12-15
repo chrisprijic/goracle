@@ -82,9 +82,10 @@ func TestCompiledCommand(t *testing.T) {
 			if want == "killed" && found[0].Law != "strict" {
 				t.Fatalf("wrong law: %s", data)
 			}
-			// The report shows the failure with what replays it.
+			// The report shows the failure with what replays it. The labels
+			// differ on Windows, the variables do not.
 			summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
-			lines := map[string][]string{"killed": {"\nSaved: "}, "random-only-kill": {"\nCounterexample: 0\n", "\nReplay: ", "\nSaved: "}}[want]
+			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}}[want]
 			for _, line := range lines {
 				if !strings.Contains(string(summary), line) {
 					t.Errorf("the report lacks %q: %v\n%s", line, err, summary)
