@@ -10,9 +10,10 @@ import (
 )
 
 // determinism resolves each history once and records the plan twice, then
-// compares the two recordings entry by entry: each observation, then the
-// sorted sets of probes reached and entered, as upstream's repeatedRecord
-// does (oracle-property.ts lines 1202 to 1236). No model, check or Predict
+// compares the two recordings entry by entry: each observation, then where
+// a controlled clock cut the trace, if one did, then the sorted sets of
+// probes reached and entered, as upstream's repeatedRecord does
+// (oracle-property.ts lines 1202 to 1236). No model, check or Predict
 // runs. A recording error or driver error ends the unit with that error.
 func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) error {
 	for _, s := range histories {
@@ -36,6 +37,9 @@ func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) err
 				}
 			}
 			slices.Sort(entered)
+			if rec.cut != nil {
+				rec.trace = append(rec.trace, Observation{Checkpoint: "clock", Value: rec.cut.at})
+			}
 			runs[i] = append(rec.trace, Observation{Checkpoint: "probes", Value: probeRecord{
 				Reached: slices.Sorted(maps.Keys(rec.probes)),
 				Entered: entered,

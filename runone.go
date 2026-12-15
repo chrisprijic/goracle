@@ -39,7 +39,7 @@ func (p ResolvedProperty[H, P, E]) RunOne(t *testing.T, h H) error {
 	} else if c.cases != nil || errors.Is(err, data.ErrLimit) {
 		return dataError("history", err)
 	}
-	u := &unitState{property: p.ID, name: t.Name(), timeout: p.Timeout}
+	u := &unitState{t: t, property: p.ID, name: t.Name(), timeout: p.Timeout}
 	return u.run(func(u *unitState) error {
 		_, err := c.decide(c.exec(u, s, c.spec.Driver, nil), s)
 		return err

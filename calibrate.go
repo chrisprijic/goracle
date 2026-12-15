@@ -245,7 +245,7 @@ func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates 
 				continue
 			}
 		}
-		if rec.driverErr != nil {
+		if rec.driverErr != nil || rec.cut != nil {
 			continue
 		}
 		clean := p.judge(u, plan, rec)

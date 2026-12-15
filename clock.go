@@ -1,146 +1,277 @@
 package goracle
 
 import (
-	"container/heap"
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
-	"runtime"
+	"testing"
+	"testing/synctest"
 	"time"
 )
 
-// Clock advances only when the driver calls Advance or Drain. Timer callbacks
-// run on that goroutine. Equal deadlines fire in insertion order.
-type Clock struct {
-	now          time.Time
-	queue        timers
-	next         uint64
-	limit, fired int
-	failure      error
+// ClockOptions configure UseClock and ClockTest.
+type ClockOptions struct {
+	// MaxTime is the virtual time one scope may pass, inclusive: work at
+	// exactly MaxTime is in budget and the first later instant overruns.
+	// Zero means one hour. A negative value is a setup error.
+	MaxTime time.Duration
 }
 
-type Timer struct {
-	due     time.Time
-	period  time.Duration
-	order   uint64
-	call    func()
-	stopped bool
+// defaultMaxTime is the budget when ClockOptions.MaxTime is zero.
+const defaultMaxTime = time.Hour
+
+// errClockBudget is the cause of the bubble context's cancellation at an
+// overrun. Callers match the overrun with errors.As and *ClockError.
+var errClockBudget = errors.New("goracle: the controlled clock passed its budget")
+
+// ClockError is a scope's own result after it overran. It is not a driver
+// error: the runner judges the trace up to the overrun and reads Later as
+// the driver error. Only the pointer the scope returned counts. A driver
+// that wraps it returns a driver error of its own.
+type ClockError struct {
+	// MaxTime is the budget this scope passed.
+	MaxTime time.Duration
+	// Later is the error f returned after the overrun, or nil when every
+	// leaf of that error, through Unwrap() error and Unwrap() []error, was
+	// the bubble's own cancellation (context.Canceled or its cause).
+	Later error
 }
 
-func (t *Timer) Stop() bool {
-	active := !t.stopped
-	t.stopped = true
-	return active
-}
-
-type timers []*Timer
-
-func (q timers) Len() int { return len(q) }
-func (q timers) Less(i, j int) bool {
-	if q[i].due.Equal(q[j].due) {
-		return q[i].order < q[j].order
+// Error names the budget, in upstream's words: work that never goes quiet.
+// It then quotes Later, when set.
+func (e *ClockError) Error() string {
+	s := fmt.Sprintf("bounded clock: the controlled clock passed %v of virtual time: work that never goes quiet (raise MaxTime if a legal test needs more)", e.MaxTime)
+	if e.Later != nil {
+		s += "\nAfter the overrun the callback returned: " + e.Later.Error()
 	}
-	return q[i].due.Before(q[j].due)
-}
-func (q timers) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
-func (q *timers) Push(x any)   { *q = append(*q, x.(*Timer)) }
-func (q *timers) Pop() any {
-	n := len(*q) - 1
-	t := (*q)[n]
-	(*q)[n] = nil
-	*q = (*q)[:n]
-	return t
+	return s
 }
 
-// NewClock starts a controlled clock. Zero selects the default 1,000 callbacks.
-func NewClock(start time.Time, maxTimers int) *Clock {
-	if maxTimers < 0 {
-		panic("negative timer limit")
+// Unwrap returns Later.
+func (e *ClockError) Unwrap() error { return e.Later }
+
+// ClockDeadlockError is a bubble in which every goroutine blocked durably
+// with no timer left to fire. It is a driver error.
+type ClockDeadlockError struct {
+	// Value is what testing/synctest panicked with.
+	Value any
+}
+
+// Error quotes the runtime's message.
+func (e *ClockDeadlockError) Error() string {
+	return fmt.Sprintf("the controlled clock cannot advance: %v", e.Value)
+}
+
+// UseClock runs f on a controlled clock, the Go form of upstream's
+// useOracleClock inside a history. f runs in a testing/synctest bubble
+// started from the calling goroutine, so time.Now, time.Sleep, timers and
+// tickers that f and its goroutines use are virtual and advance only when
+// every goroutine in the bubble is durably blocked. Production keeps
+// calling package time and imports nothing from goracle.
+//
+// f receives a context made inside the bubble. It carries ctx's values but
+// none of its cancellation or deadline, because a cancellation from outside
+// a bubble cannot close a channel inside it. So the bubble cannot promise
+// prompt wall-clock cancellation. The unit waits for its driver, and only go
+// test -timeout, or the goracle command's supervisor in instrumented runs,
+// ends a driver that never returns.
+//
+// Only code inside the bubble reads virtual time or cancels: a watchdog
+// goroutine and f's return path. At start+MaxTime the watchdog waits for the
+// bubble to settle, marks the trace length, and, if f has not returned, lets
+// virtual time pass the budget. It then latches the mark as the history's
+// cut, under the observation lock, and cancels f's context. The history
+// fails under law "bounded clock" at checkpoint "clock" unless a violation
+// at a checkpoint recorded before the cut decides. Observe and probe.Report
+// never read the clock or cancel, so a goroutine outside the bubble, such as
+// a worker the driver started before UseClock, may keep observing. Its
+// observations are ordered by the observation lock, not by virtual time.
+//
+// One scope runs per history at a time: a call while another scope of the
+// same history is running returns an error before any bubble starts.
+// Sequential scopes each have their own budget and their own result. The
+// history keeps its first cut and that scope's budget. UseClock returns a
+// *ClockError only when its own scope overran.
+//
+// The budget counts virtual time, not work or timer firings. A loop that
+// never blocks, or a goroutine blocked outside the bubble, never lets the
+// watchdog run. A panic in f is recovered inside the bubble and returned as
+// a *PanicError with f's stack. A panic in a goroutine f started crashes the
+// test binary, as any goroutine panic does. A durable deadlock returns a
+// *ClockDeadlockError. f must join every goroutine it starts. Timers,
+// channels and goroutines created inside f must not outlive it. Returned
+// errors and recorded observations may.
+//
+// ctx must be the driver's context or derived from it. Outside a driver,
+// UseClock returns an error. ClockTest is the entry for a plain test.
+func UseClock(ctx context.Context, opts ClockOptions, f func(ctx context.Context) error) error {
+	w, ok := ctx.Value(windowKey{}).(*window)
+	if !ok {
+		return errors.New("goracle: UseClock needs the context a driver received. A plain test calls ClockTest")
 	}
-	if maxTimers == 0 {
-		maxTimers = 1000
+	return w.useClock(w.unit.t, ctx, opts, f)
+}
+
+// ClockTest runs f on a controlled clock from a plain test, outside any
+// property, as upstream's useOracleClock does outside a history. It is the
+// same scope as UseClock on a private recording: on an overrun it cancels
+// f's context and returns the scope's *ClockError, which the caller reports
+// itself, such as with t.Fatal. It writes no evidence. Call it from the
+// test's goroutine, never inside a bubble.
+func ClockTest(t *testing.T, opts ClockOptions, f func(ctx context.Context) error) error {
+	return new(window).useClock(t, context.Background(), opts, f)
+}
+
+// scopeKey is the context key of the running scope, which Settled reads.
+type scopeKey struct{}
+
+// scope is one running UseClock or ClockTest call.
+type scope struct {
+	w    *window
+	max  time.Duration
+	stop context.CancelCauseFunc
+	// lock is held around every synctest.Wait in the bubble, which Go
+	// forbids two goroutines to call at once. It is made inside the bubble,
+	// so a goroutine blocked on it is durably blocked and the holder's Wait
+	// still returns.
+	lock chan struct{}
+}
+
+// useClock runs f in a new bubble as one scope of w, with t as the bubble's
+// test.
+func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, f func(context.Context) error) (err error) {
+	if opts.MaxTime < 0 {
+		return fmt.Errorf("goracle: ClockOptions.MaxTime is %v. A budget is positive, or zero for one hour", opts.MaxTime)
 	}
-	return &Clock{now: start, limit: maxTimers}
-}
-
-func (c *Clock) Now() time.Time { return c.now }
-
-func (c *Clock) add(t *Timer, d time.Duration) {
-	c.next++
-	t.order = c.next
-	t.due = c.now.Add(max(0, d))
-	heap.Push(&c.queue, t)
-}
-
-func (c *Clock) AfterFunc(d time.Duration, fn func()) *Timer {
-	t := &Timer{call: fn}
-	c.add(t, d)
-	return t
-}
-
-func (c *Clock) Every(period time.Duration, fn func()) *Timer {
-	if period <= 0 {
-		panic("nonpositive timer period")
+	w.mu.Lock()
+	busy := w.scoped
+	w.scoped = true
+	w.mu.Unlock()
+	if busy {
+		return errors.New("goracle: UseClock was called while another controlled clock of the same history runs. A history runs its scopes one after another")
 	}
-	t := &Timer{period: period, call: fn}
-	c.add(t, period)
-	return t
-}
-
-func (c *Clock) Advance(d time.Duration) error {
-	if d < 0 {
-		return fmt.Errorf("cannot move a controlled clock backwards")
-	}
-	target := c.now.Add(d)
-	for len(c.queue) > 0 && !c.queue[0].due.After(target) && c.failure == nil {
-		t := heap.Pop(&c.queue).(*Timer)
-		if t.stopped {
-			continue
+	defer func() {
+		w.mu.Lock()
+		w.scoped = false
+		w.mu.Unlock()
+		// synctest.Test panics on this goroutine with an error when the
+		// bubble deadlocks, and with a string when it is misused.
+		if r := recover(); r != nil {
+			if _, ok := r.(error); !ok {
+				panic(r)
+			}
+			err = &ClockDeadlockError{Value: r}
 		}
-		c.now = t.due
-		if c.fired >= c.limit {
-			c.failure = fmt.Errorf("bounded clock: more than %d timers", c.limit)
-			break
+	}()
+	s := &scope{w: w, max: cmp.Or(opts.MaxTime, defaultMaxTime)}
+	synctest.Test(t, func(*testing.T) {
+		ctx, stop := context.WithCancelCause(context.WithoutCancel(ctx))
+		defer stop(nil)
+		s.stop, s.lock = stop, make(chan struct{}, 1)
+		done, overran := make(chan struct{}), make(chan bool)
+		go func() { overran <- s.watch(done) }()
+		ret, panicked := guard("clock", func() error { return f(context.WithValue(ctx, scopeKey{}, s)) })
+		err = cmp.Or(panicked, ret)
+		close(done)
+		if <-overran {
+			later := err
+			if canceled(err) {
+				later = nil
+			}
+			e := &ClockError{MaxTime: s.max, Later: later}
+			w.mu.Lock()
+			w.overruns = append(w.overruns, e)
+			w.mu.Unlock()
+			err = e
 		}
-		c.fired++
-		if t.period > 0 {
-			c.add(t, t.period)
-		} else {
-			t.stopped = true
-		}
-		t.call()
-	}
-	if c.failure != nil {
-		return c.failure
-	}
-	if c.now.Before(target) {
-		c.now = target
-	}
-	return nil
+	})
+	return err
 }
 
-func (c *Clock) Drain() error {
-	for len(c.queue) > 0 {
-		if err := c.Advance(c.queue[0].due.Sub(c.now)); err != nil {
-			return err
-		}
+// watch is the scope's watchdog, the only reader of virtual time. At the
+// budget it waits for the bubble to settle. If f has not returned by then,
+// nothing in the bubble can run at this instant, so it marks the trace and
+// lets one nanosecond pass. It then latches the mark as the window's first
+// cut and cancels f's context. It holds the wait lock throughout, so a
+// goroutine settling at exactly the budget settles before the mark. It
+// reports whether the scope overran.
+func (s *scope) watch(done <-chan struct{}) bool {
+	timer := time.NewTimer(s.max)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return false
+	case <-timer.C:
 	}
-	return c.failure
+	s.lock <- struct{}{}
+	defer func() { <-s.lock }()
+	synctest.Wait()
+	select {
+	case <-done:
+		return false
+	default:
+	}
+	w := s.w
+	w.mu.Lock()
+	mark := len(w.trace)
+	w.mu.Unlock()
+	time.Sleep(time.Nanosecond)
+	w.mu.Lock()
+	if w.cut == nil {
+		w.cut = &cut{at: mark, budget: s.max}
+	}
+	w.mu.Unlock()
+	s.stop(errClockBudget)
+	return true
 }
 
-// WithinTurns checks completion before and after each scheduler yield.
-// The bound counts yields. It makes no guarantee about goroutine scheduling.
-func WithinTurns(done <-chan struct{}, turns int) bool {
-	if turns < 0 {
-		panic("negative turns")
-	}
-	for i := 0; ; i++ {
-		select {
-		case <-done:
-			return true
-		default:
+// canceled reports whether every leaf of err is the bubble's own
+// cancellation. A leaf is reached through Unwrap() error and
+// Unwrap() []error.
+func canceled(err error) bool {
+	switch e := err.(type) {
+	case nil:
+		return false
+	case interface{ Unwrap() []error }:
+		errs := e.Unwrap()
+		for _, x := range errs {
+			if !canceled(x) {
+				return false
+			}
 		}
-		if i == turns {
-			return false
-		}
-		runtime.Gosched()
+		return len(errs) > 0
 	}
+	if err == context.Canceled || err == errClockBudget {
+		return true
+	}
+	return canceled(errors.Unwrap(err))
+}
+
+// Settled reports whether done is closed once everything in the bubble that
+// can run without time passing has run: it waits until every other goroutine
+// on the clock is durably blocked, then reads done without blocking. It is
+// the Go form of upstream's withinTurns. A slow but legal settlement on a
+// loaded machine still settles. One that needs a timer to fire does not.
+//
+// Settled and the watchdog share one wait lock per scope, so any number of
+// goroutines in the bubble may call it. The caller guarantees, unchecked: ctx belongs to a running scope,
+// done is only ever closed (a value sent on it would be consumed), and
+// nothing it waits for blocks outside the bubble.
+func Settled(ctx context.Context, done <-chan struct{}) bool {
+	ctx.Value(scopeKey{}).(*scope).settle()
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
+}
+
+// settle waits under the wait lock until every other goroutine in the
+// bubble is durably blocked.
+func (s *scope) settle() {
+	s.lock <- struct{}{}
+	defer func() { <-s.lock }()
+	synctest.Wait()
 }

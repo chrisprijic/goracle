@@ -58,7 +58,7 @@ match. These catch people:
 
 | Value | What happens | Do instead |
 | --- | --- | --- |
-| a `time.Time` from `time.Now()` | not data: its unexported fields are set | observe a duration from a `goracle.NewClock` start, or `t.UTC().Round(0)` |
+| a `time.Time` from `time.Now()` | not data: its unexported fields are set | observe a duration measured inside `goracle.UseClock`, or `t.UTC().Round(0)` |
 | a func, a channel, a complex number | never data | observe what the contract says it produces |
 | a struct with set unexported fields | not data | observe exported fields or getters |
 | `-0` against `0` | different values | the model returns the sign the contract promises |

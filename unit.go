@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -20,6 +21,8 @@ const defaultTimeout = 120 * time.Second
 // deadline taken when it starts and the context its drivers receive,
 // cancelled at that deadline, and the facts its evidence derives from.
 type unitState struct {
+	// t is the test the unit runs as, which UseClock's bubbles belong to.
+	t              *testing.T
 	property, name string
 	timeout        time.Duration // zero for the default, negative for none
 	deadline       time.Time     // zero when there is none

@@ -147,8 +147,8 @@ func (e *DataError) Error() string {
 // PanicError is a panic the runner recovered from a callback.
 type PanicError struct {
 	// Phase names the callback: driver, resolve, model, check, predict,
-	// reached, build, corrupt, label, draw, take back, shrink, describe or
-	// custom.
+	// reached, build, corrupt, label, draw, take back, shrink, describe,
+	// custom, or clock for the function UseClock or ClockTest runs.
 	Phase string
 	// Value is the value passed to panic.
 	Value any
