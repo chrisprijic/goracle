@@ -542,7 +542,11 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 		} else {
 			err = fmt.Errorf("%w\n%w", err, report)
 		}
-		err = fmt.Errorf("%w\nReduced failure: %v", err, cause)
+		label := "Reduced"
+		if reduced.attempt == report.Original.attempt {
+			label = "Original"
+		}
+		err = fmt.Errorf("%w\n%s failure: %v", err, label, cause)
 		if u.verdict != nil {
 			err = fmt.Errorf("%w\nLaw: %s\nAuthority: %s\nKnown limits: %s", err, d.Law.Statement, d.Law.Authority, d.Law.Limits)
 		}

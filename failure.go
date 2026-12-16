@@ -268,9 +268,13 @@ type FailureReport struct {
 
 // Error prints upstream's message: the original fingerprint, the original
 // and reduced traces, and the fingerprints of the rejected reductions
-// (oracle-failure-fidelity.ts lines 71 to 77).
+// (oracle-failure-fidelity.ts lines 71 to 77). When no later attempt
+// reproduced the failure, it says so and prints the original trace only.
 func (r *FailureReport) Error() string {
 	s := fmt.Sprintf("Oracle reduction reproduced the original failure %s\nOriginal trace: %s\nReduced trace: %s", r.Original.Fingerprint, r.Original.Trace, r.Reduced.Trace)
+	if r.Reduced.attempt == r.Original.attempt {
+		s = fmt.Sprintf("No oracle reduction reproduced the original failure %s\nOriginal trace: %s", r.Original.Fingerprint, r.Original.Trace)
+	}
 	if len(r.NonReproducing) > 0 {
 		fps := make([]string, len(r.NonReproducing))
 		for i, f := range r.NonReproducing {
