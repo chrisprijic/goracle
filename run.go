@@ -152,13 +152,22 @@ func named(t *testing.T, raw string) {
 	}
 }
 
-// callerFile is the test file of the Run call, as a printed command names
-// it. A build with -trimpath records the file by its import path, so it is
+// callerFile is the test file nearest the Run call, which may sit in a
+// shared helper, as a printed command names it. A build with -trimpath records the file by its import path, so it is
 // found by its base name in the working directory, where go test runs.
 func callerFile() string {
-	_, path, _, ok := runtime.Caller(2)
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
+	f, more := frames.Next()
+	path := f.File
+	for more && !strings.HasSuffix(f.File, "_test.go") {
+		f, more = frames.Next()
+	}
+	if strings.HasSuffix(f.File, "_test.go") {
+		path = f.File
+	}
 	wd, err := os.Getwd()
-	if !ok || err != nil {
+	if err != nil {
 		return path
 	}
 	if !filepath.IsAbs(path) {

@@ -170,7 +170,7 @@ func (c *campaigns[H, P, E]) report(t *testing.T, u *unitState, raw, name string
 		fmt.Fprintf(&b, "\nGeneration diagnostic: the shrink stopped at the history above: %v", f.broken)
 	}
 	if fixed {
-		fmt.Fprintf(&b, "\n%s", evidence.NewCommand(nil, evidence.Pattern(t.Name()), c.col.file).Lines("Rerun"))
+		fmt.Fprintf(&b, "\n%s", c.col.rerun(t))
 	}
 	r := replayOf(t, name, f.seed, f.path)
 	u.replay = &r
