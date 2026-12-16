@@ -26,6 +26,12 @@ func (r *runner) tracked(log, dir string) bool {
 			if inside(dir, name) || inside(filepath.Join(r.pkg, "testdata"), name) {
 				continue
 			}
+			// The runner names the test file from the nearest .git entry
+			// or go.mod above the package. The name is in the baseline
+			// records, which the reuse key covers.
+			if base := filepath.Base(name); op == "stat" && (base == ".git" || base == "go.mod") && inside(filepath.Dir(name), r.pkg) {
+				continue
+			}
 			if filepath.Dir(name) == r.pkg {
 				if info, err := os.Stat(name); os.IsNotExist(err) || err == nil && !info.IsDir() {
 					continue

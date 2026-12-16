@@ -1,28 +1,60 @@
-// Package declarations reads Go oracle ownership without running tests.
+// Package declarations reads, from source alone, which production code each
+// test of a Go package declares that it owns, and what one test file
+// declares. It is the Go form of upstream's readDeclarations, for tools
+// that list or check owners without running the tests.
 package declarations
 
 import (
+	"context"
 	"path/filepath"
 
 	"github.com/chrisprijic/goracle/internal/ownership"
 )
 
-// Graph resolves file and declaration owners through the static reference
-// tree of a Go package. Declarations returns the entries by top-level test.
-// Problems lists declarations that could not be resolved statically.
-type Graph = ownership.Graph
+// Declarations are a package's ownership declarations.
+type Declarations struct {
+	// Tests maps each top-level test that writes an Owns field to the
+	// entries its reference tree writes there, as docs/ownership.md says.
+	Tests map[string][]string
+	// Problems lists the test code whose entries could not be read.
+	Problems []Problem
+}
 
-type Problem = ownership.Problem
+// A Problem is test code whose Owns entries could not be read statically:
+// a value of a form the reader does not follow, a test file that does not
+// parse, or a test package that does not type-check.
+type Problem struct {
+	Test     string // the top-level test, empty for a whole file or package
+	Position string // file.go:line:column
+	Reason   string
+}
 
-// Analyze loads the package in dir with the current Go build settings.
-func Analyze(dir string) (*Graph, error) {
+func (p Problem) Error() string {
+	if p.Test == "" {
+		return p.Position + ": " + p.Reason
+	}
+	return p.Position + ": " + p.Test + ": " + p.Reason
+}
+
+// Read reads the declarations of the package in dir with the current Go
+// build settings. Upstream reads one test file at a time. Go reads the
+// package, since an entry can reach a test through another of its files.
+func Read(dir string) (Declarations, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, err
+		return Declarations{}, err
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return nil, err
+		return Declarations{}, err
 	}
-	return ownership.Analyze(real)
+	g, err := ownership.Analyze(context.Background(), real)
+	if err != nil {
+		return Declarations{}, err
+	}
+	d := Declarations{Tests: g.Declarations()}
+	for _, p := range g.Problems() {
+		d.Problems = append(d.Problems, Problem(p))
+	}
+	return d, nil
 }

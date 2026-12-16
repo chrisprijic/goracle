@@ -1,0 +1,96 @@
+[
+  {
+    "Args": ["-json", "-run", "^Test(Pointers|Unregistered|Built|Func)$"],
+    "Tests": [
+      {"Test": "TestPointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers/nil", "Result": "fail"},
+      {"Test": "TestPointers/pointers/empty", "Result": "fail"},
+      {"Test": "TestPointers/pointers/determinism", "Result": "pass"},
+      {"Test": "TestUnregistered", "Result": "fail"},
+      {"Test": "TestUnregistered/boxed", "Result": "fail"},
+      {"Test": "TestUnregistered/boxed/point", "Result": "fail"},
+      {"Test": "TestUnregistered/boxed/determinism", "Result": "pass"},
+      {"Test": "TestBuilt", "Result": "fail"},
+      {"Test": "TestBuilt/built", "Result": "fail"},
+      {"Test": "TestBuilt/built/random_seed:_c", "Result": "fail"},
+      {"Test": "TestBuilt/built/random_seed:_generated", "Result": "pass"},
+      {"Test": "TestBuilt/built/fixed_history:_f", "Result": "fail"},
+      {"Test": "TestBuilt/built/determinism:_fixed_history:_f", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_constructed_history:_c", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestBuilt/built/determinism:_generated_2", "Result": "pass"},
+      {"Test": "TestFunc", "Result": "fail"},
+      {"Test": "TestFunc/funcs", "Result": "fail"},
+      {"Test": "TestFunc/funcs/fixed_seed_1:_generated", "Result": "fail"},
+      {"Test": "TestFunc/funcs/random_seed:_generated", "Result": "fail"},
+      {"Test": "TestFunc/funcs/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestFunc/funcs/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestFunc/funcs/determinism:_generated_2", "Result": "pass"}
+    ],
+    "Output": [
+      "Actual:   false\n",
+      "History: {\"P\":null}\n",
+      "Saved: GORACLE_REPLAY=",
+      "Actual:   true\n",
+      "History: {\"P\":[]}\n",
+      "Saved: GORACLE_REPLAY=",
+      "boxed violated at checkpoint \"a\" (law: l).\n",
+      "no saved token: V: type github.com/chrisprijic/goracle/testdata/saved.point cannot be built from its name in this process; rerun with the Rerun line\n",
+      "built: constructed history \"c\" did not enter s; it entered no declared state.",
+      "Saved: GORACLE_REPLAY=",
+      "History: 100\n",
+      "Saved: GORACLE_REPLAY=",
+      "Counterexample: github.com/chrisprijic/goracle/testdata/saved.withFunc{F: <func func()>, S: ",
+      "no saved token: F: a func is not data; replay with the Replay line\n"
+    ],
+    "Absent": ["a failure printed a history with its String method"],
+    "Replays": true
+  },
+  {
+    "Args": ["-run", "^TestPointers$"],
+    "Env": ["GORACLE_REPLAY=eyJWZXJzaW9uIjoxfQ"],
+    "Output": ["GORACLE_REPLAY: token version 1 predates exact history encoding; replay with SEED and PATH\n"]
+  },
+  {
+    "Args": ["-json", "-run", "^Test(Pointers|Unregistered)$"],
+    "Token": {"Version":2,"Test":"TestPointers","File":"testdata/saved/saved_test.go","Property":"pointers","Unit":"nil","History":{"P":null},"Origin":"case nil"},
+    "Tests": [
+      {"Test": "TestPointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers", "Result": "fail"},
+      {"Test": "TestPointers/pointers/nil", "Result": "fail"},
+      {"Test": "TestPointers/pointers/empty", "Result": "skip"},
+      {"Test": "TestPointers/pointers/determinism", "Result": "skip"},
+      {"Test": "TestUnregistered", "Result": "pass"},
+      {"Test": "TestUnregistered/boxed", "Result": "pass"},
+      {"Test": "TestUnregistered/boxed/point", "Result": "skip"},
+      {"Test": "TestUnregistered/boxed/determinism", "Result": "skip"}
+    ],
+    "Output": ["pointers: nil failed on its saved history.\n", "Counterexample: {\"P\":null}\n", "Actual:   false\n"]
+  },
+  {
+    "Args": ["-run", "^TestPointers$"],
+    "Token": {"Version":2,"Test":"TestPointers","File":"testdata/saved/saved_test.go","Property":"pointers","Unit":"nope"},
+    "Output": ["pointers: GORACLE_REPLAY names the unit \"nope\", which this property does not run\n"]
+  },
+  {
+    "Args": ["-run", "^TestLost$/^lost$/^fixed_history:"],
+    "Output": [
+      "no saved token: its token reads back as another token; rerun with the Rerun line\n",
+      "no saved token: its token takes ",
+      " bytes, more than the 122880 a command line can carry; rerun with the Rerun line\n"
+    ],
+    "Absent": ["Saved:"]
+  },
+  {
+    "Args": ["-run", "^TestIdentity$"],
+    "Output": [
+      "Actual:   true\n",
+      "no saved token: type *errors.errorString cannot be built from its name in this process; rerun with the Rerun line\n",
+      "Actual:   2\n",
+      "no saved token: it reaches one pointer or map twice, and a token would split it in two; rerun with the Rerun line\n"
+    ],
+    "Absent": ["Saved:"]
+  }
+]

@@ -2,6 +2,7 @@ package ownership
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -15,6 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 // A loader type-checks the package and its tests in one file set, so that
@@ -29,10 +32,19 @@ type loader struct {
 	variants map[string]*types.Package // dependency test variants, checked from source
 }
 
-func newLoader(l *listing) *loader {
+func newLoader(ctx context.Context, l *listing) *loader {
 	fset := token.NewFileSet()
 	gc := importer.ForCompiler(fset, "gc", func(id string) (io.ReadCloser, error) {
-		file := l.exports[id]
+		file, ok := l.exports[id]
+		if !ok {
+			// An authored mutant can import a package that the package does
+			// not, as upstream resolves a patched copy's imports anew
+			// (check.mjs lines 3601 to 3645).
+			cmd := tool.Command(ctx, l.target.Dir, "go", "list", "-export", "-f", "{{.Export}}", id)
+			out, _ := cmd.Output()
+			file = strings.TrimSpace(string(out))
+			l.exports[id] = file
+		}
 		if file == "" {
 			return nil, fmt.Errorf("go list built no export data for %q", id)
 		}
@@ -123,8 +135,7 @@ func (ld *loader) check(p *listed, path string, files []*ast.File, report func(e
 // readTests type-checks the package's test files as `go test` builds them,
 // and reads their declarations: the internal tests with the production
 // files, and the external test package against that result.
-func (ld *loader) readTests(prod *checked, files []*ast.File) (map[string][]string, []Problem) {
-	var problems []Problem
+func (ld *loader) readTests(prod *checked, files []*ast.File) (tests, declared map[string][]string, problems []Problem) {
 	parseAll := func(names []string) (parsed []*ast.File, kept []string) {
 		for _, name := range names {
 			f, err := parse(ld.fset, ld.target.Dir, name)
@@ -172,8 +183,8 @@ func (ld *loader) readTests(prod *checked, files []*ast.File) (map[string][]stri
 		}
 	}
 	u.link()
-	declared, unread := declare(ld.fset, u)
-	return declared, append(problems, unread...)
+	tests, declared, unread := declare(ld.fset, u)
+	return tests, declared, append(problems, unread...)
 }
 
 // position formats a position as file.go:line:column.

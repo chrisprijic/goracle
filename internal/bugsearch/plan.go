@@ -61,16 +61,13 @@ func explorations(classes []KeyClass) []exploreJob {
 	return out
 }
 
-// replays: each found failure with a full replay line, on the snapshot and on after.
+// replays: each found failure, on the snapshot and on after.
 func replays(classes []KeyClass, side Side, found map[fixRef]Exploration, snapshot string, after func(KeyPair) string) []replayJob {
 	var out []replayJob
 	for _, c := range classes {
 		for _, p := range c.Pairs {
 			ref := fixRef{c.ID, p.SHA}
 			for _, f := range found[ref].Failures {
-				if len(f.Replay.Lacks) > 0 {
-					continue
-				}
 				out = append(out, replayJob{ref, side, f, OnSnapshot, snapshot}, replayJob{ref, side, f, OnFix, after(p)})
 			}
 		}

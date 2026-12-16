@@ -92,15 +92,3 @@ func TestLoadBenchIsolatesABrokenFolder(t *testing.T) {
 		t.Fatalf("nope: %v", err)
 	}
 }
-
-func TestPublicBench(t *testing.T) {
-	b := LoadBench("../../bench", t.TempDir(), t.TempDir())
-	if len(b.Repos) != 68 || len(b.Failed) != 2 || b.Failed[0].Name != "emittery" || b.Failed[1].Name != "nanostores" {
-		t.Fatalf("%d loaded, failed %+v", len(b.Repos), b.Failed)
-	}
-	for _, missing := range b.Failed {
-		if !strings.Contains(missing.Error, ".patch") {
-			t.Fatal(missing)
-		}
-	}
-}

@@ -4,10 +4,11 @@ package instrument
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/format"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"maps"
@@ -19,8 +20,8 @@ import (
 )
 
 type Mutation struct {
-	ID, Key, File, Function, Operator, From, To, Evidence, Outside string
-	Line, Column, EndLine                                          int
+	ID, Key, File, Function, Operator, Original, Replacement, Evidence, Outside string
+	Line, Column, EndLine                                                       int
 }
 
 type change struct {
@@ -94,7 +95,7 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 				for _, spec := range n.Specs {
 					v := spec.(*ast.ValueSpec)
 					for i, value := range v.Values {
-						f.owner = v.Names[min(i, len(v.Names)-1)].Name
+						f.owner = ownership.Initialized(n, v, i)
 						f.visit(value)
 					}
 				}
@@ -179,12 +180,31 @@ func (f *file) add(n ast.Node, pos token.Pos, op, from, to string) string {
 			break
 		}
 	}
+	// The key is the file, the function, the operator, and the tokens of
+	// the innermost statement that holds the site, joined by single spaces,
+	// with ~n for the nth repeat of one anchor in a function, so it survives
+	// reformatting and edits elsewhere (report.mjs lines 17 to 21 and 55 to
+	// 66).
 	var buf bytes.Buffer
 	_ = format.Node(&buf, token.NewFileSet(), anchor)
-	hash := sha256.Sum256(buf.Bytes())
-	key := fmt.Sprintf("%s#%s:%s:%x", f.name, f.owner, op, hash[:10])
+	var sc scanner.Scanner
+	sc.Init(token.NewFileSet().AddFile("", -1, buf.Len()), buf.Bytes(), nil, 0)
+	var words []string
+	for {
+		_, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok != token.SEMICOLON || lit == ";" {
+			words = append(words, cmp.Or(lit, tok.String()))
+		}
+	}
+	key := fmt.Sprintf("%s#%s:%s:%s", f.name, f.owner, op, strings.Join(words, " "))
 	f.keys[key]++
-	m := Mutation{ID: id, Key: fmt.Sprintf("%s:%d", key, f.keys[key]), File: f.name, Function: f.owner, Line: p.Line, Column: p.Column, EndLine: f.offsets.PositionFor(n.End(), false).Line, Operator: op, From: from, To: to}
+	if f.keys[key] > 1 {
+		key += "~" + strconv.Itoa(f.keys[key])
+	}
+	m := Mutation{ID: id, Key: key, File: f.name, Function: f.owner, Line: p.Line, Column: p.Column, EndLine: f.offsets.PositionFor(n.End(), false).Line, Operator: op, Original: from, Replacement: to}
 	f.sites = append(f.sites, m)
 	return strconv.Quote(id)
 }
@@ -294,10 +314,16 @@ func (f *file) visit(root ast.Node) {
 				return false
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Probe" {
-				return false
+			// A probe call only reports the path production took, so its
+			// arguments get no sites, however the file imports it.
+			var name *ast.Ident
+			switch fun := ast.Unparen(x.Fun).(type) {
+			case *ast.Ident:
+				name = fun
+			case *ast.SelectorExpr:
+				name = fun.Sel
 			}
-			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "Probe" {
+			if fn, ok := f.Info.Uses[name].(*types.Func); ok && fn.FullName() == "github.com/chrisprijic/goracle/probe.Report" {
 				return false
 			}
 		}

@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"fixture/no-unit-test"
+	"github.com/chrisprijic/goracle"
 )
 
 func registerAll(t *testing.T) {
 	t.Helper()
-	p.Run(t)
+	goracle.Run(t, p)
 }
 
 func checkDo(t *testing.T) {

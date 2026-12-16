@@ -16,7 +16,7 @@ Each requirement says what **the framework enforces** and what is left for
 the author and the reviewer. A workaround of an enforced part is a finding,
 even when the tests pass.
 
-An **important generated property** is a property with `GeneratedHistories.Arbitrary` that
+An **important generated property** is a property with `Generated.Arbitrary` that
 protects a reusable law, claims coverage beyond named examples, or
 demonstrates a bug-class repair.
 
@@ -43,8 +43,8 @@ Score the stated obligation, not the presence of a heading or comment.
   changed expectations before adoption. Follow
   [confirm intended behavior](behavior.md) for ambiguous or conflicting
   sources and for findings from injected changes.
-- **Framework:** `Law.Name` is required. `Law.Statement`, `Law.Authority`, and
-  `Law.Limits` carry the rest; review checks that they are filled.
+- **Framework:** None. Review checks that `Law.Statement`, `Law.Authority`,
+  and `Law.Limits` are set, and what they say.
 - **Acceptance evidence:** A reviewer can trace the expected result to an API
   doc, contract section, or a decision with who made it (name and GitHub
   login) and its date, and can say what the oracle does not establish.
@@ -55,8 +55,9 @@ Score the stated obligation, not the presence of a heading or comment.
 - **Trigger:** An oracle compares production with an expected result.
 - **Obligation:** The expected result MUST be derived independently of the
   production semantic machinery it judges.
-- **Author:** `Model` receives the history. `Relation` judges two outcomes
-  under a separately justified transformation. Neither calls production.
+- **Author:** `Model` receives the plan. A relation's check judges two
+  outcomes under a separately justified transformation. Neither calls
+  production.
   Review checks this.
 - **Acceptance evidence:** The model, alternate implementation, or relation
   does not import or reproduce the production classifier, transition,
@@ -76,8 +77,9 @@ Score the stated obligation, not the presence of a heading or comment.
   - The contract, model, history grammar, driver, and check MUST remain
     distinguishable.
   - A change to the executable law MUST update its prose in the same change.
-- **Framework:** A property declares `Law`, histories and a driver. It
-  compares against a model or judges two observations with `Relation`.
+- **Framework:** A property declares `Law`, histories, a model, a driver
+  and a check. The check compares against the model's answer or judges two
+  observations.
 - **Does not satisfy:** Code alone, headings without explanations, or
   explanations that exist only in a pull request.
 
@@ -93,7 +95,7 @@ Score the stated obligation, not the presence of a heading or comment.
   - **Range:** the bounded domains and marginal cases are stated.
   - **Exclusion:** a nearby invalid history is named, and the grammar rejects
     it.
-- **Contract changes:** Narrowing `GeneratedHistories.Arbitrary`, a construction, or a validity
+- **Contract changes:** Narrowing `Generated.Arbitrary`, a construction, or a validity
   rule removes histories from the claim. It MUST say which previously legal
   histories it removes and why.
 - **Not required:** One test per control, or a product of unrelated axes.
@@ -131,12 +133,11 @@ Score the stated obligation, not the presence of a heading or comment.
 - **Obligation:** The same property, generator, driver, check, and budget
   MUST run with fixed seeds and a fresh seed, and a failure MUST be
   replayable directly.
-- **Framework:** Enforced. `Run` runs each seed in `GeneratedHistories.FixedSeeds` and a fresh seed,
-  shrinks a failure, and prints a `goracle replay` command.
+- **Framework:** Partly enforced. `Run` runs each seed in `Generated.FixedSeeds` and a fresh seed,
+  shrinks a failure, and prints a `goracle replay` command. Review checks that `FixedSeeds` is set.
 - **Author:** Do not work around this with `testing/quick`, a third-party
   property library, a hand-written loop over random inputs, or a fuzz target
-  with its own assertions in an oracle file. Use `Property.Run` and
-  `Property.Fuzz`.
+  with its own assertions in an oracle file. Use `goracle.Run`.
 
 ### ORC-008: Stateful-model minimality
 
@@ -162,8 +163,8 @@ Score the stated obligation, not the presence of a heading or comment.
 - **Obligation:** The harness MUST preserve the original violated law and
   checkpoint, keep cleanup diagnostics distinguishable, and release its
   resources.
-- **Framework:** Enforced for shrinking: only failures of the same law at the
-  same checkpoint replace the original.
+- **Framework:** Enforced for shrinking: a property keeps failures of the
+  same law, and a custom runner's `AtCheckpoint` also of the same checkpoint.
 - **Author:** The driver releases what it created on every path (`defer`),
   joins its goroutines, and keeps cleanup errors apart from the primary one
   (`errors.Join` keeps both).

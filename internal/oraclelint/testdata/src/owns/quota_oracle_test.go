@@ -4,6 +4,7 @@
 package quota_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -12,31 +13,31 @@ import (
 
 type h = int
 
-func model(h) goracle.Trace[int] { return nil }
+func model(h, goracle.Trace) goracle.Trace { return nil }
 
-func driver(h, *goracle.Recorder[int]) error { return nil }
+func driver(context.Context, h, goracle.Observe) error { return nil }
 
-var law = goracle.Law{Name: "budget"}
+var law = goracle.Law{Statement: "budget"}
 
-var histories = goracle.EnumeratedHistories[h]{Enumerated: []h{0}}
+var histories = goracle.Enumerated[h]{Cases: []h{0}}
 
-var missing = goracle.Property[h, int]{ID: "missing", Law: law, Histories: histories, Model: model, Driver: driver}
+var missing = goracle.Property[h, goracle.Trace]{ID: "missing", Law: law, Histories: histories, Model: model, Driver: driver}
 
-var empty = goracle.Property[h, int]{ID: "empty", Law: law, Owns: []string{}, Histories: histories, Model: model, Driver: driver}
+var empty = goracle.Property[h, goracle.Trace]{ID: "empty", Law: law, Owns: []string{}, Histories: histories, Model: model, Driver: driver}
 
-var null = goracle.Property[h, int]{ID: "null", Law: law, Owns: nil, Histories: histories, Model: model, Driver: driver}
+var null = goracle.Property[h, goracle.Trace]{ID: "null", Law: law, Owns: nil, Histories: histories, Model: model, Driver: driver}
 
-var emptyVar = goracle.Property[h, int]{ID: "emptyVar", Law: law, Owns: none, Histories: histories, Model: model, Driver: driver}
+var emptyVar = goracle.Property[h, goracle.Trace]{ID: "emptyVar", Law: law, Owns: none, Histories: histories, Model: model, Driver: driver}
 
-var crossFile = goracle.Property[h, int]{ID: "crossFile", Law: law, Owns: owners, Histories: histories, Model: model, Driver: driver}
+var crossFile = goracle.Property[h, goracle.Trace]{ID: "crossFile", Law: law, Owns: owners, Histories: histories, Model: model, Driver: driver}
 
-var appended = goracle.Property[h, int]{ID: "appended", Law: law, Owns: append(owners, "quota.go#New"), Histories: histories, Model: model, Driver: driver}
+var appended = goracle.Property[h, goracle.Trace]{ID: "appended", Law: law, Owns: append(owners, "quota.go#New"), Histories: histories, Model: model, Driver: driver}
 
-var concat = goracle.Property[h, int]{ID: "concat", Law: law, Owns: slices.Concat(owners, []string{"quota.go"}), Histories: histories, Model: model, Driver: driver}
+var concat = goracle.Property[h, goracle.Trace]{ID: "concat", Law: law, Owns: slices.Concat(owners, []string{"quota.go"}), Histories: histories, Model: model, Driver: driver}
 
-var opaque = goracle.Property[h, int]{ID: "opaque", Law: law, Owns: lookup(), Histories: histories, Model: model, Driver: driver}
+var opaque = goracle.Property[h, goracle.Trace]{ID: "opaque", Law: law, Owns: lookup(), Histories: histories, Model: model, Driver: driver}
 
-var unknown = goracle.Property[h, int]{
+var unknown = goracle.Property[h, goracle.Trace]{
 	ID: "unknown", Law: law, Histories: histories, Model: model, Driver: driver,
 	Owns: []string{
 		"quota.go#Missing",
@@ -49,15 +50,15 @@ var unknown = goracle.Property[h, int]{
 	},
 }
 
-var pointer = &goracle.Property[h, int]{ID: "pointer", Law: law, Histories: histories, Model: model, Driver: driver}
+var pointer = &goracle.Property[h, goracle.Trace]{ID: "pointer", Law: law, Histories: histories, Model: model, Driver: driver}
 
 func TestLocal(t *testing.T) {
-	inner := goracle.Property[h, int]{ID: "inner", Law: law, Owns: []string{owners[0]}, Histories: histories, Model: model, Driver: driver}
-	inner.Run(t)
+	inner := goracle.Property[h, goracle.Trace]{ID: "inner", Law: law, Owns: []string{owners[0]}, Histories: histories, Model: model, Driver: driver}
+	goracle.Run(t, inner)
 }
 
 // Package variables, constants, and init functions are units too.
-var units = goracle.Property[h, int]{
+var units = goracle.Property[h, goracle.Trace]{
 	ID: "units", Law: law, Histories: histories, Model: model, Driver: driver,
 	Owns: []string{
 		"quota.go#limit",
@@ -69,7 +70,7 @@ var units = goracle.Property[h, int]{
 	},
 }
 
-var cloned = goracle.Property[h, int]{
+var cloned = goracle.Property[h, goracle.Trace]{
 	ID: "cloned", Law: law, Histories: histories, Model: model, Driver: driver,
 	Owns: slices.Clone([]string{"quota.go#Gone"}),
 }

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // Diagnostic is one report. ID names the message within its rule.
@@ -101,7 +103,7 @@ func Rules(name string) ([]string, error) {
 
 // Options select the config, the directory that relative patterns and
 // reported paths start from, and the environment prefix that
-// goracle.Configure sets (GORACLE when empty).
+// Config.EnvPrefix sets (GORACLE when empty).
 type Options struct {
 	Config    string
 	Dir       string
@@ -128,7 +130,7 @@ func Lint(opts Options, patterns ...string) ([]Diagnostic, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := newLoader(frameworkOf(), cmp.Or(opts.EnvPrefix, "GORACLE"))
+	l := newLoader(frameworkOf(), cmp.Or(opts.EnvPrefix, protocol.DefaultPrefix))
 	var out []Diagnostic
 	for _, t := range targets {
 		pkgs, err := l.packages(t.dir)
@@ -170,7 +172,7 @@ func frameworkOf() framework {
 // the machinery, so it holds no oracle files.
 func (l *loader) roles(f *File) kind {
 	var k kind
-	if l.importPath(f.Pkg.Dir) == l.framework.path {
+	if p := l.importPath(f.Pkg.Dir); p == l.framework.path {
 		if f.Test {
 			return testFile
 		}
@@ -193,7 +195,7 @@ func (l *loader) roles(f *File) kind {
 func (l *loader) declaresProperty(f *File) bool {
 	found := false
 	ast.Inspect(f.AST, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.CompositeLit); ok && l.frameworkType(f, lit.Type, "Property") {
+		if lit, ok := n.(*ast.CompositeLit); ok && l.frameworkType(f, lit.Type, propertyTypes...) {
 			found = true
 		}
 		return !found
@@ -235,7 +237,7 @@ func (p *pass) reportAt(line int, id string, args ...any) {
 // properties visits each goracle.Property literal in the pass's file.
 func (p *pass) properties(visit func(lit *ast.CompositeLit)) {
 	ast.Inspect(p.file.AST, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.CompositeLit); ok && p.frameworkType(p.file, lit.Type, "Property") {
+		if lit, ok := n.(*ast.CompositeLit); ok && p.frameworkType(p.file, lit.Type, propertyTypes...) {
 			visit(lit)
 		}
 		return true

@@ -48,7 +48,7 @@ Write down one difference the comparison may ignore and one it must keep.
 
 ## Histories
 
-**Describe the input domain as a grammar** before writing `GeneratedHistories.Arbitrary`:
+**Describe the input domain as a grammar** before writing `Generated.Arbitrary`:
 dynamics (the actions), constraints (invariants, forbidden combinations),
 and boundary conditions (starting state, scale, value domains). Mark which
 rules come from the contract and which you inferred. ORC-004's four controls
@@ -58,8 +58,9 @@ that generates valid and invalid histories alike hides policy elsewhere.
 
 **Build legal histories.** Draw the action kind first, then an argument it
 applies to, tracking whatever legality needs (open handles, the current
-phase) inside `GeneratedHistories.Arbitrary`. Shrinking deletes and lowers tape bytes, so a
-history built that way stays legal as it shrinks. The structural cases that
+phase) inside `Generated.Arbitrary`, such as with `gen.Chain`. Shrinking
+goes through the same grammar, so a history built that way stays legal as
+it shrinks. The structural cases that
 matter (no rows, a capacity of zero, a tie at a boundary, repeated changes to
 one key) become constructions, and random draws vary the values around them.
 
@@ -74,17 +75,17 @@ with a construction and frequency with the reach counts.
 **Control the event, not the call's return.** An operation can have several
 boundaries: request sent, response delivered, writes applied, result
 visible, call returned. The driver controls and observes the ones the law
-depends on. Hold delivery with a channel the driver owns or the history's
-`r.Clock()`, record what is visible while it is held, release it, and record
-again at the promised checkpoint. Waiting for a goroutine to return does not
+depends on. Hold delivery with a channel the driver owns or a task on a
+`goracle.ScheduleFrom` scheduler, record what is visible while it is held,
+release it, and record again at the promised checkpoint. Waiting for a goroutine to return does not
 hold the event that goroutine already applied.
 
 **Check that timing helpers establish their premises.** A helper such as
 "wait until the worker is blocked" must prove it: assert the premise from a
 counter or a probe, or add a calibration only a history meeting the premise
 can reject (ORC-006). A helper that sleeps proves nothing.
-`goracle.WithinTurns` counts scheduler yields; it promises nothing about
-goroutine scheduling.
+`goracle.Settled` proves only that the bubble of `goracle.UseClock` went
+quiet. It says nothing about work blocked outside the bubble.
 
 **One law can need two schedules.** "Success waits for every obligation" and
 "a rejection does not wait for unrelated work" need different holds: hold
@@ -141,8 +142,8 @@ counts), the comparison executed, and it would reject the fault
 rejected it, it timed out, it failed to build, it crashed outside the
 comparison, it never ran, or it survived.
 
-**Preserve the violation, not a red exit.** Shrinking keeps the first law and
-checkpoint (ORC-010). Keep the replay command and the original history
+**Preserve the violation, not a red exit.** Shrinking keeps the first law, and
+for `AtCheckpoint` also its checkpoint (ORC-010). Keep the replay command and the original history
 beside the reduced one. A replay that ran but did not reproduce the
 violation is not a reproduction.
 

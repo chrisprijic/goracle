@@ -46,7 +46,9 @@ section says. Tell the developer the exact version or local path
 (`go list -m github.com/chrisprijic/goracle`). A `replace` to a local checkout must
 change before the work is shared: say so. Run `go mod tidy` after the first
 oracle file imports the module, and `go mod vendor` when the repository
-vendors.
+vendors. `vendor/` then holds only the packages the code imports, so run
+every goracle command below with `GOFLAGS=-mod=readonly` there, so that it
+and the tests `goracle gaps` builds read the module cache.
 
 Never change the repository's `go` line, toolchain line, or other
 dependencies for oracles without the developer's approval. With no
@@ -67,15 +69,15 @@ If the repository's gate uses `-short` or build tags, check that the oracle
 files still run under them. Do not hide them behind a tag.
 
 **Framework.** The defaults use the `GORACLE` environment prefix and accept
-every property ID. Call `goracle.Configure` only to change that, before any
-property runs (`go doc github.com/chrisprijic/goracle Configure`). A property's `ID`
+every property ID. Use a package-level `goracle.Config` and its `Run` only
+to change that (`go doc github.com/chrisprijic/goracle Config`). A property's `ID`
 names one law in its package. Keep no central list of IDs: a failure prints
 a `goracle replay` command, and replay fails unless that property ran.
 
 **Vet and lint.** Oracle files go through the repository's own `go vet`,
 formatter, and linters like any test file; keep them covered. Add
 `goracle lint` for the oracle files and for production that calls
-`goracle.Probe`:
+`probe.Report`:
 
 ```sh
 go run github.com/chrisprijic/goracle/cmd/goracle lint -h
@@ -105,7 +107,8 @@ go run github.com/chrisprijic/goracle/cmd/goracle init -dry-run
 ```
 
 `-oracle-files`, `-gap-check`, and `-lint` fill the block's placeholders;
-the installer names each placeholder it leaves. Fill them in step 7, once the
+the installer names each placeholder it leaves, and a rerun keeps the
+block's value for each of these flags it leaves out. Fill them in step 7, once the
 values exist; a run that stops earlier leaves them, and the report says so.
 On an upgrade, rerunning replaces everything between the markers and keeps
 the rest of the file. `-instructions none` skips the block. Run with `-h` for
@@ -118,7 +121,7 @@ module that requires goracle: its `go list -m` resolves there.
 
 Agents find the skills through pointer skills. A pointer copies the skill's
 `name` and `description` exactly, so the agent selects it for the same
-requests, and its body runs `go list -m -f '{{.Dir}}' github.com/chrisprijic/goracle`
+requests, and its body runs `go list -mod=readonly -m -f '{{.Dir}}' github.com/chrisprijic/goracle`
 to read the installed copy. It always follows the version the module
 requires, and never goes stale. Offer the developer these choices; they can
 pick more than one:

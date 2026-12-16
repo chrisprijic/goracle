@@ -1,0 +1,39 @@
+[
+  {
+    "Args": ["-json"],
+    "Tests": [
+      {"Test": "FuzzDrawn", "Result": "fail"},
+      {"Test": "FuzzDrawn/seed#0", "Result": "pass"},
+      {"Test": "FuzzDrawn/law", "Result": "fail"},
+      {"Test": "FuzzPicked", "Result": "fail"},
+      {"Test": "FuzzPicked/seed#0", "Result": "pass"},
+      {"Test": "FuzzPicked/last", "Result": "fail"}
+    ],
+    "Output": ["drawn violated at checkpoint \"n\".\n", "History: [2,6,3,4,3,0,7]\n", "three\n", "History: 3\n"]
+  },
+  {
+    "Args": ["-json"],
+    "Manifest": [],
+    "Tests": [{"Test": "FuzzDrawn", "Result": "skip"}, {"Test": "FuzzPicked", "Result": "skip"}]
+  },
+  {
+    "Args": ["-json"],
+    "Records": {},
+    "Tests": [{"Test": "FuzzDrawn", "Result": "skip"}, {"Test": "FuzzPicked", "Result": "skip"}]
+  },
+  {
+    "Args": ["-json"],
+    "Token": {"Version": 2, "Test": "TestOther", "File": "testdata/fuzzing/other_test.go", "Property": "other", "Unit": "u", "History": "1", "Enters": [], "Origin": "case u"},
+    "Tests": [{"Test": "FuzzDrawn", "Result": "skip"}, {"Test": "FuzzPicked", "Result": "skip"}]
+  },
+  {
+    "Args": ["-json"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0", "GORACLE_PROPERTY=drawn"],
+    "Tests": [{"Test": "FuzzDrawn", "Result": "skip"}, {"Test": "FuzzPicked", "Result": "skip"}]
+  },
+  {
+    "Args": ["-json"],
+    "Env": ["GORACLE_RUNNING_PREFIX=SHOP", "SHOP_SEED=1", "SHOP_PATH=0", "SHOP_PROPERTY=drawn"],
+    "Tests": [{"Test": "FuzzDrawn", "Result": "skip"}, {"Test": "FuzzPicked", "Result": "skip"}]
+  }
+]

@@ -1,0 +1,80 @@
+package goracle
+
+import (
+	"maps"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"unicode"
+)
+
+// A raw name is upstream's spelling of an ID or unit, which PROPERTY and
+// UNIT match. t.Run receives its subname, and Go then rewrites that into
+// the final name.
+
+var escaper = strings.NewReplacer("%", "%25", "/", "%2F", "#", "%23")
+
+// subname escapes the characters Go reads in a subtest name: / splits it
+// and #NN marks a duplicate. Escaping turns every raw % into %25, so no
+// escaped nonempty name can equal %empty.
+func subname(raw string) string {
+	if raw == "" {
+		return "%empty"
+	}
+	return escaper.Replace(raw)
+}
+
+// final is the name Go gives subname(raw) when no sibling took it first:
+// spaces become _ and nonprintable runes are quoted, as testing.rewrite
+// does in Go 1.26 (src/testing/match.go line 284). Its isSpace accepts
+// exactly the runes unicode.IsSpace accepts.
+func final(raw string) string {
+	var b strings.Builder
+	for _, r := range subname(raw) {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte('_')
+		case !strconv.IsPrint(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// claims holds the final names of the IDs registered under each live test,
+// so a second Run on the same test cannot reuse one. A test's entry ends
+// with its cleanup.
+var claims = struct {
+	sync.Mutex
+	by map[*testing.T]map[string]string
+}{by: make(map[*testing.T]map[string]string)}
+
+// claimedBefore reports the raw ID that an earlier Run on t registered
+// under raw's final name.
+func claimedBefore(t *testing.T, raw string) (string, bool) {
+	claims.Lock()
+	defer claims.Unlock()
+	prev, ok := claims.by[t][final(raw)]
+	return prev, ok
+}
+
+// claim records ids, final names to raw ones, under t.
+func claim(t *testing.T, ids map[string]string) {
+	claims.Lock()
+	defer claims.Unlock()
+	names, live := claims.by[t]
+	if !live {
+		names = make(map[string]string)
+		claims.by[t] = names
+		t.Cleanup(func() {
+			claims.Lock()
+			defer claims.Unlock()
+			delete(claims.by, t)
+		})
+	}
+	maps.Copy(names, ids)
+}

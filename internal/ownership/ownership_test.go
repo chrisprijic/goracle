@@ -14,7 +14,7 @@ func analyze(t *testing.T, dir string) *Graph {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := Analyze(abs)
+	g, err := Analyze(t.Context(), abs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +61,11 @@ func TestOwnsCallTree(t *testing.T) {
 			{"leaf.go#limit", "leaf.go", "limit", true},
 			{"leaf.go#limit", "leaf.go", "base", true},
 			{"leaf.go#limit", "leaf.go", "Leaf", false},
+			{"leaf.go#high", "leaf.go", "low", true},
+			{"leaf.go#second", "leaf.go", "first", true},
+			{"leaf.go#twenty", "leaf.go", "twenty", true},
+			{"leaf.go#twenty", "leaf.go", "ten", false},
+			{"leaf.go#twenty", "leaf.go", "_", false},
 		})
 	})
 	t.Run("methods", func(t *testing.T) {
@@ -191,13 +196,14 @@ func TestAnalyzeExample(t *testing.T) {
 		t.Error("the example's own entry does not own Quota.Spend")
 	}
 	got := g.Declarations()
-	if want := []string{"quota.go#Quota.Spend"}; len(got) != 1 || !equal(got["TestSpend"], want) {
-		t.Errorf("Declarations() = %v, want TestSpend: %v", got, want)
+	want := []string{"quota.go#Quota.Spend"}
+	if len(got) != 2 || !equal(got["TestSpend"], want) || !equal(got["TestLegacyQuota"], want) {
+		t.Errorf("Declarations() = %v, want TestSpend and TestLegacyQuota: %v", got, want)
 	}
 }
 
 func TestAnalyzeRefuses(t *testing.T) {
-	if _, err := Analyze("testdata/graph"); err == nil {
+	if _, err := Analyze(t.Context(), "testdata/graph"); err == nil {
 		t.Error("Analyze(relative) = nil error")
 	}
 	for name, files := range map[string]map[string]string{
@@ -206,7 +212,7 @@ func TestAnalyzeRefuses(t *testing.T) {
 		"no package": {"README": "nothing\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Analyze(module(t, files)); err == nil {
+			if _, err := Analyze(t.Context(), module(t, files)); err == nil {
 				t.Error("Analyze = nil error")
 			}
 		})

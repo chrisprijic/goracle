@@ -85,9 +85,9 @@ diff. This search is your main job.
 - **A grammar narrower than the law.** The law claims a domain the generator
   never produces: a type value it never draws (negatives, `-0`, NaN, nil,
   invalid UTF-8), an exclusion missing from `Law.Limits`, or a bound on
-  `Intn` that makes part of the range unreachable. Check each claim against a
+  `gen.Integer` that makes part of the range unreachable. Check each claim against a
   generator dimension.
-- **Easy declared states.** A `Reach` call or state probe that fires where it
+- **Easy declared states.** A `Reached` entry or state probe that fires where it
   is always true, or on a weaker condition than the state it names.
 - **A late or coarse checkpoint.** The check runs only at the end, or
   observes only a summary, so a wrong intermediate value disappears.

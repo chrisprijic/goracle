@@ -1,27 +1,33 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/ownership"
 	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
 type job struct {
-	row      result
-	eligible []string
+	row     result
+	reached []string
+	// schedule gives the tests the mutant's run runs.
+	schedule func() (string, error)
 	key      string
 	cached   *result
 	audit    bool
-	err      error
 }
 
 func digest(parts ...any) string {
@@ -36,30 +42,44 @@ func digest(parts ...any) string {
 }
 
 func (r *runner) check() (report, error) {
-	out := report{Package: r.pkg, Seed: r.seed, Partial: r.sample != 0 || r.diffBase != "" || r.gapsOf != "" || len(r.only) > 0, Results: []result{}}
+	out := report{Results: []result{}}
+	r.say("config", "%s", cmp.Or(r.config, "none"))
 	var store *reuse.Store
 	var fp string
 	var err error
 	if !r.noStore {
-		if fp, err = reuse.Fingerprint(r.pkg, r.inputs); err == nil {
+		if fp, err = reuse.Fingerprint(r.ctx, r.pkg, r.inputs); err == nil {
 			store, err = reuse.Open(r.pkg)
 		}
 		if err != nil {
 			r.say("note", "reuse disabled: %v", err)
 		}
 	}
-	g, err := ownership.Analyze(r.pkg)
+	g, err := ownership.Analyze(r.ctx, r.pkg)
 	if err != nil {
-		return out, err
+		return out, refuse("Make the package's production code build and type-check without cgo, then check again.", "%v", err)
 	}
-	overlay, mutations, err := r.load(g)
-	if err != nil {
-		return out, err
+	// Every declaration is checked before any selection, as upstream's
+	// analysis refuses an entry it cannot read or that names nothing
+	// (analysis.mjs lines 282 to 344): either would hide gaps.
+	decl := g.Declarations()
+	for _, test := range names(decl) {
+		if err := g.Validate(decl[test]); err != nil {
+			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", test, err)
+		}
 	}
 	for _, problem := range g.Problems() {
+		if problem.Test != "" {
+			return out, refuse("Write the Owns list in the test files, as docs/ownership.md describes, such as Owns: []string{\"quota.go#Spend\"}.", "%v", problem)
+		}
 		r.say("note", "%s", problem.Error())
 	}
-	r.say("baseline", "checking original and instrumented tests")
+	overlay, mutations, err := r.load(g, decl)
+	if err != nil {
+		return out, err
+	}
+	// The options after the selection, whose only holds the --gaps-of keys.
+	out.Options, out.judgedOnly = r.settings(), r.judgedOnly
 	plain, err := r.compile(nil)
 	if err != nil {
 		for _, problem := range g.Problems() {
@@ -69,42 +89,61 @@ func (r *runner) check() (report, error) {
 			}
 		}
 		if len(r.omitted) == 0 {
-			return out, err
+			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
-		r.say("blocked", "%v failed to compile: %v", r.omitted, err)
-		plain, err = r.compile(nil)
-		if err != nil {
-			return out, err
+		out.loadError, _, _ = strings.Cut(err.Error(), "\n")
+		var again error
+		if plain, again = r.compile(nil); again != nil {
+			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 	}
 	compiled, err := r.compile(overlay)
 	if err != nil {
 		return out, err
 	}
-	b, ordinary, err := r.baseline(plain, compiled, g)
+	b, ordinary, err := r.baseline(plain, compiled, g, decl, mutations)
 	if err != nil {
 		return out, err
 	}
 	out.Excluded = b.excluded
 	out.Findings = b.findings
-	for _, finding := range b.findings {
-		r.say("finding", "unchanged code, %s, %s failed %q at %q. Verify the law and replay before diagnosing a bug.", finding.Comparison, finding.Test, finding.Law, finding.Checkpoint)
-	}
 	out.Omitted = r.omitted
 	for _, name := range names(b.rows) {
 		rec := b.rows[name]
+		// A test can change its entries before it registers them, past what
+		// the declarations show, so each registered entry is checked too.
 		if err := g.Validate(rec.Owns); err != nil {
-			return out, fmt.Errorf("%s: %w", name, err)
+			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", name, err)
 		}
 		out.Baseline = append(out.Baseline, rec)
-		if reason := b.excluded[name]; reason != "" {
-			r.say("excluded", "%s %s", name, reason)
-		}
 		if rec.Clocked {
 			store = nil
 		}
 	}
-	out.Provisional = len(b.excluded)+len(r.omitted) > 0
+	// A failing test makes the report provisional. A nondeterministic one
+	// is left out, named in the report, and blocks nothing, as upstream's.
+	out.Provisional = len(r.omitted) > 0
+	unstable := 0
+	for _, why := range b.excluded {
+		if failing(why) {
+			out.Provisional = true
+		} else {
+			unstable++
+		}
+	}
+	oracleFiles := map[string]bool{}
+	for _, rec := range out.Baseline {
+		if len(rec.Owns) > 0 && rec.File != "" {
+			oracleFiles[rec.File] = true
+		}
+	}
+	if out.Run, err = r.identity(slices.DeleteFunc(slices.Clone(mutations), func(m mutation) bool { return !m.authored() }), len(oracleFiles)); err != nil {
+		return out, err
+	}
+	for _, line := range baselineLines(out) {
+		r.print(line)
+	}
+	r.say("progress", "unmutated: %s in %.1fs and %.1fs; nondeterministic: %d", counted(len(out.Baseline), "test"), b.seconds[0], b.seconds[1], unstable)
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
 		store = nil
@@ -112,24 +151,62 @@ func (r *runner) check() (report, error) {
 	if out.Provisional {
 		store = nil
 	}
-	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, out.Baseline, b.work)
+	// The key holds the left out tests by name only, since a
+	// nondeterministic test's records differ from run to run. Their work
+	// still sets the most work of their files, which sets each unit's work
+	// limit and each mutant's budget.
+	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
+	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
+	// The whole schedule needs no check that it reproduces the baseline.
+	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
-		j.row, j.eligible = b.targets(g, m)
-		if store == nil || len(j.eligible) == 0 {
+		if j.row, j.reached = b.targets(g, m); len(j.reached) == 0 {
 			continue
 		}
-		j.key = digest(baseKey, m, m.patch, j.eligible)
+		j.schedule = schedules[b.schedule]
+		if kept := b.selection(g, j.row); kept != nil {
+			filter := rootsOf(kept)
+			if schedules[filter] == nil {
+				schedules[filter] = sync.OnceValues(func() (string, error) {
+					x, err := r.execute(compiled, "", filter, 0)
+					if err != nil || !b.reproduces(kept, x) {
+						return b.schedule, err
+					}
+					return filter, nil
+				})
+			}
+			j.schedule = schedules[filter]
+		}
+		if store == nil || m.foreign {
+			continue
+		}
+		j.key = digest(baseKey, m, m.patch, j.reached)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
 			j.cached = &v
-			n := sha256.Sum256([]byte(j.key))
-			j.audit = r.audit == 1 || float64(binary.BigEndian.Uint64(n[:8]))/math.Exp2(56) < r.audit
+			j.audit = audited(j.key, r.audit)
 		}
 	}
-	r.say("run", "%d mutants, %d contexts, %s", len(jobs), r.contexts, r.pool)
+	// Results are appended as they finish, so a stopped check keeps them
+	// (check.mjs lines 3295 to 3298 and 3549).
+	partial, err := os.Create(filepath.Join(r.out, "results.jsonl"))
+	if err != nil {
+		return out, err
+	}
+	defer partial.Close()
+	// The first error ends the check, as upstream's check throws at its
+	// first: the jobs after it do not start, and the runs it cuts short
+	// report nothing. The runs see the cancel through r.ctx.
+	outer := r.ctx
+	ctx, cancel := context.WithCancel(outer)
+	defer cancel()
+	r.ctx = ctx
+	var mu sync.Mutex
+	var failure error
+	judged, gaps, began := 0, 0, time.Now()
 	var wg sync.WaitGroup
 	pending := make(chan *job)
 	for range min(len(jobs), r.contexts) {
@@ -137,53 +214,83 @@ func (r *runner) check() (report, error) {
 		go func() {
 			defer wg.Done()
 			for j := range pending {
+				var err error
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
-				} else if len(j.eligible) > 0 {
-					j.row, j.err = r.judge(compiled, b, j.row, j.eligible, ordinary)
+				} else if len(j.reached) > 0 {
+					j.row, err = r.judge(compiled, b, j.row, j.reached, j.schedule, ordinary)
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
-					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
+					j.row, err = r.ordinaryResults(compiled, j.row, ordinary)
 				}
-				j.row.finish()
+				mu.Lock()
+				// A job that the first error or a stop cut short reports
+				// nothing, though its compile failed as a setup error.
+				if err == nil && ctx.Err() != nil {
+					mu.Unlock()
+					continue
+				}
+				if err == nil {
+					var line []byte
+					if line, err = json.Marshal(j.row); err == nil {
+						_, err = partial.Write(append(line, '\n'))
+					}
+				}
+				if err != nil {
+					failure = cmp.Or(failure, err)
+					cancel()
+					mu.Unlock()
+					continue
+				}
+				// Each gap as its mutant is judged, and a count every 25
+				// mutants (check.mjs lines 3541 to 3558).
+				judged++
 				if j.row.gap() {
-					r.say("gap", "%s %s [%s] %s to %s", j.row.ID, j.row.category(), j.row.Key, j.row.From, j.row.To)
-				} else {
-					r.say("progress", "%s %s", j.row.ID, j.row.category())
+					gaps++
+					r.print(gapLine(j.row))
 				}
+				if judged%25 == 0 {
+					r.say("progress", "judged %d of %d mutants: %d gaps so far, %d not gaps", judged, len(jobs), gaps, judged-gaps)
+				}
+				mu.Unlock()
 			}
 		}()
 	}
-	for i := range jobs {
-		pending <- &jobs[i]
+	for i := 0; i < len(jobs) && ctx.Err() == nil; i++ {
+		select {
+		case pending <- &jobs[i]:
+		case <-ctx.Done():
+		}
 	}
 	close(pending)
 	wg.Wait()
-	if err := r.ctx.Err(); err != nil {
+	r.ctx = outer
+	if err := cmp.Or(outer.Err(), failure); err != nil {
 		return out, err
 	}
+	r.say("progress", "mutant phase: %s in %.1fs", counted(len(jobs), "mutant"), time.Since(began).Seconds())
 	if store != nil {
-		now, err := reuse.Fingerprint(r.pkg, r.inputs)
+		now, err := reuse.Fingerprint(r.ctx, r.pkg, r.inputs)
 		if err != nil || now != fp {
-			return out, fmt.Errorf("inputs changed during check, retry with stable inputs")
+			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}
 	}
+	if r.audit > 0 {
+		out.Evidence.Audit = &Audit{Differed: []differed{}}
+	}
 	for _, j := range jobs {
-		if j.err != nil {
-			return out, j.err
-		}
 		v := j.row
 		if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
-		} else if len(j.eligible) > 0 {
-			out.Evidence.Ran++
+		} else if len(j.reached) > 0 {
+			out.Evidence.Computed++
 			if j.audit {
 				out.Evidence.Audited++
-				if digest(v) != digest(j.cached) {
-					out.Evidence.Mismatches = append(out.Evidence.Mismatches, v.ID)
-					r.say("audit", "mismatch for %s", v.ID)
+				if stored, computed := j.cached.category(), v.category(); stored != computed {
+					out.Evidence.Differed = append(out.Evidence.Differed, differed{v.ID, stored, computed})
 				}
 			}
-			if store != nil && !v.untracked && (cacheable(v) || j.audit) {
+			switch {
+			case j.key != "" && !v.untracked && (cacheable(v) || j.audit):
 				buf, err := json.Marshal(v)
 				if err != nil {
 					return out, err
@@ -191,95 +298,93 @@ func (r *runner) check() (report, error) {
 				if err := store.Put(j.key, buf); err != nil {
 					r.say("note", "cache write failed: %v", err)
 				}
+			case j.audit:
+				// The fresh result cannot replace the stored one it judged
+				// again, so the stored one goes, and the next check runs
+				// fresh.
+				if err := store.Delete(j.key); err != nil {
+					r.say("note", "cache write failed: %v", err)
+				}
 			}
-		}
-		switch v.Outcome {
-		case "unowned":
-			out.Unowned++
-		case "killed":
-			out.Killed++
-		default:
-			out.Gaps++
 		}
 		out.Results = append(out.Results, v)
 	}
-	if len(out.Evidence.Mismatches) > 0 && out.Evidence.Reused > 0 {
-		r.say("audit", "discarding unaudited evidence")
-		r.noStore = true
-		fresh, err := r.check()
-		fresh.Evidence.Audited = out.Evidence.Audited
-		fresh.Evidence.Mismatches = out.Evidence.Mismatches
-		return fresh, err
+	// The audit's finding: the report gives each audited mutant's fresh result,
+	// and a stored result that differed means the store missed an input
+	// (check.mjs lines 3490 to 3598).
+	if r.audit > 0 {
+		audit := fmt.Sprintf("the reuse audit judged %s again from fresh runs; ", counted(out.Evidence.Audited, "mutant"))
+		if len(out.Evidence.Differed) == 0 {
+			audit += "each had the outcome its stored runs gave"
+		} else {
+			var named []string
+			for _, d := range out.Evidence.Differed[:min(10, len(out.Evidence.Differed))] {
+				named = append(named, fmt.Sprintf("%s (stored %s, fresh %s)", d.ID, d.Stored, d.Computed))
+			}
+			audit += fmt.Sprintf("%d had another outcome than its stored runs gave, so the store missed an input of theirs: %s", len(out.Evidence.Differed), strings.Join(named, ", "))
+			if n := len(out.Evidence.Differed); n > 10 {
+				audit += fmt.Sprintf(", and %d more", n-10)
+			}
+		}
+		r.say("note", "%s", audit)
 	}
 	return out, nil
+}
+
+// audited reports whether --audit-reuse fraction judges the stored mutant
+// with this store key again. The key's hash places it in [0, 1), so the same
+// mutants are audited each run, where upstream draws at random.
+func audited(key string, fraction float64) bool {
+	sum := sha256.Sum256([]byte(key))
+	return fraction >= 1 || float64(binary.BigEndian.Uint64(sum[:8]))/math.Exp2(64) < fraction
 }
 
 func cacheable(row result) bool {
 	return (row.Outcome == "killed" || row.Outcome == "survived" && row.Class != "indeterminate") && len(row.Ordinary) == 0
 }
 
-func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary []string) (result, error) {
-	id := row.ID
-	limit := uint64(100000)
-	for _, name := range eligible {
-		limit = max(limit, b.rows[name].Work*10)
+func (r *runner) judge(binary string, b baseline, row result, reached []string, schedule func() (string, error), ordinary []string) (result, error) {
+	// Each unit's work limit is 100 times the most work of any unit of the
+	// package, as upstream's call budget is 100 times the most calls of any
+	// test of the file (check.mjs line 2833). One process runs the package.
+	limit := uint64(workFloor)
+	for _, most := range b.most {
+		limit = max(limit, 100*most)
 	}
+	// An authored mutant's copy holds its edit, and its name, which the
+	// busy line and the test log show, matches no site of the copy.
 	if row.authored() {
 		var err error
-		binary, err = r.compile(map[string][]byte{row.File: row.patch})
+		binary, err = r.compile(row.overlay)
 		if err != nil {
 			row.Outcome, row.Detail = "setup-error", err.Error()
 			return row, nil
 		}
-		id = ""
 	}
-	run := func() (result, error) {
-		x, err := r.execute(binary, id, rootsOf(eligible), limit, eligible...)
-		if err != nil {
-			return row, err
-		}
-		row.untracked = row.untracked || x.Untracked
-		return b.classify(row, eligible, x), nil
-	}
-	first, err := run()
+	filter, err := schedule()
 	if err != nil {
 		return row, err
 	}
-	if first.Outcome == "killed" {
-		second, err := run()
-		if err != nil {
-			return row, err
-		}
-		if first.Outcome != second.Outcome || first.Test != second.Test || first.Law != second.Law || first.Detail != second.Detail || !slices.Equal(first.By, second.By) {
-			first = row
-			first.Outcome, first.Class, first.Detail = "survived", "indeterminate", "law failure did not repeat"
-		}
-		first.untracked = row.untracked
+	// One run decides, as upstream's does: the two baseline passes already
+	// set aside the tests whose results vary.
+	x, err := r.execute(binary, row.ID, filter, limit)
+	if err != nil {
+		return row, err
 	}
-	if first.Outcome == "survived" && len(ordinary) > 0 {
-		return r.ordinaryResults(binary, id, first, ordinary)
+	row.untracked = x.Untracked
+	row = b.classify(row, reached, x)
+	if row.Outcome == "survived" && len(ordinary) > 0 {
+		return r.ordinaryResults(binary, row, ordinary)
 	}
-	return first, nil
+	return row, nil
 }
 
-func (r *runner) ordinaryResults(binary, id string, first result, ordinary []string) (result, error) {
-
-	x, err := r.execute(binary, id, rootsOf(ordinary), 0)
+func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (result, error) {
+	x, err := r.execute(binary, row.ID, rootsOf(ordinary), 0)
 	if err != nil {
-		return first, err
+		return row, err
 	}
-	first.untracked = first.untracked || x.Untracked
-	if len(x.Failed) > 0 {
-		y, err := r.execute(binary, id, rootsOf(ordinary), 0)
-		if err != nil {
-			return first, err
-		}
-		first.untracked = first.untracked || y.Untracked
-		for _, name := range x.Failed {
-			if slices.Contains(y.Failed, name) {
-				first.Ordinary = append(first.Ordinary, name)
-			}
-		}
-	}
-	return first, nil
+	row.untracked = row.untracked || x.Untracked
+	row.Ordinary = x.Failed
+	return row, nil
 }
