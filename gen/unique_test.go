@@ -94,6 +94,17 @@ func TestUniqueSliceTakesBackDistinctKeys(t *testing.T) {
 			t.Errorf("take back %v: got %v, want %s", c.v, err, c.want)
 		}
 	}
+	// key sees only elements that the element grammar takes back.
+	first := gen.UniqueSlice(gen.Slice(gen.Integer(0, 9), 1, 3), func(v []int) int { return v[0] }, 0, 5)
+	if _, err := first.TakeBack([][]int{{}}); err == nil {
+		t.Error("took back an element that is too short")
+	}
+	// Two pointers to equal data take back as one.
+	a, b := new(int), new(int)
+	same := gen.UniqueSlice(gen.ConstantFrom(a, b), func(p *int) *int { return p }, 0, 2)
+	if _, err := same.TakeBack([]*int{a, b}); err == nil {
+		t.Error("took back two elements that would shrink to one key")
+	}
 }
 
 func TestMapOfDrawsItsRange(t *testing.T) {

@@ -8,8 +8,8 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 | --- | --- |
 | covered | 15 |
 | equivalent | 20 |
-| gap | 41 |
-| not needed | 46 |
+| gap | 42 |
+| not needed | 45 |
 | total | 122 |
 
 - **covered:** `gen` has a function for the export.
@@ -52,8 +52,8 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `boolean` | covered | `gen.Bool()` | |
 | `chainUntil` | gap | `gen.Chain` nested to a fixed depth, or `gen.Custom` | Waits for the recursion design. |
 | `check` | not needed | `goracle.Run` | The root package runs properties. |
-| `clone` | not needed | | Cloning JavaScript values. The root package clones a data history before each run. |
-| `cloneIfNeeded` | not needed | | Cloning JavaScript values, as for `clone`. |
+| `clone` | gap | `gen.Map` from one value to a slice or struct that repeats it | Equal copies that shrink together. A value with pointers, slices or maps needs a copy for each place. |
+| `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
 | `cloneMethod` | not needed | | A JavaScript symbol. |
 | `commands` | gap | `gen.Slice(gen.OneOf(...), 0, n)` of command values, with the Driver and Model treating a command whose precondition fails as doing nothing, or `gen.Chain` where a command depends on the state | Waits for the command design. |
 | `compareBooleanFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | A func is not data, so a history holds its table. |
@@ -121,7 +121,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `scheduler` | not needed | `goracle.ScheduleFrom` | The root package owns scheduling: a Driver runs tasks on its scheduler. |
 | `schedulerFor` | not needed | `goracle.ScheduleFrom` | As for `scheduler`. |
 | `set` | equivalent | `gen.MapOf(a, gen.Constant(struct{}{}), min, max)` | |
-| `shuffledSubarray` | gap | `gen.Map` over `gen.UniqueSlice(gen.Integer(0, len(xs)-1), key, min, max)` of indexes into `xs` | `key` returns the index itself. |
+| `shuffledSubarray` | gap | `gen.Map` over `gen.UniqueSlice(gen.Integer(0, len(xs)-1), key, min, max)` of indexes into `xs` | `key` returns the index itself. For an empty `xs`, use `gen.Constant` of an empty slice. |
 | `skipEqualValues` | not needed | | A runner plugin, as for `ignoreEqualValues`. |
 | `sparseArray` | not needed | | JavaScript arrays with holes. |
 | `statistics` | gap | `gen.Arbitrary` drawn in a loop and counted. A property's reach counts measure states. | |
@@ -158,13 +158,13 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 | `oneof` depth settings and `withCrossShrink` | `gen.OneOf` nested to a fixed depth. |
 | `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with branches repeated to weight them. |
 | `string` units: graphemes, ASCII, printable and full Unicode | `gen.Integer[rune](0x20, 0x7E)` for printable ASCII, and `gen.OneOf(gen.Integer[rune](0, 0xD7FF), gen.Integer[rune](0xE000, 0x10FFFF))` for every Unicode scalar value. |
-| `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction. |
+| `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
 | `size`, `depthSize` and `maxDepth` | Explicit maximum lengths and a fixed nesting depth. |
 
 ## Deliberate differences
 
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
-- `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check's default holds NaN equal to itself and -0 apart from 0.
+- `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
 - `gen.String` does not mix in JavaScript property names such as `__proto__`.
 

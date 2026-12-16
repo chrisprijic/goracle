@@ -55,8 +55,8 @@
 // Go. Float never draws NaN unless asked, and it shrinks toward whole
 // numbers and short fractions, where fast-check's double shrinks toward
 // the bound or the smallest double. UniqueSlice and MapOf compare keys
-// with ==, as Go maps do, where fast-check's SameValue holds NaN equal to
-// itself and -0 apart from 0. They panic when they cannot reach their
+// with ==, as Go maps do, where fast-check holds NaN equal to itself and
+// its uniqueArray holds -0 apart from 0. They panic when they cannot reach their
 // minimum length, where fast-check keeps drawing without end.
 package gen
 

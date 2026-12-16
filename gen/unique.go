@@ -50,15 +50,16 @@ func UniqueSlice[T any, K comparable](elem Arbitrary[T], key func(T) K, min, max
 			elems := make([]Tree[T], len(v))
 			at := make(map[K]int, len(v))
 			for i, x := range v {
-				if j, ok := at[key(x)]; ok {
-					return Tree[[]T]{}, refuse("gen.UniqueSlice", "elements "+strconv.Itoa(j)+" and "+strconv.Itoa(i)+" have the same key")
-				}
-				at[key(x)] = i
 				t, err := elem.TakeBack(x)
 				if err != nil {
 					return Tree[[]T]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}
-				elems[i] = t
+				// elem may take back another pointer to equal data.
+				k := key(t.value)
+				if j, ok := at[k]; ok {
+					return Tree[[]T]{}, refuse("gen.UniqueSlice", "elements "+strconv.Itoa(j)+" and "+strconv.Itoa(i)+" have the same key")
+				}
+				elems[i], at[k] = t, i
 			}
 			return sliceTree(elems, min, fits), nil
 		},
