@@ -178,6 +178,12 @@ func (r *runner) check() (report, error) {
 					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
 				}
 				mu.Lock()
+				// A job that the first error or a stop cut short reports
+				// nothing, though its compile failed as a setup error.
+				if j.err == nil && ctx.Err() != nil {
+					mu.Unlock()
+					continue
+				}
 				if j.err == nil {
 					var line []byte
 					if line, j.err = json.Marshal(j.row); j.err == nil {
