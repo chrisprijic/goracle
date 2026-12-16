@@ -26,22 +26,22 @@
     "Absent": ["have no history binding"]
   },
   {
-    "Args": ["-json", "-run", "^TestOverrun$//^calibration:"],
+    "Args": ["-json", "-run", "^TestSpin$//^calibration:"],
     "Tests": [
-      {"Test": "TestOverrun", "Result": "fail"},
-      {"Test": "TestOverrun/overrun", "Result": "fail"},
-      {"Test": "TestOverrun/overrun/calibration:_corrupt", "Result": "fail"},
-      {"Test": "TestOverrun/overrun/calibration:_mutant", "Result": "fail"},
-      {"Test": "TestOverrun/overrun/calibration:_probe_p%23big_forced_entered_(state_\"big\")", "Result": "fail"},
-      {"Test": "TestOverrun/overrun/calibration:_probe_p%23big_forced_not_entered_(state_\"big\")", "Result": "fail"}
+      {"Test": "TestSpin", "Result": "fail"},
+      {"Test": "TestSpin/spin", "Result": "fail"},
+      {"Test": "TestSpin/spin/calibration:_corrupt", "Result": "fail"},
+      {"Test": "TestSpin/spin/calibration:_mutant", "Result": "fail"},
+      {"Test": "TestSpin/spin/calibration:_probe_p%23big_forced_entered_(state_\"big\")", "Result": "fail"},
+      {"Test": "TestSpin/spin/calibration:_probe_p%23big_forced_not_entered_(state_\"big\")", "Result": "fail"}
     ],
     "Output": [
-      "overrun: calibration \"corrupt\" on fixed history: high: selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time",
-      "overrun: calibration \"mutant\" on constructed history: c (seed -701454329): selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time",
-      "overrun: calibration \"probe p#big forced entered (state \\\"big\\\")\" on fixed history: high: selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time",
-      "overrun: calibration \"probe p#big forced not entered (state \\\"big\\\")\" on constructed history: c (seed 1078619848): selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time"
+      "spin: calibration \"corrupt\" on fixed history: high: selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time",
+      "spin: calibration \"mutant\" on constructed history: c (seed -1396962220): selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time",
+      "spin: calibration \"probe p#big forced entered (state \\\"big\\\")\" on fixed history: high: selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time",
+      "spin: calibration \"probe p#big forced not entered (state \\\"big\\\")\" on constructed history: c (seed 529204895): selected clean run failed: bounded clock: the controlled clock passed 1h0m0s of virtual time"
     ],
-    "Absent": ["the model judged an overrun"]
+    "Absent": ["the model judged a spin"]
   },
   {
     "Args": ["-json", "-run", "^Test(FirstQualified|UnqualifiedNotData|FixedQualified|MutantSearch)$//^calibration:"],

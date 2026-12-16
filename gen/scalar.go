@@ -57,7 +57,7 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 	// IntegerArbitrary.shrink).
 	var node func(u, toward uint64, bounded bool) Tree[T]
 	node = func(u, toward uint64, bounded bool) Tree[T] {
-		return Tree[T]{value: from(u), kids: func(yield func(Tree[T]) bool) {
+		return Tree[T]{value: from(u), children: func(yield func(Tree[T]) bool) {
 			gap := u - toward
 			if u < toward {
 				gap = toward - u
@@ -146,7 +146,7 @@ func text[T integral](v T) string {
 // shrinks to false.
 func Bool() Arbitrary[bool] { return ConstantFrom(false, true) }
 
-// Constant always draws v itself, borrowed, and never shrinks. It takes back
+// Constant always draws v itself, shared, and never shrinks. It takes back
 // a value data-equal to v: the same dynamic type and the same canonical
 // encoding, so NaN equals NaN, -0 differs from 0, and nil differs from
 // empty.
@@ -179,7 +179,7 @@ func ConstantFrom[T any](values ...T) Arbitrary[T] {
 		if i == 0 {
 			return leaf(values[0])
 		}
-		return Tree[T]{value: values[i], kids: func(yield func(Tree[T]) bool) { yield(leaf(values[0])) }}
+		return Tree[T]{value: values[i], children: func(yield func(Tree[T]) bool) { yield(leaf(values[0])) }}
 	}
 	return Arbitrary[T]{
 		draw: func(r *rand.Rand, _ int) Tree[T] { return pick(r.IntN(len(values))) },
@@ -211,7 +211,7 @@ func Custom[T any](draw func(r *rand.Rand) T, shrink func(T) iter.Seq[T], contai
 	}
 	var node func(T) Tree[T]
 	node = func(v T) Tree[T] {
-		return Tree[T]{value: v, kids: func(yield func(Tree[T]) bool) {
+		return Tree[T]{value: v, children: func(yield func(Tree[T]) bool) {
 			for c := range shrink(v) {
 				if !yield(node(c)) {
 					return

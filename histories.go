@@ -12,7 +12,7 @@ type Histories[H any] interface{ histories(H) }
 // shorthand is Enumerated[H]{Cases: xs}. Each case runs as its own unit,
 // named by the property's Label. When the source declares states, a reach
 // unit after the cases fails when no case entered a required state and
-// prints "<id> enumerated reach {...}" otherwise. The calibration units
+// logs "<id> enumerated reach {...}" otherwise. The calibration units
 // follow, then a determinism unit that records the cases at indices 0, s,
 // 2s, ... twice, where s is max(1, ceil(n/8)).
 //
@@ -52,7 +52,7 @@ type Generated[H any] struct {
 	// Arbitrary draws every history of this source and shrinks it. Fixed and
 	// constructed histories must be data it can take back. A draw need not
 	// be data, as upstream permits for generated histories: such a history
-	// is borrowed and read-only by contract, never copied, printed without
+	// is shared and read-only by contract, never copied, printed without
 	// calling its methods, and replayed by seed and path but never saved as
 	// a value. A draw past the codec's limits fails its unit as setup with
 	// the limit error. The zero Arbitrary is rejected.

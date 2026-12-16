@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/route"
 )
 
@@ -22,9 +25,9 @@ import (
 // shrinks itself, under the same selection, replay and evidence rules as a
 // property. Run registers one subtest per unit. During a path replay of
 // another ID every unit stands aside. During a path replay of this ID every
-// main unit runs, as upstream's oracleReplayTest keeps it, and a fault
-// unit runs only when the replay's calibration is its Fault. A saved
-// replay token selects no custom unit. UNIT is not read.
+// main unit runs, and a fault unit runs only when the replay's calibration
+// is its Fault. A saved replay token selects no custom unit. UNIT is not
+// read.
 type Custom struct {
 	// ID follows the rules of ResolvedProperty.ID.
 	ID string
@@ -63,9 +66,7 @@ type CustomUnit struct {
 	// the enclosing test, which ends only Run's goroutine. After Run
 	// ends, the runner finalizes from its own record of the campaign: a
 	// failure that Campaign.Run kept fails the unit even when Run returns
-	// nil, which is stronger than upstream's assert, and prints after
-	// Run's error, as upstream prints its aggregate. Only an error whose
-	// text equals the final report's is not repeated.
+	// nil, and prints after Run's error.
 	Run func(ctx context.Context, c *Campaign) error
 }
 
@@ -86,8 +87,9 @@ type campaign struct {
 	u     *unitState
 	id    string
 	fault bool
-	// rerun is the Rerun line a failure of the unit prints.
-	rerun string
+	// pattern selects the declaration's subtest, which a failure's command
+	// line runs again.
+	pattern string
 
 	mu sync.Mutex
 	// ended says the unit's Run returned, after which nothing is recorded.
@@ -97,7 +99,13 @@ type campaign struct {
 	// names.
 	route    route.Route
 	verdicts []route.Route
-	attempts int
+	// drawn is the last seed drawn for a plan that GORACLE_SEED would set.
+	// planned says the runner built a plan. loose says that two plans used
+	// different seeds, that one used a seed GORACLE_SEED did not set, or
+	// that a history failed before any plan.
+	drawn          *uint64
+	planned, loose bool
+	attempts       int
 	// live counts the Run calls that have captured their route and not
 	// returned. The active record keeps the route in force at the last
 	// moment it was zero.
@@ -105,27 +113,24 @@ type campaign struct {
 	// ran says a body returned, so the campaign judged a history.
 	ran bool
 	// original and reduced are the first failure and its last
-	// reproduction, and rejected every failure with another fingerprint.
-	original, reduced *FailureEvidence
-	rejected          []FailureEvidence
+	// reproduction, the same one until a later attempt reproduces it, and
+	// rejected holds the fingerprint of every failure with another one.
+	original, reduced *failureEvidence
+	rejected          []string
 }
-
-// errEnded is what Campaign.Run returns once its unit has ended.
-var errEnded = errors.New("goracle: campaign used after its unit ended")
 
 // Config returns the snapshot the collecting Run read.
 func (c *Campaign) Config() RunConfig { return c.state.col.config }
 
-// RegisterRoute names the route of the histories that start after it, as
-// upstream's oracleRoute does per campaign. A Run before any RegisterRoute
-// runs on no route and earns no mutation credit. A history keeps the route
-// in force when it started, so work cut short while its body runs counts
-// on that route even when the body registers another. Upstream has one
-// current route, so histories on two routes must not run at once: a cut
-// cannot tell them apart. In a fault unit it changes nothing, since that
-// unit's evidence stays on the calibration route. After the unit ends it
-// does nothing. Foreign production code may receive the method value
-// c.RegisterRoute as a route.Register, importing only the route package.
+// RegisterRoute names the route of the histories that start after it. A Run
+// before any RegisterRoute runs on no route and earns no mutation credit. A
+// history keeps the route in force when it started, so work cut short while
+// its body runs counts on that route even when the body registers another.
+// Histories on two routes must not run at once: a cut cannot tell them
+// apart. In a fault unit it changes nothing, since that unit's evidence
+// stays on the calibration route. After the unit ends it does nothing.
+// Foreign production code may receive the method value c.RegisterRoute as a
+// route.Register, importing only the route package.
 func (c *Campaign) RegisterRoute(source route.Route) {
 	s := c.state
 	s.mu.Lock()
@@ -145,10 +150,9 @@ func (s *campaign) publish() {
 	}
 }
 
-// Parameters returns the scaled plan for this ID, as upstream's
-// oraclePropertyOptions does: RandomParameters with base runs times the
-// runs multiplier, and the selection Config().Replay(). It fails only when
-// the scaled runs do not fit in an int.
+// Parameters returns the scaled plan for this ID: RandomParameters with
+// base runs times the runs multiplier, and the selection Config().Replay().
+// It fails only when the scaled runs do not fit in an int.
 func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 	config := c.Config()
 	runs, err := config.Runs(base)
@@ -158,36 +162,93 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 	return c.RandomParameters(runs, config.Replay()), nil
 }
 
-// RandomParameters returns an unscaled plan from an explicit selection, as
-// upstream's oracleRandomParameters does (oracle-config.ts lines 205 to
-// 252), and prints the selection's GORACLE_SEED line. A nil Seed draws a
-// fresh seed and ignores Path and Property, so the plan stays a random
-// campaign of runs histories. Replay{Seed: &n} runs n as a random seed. A
-// selection from Config().Replay() whose seed is unchanged runs it as a
-// fixed seed when the environment chose it. A path applies only with a
-// seed and when the selection's property is this ID, and then the plan
-// runs that one history. Building parameters registers no route.
+// RandomParameters returns an unscaled plan from an explicit selection and
+// logs the selection's GORACLE_SEED line. A nil Seed draws a fresh seed and
+// ignores Path and Property, so the plan stays a random campaign of runs
+// histories. Replay{Seed: &n} runs n as a random seed. A path applies only
+// with a seed and when the selection's property is this ID, and then the
+// plan runs that one history. Building parameters registers no route.
+//
+// A selection from Config().Replay() whose seed is unchanged follows the
+// environment, and runs a seed the environment chose as a fixed seed. A
+// failure prints a Rerun line that sets the environment's seed, path and
+// runs multiplier again, or the seed such a selection drew when the
+// environment set none. The line says that the rerun may draw other
+// histories when a plan used any other seed, since the runner may choose
+// that one anew, and when the runner built no plan before the failure.
 func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	s := c.state
-	seed := selectSeed(s.id, replay.Seed)
+	seed := selectSeed(s.u.t, s.id, replay.Seed)
 	p := route.Parameters{Seed: &seed, Runs: runs}
-	if d := replay.declared; d != nil && replay.Seed != nil && *d == seed {
+	config := s.col.config
+	env := config.replay.Seed
+	follows := replay.env && (replay.Seed == nil && env == nil || replay.Seed != nil && env != nil && *replay.Seed == *env)
+	if follows && config.fixedSeed {
 		p = p.DeclareFixedSeed(seed)
 	}
 	if replay.Seed != nil && replay.Path != "" && replay.Property == s.id {
 		p.Runs, p.Path = 1, replay.Path
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if follows && env == nil {
+		s.loose = s.loose || s.drawn != nil
+		s.drawn = new(seed) // the caller may change the plan it gets
+	} else if env == nil || seed != *env {
+		s.loose = true
+	}
+	s.planned = true
 	return p
 }
 
-// RecordReplay records a completed run for a guarded replay, as upstream's
-// recordOracleReplay does (oracle-replay-witness.ts lines 81 to 102). It
-// appends a witness with this unit's test file, test name and unit name
-// only during a path replay of this ID, in a main unit whose campaign has
-// run a history, when actual's seed and path are the selection's, and
-// before the unit's deadline. completed counts the finished comparisons,
-// and a path replay finishes one. A failed write is printed to standard
-// error and never fails the unit. After the unit ends it does nothing.
+// rerun is a line that runs the declaration's subtest again as it ran: at
+// the seed, the path and the runs multiplier of the environment. When the
+// environment set no seed, it is the last one drawn, as of the kept failure
+// if there is one. A path replay's line names the prefix in force, which
+// goracle replay announces for it. It announces none for a Rerun line,
+// which names the prefix the Config reads then. Call it with mu held.
+func (s *campaign) rerun() string {
+	drawn := s.drawn
+	if s.reduced != nil {
+		drawn = s.reduced.drawn
+	}
+	config := s.col.config
+	replay := config.replay
+	label, prefix := "Rerun", s.col.prefix
+	if replay.Path != "" {
+		label, prefix = "Replay", config.prefix.String()
+	}
+	var env []evidence.Setting
+	set := func(k protocol.Key, value string, quote bool) {
+		env = append(env, evidence.Setting{Name: prefix + "_" + string(k), Value: value, Quote: quote})
+	}
+	if seed := cmp.Or(replay.Seed, drawn); seed != nil {
+		set(protocol.Seed, strconv.FormatUint(*seed, 10), false)
+	}
+	if replay.Path != "" {
+		set(protocol.Path, replay.Path, false)
+		set(protocol.Property, s.id, true)
+		if replay.Calibration != "" {
+			set(protocol.Calibration, replay.Calibration, true)
+		}
+	}
+	if config.multiplier > 1 {
+		set(protocol.RunsMultiplier, strconv.Itoa(config.multiplier), false)
+	}
+	line := evidence.NewCommand(env, s.pattern, s.col.file).Lines(label)
+	if s.loose || !s.planned {
+		line = fmt.Sprintf("%s_%s may not set every seed of this campaign, so the rerun may draw other histories.\n%s", prefix, protocol.Seed, line)
+	}
+	return line
+}
+
+// RecordReplay records a completed run for a guarded replay. It appends a
+// witness with this unit's test file, test name and unit name only during a
+// path replay of this ID, in a main unit whose campaign has run a history,
+// when actual's seed and path are the selection's, and before the unit's
+// deadline. completed counts the finished comparisons, and a path replay
+// finishes one. A failed write is printed to standard error and never fails
+// the unit. After the unit ends it does nothing.
 func (c *Campaign) RecordReplay(actual route.Parameters, completed int, failed bool) {
 	s := c.state
 	s.mu.Lock()
@@ -201,11 +262,10 @@ func (c *Campaign) RecordReplay(actual route.Parameters, completed int, failed b
 	s.col.witness(s.u.t, s.u, completed, failed)
 }
 
-// WithFixedHistories adds examples to a plan, as upstream's
-// withOracleFixedHistories does (oracle-config.ts lines 260 to 274): Runs
-// grows by their count, so they never displace a random history, except
-// on a path replay, which stays at one history. The owner runs example i
-// at draw index i. It fails when Runs would not fit in an int.
+// WithFixedHistories adds examples to a plan: Runs grows by their count, so
+// they never displace a random history, except on a path replay, which
+// stays at one history. The owner runs example i at draw index i. It fails
+// when Runs would not fit in an int.
 func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Parameters, error) {
 	if p.Path != "" {
 		return p, nil
@@ -217,42 +277,45 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 	return p, nil
 }
 
-// Run runs one history's body and keeps the campaign's first failure while
-// the foreign runner shrinks it, as upstream's createOracleFailureFidelity
-// does (oracle-failure-fidelity.ts lines 88 to 115). Each call is one
-// attempt, numbered from 1, and counts one attempted history in the unit's
+// Run runs one history's body and reports whether it reproduces the
+// campaign's failure. The first failure fixes the fingerprint, so it
+// reproduces itself, and each later failure with that fingerprint becomes
+// the reduced failure. A pass, a failure with another fingerprint, which
+// the campaign keeps as a non-reproducing reduction, a history past the
+// unit's deadline and a call after the unit ended reproduce nothing. The
+// runner keeps the report and fails the unit with it once CustomUnit.Run
+// returns, so a runner that wants an error writes its own:
+//
+//	if c.Run(h, nil, body) {
+//		return fmt.Errorf("history %v fails", h)
+//	}
+//
+// Each call is one attempt and counts one attempted history in the unit's
 // evidence. describe renders the history before body runs. Nil renders its
-// data encoding, or, for a history that is not data, a rendering that reads
-// fields by reflection and calls no method. A panic in describe is returned
-// as a *PanicError and records nothing, as upstream's description throws
-// before its try. A panic in body is recovered with its stack.
+// data encoding, or, for a history that is not data, a rendering that
+// reads fields by reflection and calls no method. A panic in describe
+// reaches the caller before body runs. A panic in body is recovered with
+// its stack and fails the history. Past the unit's deadline Run starts no
+// body.
 //
 // A failure's primary error is the first member of a join, again and
-// again, also below a wrapper, as upstream takes an aggregate's first
-// error. The failure is fingerprinted by law and checkpoint when a
-// *CheckpointFailure is on the primary error's branch, which follows
-// Unwrap() error and the first of Unwrap() []error, and otherwise by the
-// primary error's type and message, without any captured stack. The verdict and the printed failure come
-// from the primary error too, so a secondary error, such as one cleanup
-// adds, changes none of them. Run returns nil
-// for a pass, which records nothing, and for a failure with another
-// fingerprint than the first, which it keeps, with every other such
-// failure, as a non-reproducing reduction. It returns a *FailureReport for
-// the first failure and for each reproduction, which becomes Reduced. The
-// report is a snapshot, so changing it changes nothing the runner keeps.
-// Past the unit's deadline Run starts no body and keeps no failure, and
-// returns context.DeadlineExceeded. After the unit ends it records nothing
-// and returns an error.
-func (c *Campaign) Run(history any, describe func(any) string, body func() error) error {
+// again, also below a wrapper. The failure is fingerprinted by law and
+// checkpoint when a *CheckpointError is on the primary error's branch,
+// which follows Unwrap() error and the first of Unwrap() []error, and
+// otherwise by the primary error's type and message, without any captured
+// stack. The verdict and the printed failure come from the primary error
+// too, so a secondary error, such as one cleanup adds, changes none of
+// them.
+func (c *Campaign) Run(history any, describe func(any) string, body func() error) (reproduces bool) {
 	s := c.state
 	s.mu.Lock()
 	if s.ended {
 		s.mu.Unlock()
-		return errEnded
+		return false
 	}
 	s.attempts++
 	s.live++
-	n, on := s.attempts, s.route
+	on := s.route
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -263,56 +326,63 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	if describe == nil {
 		describe = text
 	}
-	trace, err := guard("describe", func() string { return describe(history) })
-	if err != nil {
-		return err
-	}
+	trace := describe(history)
 	if !s.u.begin(func() string { return trace }) {
-		return context.DeadlineExceeded
+		return false
 	}
 	failure, panicked := guard("custom", body)
 	s.u.end()
 	if panicked != nil {
 		failure = panicked
 	}
-	var f FailureEvidence
+	var f *failureEvidence
 	if failure != nil {
-		f = FailureEvidence{Trace: trace, Err: failure, attempt: n, route: on}
-		f.mark, f.primary = primary(failure)
-		f.Fingerprint = fingerprint(f.mark, f.primary)
+		mark, cause := primary(failure)
+		f = &failureEvidence{fingerprint: fingerprint(mark, cause), trace: trace, text: fmt.Sprint(cause), deadlock: deadlocked(mark, cause), route: on}
+		if mark != nil {
+			f.violation = &Violation{Law: mark.Law, Checkpoint: mark.Checkpoint, Difference: fmt.Sprint(mark.Cause)}
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ran = true
 	switch {
-	case failure == nil:
-		return nil
-	case s.ended:
-		return errEnded
-	case s.u.expired():
-		return context.DeadlineExceeded
+	case f == nil, s.ended, s.u.expired():
+		return false
 	case s.original == nil:
-		s.original = &f
-	case f.Fingerprint != s.original.Fingerprint:
-		s.rejected = append(s.rejected, f)
-		return nil
+		s.original = f
+	case f.fingerprint != s.original.fingerprint:
+		s.rejected = append(s.rejected, f.fingerprint)
+		return false
 	}
-	s.reduced = &f
+	s.loose = s.loose || !s.planned
+	f.drawn = s.drawn
+	s.reduced = f
 	// A route earns its own verdict, so a failure kept on one route is
 	// never credited to another.
-	if f.mark != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
+	if f.violation != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
 		s.verdicts = append(s.verdicts, on)
-		s.u.early(&Violation{Law: f.mark.Law, Checkpoint: f.mark.Checkpoint}, on)
+		s.u.early(f.violation, on)
 	}
-	report := s.report()
-	s.u.find(report.Error() + "\n" + s.rerun)
-	return report
+	s.u.find(s.report() + "\n" + s.rerun())
+	return true
 }
 
-// report is the campaign's report, detached from its state. Call it with
+// report is upstream's OracleFailureReport message for the kept failure:
+// the original fingerprint, the original and reduced traces, and the
+// fingerprints of the rejected reductions. When no later attempt reproduced
+// the failure, it says so and prints the original trace only. Call it with
 // mu held and a failure kept.
-func (s *campaign) report() *FailureReport {
-	return &FailureReport{Original: *s.original, Reduced: *s.reduced, NonReproducing: slices.Clone(s.rejected)}
+func (s *campaign) report() string {
+	o, r := s.original, s.reduced
+	text := fmt.Sprintf("No oracle reduction reproduced the original failure %s\nOriginal trace: %s", o.fingerprint, o.trace)
+	if r != o {
+		text = fmt.Sprintf("Oracle reduction reproduced the original failure %s\nOriginal trace: %s\nReduced trace: %s", o.fingerprint, o.trace, r.trace)
+	}
+	if len(s.rejected) > 0 {
+		text += "\nNon-reproducing reductions: " + strings.Join(s.rejected, "; ")
+	}
+	return text
 }
 
 // text renders a history as Campaign.Run does when describe is nil.
@@ -325,19 +395,17 @@ func text(history any) string {
 }
 
 // primary picks the error that ended a failed run, as upstream's
-// primaryFingerprint does (oracle-failure-fidelity.ts lines 38 to 50): at
-// a join its first member, again and again. A Go join often sits below a
-// %w wrapper, whose text holds every member's, so a wrapper does not stop
-// the search. mark is a copy of the *CheckpointFailure on that error's
-// branch, which follows Unwrap() error and the first of Unwrap() []error,
-// or nil.
-func primary(err error) (mark *CheckpointFailure, p error) {
+// primaryFingerprint does: at a join its first member, again and again. A
+// Go join often sits below a %w wrapper, whose text holds every member's,
+// so a wrapper does not stop the search. mark is the *CheckpointError on
+// that error's branch, which follows Unwrap() error and the first of
+// Unwrap() []error, or nil.
+func primary(err error) (mark *CheckpointError, p error) {
 	p = err
 	for {
 		switch e := err.(type) {
-		case *CheckpointFailure:
-			m := *e
-			return &m, p
+		case *CheckpointError:
+			return e, p
 		case interface{ Unwrap() []error }:
 			errs := e.Unwrap()
 			if len(errs) == 0 {
@@ -357,7 +425,7 @@ func primary(err error) (mark *CheckpointFailure, p error) {
 // what primary picked. An unmarked failure's message leaves out the stack
 // of a *PanicError it holds, so the same panic reached by another path
 // reproduces.
-func fingerprint(mark *CheckpointFailure, p error) string {
+func fingerprint(mark *CheckpointError, p error) string {
 	parts := []string{"comparison", "", ""}
 	if mark != nil {
 		parts[1], parts[2] = mark.Law, mark.Checkpoint
@@ -389,12 +457,12 @@ func AtCheckpoint(law, checkpoint string, compare func() error) error {
 	if err == nil {
 		return nil
 	}
-	return &CheckpointFailure{Law: law, Checkpoint: checkpoint, Cause: err}
+	return &CheckpointError{Law: law, Checkpoint: checkpoint, Cause: err}
 }
 
-// CheckpointFailure is a custom comparison's failure, marked by
+// CheckpointError is a custom comparison's failure, marked by
 // AtCheckpoint.
-type CheckpointFailure struct {
+type CheckpointError struct {
 	// Law names the comparison's promise.
 	Law string
 	// Checkpoint names the point of comparison.
@@ -405,12 +473,12 @@ type CheckpointFailure struct {
 
 // Error prints the law, the checkpoint and the cause, as upstream's
 // OracleCheckpointFailure does.
-func (e *CheckpointFailure) Error() string {
+func (e *CheckpointError) Error() string {
 	return fmt.Sprintf("%s at %s: %v", e.Law, e.Checkpoint, e.Cause)
 }
 
 // Unwrap returns Cause.
-func (e *CheckpointFailure) Unwrap() error { return e.Cause }
+func (e *CheckpointError) Unwrap() error { return e.Cause }
 
 // collect checks d in upstream's order, as far as a custom declaration
 // has one, and builds its units with the replay selection in force.
@@ -459,35 +527,35 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 }
 
 // run runs cu as the unit u and finalizes it from the campaign's own
-// record, as upstream's assert does (oracle-failure-fidelity.ts lines 117
-// to 135), whatever Run returned.
+// record, as upstream's assert does, whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
 	name := t.Name()
-	rerun := evidence.NewCommand(nil, evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), col.file).Lines("Rerun")
-	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", rerun: rerun, route: u.route}
+	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", pattern: evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), route: u.route}
 	err := apart("custom", errRunnerExit, func() error { return cu.Run(u.ctx, &Campaign{s}) })
 	s.mu.Lock()
 	s.ended = true
 	u.histories, u.route = s.attempts, s.route
-	var report *FailureReport
-	if s.reduced != nil {
+	rerun, reduced, label := s.rerun(), s.reduced, "Reduced"
+	var report string
+	if reduced != nil {
 		report = s.report()
+		if reduced == s.original {
+			label = "Original"
+		}
 	}
 	s.mu.Unlock()
-	mark, cause := primary(err)
-	if report != nil {
-		reduced := report.Reduced
-		mark, cause, u.route = reduced.mark, reduced.primary, reduced.route
-		if mark != nil {
-			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.Trace,
-				Violation: Violation{Law: mark.Law, Checkpoint: mark.Checkpoint, Difference: fmt.Sprint(mark.Cause)}}
+	u.deadlock = deadlocked(primary(err))
+	if reduced != nil {
+		u.deadlock, u.route = reduced.deadlock, reduced.route
+		if reduced.violation != nil {
+			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.trace, Violation: *reduced.violation}
 		}
-		if err == nil || err.Error() == report.Error() {
-			err = report
+		if err == nil {
+			err = errors.New(report)
 		} else {
-			err = fmt.Errorf("%w\n%w", err, report)
+			err = fmt.Errorf("%w\n%s", err, report)
 		}
-		err = fmt.Errorf("%w\nReduced failure: %v", err, cause)
+		err = fmt.Errorf("%w\n%s failure: %s", err, label, reduced.text)
 		if u.verdict != nil {
 			err = fmt.Errorf("%w\nLaw: %s\nAuthority: %s\nKnown limits: %s", err, d.Law.Statement, d.Law.Authority, d.Law.Limits)
 		}
@@ -495,11 +563,16 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	if err == nil {
 		return nil
 	}
-	// A campaign has no driver, so its own clock is a ClockTest, whose
-	// deadlock names no unit. One that names a unit came from a property
-	// the campaign ran with RunOne. A ClockTest around the campaign returns
-	// its deadlock from CustomUnit.Run, after every history passed.
-	e, ok := errors.AsType[*ClockDeadlockError](cause)
-	u.deadlock = ok && mark == nil && e.unit == nil
 	return fmt.Errorf("%w\n%s", err, rerun)
+}
+
+// deadlocked reports whether a failure is a deadlock of the campaign's own
+// clock, from what primary picked. A campaign has no driver, so that clock
+// is a ClockTest, whose deadlock names no unit. One that names a unit came
+// from a property the campaign ran with RunOne. A ClockTest around the
+// campaign returns its deadlock from CustomUnit.Run, after every history
+// passed.
+func deadlocked(mark *CheckpointError, cause error) bool {
+	e, ok := errors.AsType[*ClockDeadlockError](cause)
+	return ok && mark == nil && e.unit == nil
 }

@@ -65,7 +65,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 		return err
 	}
 	// A unit keeps no verdict it accepts after a cut, as upstream keeps no
-	// early row after a spin row (oracle-gaps/check.mjs lines 170 to 190).
+	// early row after a spin row.
 	// Nor does a cut's route change after it.
 	var written error
 	s.early = func(v *Violation, on route.Route) {
@@ -118,12 +118,11 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 }
 
 // witness appends the line a guarded replay counts, as upstream's
-// oracleReplayReporter does (oracle-replay-witness.ts lines 20 to 59 and
-// 111 to 154), for a unit that a replay selects and that ran numRuns
-// histories at s.seed and s.path before its deadline. A unit that ran
-// none, such as one whose path selects no history, writes none. A failed
-// write never fails the unit, and goes to standard error where upstream
-// drops it.
+// oracleReplayReporter does, for a unit that a replay selects and that ran
+// numRuns histories at s.seed and s.path before its deadline. A unit that
+// ran none, such as one whose path selects no history, writes none. A
+// failed write never fails the unit, and goes to standard error where
+// upstream drops it.
 func (col *collection) witness(t *testing.T, s *unitState, numRuns int, failed bool) {
 	config := col.config
 	if config.witness == "" || numRuns == 0 || s.expired() {

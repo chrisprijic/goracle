@@ -8,13 +8,12 @@ import (
 )
 
 // digest is the hash a unit's evidence keeps of what it observed. Upstream
-// hashes each observation's checkpoint and rendering in order
-// (oracle-gaps/capture-setup.mjs lines 1110 to 1116). Here each history adds
-// the byte H, then each observation the byte O and its frame: checkpoint,
-// type name and encoding, each length-prefixed. So moving, splitting or
-// retyping an observation, or moving one across a history boundary, changes
-// the sum. Frames hold type names, so two function-local types of one name
-// hash alike.
+// hashes each observation's checkpoint and rendering in order. Here each
+// history adds the byte H, then each observation the byte O and its frame:
+// checkpoint, type name and encoding, each length-prefixed. So moving,
+// splitting or retyping an observation, or moving one across a history
+// boundary, changes the sum. Frames hold type names, so two function-local
+// types of one name hash alike.
 type digest struct{ sum hash.Hash }
 
 func newDigest() *digest { return &digest{sum: sha256.New()} }

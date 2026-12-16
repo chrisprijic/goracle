@@ -39,22 +39,22 @@ type failure[H any] struct {
 }
 
 // shrink walks from the unit's first failure, which first holds and whose
-// kind is k, as upstream's predicate does (oracle-property.ts lines 2593 to
-// 2606): it takes the first shrink child that fails with kind k and
-// repeats from there. A child that passes adds nothing, and one that fails
-// another way is kept as a rejected reduction. The walk stops when no
-// child fails with kind k, when half the unit's Timeout has passed, or when
-// the tree panics, which keeps the last accepted failure. It checks the
-// time before it starts each tree's children, before it judges a child and
-// before it asks for the next one, and it discards an attempt that ends
-// past the deadline, whatever the attempt returned. It returns the report
-// of the failure it keeps. The unit holds that report as text, so a
-// Timeout cannot lose the failure and the deadline's notice runs no method
-// of an error. The text is rendered when the walk starts and ends, and
-// when the failure or one of the three rejected reductions it lists
-// changes, not for each rejection it only counts, since a long walk counts
-// thousands. An accepted failure is rendered once the tree's iterator has
-// returned, so its text may need a lock the iterator holds while it yields.
+// kind is k, as upstream's predicate does: it takes the first shrink child
+// that fails with kind k and repeats from there. A child that passes adds
+// nothing, and one that fails another way is kept as a rejected reduction.
+// The walk stops when no child fails with kind k, when half the unit's
+// Timeout has passed, or when the tree panics, which keeps the last
+// accepted failure. It checks the time before it starts each tree's
+// children, before it judges a child and before it asks for the next one,
+// and it discards an attempt that ends past the deadline, whatever the
+// attempt returned. It returns the report of the failure it keeps. The unit
+// holds that report as text, so a Timeout cannot lose the failure and the
+// deadline's notice runs no method of an error. The text is rendered when
+// the walk starts and ends, and when the failure or one of the three
+// rejected reductions it lists changes, not for each rejection it only
+// counts, since a long walk counts thousands. An accepted failure is
+// rendered once the tree's iterator has returned, so its text may need a
+// lock the iterator holds while it yields.
 func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, report func(failure[H]) error) (reported error) {
 	f := first
 	hold := func() {

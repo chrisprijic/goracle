@@ -12,7 +12,7 @@ import (
 // paired with Predict, and the calibrations' shape. For an enumerated
 // source it then checks that h is data. A generated source accepts an h
 // the data domain rejects, as its draws may be any value, but not one past
-// the codec's limits. A data h is copied, any other h is borrowed
+// the codec's limits. A data h is copied, any other h is shared
 // read-only. It resolves h, records the driver with probes
 // available, ranks the outcome, repairs probe reach and checks declared
 // states, all as one unit under the property's Timeout, which t names.

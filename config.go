@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
@@ -21,11 +22,9 @@ import (
 // goracle command announces, or GORACLE without one. Keep a package-level
 // Config value and call its Run in each test.
 //
-// Each Run reads the environment into its own immutable snapshot. Upstream
-// freezes the first read for the whole process; here two Configs with
-// different prefixes select independently, so a path replay under one
-// prefix runs every campaign under another. Under the goracle command every
-// Config must use the command's prefix.
+// Each Run reads the environment into its own immutable snapshot, so two
+// Configs with different prefixes select independently. Under the goracle
+// command every Config must use the command's prefix.
 type Config struct {
 	// EnvPrefix prefixes every replay variable: <prefix>_SEED, _PATH,
 	// _PROPERTY, _UNIT, _RUNS_MULTIPLIER, _CALIBRATION, _REPLAY_WITNESS and
@@ -89,26 +88,26 @@ type Replay struct {
 	Unit *string
 	// Calibration names the fault a custom witness unit replays.
 	Calibration string
-	// declared is a copy of the seed that RunConfig.Replay returned when
-	// the environment chose it, so a campaign built from this selection
-	// runs it as a fixed seed while Seed still holds it.
-	declared *uint64
+	// env says Read took this selection from the process environment, so
+	// a campaign plan built from it follows the environment while Seed
+	// still holds the environment's seed.
+	env bool
 }
 
 // Read validates the configuration and reads the process environment into an
-// immutable snapshot, in upstream's order: the prefix and registry, retired
+// immutable snapshot, in this order: the prefix and registry, retired
 // variables, the runs multiplier, GORACLE_DRAWN_SEED, then the goracle
 // command's tool variables and the GORACLE_REPLAY token, then seed, path,
 // property and unit presence, the seed, the path, the property and its
-// registration. A replay variable that is set but empty counts as set, as
-// upstream reads one; an empty tool variable counts as unset. The seed it
-// reads is declared fixed unless GORACLE_DRAWN_SEED is true, and Parse
-// declares none.
+// registration. A replay variable that is set but empty counts as set, and
+// an empty tool variable counts as unset. The seed it reads is declared
+// fixed unless GORACLE_DRAWN_SEED is true, and Parse declares none.
 func (c Config) Read() (RunConfig, error) {
 	r, err := c.read(os.LookupEnv)
 	// Only the process environment declares its seed fixed, as upstream's
-	// readOracleRunConfig does (oracle-config.ts line 150).
+	// readOracleRunConfig does.
 	r.fixedSeed = r.replay.Seed != nil && os.Getenv(string(protocol.DrawnSeed)) != "true"
+	r.replay.env = true
 	return r, err
 }
 
@@ -126,8 +125,7 @@ func (c Config) Parse(env map[string]string) (RunConfig, error) {
 // int where that is smaller.
 const maxMultiplier = min(1<<53-1, math.MaxInt)
 
-// read is upstream's readRunConfig (oracle-environment.ts lines 123 to
-// 226): the first failure wins.
+// read is upstream's readRunConfig: the first failure wins.
 func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	prefix, err := protocol.Resolve(c.EnvPrefix, lookup)
 	if err != nil {
@@ -221,7 +219,7 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	if strings.TrimSpace(property) == "" {
 		return RunConfig{}, requires(protocol.Path, protocol.Property)
 	}
-	if err := r.AssertRegistered(property); err != nil {
+	if err := r.CheckRegistered(property); err != nil {
 		return RunConfig{}, err
 	}
 	if r.saved != nil {
@@ -245,10 +243,10 @@ func parseSeed(s string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
 }
 
-// selectSeed returns seed, or a fresh one when seed is nil, and prints
-// the selection's GORACLE_SEED line for id, as upstream's
-// oracleCampaignSeed does (oracle-config.ts lines 162 to 172).
-func selectSeed(id string, seed *uint64) uint64 {
+// selectSeed returns seed, or a fresh one when seed is nil, and logs the
+// selection's GORACLE_SEED line for id to t, as upstream's
+// oracleCampaignSeed prints it.
+func selectSeed(t *testing.T, id string, seed *uint64) uint64 {
 	var n uint64
 	if seed != nil {
 		n = *seed
@@ -261,7 +259,7 @@ func selectSeed(id string, seed *uint64) uint64 {
 		Property string `json:"property"`
 		Seed     uint64 `json:"seed"`
 	}{id, n})
-	fmt.Printf("%s %s\n", protocol.SeedTag, line)
+	fmt.Fprintf(t.Output(), "%s %s\n", protocol.SeedTag, line)
 	return n
 }
 
@@ -280,17 +278,14 @@ func parsePath(path string) ([]int, error) {
 }
 
 // Replay returns the selection, with its own copies of the seed and unit.
-// A seed that Read took from the environment, unless GORACLE_DRAWN_SEED is
-// true, stays a fixed seed for Campaign.RandomParameters while Seed still
-// holds it.
+// A selection that Read took from the environment follows it in
+// Campaign.RandomParameters while Seed still holds the environment's seed,
+// drawn or not.
 func (r RunConfig) Replay() Replay {
 	c := r.replay
 	if c.Seed != nil {
-		seed, declared := *c.Seed, *c.Seed
+		seed := *c.Seed
 		c.Seed = &seed
-		if r.fixedSeed {
-			c.declared = &declared
-		}
 	}
 	if c.Unit != nil {
 		unit := *c.Unit
@@ -305,7 +300,7 @@ func (r RunConfig) Replay() Replay {
 // path replay. A caller skips with t.Skip when it returns true.
 func (r RunConfig) SkipsReplay(ids ...string) (bool, error) {
 	for _, id := range ids {
-		if err := r.AssertRegistered(id); err != nil {
+		if err := r.CheckRegistered(id); err != nil {
 			return false, err
 		}
 	}
@@ -322,9 +317,9 @@ func (r RunConfig) Runs(base int) (int, error) {
 	return n, nil
 }
 
-// AssertRegistered fails for an ID outside a configured registry, upstream's
+// CheckRegistered fails for an ID outside a configured registry, upstream's
 // assertRegisteredOracleProperty.
-func (r RunConfig) AssertRegistered(id string) error {
+func (r RunConfig) CheckRegistered(id string) error {
 	if r.registry != nil && !r.registry[id] {
 		return fmt.Errorf("unknown oracle property: %s", id)
 	}

@@ -6,9 +6,9 @@ import (
 )
 
 // Law is one promise and where it comes from. A failure prints all three
-// fields. The runner checks none of them, as upstream types each only as
-// a string. A law has no name of its own: a violation names the law it
-// broke, and a calibration names the law that must reject its fault.
+// fields. The runner checks none of them. A law has no name of its own: a
+// violation names the law it broke, and a calibration names the law that
+// must reject its fault.
 type Law struct {
 	// Statement is the promise, stated so that a reader could predict an
 	// observation without reading production.
@@ -26,10 +26,9 @@ type Observation struct {
 	// Checkpoint names the public boundary, such as "response". The string
 	// values at checkpoint "reach" name declared states by default.
 	Checkpoint string
-	// Value is data (docs/data.md). Observe stores a copy taken at the call.
-	// The copy shares error values held in interfaces, which are immutable
-	// by contract; everything else is a deep copy. Different checkpoints may
-	// carry values of different types.
+	// Value is data (docs/data.md). Observe stores a deep copy taken at the
+	// call. Errors held in interfaces are shared and must not change.
+	// Checkpoints may carry values of different types.
 	Value any
 }
 
@@ -40,22 +39,18 @@ type Trace []Observation
 
 // Observe records value at checkpoint. A driver receives one per history.
 //
-// It is safe for concurrent use from any goroutine; concurrent observations
-// are ordered by lock acquisition. It never panics for bad data: the first
-// value that is not data latches a *DataError that fails the history after
-// the driver returns, whatever the driver recovers, and later calls record
-// nothing. A value past the codec's limits latches a framework-limit setup
-// error the same way. A call after the driver returned panics at the call
-// site, because the driver must join every goroutine it starts, unless the
-// unit timed out; then the call is ignored.
+// It is safe for concurrent use, and orders concurrent observations by lock
+// acquisition. The first value that is not data fails the history with a
+// *DataError once the driver returns, and a value past the codec's limits
+// with a setup error. Later calls record nothing. A call after the driver
+// returned panics, unless the unit timed out.
 type Observe func(checkpoint string, value any)
 
 // Driver runs one plan through production and records what the contract
-// exposes. It decides nothing. Its error, or its panic kept as a *PanicError
-// with the panicking goroutine's stack, is the driver error: it fails the
-// history as a setup error unless the trace recorded before it already
-// violates the law at a recorded checkpoint, in which case that violation
-// decides with the driver error as its Cause.
+// exposes. It decides nothing. Its error, or its panic as a *PanicError,
+// fails the history as a setup error unless the trace recorded before it
+// already violates the law at a recorded checkpoint. Then that violation
+// decides, with the driver error as its Cause.
 //
 // ctx carries the history's probe window, so production that calls
 // probe.Report must receive ctx or a context derived from it. ctx is
@@ -72,40 +67,34 @@ type Property[H, E any] = ResolvedProperty[H, H, E]
 // Declare it as a literal and treat it as immutable: the runner reads it and
 // never changes it.
 type ResolvedProperty[H, P, E any] struct {
-	// ID names the property in failures, the manifest and replay. It is
-	// not empty or blank, and no other property in the same test, across
-	// all its Run calls, has the same subtest name. It may hold any
-	// character: its subtest name is escaped as a unit name is. With a
-	// Config.Registry it must be registered.
+	// ID names the property in failures, the manifest and replay. It must
+	// not be blank, its subtest name must be unique in its test across all
+	// Run calls, and with a Config.Registry it must be registered.
 	ID string
 	// Law is the promise the check enforces.
 	Law Law
 	// Owns lists the production code this oracle answers for: a file
 	// relative to the package ("quota.go") or a declaration in it
-	// ("quota.go#Quota.Spend"). Run requires a nonempty list, as upstream
-	// requires an array of strings; an empty entry and the quality of each
-	// entry are lint's, which also requires a literal list of string
-	// literals because the gap check reads it statically.
+	// ("quota.go#Quota.Spend"). Run requires a nonempty list. goracle lint
+	// checks each entry and requires a literal list, which the gap check
+	// reads statically.
 	Owns []string
 	// Histories is the one source of histories: an Enumerated or a
 	// Generated. Required.
 	Histories Histories[H]
-	// Label names an enumerated history's unit. Nil names it by the data
-	// encoding of the history. A name may be empty; it is unique among the
-	// property's units after Go's subtest name rewriting, and never "reach"
-	// or "determinism". Label runs once per case, right after that case's
-	// encoding check, on a borrowed case it must not change. A generated
-	// source ignores Label, as upstream reads it only for cases.
+	// Label names an enumerated case's unit. Nil names it by the case's data
+	// encoding. A name may be empty. It must be unique among the property's
+	// units after Go's subtest name rewriting, and not "reach" or
+	// "determinism". Label runs once per case, on the shared case, which it
+	// must not change. A generated source ignores Label.
 	Label func(history H) string
-	// Resolve turns a history into its plan, once per execution, after
-	// shrinking; determinism resolves once and records the plan twice. A
-	// data history arrives as a fresh copy. A generated history that is
-	// not data arrives borrowed and read-only, as upstream's ReadonlyHistory,
-	// so a driver that changes its plan resolves a fresh one. Nil is the
-	// identity, which is legal only when H and P are the same type;
-	// otherwise the property is rejected. A resolver derives identity from
-	// explicit indices or keys, never from pointer equality inside a data
-	// history, which a replay token does not keep.
+	// Resolve turns a history into its plan, once per execution. Determinism
+	// records one plan twice. A data history arrives as a fresh copy, and a
+	// generated history that is not data arrives shared and read-only, so a
+	// driver that changes its plan needs Resolve to build a fresh one. Nil is
+	// the identity, legal only when H and P are the same type. A resolver
+	// derives identity from indices or keys, not from pointers, which a
+	// replay token does not keep.
 	Resolve func(history H) P
 	// Model gives the expected answer of a plan. It may read the inputs the
 	// driver recorded in the trace, never production's outputs. It must
@@ -127,19 +116,15 @@ type ResolvedProperty[H, P, E any] struct {
 	// Reached names the declared states a history entered. Nil reads every
 	// value at checkpoint "reach": a string names a state as is, and any
 	// other value names the state spelled by its data encoding, such as 3 or
-	// {"Kind":"hit"}. No String or Error method runs. A probe-bound state's
-	// reach comes from Predict and its probe instead, on every history,
-	// violating ones included.
+	// {"Kind":"hit"}. A probe-bound state's reach comes from Predict and its
+	// probe instead, on every history, violating ones included.
 	Reached func(plan P, trace Trace, expected E) []string
 	// Calibrations are faults the check must reject, each under its law.
 	Calibrations []Calibration[P]
-	// Timeout is the wall-clock limit of each unit, one deadline taken at
-	// the unit's entry. Zero means 120 seconds and a negative value, such as
-	// NoTimeout, means none. Past the limit the unit starts no new work,
-	// commits no later result, and fails after its driver returns. When the
-	// limit passes while a driver runs, the unit writes a notice naming the
-	// history to standard error at once. Go cannot stop a goroutine, so go
-	// test -timeout is the hard stop.
+	// Timeout is the wall-clock limit of each unit. Zero means 120 seconds
+	// and a negative value, such as NoTimeout, means none. Past it the unit
+	// starts no new work and fails once its driver returns. go test -timeout
+	// is the hard stop.
 	Timeout time.Duration
 	// Work sets the property's relative cost law for the gap check. Its
 	// zero value sets none.

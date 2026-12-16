@@ -19,8 +19,8 @@ import (
 	"github.com/chrisprijic/goracle/route"
 )
 
-// Declaration is a property that Run collects: a ResolvedProperty, so also
-// a Property, or a non-nil pointer to one. Run rejects a nil interface and
+// Declaration is what Run collects: a ResolvedProperty, so also a Property,
+// or a Custom, or a non-nil pointer to one. Run rejects a nil interface and
 // a typed nil pointer before any call, and a struct that embeds a property,
 // whose promoted method would otherwise satisfy this interface.
 type Declaration interface {

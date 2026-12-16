@@ -28,9 +28,9 @@ type campaigns[H, P, E any] struct {
 	// first is the first fixed seed, or 0. Registration's builds, the
 	// determinism units and calibration candidates draw at it.
 	first uint64
-	// runSeed selects the run seed and prints its line, once, when the
-	// first unit that needs it asks.
-	runSeed func() uint64
+	// runSeed selects the run seed and logs its line, once, to the first
+	// unit that needs it.
+	runSeed func(t *testing.T) uint64
 }
 
 // stream is the generator of draw i of the stream seeded s. Each draw has
@@ -38,9 +38,8 @@ type campaigns[H, P, E any] struct {
 // seeds its dependent draws the same way.
 func stream(s uint64, i int) *rand.Rand { return rand.New(rand.NewPCG(s, uint64(i))) }
 
-// generatedUnits checks a generated source in upstream's order
-// (oracle-property.ts lines 2490 to 2668), then returns its units in
-// generatedTests' order (lines 2903 to 2914): the campaign units of each
+// generatedUnits checks a generated source in upstream's order, then
+// returns its units in generatedTests' order: the campaign units of each
 // fixed seed, then of the run seed, a unit per fixed history, the
 // calibrations, then the determinism units.
 func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
@@ -129,7 +128,12 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.runSeed = sync.OnceValue(func() uint64 { return selectSeed(id, col.config.replay.Seed) })
+	var once sync.Once
+	var runSeed uint64
+	c.runSeed = func(t *testing.T) uint64 {
+		once.Do(func() { runSeed = selectSeed(t, id, col.config.replay.Seed) })
+		return runSeed
+	}
 	names = append(names, "generated")
 	var units []unit
 	for _, seed := range g.FixedSeeds {
@@ -148,7 +152,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			raw:   "random seed: " + name,
 			route: random,
 			run: func(t *testing.T, u *unitState) error {
-				return c.campaign(t, u, name, k, c.runSeed(), false)
+				return c.campaign(t, u, name, k, c.runSeed(t), false)
 			},
 			replay: func(t *testing.T, u *unitState) error { return c.replay(t, u, name, k) },
 		})

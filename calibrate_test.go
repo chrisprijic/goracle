@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// The seeds are what upstream's calibrationSeed (oracle-property.ts line
-// 1865) returns under Node. A name outside ASCII tells code points from
-// bytes, and one outside the Basic Multilingual Plane tells them from
-// UTF-16 units.
+// The seeds are what upstream's calibrationSeed returns under Node. A name
+// outside ASCII tells code points from bytes, and one outside the Basic
+// Multilingual Plane tells them from UTF-16 units.
 func TestCalibrationSeedMatchesUpstream(t *testing.T) {
 	for _, c := range []struct {
 		id, name string
@@ -32,7 +31,7 @@ func TestOwedDifference(t *testing.T) {
 		difference *regexp.Regexp
 		want       string
 	}{
-		{Contains("cost 1.5"), `law "l" with a difference that contains "cost 1.5"`},
+		{Literal("cost 1.5"), `law "l" with a difference that contains "cost 1.5"`},
 		{regexp.MustCompile(`^cost$`), `law "l" with a difference that matches "^cost$"`},
 	} {
 		if got := (Calibration[int]{Law: "l", Difference: c.difference}).owed(); got != c.want {

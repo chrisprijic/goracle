@@ -5,11 +5,14 @@
       {"Test": "TestFidelity", "Result": "fail"},
       {"Test": "TestFidelity/fidelity", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/returns_nil", "Result": "fail"},
-      {"Test": "TestFidelity/fidelity/wraps_the_first_report", "Result": "fail"},
-      {"Test": "TestFidelity/fidelity/describe_panics", "Result": "pass"},
+      {"Test": "TestFidelity/fidelity/returns_its_own_error", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/describe_panics", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/fatal", "Result": "fail"},
-      {"Test": "TestFidelity/fidelity/edits_its_report", "Result": "fail"},
-      {"Test": "TestFidelity/fidelity/comparison_panics", "Result": "fail"}
+      {"Test": "TestFidelity/fidelity/comparison_panics", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/reuses_its_error", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/chooses_its_seed", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/plans_after_it_fails", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/draws_two_plans", "Result": "fail"}
     ],
     "Output": [
       "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
@@ -18,29 +21,40 @@
       "Non-reproducing reductions: [\"comparison\",\"b\",\"x\"]\n",
       "Reduced failure: a at x: differs\n",
       "Law: s\n",
+      "GORACLE_SEED may not set every seed of this campaign, so the rerun may draw other histories.\n",
       "goracle replay -run '^TestFidelity$/^fidelity$' testdata/custom/custom_test.go",
-      "foreign: Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
-      "Original trace: 1\n",
-      "Reduced trace: 1\n",
+      "foreign: history 4 fails\n",
       "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
       "Original trace: 1\n",
       "Reduced trace: 4\n",
       "Non-reproducing reductions: [\"comparison\",\"b\",\"x\"]\n",
+      "custom panicked: no description\n",
       "the runner's goroutine ended through runtime.Goexit",
       "Reduced trace: 4\n",
       "Law: s\n",
       "goracle replay -run '^TestFidelity$/^fidelity$'",
-      "Reduced failure: a at x: check panicked: compared nothing\n",
-      "custom.TestFidelity.func"
+      "Original failure: a at x: check panicked: compared nothing\n",
+      "custom.TestFidelity.func",
+      "Original failure: a at x: first\n",
+      "Original failure: failed at its own seed\n",
+      "GORACLE_SEED may not set every seed",
+      "Original failure: failed before a plan\n",
+      "GORACLE_SEED may not set every seed",
+      "Original failure: failed under either\n",
+      "GORACLE_SEED may not set every seed",
+      "Rerun: GORACLE_SEED="
     ],
     "Absent": ["subtest may have called FailNow on a parent test"],
     "Records": {
       "TestFidelity/fidelity/returns_nil": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
-      "TestFidelity/fidelity/wraps_the_first_report": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
-      "TestFidelity/fidelity/describe_panics": {"Kind": "", "Histories": 2},
+      "TestFidelity/fidelity/returns_its_own_error": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
+      "TestFidelity/fidelity/describe_panics": {"Kind": "crash", "Histories": 1},
       "TestFidelity/fidelity/fatal": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
-      "TestFidelity/fidelity/edits_its_report": {"Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "1"},
-      "TestFidelity/fidelity/comparison_panics": {"Kind": "violation", "Law": "a", "Checkpoint": "x"}
+      "TestFidelity/fidelity/comparison_panics": {"Kind": "violation", "Law": "a", "Checkpoint": "x"},
+      "TestFidelity/fidelity/reuses_its_error": {"Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "1", "Histories": 2},
+      "TestFidelity/fidelity/chooses_its_seed": {"Kind": "crash", "Histories": 1},
+      "TestFidelity/fidelity/plans_after_it_fails": {"Kind": "crash", "Histories": 1},
+      "TestFidelity/fidelity/draws_two_plans": {"Kind": "crash", "Histories": 1}
     }
   },
   {
@@ -57,10 +71,11 @@
       "timeout: shrinks did not finish within its Timeout of 50ms",
       "Shrink attempt: 2\n",
       "The unit found this failure before its Timeout:\n",
+      "No oracle reduction reproduced the original failure",
       "Original trace: 1\n",
-      "Reduced trace: 1\n",
+      "GORACLE_SEED=",
       "goracle replay -run '^TestTimeout$/^timeout$' testdata/custom/custom_test.go",
-      "late on a clock: context deadline exceeded\n"
+      "late on a clock: false\n"
     ],
     "Absent": ["found late"],
     "Records": {"TestTimeout/timeout/waits": {"Kind": "timeout"}, "TestTimeout/timeout/shrinks": {"Kind": "timeout"}, "TestTimeout/timeout/on_a_clock": {"Kind": "timeout"}}
@@ -68,7 +83,7 @@
   {
     "Args": ["-run", "^TestBusy$"],
     "Env": ["GOMAXPROCS=1"],
-    "Output": ["late on a busy processor: context deadline exceeded\n", "busy: works did not finish within its Timeout of 5ms"],
+    "Output": ["late on a busy processor: false\n", "busy: works did not finish within its Timeout of 5ms"],
     "Absent": ["found late"]
   },
   {
@@ -129,6 +144,15 @@
       {"Test": "TestPlans/plans", "Result": "pass"},
       {"Test": "TestPlans/plans/plan", "Result": "pass"},
       {"Test": "TestPlans/plans/fault", "Result": "skip"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestSeeds$"],
+    "Env": ["GORACLE_SEED=20261282", "GORACLE_PATH=0", "GORACLE_PROPERTY=seeds"],
+    "Output": [
+      "GORACLE_SEED may not set every seed",
+      "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n",
+      "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n"
     ]
   }
 ]

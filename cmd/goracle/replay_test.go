@@ -125,7 +125,7 @@ func judged(name, fault string) goracle.CustomUnit {
 				}
 				return nil
 			})
-		}) != nil
+		})
 		c.RecordReplay(p, 1, failed)
 		return nil
 	}}

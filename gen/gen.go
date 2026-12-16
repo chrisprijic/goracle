@@ -52,14 +52,14 @@ import (
 
 // Tree is a value and its lazily built smaller values.
 type Tree[T any] struct {
-	value T
-	kids  iter.Seq[Tree[T]]
+	value    T
+	children iter.Seq[Tree[T]]
 }
 
 // leaf is a tree without children.
 func leaf[T any](v T) Tree[T] { return Tree[T]{value: v} }
 
-// Value returns the tree's value. It is borrowed: it may share slices, maps
+// Value returns the tree's value. It is read-only: it may share slices, maps
 // and pointers with its parent, its children, or a value an arbitrary
 // captured, such as Constant's. A caller that changes it clones it first;
 // the runner clones a data history before every execution and never
@@ -73,15 +73,15 @@ func (t Tree[T]) Value() T { return t.value }
 // underlying primitives, given callbacks that are pure and a Custom shrink
 // that reaches a value with no children.
 func (t Tree[T]) Shrinks() iter.Seq[Tree[T]] {
-	if t.kids == nil {
+	if t.children == nil {
 		return func(func(Tree[T]) bool) {}
 	}
-	return t.kids
+	return t.children
 }
 
 // mapTree applies to to every value of t, lazily.
 func mapTree[A, B any](t Tree[A], to func(A) B) Tree[B] {
-	return Tree[B]{value: to(t.value), kids: func(yield func(Tree[B]) bool) {
+	return Tree[B]{value: to(t.value), children: func(yield func(Tree[B]) bool) {
 		for c := range t.Shrinks() {
 			if !yield(mapTree(c, to)) {
 				return
@@ -90,11 +90,11 @@ func mapTree[A, B any](t Tree[A], to func(A) B) Tree[B] {
 	}}
 }
 
-// kept drops every child of t, with its subtree, that keep rejects.
-func kept[T any](t Tree[T], keep func(T) bool) Tree[T] {
-	return Tree[T]{value: t.value, kids: func(yield func(Tree[T]) bool) {
+// filterTree drops every child of t, with its subtree, that keep rejects.
+func filterTree[T any](t Tree[T], keep func(T) bool) Tree[T] {
+	return Tree[T]{value: t.value, children: func(yield func(Tree[T]) bool) {
 		for c := range t.Shrinks() {
-			if keep(c.value) && !yield(kept(c, keep)) {
+			if keep(c.value) && !yield(filterTree(c, keep)) {
 				return
 			}
 		}
@@ -134,8 +134,8 @@ func (a Arbitrary[T]) Draw(r *rand.Rand, i int) Tree[T] {
 // is returned as is, and wraps the codec's limit error.
 func (a Arbitrary[T]) TakeBack(value T) (Tree[T], error) { return a.back(value) }
 
-// must panics when a is the zero Arbitrary.
-func must[T any](a Arbitrary[T], who string) {
+// panicIfZero panics when a is the zero Arbitrary.
+func panicIfZero[T any](a Arbitrary[T], who string) {
 	if a.draw == nil {
 		panic(who + " is the zero Arbitrary")
 	}

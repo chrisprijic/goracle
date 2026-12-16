@@ -171,6 +171,18 @@ func TestChildFixtures(t *testing.T) {
 	}
 }
 
+// A passing campaign logs its seed and reach lines to its test, so go test
+// prints neither, even in the package's own directory, where it streams
+// the test binary's output as it runs.
+func TestAPassPrintsNoSeedOrReach(t *testing.T) {
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestDefault$")
+	cmd.Dir, cmd.Env = filepath.Join("testdata", "campaigns"), cleanEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil || bytes.Contains(out, []byte("GORACLE_SEED {")) || bytes.Contains(out, []byte(" reach {")) {
+		t.Errorf("go test in testdata/campaigns: %v\n%s", err, out)
+	}
+}
+
 // sameLines fails t unless the file at path holds want's lines, in order,
 // each equal to its line as JSON. A missing file holds none.
 func sameLines(t *testing.T, what, path string, want []json.RawMessage) {
@@ -259,7 +271,30 @@ var (
 	posixLabel  = regexp.MustCompile(`(?:Rerun|Replay|Saved): `)
 	commandLine = regexp.MustCompile(`(?m)^[ \t]*(?:Replay|Saved): (.*)$`)
 	shown       = regexp.MustCompile(`(?m)^[ \t]*((?:Counterexample|History): .*)$`)
+	// rerunLine is a Rerun line in the form replay runs on this system.
+	rerunLine = regexp.MustCompile(`(?m)^[ \t]*Rerun(?: \(PowerShell\))?: (.*)$`)
 )
+
+// A custom runner that fails on few seeds fails at the seed the goracle
+// command drew under its own prefix, in a history that only the runs
+// multiplier adds and after the runner also built a pinned plan. The Rerun
+// line it prints fails the same unit again.
+func TestCustomRerunFailsAgain(t *testing.T) {
+	t.Parallel()
+	env := cleanEnv()
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestSeeds$", "./testdata/custom")
+	cmd.Env = append(slices.Clip(env), "GORACLE_RUNNING_PREFIX=SHOP", "SHOP_SEED=20261316", "SHOP_RUNS_MULTIPLIER=2", "GORACLE_DRAWN_SEED=true")
+	out, _ := cmd.CombinedOutput()
+	m := rerunLine.FindSubmatch(out)
+	if m == nil {
+		t.Fatalf("the failure printed no Rerun line\n%s", out)
+	}
+	root, _ := printedDir(t, "testdata/custom")
+	ran, _ := readChild(replay(t, env, root, string(m[1])))
+	if !slices.Contains(ran, childTest{"TestSeeds/seeds/draws", "fail"}) {
+		t.Errorf("%s ran %v, want TestSeeds/seeds/draws to fail again", m[1], ran)
+	}
+}
 
 // replayAll runs each Replay and Saved line that a test printed. A run
 // without -json is one test.

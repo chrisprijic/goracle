@@ -16,7 +16,7 @@ import (
 )
 
 // defaultTimeout is a unit's wall-clock limit when ResolvedProperty.Timeout
-// is zero, as upstream's default test timeout (oracle-property.ts line 951).
+// is zero, as upstream's default test timeout.
 const defaultTimeout = 120 * time.Second
 
 // unitState is one running unit: its wall clock, which is one absolute
@@ -72,6 +72,9 @@ type unitState struct {
 	// running describes the history whose driver runs, if one does, and
 	// late the one whose driver ran at the deadline, if one did.
 	running, late func() string
+	// clocked says a controlled clock of the driver runs, or ran past the
+	// deadline.
+	clocked bool
 	// found is the report of the failure a shrink or a custom campaign
 	// holds, once it holds one. It is rendered before it is published under
 	// mu, so the notice calls no method of an error while it holds mu.
@@ -109,9 +112,10 @@ func (u *unitState) run(body func(*unitState) error) error {
 }
 
 // held is what the unit held at its deadline, as both the notice and the
-// timeout print it: the history whose driver ran then, if one did, and
-// the failure a shrink had found, if one had. When there is a failure,
-// that history is a shrink attempt, not the failure.
+// timeout print it: a controlled clock, if one ran then, the history whose
+// driver ran then, if one did, and the failure a shrink had found, if one
+// had. When there is a failure, that history is a shrink attempt, not the
+// failure.
 func (u *unitState) held(history func() string) string {
 	label, s := "History", ""
 	if u.found != "" {
@@ -120,7 +124,24 @@ func (u *unitState) held(history func() string) string {
 	if history != nil {
 		s = "\n" + label + ": " + history() + s
 	}
+	if u.clocked {
+		s = "\nA controlled clock was running at the deadline, and its virtual time stands still while a goroutine on it waits on the driver's context or anything else from outside it, or loops on timers of zero delay." + s
+	}
 	return s
+}
+
+// clock marks whether a controlled clock of the running driver runs. Past
+// the deadline the mark stays as it was then.
+// A ClockTest belongs to no unit, and for it u is nil.
+func (u *unitState) clock(on bool) {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.expired() {
+		u.clocked = on
+	}
 }
 
 // accept takes err, which failed with kind k, as the unit's failure. A
