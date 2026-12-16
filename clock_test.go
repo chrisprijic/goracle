@@ -344,7 +344,7 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
 		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
 			s := goracle.ScheduleFrom(ctx, nil)
-			s.Schedule(func() { s.Schedule(func() {}, "", "") }, "", "")
+			s.Schedule("outer", func() { s.Schedule("inner", func() {}) })
 			var worker sync.WaitGroup
 			worker.Go(func() {
 				time.Sleep(time.Second)

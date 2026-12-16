@@ -13,23 +13,23 @@ import (
 )
 
 // Each release counts the queues of the tasks pending at that moment, in
-// the order they were scheduled. An empty queue is the label's first word
-// and an empty label is "task N". A release with nothing pending consumes
-// no choice, and once the choices run out the oldest task goes first.
+// the order they were scheduled. Schedule's queue is the label's first
+// word. A release with nothing pending consumes no choice, and once the
+// choices run out the oldest task goes first.
 func TestSchedulerReleasesByChoice(t *testing.T) {
 	choices := []uint64{0, 0, 0, math.MaxUint64}
 	s := goracle.ScheduleFrom(context.Background(), choices)
 	choices[3] = 0
 	for _, l := range []string{"A 1", "B 1"} {
-		s.Schedule(func() {}, l, "")
+		s.Schedule(l, func() {})
 	}
-	s.Schedule(func() {}, "late", "A")
+	s.ScheduleQueue("late", "A", func() {})
 	for s.WaitOne() {
 	}
-	s.Schedule(func() {}, "", "")
-	s.Schedule(func() {}, "D 1", "")
+	s.Schedule("C 1", func() {})
+	s.Schedule("D 1", func() {})
 	s.WaitIdle()
-	want := []string{"A 1", "B 1", "late", "D 1", "task 0"}
+	want := []string{"A 1", "B 1", "late", "D 1", "C 1"}
 	if got := s.Released(); !slices.Equal(got, want) {
 		t.Fatalf("released %v, want %v", got, want)
 	}
@@ -43,17 +43,17 @@ func TestSchedulerSettlesTheClock(t *testing.T) {
 		s := goracle.ScheduleFrom(ctx, nil)
 		var producers sync.WaitGroup
 		for range 8 {
-			producers.Go(func() { s.Schedule(func() {}, "early", "") })
+			producers.Go(func() { s.Schedule("early", func() {}) })
 		}
 		producers.Wait()
-		s.Schedule(func() { go s.Schedule(func() {}, "follow up", "") }, "first", "")
+		s.Schedule("first", func() { go s.Schedule("follow up", func() {}) })
 		for range 9 {
 			s.WaitOne()
 		}
 		if !s.WaitOne() {
 			t.Error("the follow up was not pending after its parent's release")
 		}
-		go s.Schedule(func() {}, "producer", "")
+		go s.Schedule("producer", func() {})
 		s.WaitIdle()
 		if got := s.Released(); len(got) != 11 || got[9] != "follow up" || got[10] != "producer" {
 			t.Errorf("released %v", got)
@@ -76,7 +76,7 @@ func TestClockWaitersShareOneLock(t *testing.T) {
 				wg.Go(func() {
 					s := goracle.ScheduleFrom(ctx, []uint64{1, 0, 1})
 					for i := range 20 {
-						s.Schedule(func() { time.Sleep(time.Millisecond) }, fmt.Sprintf("q%d %d", i%3, g), "")
+						s.Schedule(fmt.Sprintf("q%d %d", i%3, g), func() { time.Sleep(time.Millisecond) })
 						if i%5 == 0 {
 							s.WaitIdle()
 						}

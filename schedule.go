@@ -2,7 +2,6 @@ package goracle
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -23,8 +22,8 @@ import (
 // same settled window are not ordered by Go, so a deterministic history
 // schedules from one goroutine at a time. A panic in a released callback
 // reaches the WaitOne caller as a driver failure. To hold a result that is
-// already computed, release its delivery: s.Schedule(func() { replies <- r },
-// "save a", "").
+// already computed, release its delivery: s.Schedule("save a", func() {
+// replies <- r }).
 type Scheduler struct {
 	mu sync.Mutex
 	// scope is the controlled clock each release settles, nil outside one.
@@ -50,18 +49,17 @@ func ScheduleFrom(ctx context.Context, choices []uint64) *Scheduler {
 	return &Scheduler{scope: scopeOf(ctx, "ScheduleFrom"), choices: slices.Clone(choices)}
 }
 
-// Schedule holds run until the scheduler releases it. An empty label means
-// "task N" for the N tasks pending. An empty queue means the label's text
-// before its first space.
-func (s *Scheduler) Schedule(run func(), label, queue string) {
+// Schedule holds run until the scheduler releases it, in the queue that
+// label's text before its first space names.
+func (s *Scheduler) Schedule(label string, run func()) {
+	queue, _, _ := strings.Cut(label, " ")
+	s.ScheduleQueue(label, queue, run)
+}
+
+// ScheduleQueue holds run in queue until the scheduler releases it.
+func (s *Scheduler) ScheduleQueue(label, queue string, run func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if label == "" {
-		label = fmt.Sprintf("task %d", len(s.pending))
-	}
-	if queue == "" {
-		queue, _, _ = strings.Cut(label, " ")
-	}
 	s.pending = append(s.pending, task{run, label, queue})
 }
 
