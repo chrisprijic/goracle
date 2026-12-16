@@ -210,6 +210,30 @@ func TestDeterministicWork(t *testing.T) {
 	}
 }
 
+// A test that fails outside its units judges nothing, so the work of its
+// spin is charged to no budget, and the mutant that spins in it waits for
+// it (classify.mjs lines 346 to 371 and 628 to 641).
+func TestLeftOutWork(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "out")
+	if code, output := cli(t, nil, "gaps", "--no-store", "--package", "../../testdata/cut", "--source", "cut.go", "--out", dir); code != 0 {
+		t.Fatalf("%d: %s", code, output)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r report
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range r.Results {
+		if v.Replacement == ">=" && (v.Outcome != "blocked" || !slices.Contains(v.BlockedBy, "TestOutside/outside/case")) {
+			t.Errorf("%+v", v)
+		}
+	}
+}
+
 func TestOffDriverFailures(t *testing.T) {
 	t.Parallel()
 	temp := t.TempDir()

@@ -25,12 +25,12 @@ func TestJudgingEligibility(t *testing.T) {
 	d.Digest = "b"
 	base := compareRuns(execution{Records: records{"A": a, "B": b, "C": c}}, execution{Records: records{"A": a, "B": b, "C": d}})
 	m := mutation{ID: "m"}
-	row, targets := base.targets(owned(true), m)
-	if len(targets) != 1 || targets[0] != "A" || row.Outcome != "" {
-		t.Fatalf("eligible %v, row %+v", targets, row)
+	row, reached := base.targets(owned(true), m)
+	if !slices.Equal(reached, []string{"A", "B", "C"}) || row.Outcome != "" {
+		t.Fatalf("reached %v, row %+v", reached, row)
 	}
 	a.Kind, a.Law = "violation", "earlier"
-	v := base.classify(row, targets, execution{Records: records{"A": a}, Status: "timeout"})
+	v := base.classify(row, reached, execution{Records: records{"A": a}, Status: "timeout"})
 	if v.Outcome != "killed" || v.Law != "earlier" {
 		t.Fatalf("earlier violation lost: %+v", v)
 	}
@@ -49,6 +49,38 @@ func TestJudgingEligibility(t *testing.T) {
 		t.Fatal(row)
 	}
 }
+
+// Every owner that judges, whether or not it reached the mutant, judges its
+// run by its failures, as every test of upstream's owner files does: a test
+// can read what a reaching one saved (classify.mjs lines 507 to 536). An
+// owner left out judges nothing. A mutant that only a failing owner reached
+// still runs when another owner judges, and is blocked unless a kill
+// decides (classify.mjs lines 628 to 669).
+func TestEveryStableOwnerJudges(t *testing.T) {
+	reaching, later, flaky, failing := checkRecord("A", route.Case), checkRecord("R", route.Case), checkRecord("N", route.Case), checkRecord("F", route.Case)
+	later.Hits, flaky.Hits = nil, nil
+	broke := func(r evidence.Record) evidence.Record { r.Kind, r.Law = "violation", "strict"; return r }
+	for _, tc := range []struct {
+		name     string
+		run      records
+		want, by string
+	}{
+		{"a later owner fails", records{"A": reaching, "R": broke(later), "N": flaky, "F": failing}, "killed", "R"},
+		{"a nondeterministic owner fails", records{"A": reaching, "R": later, "N": broke(flaky), "F": failing}, "not-observed", ""},
+		{"a later owner fails what only a failing owner reached", records{"R": broke(later), "N": flaky, "F": failing}, "killed", "R"},
+		{"nothing fails what only a failing owner reached", records{"R": later, "N": flaky, "F": failing}, "blocked", ""},
+	} {
+		b := baseline{rows: records{"R": later, "N": flaky, "F": failing}, excluded: map[string]string{"N": "nondeterministic", "F": "failing violation"}}
+		if _, ok := tc.run["A"]; ok {
+			b.rows["A"] = reaching
+		}
+		row, reached := b.targets(owned(true), mutation{ID: "m"})
+		if row = b.classify(row, reached, execution{Records: tc.run}); row.category() != tc.want || row.Test != tc.by {
+			t.Errorf("%s: %+v", tc.name, row)
+		}
+	}
+}
+
 func TestRouteIsEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		route           route.Route
@@ -68,7 +100,7 @@ func TestRouteIsEvidence(t *testing.T) {
 		a := checkRecord("random seed: fake", tc.route)
 		b := baseline{rows: records{a.Test: a}}
 		a.Kind, a.Law = tc.kind, tc.law
-		r := b.classify(result{}, []string{a.Test}, execution{Records: records{a.Test: a}})
+		r := b.classify(result{Owners: []string{a.Test}}, []string{a.Test}, execution{Records: records{a.Test: a}})
 		if r.category() != tc.want {
 			t.Errorf("%+v: %+v", tc, r)
 		}
@@ -90,15 +122,15 @@ func TestCustomRoutes(t *testing.T) {
 	custom := baseline{rows: records{"T": base}}
 	a := base
 	a.Route, a.Kind, a.Law, a.Detail = route.FixedSeed, "violation", "balance", "Original trace: 1"
-	if row := custom.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "killed" {
+	if row := custom.classify(result{Owners: []string{"T"}}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "killed" {
 		t.Errorf("a failure on a fixed seed: %+v", row)
 	}
-	if row := property.classify(result{}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "unregistered-kill" {
+	if row := property.classify(result{Owners: []string{"T"}}, []string{"T"}, execution{Records: records{"T": a}}); row.Outcome != "unregistered-kill" {
 		t.Errorf("a property's failure on another route: %+v", row)
 	}
 	verdict := evidence.Record{Key: a.Key, Phase: evidence.Verdict, Route: route.FixedSeed, Kind: "violation", Law: "balance"}
 	a.Route = route.RandomSeed
-	row := custom.classify(result{}, []string{"T"}, execution{Records: records{"T": a}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	row := custom.classify(result{Owners: []string{"T"}}, []string{"T"}, execution{Records: records{"T": a}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
 	if row.Outcome != "killed" || !row.RandomAlso || row.Detail != a.Detail {
 		t.Errorf("a fixed seed failure reproduced on a random seed: %+v", row)
 	}
@@ -106,7 +138,7 @@ func TestCustomRoutes(t *testing.T) {
 	none.Ratio = 1
 	more := none
 	more.Work = 200
-	if row := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}).classify(result{}, []string{"T"}, execution{Records: records{"T": more}}); row.Outcome != "survived" || row.Work != nil {
+	if row := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}).classify(result{Owners: []string{"T"}}, []string{"T"}, execution{Records: records{"T": more}}); row.Outcome != "survived" || row.Work != nil {
 		t.Errorf("a unit on no route judged its work: %+v", row)
 	}
 }
@@ -128,7 +160,7 @@ func TestVerdictBeforeCutKills(t *testing.T) {
 			if end == "violation" {
 				final.Law, final.Cut = "bounded work", true
 			}
-			row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+			row := b.classify(result{Owners: []string{"T"}}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
 			if row.Outcome != "killed" || row.Law != law || len(row.By) != 1 {
 				t.Errorf("%q then %s: %+v", law, end, row)
 			}
@@ -149,7 +181,7 @@ func TestTestNameIsNoUnit(t *testing.T) {
 	b.Kind, b.Law = "violation", "balance"
 	verdict := b
 	verdict.Phase = evidence.Verdict
-	row := baseline{rows: records{"T": a}}.classify(result{}, []string{"T"}, execution{Records: records{"T": b}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
+	row := baseline{rows: records{"T": a}}.classify(result{Owners: []string{"T"}}, []string{"T"}, execution{Records: records{"T": b}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
 	if row.Outcome != "setup-error" {
 		t.Errorf("another unit's failure decided %+v", row)
 	}
@@ -198,7 +230,7 @@ func TestSurvivorEvidence(t *testing.T) {
 		base := baseline{rows: records{"T": x}, work: map[string]uint64{"T": 100}}
 		run := execution{Records: maps.Clone(base.rows)}
 		run.Records["T"] = y
-		row := base.classify(result{mutation: m}, []string{"T"}, run)
+		row := base.classify(result{mutation: m, Owners: []string{"T"}}, []string{"T"}, run)
 		if row.category() != tc.want {
 			t.Errorf("%s: %+v", tc.want, row)
 		}
@@ -265,7 +297,7 @@ func TestWorkBudget(t *testing.T) {
 	run.Verdicts["U3"] = []evidence.Record{{Key: u3.Key, Phase: evidence.Verdict, Seq: 4, Route: route.FixedSeed, Kind: "violation", Law: "balance"}}
 	u4.Kind, u4.Law = "violation", "balance"
 	run.Records["U4"] = u4
-	row := b.classify(result{}, eligible, run)
+	row := b.classify(result{Owners: eligible}, eligible, run)
 	if row.Outcome != "killed" || row.Test != "U3" || !slices.Equal(row.Laws, []string{"bounded work"}) || !slices.Equal(row.By, []string{"U3"}) {
 		t.Errorf("the third counted unit passed the budget of 400000: %+v", row)
 	}
@@ -309,7 +341,7 @@ func TestPrecedence(t *testing.T) {
 						run.Records[r.Test] = *a
 					}
 				}
-				if row := b.classify(result{}, []string{"A", "B"}, run); row.Outcome != high {
+				if row := b.classify(result{Owners: []string{"A", "B"}}, []string{"A", "B"}, run); row.Outcome != high {
 					t.Errorf("%s in %s and %s in %s: %+v", high, names[0], low, names[1], row)
 				}
 			}

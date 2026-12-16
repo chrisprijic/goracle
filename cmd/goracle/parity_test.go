@@ -89,19 +89,19 @@ func TestUpstreamVerdicts(t *testing.T) {
 	for _, a := range events {
 		for _, b := range events {
 			for _, c := range events {
-				base := baseline{rows: records{}}
+				base := baseline{rows: records{}, excluded: map[string]string{}}
 				run := execution{Records: records{}}
-				var eligible []string
+				owners := []string{"0", "1", "2"}
 				for i, row := range []evidence.Record{a, b, c} {
-					name := []string{"0", "1", "2"}[i]
+					name := owners[i]
 					base.rows[name] = checkRecord(name, row.Route)
-					if row.Kind != "excluded" {
-						eligible = append(eligible, name)
+					if row.Kind == "excluded" {
+						base.excluded[name] = "nondeterministic"
 					}
 					row.Key = base.rows[name].Key
 					run.Records[name] = row
 				}
-				v := base.classify(result{}, eligible, run)
+				v := base.classify(result{Owners: owners}, owners, run)
 				answer := strings.Join(append([]string{v.Outcome}, v.Laws...), "/")
 				if expected != nil && expected[len(actual)] != answer {
 					t.Fatalf("%v: got %s, upstream %s", run.Records, answer, expected[len(actual)])

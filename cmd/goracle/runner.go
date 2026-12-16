@@ -477,6 +477,12 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			b.excluded[root] = "broken test"
 		}
 	}
+	// A test left out, for any of the reasons above, judges nothing, so its
+	// work is charged to no budget and shows no rise (classify.mjs lines 346
+	// to 371).
+	for name := range b.excluded {
+		delete(b.work, name)
+	}
 	if len(b.rows) == 0 {
 		return b, nil, refuse("Make at least one owning property run to its end with no mutant active, then check again.", "no completed property: %s", passes[0].Log)
 	}

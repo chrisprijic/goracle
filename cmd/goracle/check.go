@@ -21,8 +21,8 @@ import (
 )
 
 type job struct {
-	row      result
-	eligible []string
+	row     result
+	reached []string
 	// schedule gives the tests the mutant's run runs.
 	schedule func() (string, error)
 	key      string
@@ -155,7 +155,7 @@ func (r *runner) check() (report, error) {
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
-		j.row, j.eligible = b.targets(g, m)
+		j.row, j.reached = b.targets(g, m)
 		j.schedule = whole
 		if kept := b.selection(j.row); kept != nil {
 			filter := rootsOf(kept)
@@ -170,10 +170,10 @@ func (r *runner) check() (report, error) {
 			}
 			j.schedule = schedules[filter]
 		}
-		if store == nil || len(j.eligible) == 0 {
+		if store == nil || len(j.reached) == 0 {
 			continue
 		}
-		j.key = digest(baseKey, m, m.patch, j.eligible)
+		j.key = digest(baseKey, m, m.patch, j.reached)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
@@ -208,8 +208,8 @@ func (r *runner) check() (report, error) {
 				var err error
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
-				} else if len(j.eligible) > 0 {
-					j.row, err = r.judge(compiled, b, j.row, j.eligible, j.schedule, ordinary)
+				} else if len(j.reached) > 0 {
+					j.row, err = r.judge(compiled, b, j.row, j.reached, j.schedule, ordinary)
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
 					j.row, err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
 				}
@@ -272,7 +272,7 @@ func (r *runner) check() (report, error) {
 		v := j.row
 		if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
-		} else if len(j.eligible) > 0 {
+		} else if len(j.reached) > 0 {
 			out.Evidence.Computed++
 			if j.audit {
 				out.Evidence.Audited++
@@ -334,7 +334,7 @@ func cacheable(row result) bool {
 	return (row.Outcome == "killed" || row.Outcome == "survived" && row.Class != "indeterminate") && len(row.Ordinary) == 0
 }
 
-func (r *runner) judge(binary string, b baseline, row result, eligible []string, schedule func() (string, error), ordinary []string) (result, error) {
+func (r *runner) judge(binary string, b baseline, row result, reached []string, schedule func() (string, error), ordinary []string) (result, error) {
 	id := row.ID
 	// Each unit's work limit is 100 times the most work of any unit of the
 	// package, as upstream's call budget is 100 times the most calls of any
@@ -363,7 +363,7 @@ func (r *runner) judge(binary string, b baseline, row result, eligible []string,
 		return row, err
 	}
 	row.untracked = x.Untracked
-	row = b.classify(row, eligible, x)
+	row = b.classify(row, reached, x)
 	if row.Outcome == "survived" && len(ordinary) > 0 {
 		return r.ordinaryResults(binary, id, row, ordinary)
 	}
