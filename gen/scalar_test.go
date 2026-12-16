@@ -241,6 +241,8 @@ func TestOnlyTheZeroArbitraryIsInvalid(t *testing.T) {
 		"Integer min above max": func() { gen.Integer(2, 1) },
 		"ConstantFrom empty":    func() { gen.ConstantFrom[int]() },
 		"Custom nil":            func() { gen.Custom[int](nil, nil, nil) },
+		"Float NaN":             func() { gen.Float(math.NaN(), 1) },
+		"Float 0 above -0":      func() { gen.Float(0, math.Copysign(0, -1)) },
 	} {
 		if panics(build) == nil {
 			t.Errorf("%s did not panic", name)

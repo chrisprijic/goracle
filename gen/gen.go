@@ -18,6 +18,8 @@
 //
 //	upstream                     gen
 //	fc.integer({min, max})       Integer(min, max)
+//	fc.double({min, max})        Float(min, max)
+//	fc.float({min, max})         Float[float32](min, max)
 //	fc.boolean()                 Bool()
 //	fc.constant(v)               Constant(v)
 //	fc.constantFrom(...vs)       ConstantFrom(vs...)
@@ -37,12 +39,14 @@
 //
 // Draws lean toward the edges of their ranges as fast-check's do, so a
 // campaign meets boundary values that uniform draws would almost never
-// reach. Integer sometimes draws next to zero, min or max, and Slice and
-// String sometimes draw a short length. How often depends on the draw's
-// index, which Draw takes beside the random stream. ConstantFrom, Bool and
-// OneOf's choice of branch stay uniform, as in fast-check. String does not
-// mix in fast-check's JavaScript property names such as __proto__, which
-// mean nothing in Go.
+// reach. Integer and Float sometimes draw next to zero, min or max, and
+// Slice and String sometimes draw a short length. How often depends on the
+// draw's index, which Draw takes beside the random stream. ConstantFrom,
+// Bool and OneOf's choice of branch stay uniform, as in fast-check. String
+// does not mix in fast-check's JavaScript property names such as
+// __proto__, which mean nothing in Go. Float never draws NaN unless asked,
+// and it shrinks toward whole numbers and short fractions, where
+// fast-check's double shrinks toward the bound or the smallest double.
 package gen
 
 import (

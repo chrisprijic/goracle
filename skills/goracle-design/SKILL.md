@@ -229,6 +229,9 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
 - **Grammar.** `Generated.Arbitrary` is a `gen` grammar that draws only
   legal histories. Choose the action kind first, then an argument it applies
   to (`gen.Chain`). Bound every list with the maximum length of `gen.Slice`.
+  Draw numbers with `gen.Integer` and `gen.Float`. `gen.Float` draws every
+  power of two in its range about as often as any other, so bound it to the
+  magnitudes the law needs.
   `gen.Chain` cannot take a history back (`TakeBack`), so `Run` refuses a
   `Fixed` history with it: use a reversible grammar or `gen.Custom` there.
 - **Changing `Generated.Arbitrary` or a construction's domain is a contract change.**
@@ -254,7 +257,9 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
   domain narrower than the type, stated only in prose ("positive counts"),
   does not make a mutant invalid. An `int` includes negatives and a
   `float64` includes `-0` and NaN: cover them, decide them as open
-  questions, or narrow the type.
+  questions, or narrow the type. `gen.Float` draws `-0` when its range
+  reaches below zero, and
+  `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))` adds NaN.
 - **State probes.** Where production decides to enter a state, report it
   with `probe.Report(ctx, "pkg#name", entered)` in production and pass the
   driver's `ctx` into the call. Bind the state with `State.Probe` and

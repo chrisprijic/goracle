@@ -83,16 +83,7 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 		}}
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand, bias int) Tree[T] {
-			a, b := lo, hi
-			if lo < hi && bias > 0 && r.IntN(bias) == 0 {
-				a, b = edge(r, lo, hi, z)
-			}
-			if b-a == math.MaxUint64 {
-				return node(r.Uint64(), goal, false)
-			}
-			return node(a+r.Uint64N(b-a+1), goal, false)
-		},
+		draw: func(r *rand.Rand, bias int) Tree[T] { return node(pick(r, bias, lo, hi, z, log2), goal, false) },
 		back: func(v T) (Tree[T], error) {
 			if u := to(v); u < lo || u > hi {
 				return Tree[T]{}, refuse("gen.Integer", text(v)+" is outside ["+text(min)+", "+text(max)+"]")
@@ -102,13 +93,27 @@ func Integer[T integral](min, max T) Arbitrary[T] {
 	}
 }
 
-// edge picks the run of values for an edge draw over [lo, hi], with z the
-// place of zero, all in Integer's order-preserving uint64 form. The runs
+// pick draws a value of [lo, hi], with z the place of zero, all in
+// Integer's order-preserving uint64 form. Most draws are uniform, and one in
+// bias is an edge draw whose runs are as long as log says.
+func pick(r *rand.Rand, bias int, lo, hi, z uint64, log func(uint64) uint64) uint64 {
+	a, b := lo, hi
+	if lo < hi && bias > 0 && r.IntN(bias) == 0 {
+		a, b = edge(r, lo, hi, z, log)
+	}
+	if b-a == math.MaxUint64 {
+		return r.Uint64()
+	}
+	return a + r.Uint64N(b-a+1)
+}
+
+// edge picks the run of values for an edge draw over [lo, hi]. The runs
 // are those of fast-check's biasNumericRange: one around zero when [lo, hi]
-// spans it, and one at each bound.
-func edge(r *rand.Rand, lo, hi, z uint64) (uint64, uint64) {
+// spans it, and one at each bound, each as long as log of the distance it
+// covers.
+func edge(r *rand.Rand, lo, hi, z uint64, log func(uint64) uint64) (uint64, uint64) {
 	if lo < z && z < hi {
-		below, above := log2(z-lo), log2(hi-z)
+		below, above := log(z-lo), log(hi-z)
 		switch n := r.IntN(6); {
 		case n < 4:
 			return z - below, z + above
@@ -118,7 +123,7 @@ func edge(r *rand.Rand, lo, hi, z uint64) (uint64, uint64) {
 			return lo, lo + below
 		}
 	}
-	gap := log2(hi - lo)
+	gap := log(hi - lo)
 	nearLo := r.IntN(3) < 2
 	if lo < z {
 		nearLo = !nearLo
@@ -129,8 +134,19 @@ func edge(r *rand.Rand, lo, hi, z uint64) (uint64, uint64) {
 	return hi - gap, hi
 }
 
-// log2 is the floor of the base 2 logarithm of v, which is above 0.
+// log2 is the floor of the base 2 logarithm of v, which is above 0, as
+// fast-check's integer measures a run.
 func log2(v uint64) uint64 { return uint64(bits.Len64(v) - 1) }
+
+// digits is the number of decimal digits of v, which is above 0, as
+// fast-check's bigInt measures a run.
+func digits(v uint64) uint64 {
+	n := uint64(1)
+	for ; v >= 10; v /= 10 {
+		n++
+	}
+	return n
+}
 
 func signed[T integral]() bool { return ^T(0) < 0 }
 

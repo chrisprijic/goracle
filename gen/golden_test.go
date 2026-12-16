@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
@@ -137,6 +138,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`[15,5,17] [2 1 4] [0,3,15]`,
 			`[9,0,0,0] [3 0 0] [2,0,0,0]`,
 			`[4,4,20] [4 2 4] [3,2,15]`,
+		}},
+		{"Float", walk(gen.Float(math.Inf(-1), math.Inf(1))), []string{
+			`-2.8139414897718746e+198 [1 8 15] -5.483329813644975e+106`,
+			`-4.735540703586259e+283 [2 9 16] -3.413580640478184e+216`,
+			`1.7976931348623155e+308 [3 10 17] 4.448197913186804e+271`,
+			`5.089792625846704e-110 [4 0] 0`,
+		}},
+		{"Float float32", walk(gen.Float[float32](-1.5, 100)), []string{
+			`-1.4737326e-7 [1 0] 0`,
+			`-0.040267494 [2 1 0] 0`,
+			`99.99997 [3 1 0] 84`,
+			`2.2994792e-25 [4 2 0] 0`,
 		}},
 		{"Struct", walk(gen.Struct(
 			gen.Field(func(p *parcel) *[]string { return &p.Tags }, gen.Slice(gen.String(gen.Integer[rune]('a', 'f'), 0, 3), 0, 4)),
