@@ -16,7 +16,9 @@ import (
 // running while every test still passes:
 //
 //   - t.Skip, t.Skipf, or t.SkipNow on a test's T, F, or B, written in the
-//     oracle file or reached through a helper in another file or package.
+//     oracle file or reached through a helper in another file or package,
+//     except under `if skip, _ := run.SkipsReplay(); skip`, the guard that
+//     Fuzz needs under a project prefix.
 //   - A registration (goracle.Run(t, p), p.Fuzz(f), t.Run, or a helper
 //     that registers) that runs only under a condition: in a branch of an
 //     if, switch, or select, or after an earlier statement that can return.
@@ -31,7 +33,8 @@ import (
 //     prefix that Config.EnvPrefix sets.
 //   - A //go:build or // +build constraint on an oracle file.
 //   - A TestMain in the package's test files that calls m.Run only under
-//     a condition, or never.
+//     a condition, or never, itself or through goleak.VerifyTestMain or a
+//     function it hands m to.
 var noDisabledRule = &rule{
 	name:  "no-disabled",
 	scope: oracleFile,
@@ -105,7 +108,9 @@ func (p *pass) disabledCall(ce *ast.CallExpr, stack []ast.Node) {
 	}
 	switch c := p.classify(f, ce); c.kind {
 	case callSkip:
-		p.report(ce.Pos(), "skip", c.name, "")
+		if !replaySkip(stack) {
+			p.report(ce.Pos(), "skip", c.name, "")
+		}
 	case callProperty, callSubtest:
 		if guarded(stack, ce) {
 			p.report(ce.Pos(), "guarded", "", string(protocol.Replay))
@@ -161,7 +166,7 @@ func (p *pass) testMain() {
 			}
 			for _, decl := range f.AST.Decls {
 				d, ok := decl.(*ast.FuncDecl)
-				if !ok || d.Recv != nil || d.Name.Name != "TestMain" || d.Body == nil || p.runsAlways(f, d) {
+				if !ok || d.Recv != nil || d.Name.Name != "TestMain" || d.Body == nil || p.runsAlways(f, d.Body, 0) {
 					continue
 				}
 				if f == p.file {
@@ -175,14 +180,20 @@ func (p *pass) testMain() {
 	}
 }
 
-func (p *pass) runsAlways(f *File, d *ast.FuncDecl) bool {
+// runsAlways reports whether a body calls m.Run unconditionally: itself,
+// through goleak.VerifyTestMain, or through a function it hands m to.
+func (p *pass) runsAlways(f *File, body *ast.BlockStmt, depth int) bool {
 	runs := false
-	walk(d.Body, func(n ast.Node, stack []ast.Node) bool {
-		if ce, ok := n.(*ast.CallExpr); ok {
-			if sel, ok := ce.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" && p.testingParam(f, sel.X) == "M" && !guarded(stack, ce) {
-				runs = true
-			}
+	walk(body, func(n ast.Node, stack []ast.Node) bool {
+		ce, ok := n.(*ast.CallExpr)
+		if runs || !ok || guarded(stack, ce) {
+			return !runs
 		}
+		sel, _ := ce.Fun.(*ast.SelectorExpr)
+		_, leak := p.member(f, ce.Fun, "go.uber.org/goleak", "VerifyTestMain")
+		h := p.function(f, ce.Fun)
+		runs = sel != nil && sel.Sel.Name == "Run" && p.testingParam(f, sel.X) == "M" || leak ||
+			h != nil && depth < 8 && p.passesTesting(f, ce) && p.runsAlways(h.file, h.body, depth+1)
 		return !runs
 	})
 	return runs

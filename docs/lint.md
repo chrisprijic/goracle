@@ -55,7 +55,7 @@ The ESLint `recommended` config sets `noInlineConfig` for oracle files. Go linte
 | `oracle/law-block` | An oracle file that declares a property but has no law block, a law block without a contract, or a contract line that calls an assertion or test helper. | `missingLawBlock`, `missingContract`, `contractNotPublic` |
 | `oracle/owns` | A property without an `Owns` list, an empty list, or an entry that `ownership.Validate` would refuse. | `missingOwns`, `emptyOwns`, `unknownOwner` |
 | `oracle/no-disabled` | A test that stops enforcing its law: a skip, a condition around a registration, a run with at most one generated history, a private replay variable, a build constraint, or a `TestMain` that may not call `m.Run`. | `skip`, `guarded`, `alias`, `singleRun`, `replayVariable`, `buildConstraint`, `testMain` |
-| `oracle/no-unit-test` | A test in an oracle file that does not register an oracle property. | `unitTest`, `emptyTest`, `importedRegistration`, `incompleteProperty` |
+| `oracle/no-unit-test` | A test in an oracle file that judges by itself or registers no oracle property. | `unitTest`, `emptyTest`, `importedRegistration`, `incompleteProperty` |
 | `oracle/no-oracle-disable` | A directive comment that would silence an oracle check. | `oracleDisable` |
 | `oracle/oracle-property-only` | A raw property campaign, a raw fuzz target, or a history checked outside its property's campaign. | `rawCampaign`, `rawFuzz`, `rawEvaluate` |
 | `oracle/pure-model` | A model, check, generator, or other pure part of a property that reads a clock, a timer, or ambient randomness. | `impure` |
@@ -76,7 +76,7 @@ The rule reads oracle files that declare a property. The law block is the commen
 package quota_test
 ```
 
-A contract line may not call `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`, `Skip`, `Skipf`, `Log`, or `Logf` on `t`, `tb`, `b`, or `f`. It may not call `assert` or `require`, `observe`, or `RunOne`, `reflect.DeepEqual`, `cmp.Diff`, `cmp.Equal`, or anything in the `oracles` package.
+A contract line may not call `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`, `Skip`, `Skipf`, `Log`, or `Logf` on `t`, `tb`, `b`, or `f`. It may not call `assert` or `require`, `observe`, or `RunOne`, `reflect.DeepEqual`, `cmp.Diff`, `cmp.Equal`, or anything in the `goracle` package.
 
 ### owns
 
@@ -93,22 +93,22 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 
 ### no-disabled
 
-- `skip` reports `t.Skip`, `t.Skipf`, and `t.SkipNow` in an oracle file, including a skip inside a helper in another file.
+- `skip` reports `t.Skip`, `t.Skipf`, and `t.SkipNow` in an oracle file, including a skip inside a helper in another file. It accepts `if skip, _ := run.SkipsReplay(); skip { f.Skip() }`, the guard that `Fuzz` needs under a project prefix ([fuzzing](reference.md#fuzzing)).
 - `guarded` reports a property registration inside `if`, `switch`, or `select`, or after a statement that can return or exit early. A registration inside a guarded helper in another file is reported at the call.
 - `alias` reports `goracle.Run`, `t.Run`, or `t.Skip` passed as a value, because the linter cannot follow it.
 - `singleRun` reports a property with `Generated.Arbitrary` whose `Runs` is 0 or 1.
 - `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name ending in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS` that is not a shared variable. The shared variables are `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY`, `GORACLE_UNIT`, and `GORACLE_REPLAY`, with `-env-prefix` replacing `GORACLE` in all but the last.
 - `buildConstraint` reports a `//go:build` or `// +build` line on an oracle file.
-- `testMain` reports an oracle file whose package has a `TestMain` that calls `m.Run` only under a condition, or never.
+- `testMain` reports an oracle file whose package has a `TestMain` that calls `m.Run` only under a condition, or never. It follows a function that `TestMain` hands `m` to, and `goleak.VerifyTestMain(m)` from `go.uber.org/goleak` calls `m.Run`.
 
 ### no-unit-test
 
-A `Test` or `Fuzz` function in an oracle file may register properties with `goracle.Run(t, p)`, `Config.Run` or `p.Fuzz(f)`, declare properties, call `t.Parallel` or `t.Helper`, branch or loop around those statements, run subtests, and call helpers whose bodies keep to the same statements. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
+A `Test` or `Fuzz` function in an oracle file registers properties with `goracle.Run(t, p)`, `Config.Run` or `p.Fuzz(f)`, directly, in subtests, or through helpers. Such a call is a registration whatever its arguments are: a range variable, a map index, a slice spread, a parameter or a factory. Setup may surround it, such as `t.Cleanup`, `t.Setenv`, `t.TempDir`, `defer`, assignments, and calls that build fixtures. A `t.Fatal` or `t.Fatalf` alone under `if err != nil` is setup when a registration follows it. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
 
-- `unitTest` reports a test or subtest that does anything else, a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
+- `unitTest` reports a test or subtest that judges by itself: it calls `Error`, `Errorf`, `Fail`, `FailNow`, `Fatal`, `Fatalf` or `Fuzz` on its test value, gives that value to a function the linter cannot read, such as `assert.Equal(t, 1, n)`, or calls a helper that does. It also reports a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
 - `emptyTest` reports a test or subtest that registers nothing.
 - `importedRegistration` reports a call to a helper in another file or a module package that registers a property declared there.
-- `incompleteProperty` reports a registration of a property whose literal the linter cannot find, or whose literal lacks `Model`, `Driver` or `Check`. A `Run` call with several properties is reported once.
+- `incompleteProperty` reports a registration of a property literal that lacks `Model`, `Driver` or `Check`. A `Run` call with several properties is reported once.
 
 ### no-oracle-disable
 
@@ -148,16 +148,17 @@ These upstream reports have no Go counterpart.
 - `.only` does not exist in `go test`.
 - The run multiplier is applied by the framework, so a literal `Runs` needs no check.
 - ESLint settings, unknown test sources, and legacy import paths are ESLint or JavaScript concepts.
-- `Run` selects a replay on its own, so there are no replay helpers to exempt from `guarded`.
+- `Run` selects a replay on its own, so there are no replay helpers to exempt from `guarded`. Only the `SkipsReplay` guard before `Fuzz` is exempt from `skip`.
 
-These Go reports are new: build constraints, `TestMain`, method values, benchmarks and examples with output, `f.Fuzz`, and private replay variable names.
+These Go reports are new: build constraints, `TestMain`, method values, benchmarks and examples with output, `f.Fuzz`, private replay variable names, and the `unknownOwner`, `sharedWrite` and `rawEvaluate` messages.
 
 ## Limits
 
 The linter reads syntax, so it misses what only types or execution show.
 
 - Method calls are not followed. A pure part that calls a method that reads the clock is not reported, and a registration through a method of a wrapper type is not seen as one.
-- A property reached through a range variable, a map, a parameter, or a function result is not seen as a property literal. Its registration is reported as `incompleteProperty`.
+- A property reached through a range variable, a map, a parameter, or a function result is not seen as a property literal, so `incompleteProperty` cannot check it. `Run` refuses it if it is incomplete.
+- A function the linter cannot read that gets a test's value counts as an assertion, even one that only sets up. Write `if err != nil { t.Fatal(err) }` instead of `require.NoError(t, err)`.
 - Packages outside the module are not read, so a helper in another module that reads the clock or registers tests is invisible.
 - Map iteration order and goroutine scheduling in a pure part are not detected.
 - A file name suffix such as `_linux.go` is not reported as a build constraint. `owns` does refuse an entry that names a file this platform does not build, so its result can differ by platform, as `ownership.Validate` does.

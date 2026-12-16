@@ -10,14 +10,20 @@ quota_oracle_test.go:59:36 importedRegistration `checkCases`
 quota_oracle_test.go:62:2 unitTest
 # A helper in fixture/oracletest registers a property of that package.
 quota_oracle_test.go:65:36 importedRegistration `RegisterOwn`
-# local is in this file, so its subtest is reported where it is.
-quota_oracle_test.go:72:2 unitTest
+# local is in this file, so its subtest, which only logs, is reported where it is.
+quota_oracle_test.go:72:2 emptyTest
+# build() hides its literal, so only noModel is incomplete.
 quota_oracle_test.go:77:2 incompleteProperty
-quota_oracle_test.go:76:2 incompleteProperty
 quota_oracle_test.go:85:6 emptyTest
 quota_oracle_test.go:89:6 unitTest
 quota_oracle_test.go:93:6 unitTest
 quota_oracle_test.go:99:6 unitTest
-quota_oracle_test.go:113:6 unitTest
+quota_oracle_test.go:113:6 emptyTest
 # oracle_test.go is an oracle file by name; oracles_test.go is not.
-oracle_test.go:5:6 unitTest
+oracle_test.go:5:6 emptyTest
+# Each registers a property and also judges by itself, or runs a suite.
+judges_oracle_test.go:15:6 unitTest
+judges_oracle_test.go:22:6 unitTest
+judges_oracle_test.go:27:6 unitTest
+judges_oracle_test.go:34:6 unitTest
+judges_oracle_test.go:42:6 unitTest

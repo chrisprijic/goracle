@@ -19,14 +19,20 @@ const (
 
 // summary is what calling a function does to the test that runs it. The
 // rules read a helper in another file or package through its summary.
+// judges and guard leave out the bodies of the subtests it writes, which
+// are judged where they are written.
 type summary struct {
-	clean     bool
+	judges    bool // fails the test by its own assertion
+	guard     bool // ends with a setup guard that no registration follows
 	registers bool
 	guarded   bool
 	shape     shape
 	skip      string
 	skipper   string
 }
+
+// unit reports whether a test body judges by itself, so it is a unit test.
+func (s summary) unit() bool { return s.judges || s.guard }
 
 type ambientRead struct{ call, through string }
 
@@ -46,20 +52,22 @@ type callKind uint8
 const (
 	callOther    callKind = iota
 	callSkip              // t.Skip, t.Skipf, t.SkipNow
-	callProperty          // Run(t, p...) or p.Fuzz(f) on goracle.Property values
+	callProperty          // goracle.Run, Config.Run, or p.Fuzz
 	callSubtest           // t.Run(name, body)
-	callSetup             // t.Parallel(), t.Helper()
+	callJudge             // t.Error and friends, or a call the loader cannot read that gets t
 	callHelper            // a function the loader can read
 )
 
 type call struct {
 	kind   callKind
 	name   string
-	props  []property
+	props  []*ast.CompositeLit // the property literals a registration shows
 	helper *fn
 }
 
-// classify says what a call does to a test, as every rule reads it.
+// classify says what a call does to a test, as every rule reads it. A
+// registration is a call of the framework's Run, Config.Run, or Fuzz,
+// whatever its arguments are.
 func (l *loader) classify(f *File, c *ast.CallExpr) call {
 	if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
 		if t := l.testingParam(f, sel.X); t != "" {
@@ -70,33 +78,41 @@ func (l *loader) classify(f *File, c *ast.CallExpr) call {
 				if len(c.Args) == 2 {
 					return call{kind: callSubtest, name: types.ExprString(sel)}
 				}
-			case "Parallel", "Helper":
-				return call{kind: callSetup}
+			case "Error", "Errorf", "Fail", "FailNow", "Fatal", "Fatalf", "Fuzz":
+				return call{kind: callJudge} // f.Fuzz's raw target judges by itself
 			}
 			return call{}
 		}
-		if sel.Sel.Name == "Fuzz" && len(c.Args) == 1 {
-			if p, ok := l.property(f, sel.X); ok {
-				return call{kind: callProperty, name: types.ExprString(sel), props: []property{p}}
+		switch sel.Sel.Name {
+		case "Fuzz":
+			if _, ok := l.property(f, sel.X); ok && len(c.Args) == 1 {
+				return l.registration(sel, f, sel.X)
 			}
-		}
-		// goracle.Run and Config.Run register each property after the test.
-		if sel.Sel.Name == "Run" && len(c.Args) > 1 && l.testingParam(f, c.Args[0]) != "" {
-			var props []property
-			for _, arg := range c.Args[1:] {
-				p, ok := l.property(f, arg)
-				if !ok {
-					return call{}
-				}
-				props = append(props, p)
+		case "Run":
+			if _, ok := l.member(f, sel, l.framework.path, "Run"); (ok || l.config(f, sel.X)) && len(c.Args) > 0 {
+				return l.registration(sel, f, c.Args[1:]...)
 			}
-			return call{kind: callProperty, name: types.ExprString(sel), props: props}
 		}
 	}
 	if h := l.function(f, c.Fun); h != nil {
 		return call{kind: callHelper, name: h.name, helper: h}
 	}
+	if l.passesTesting(f, c) {
+		return call{kind: callJudge}
+	}
 	return call{}
+}
+
+// registration is a call that registers the properties props, with the
+// literals of those the loader can see.
+func (l *loader) registration(sel *ast.SelectorExpr, f *File, props ...ast.Expr) call {
+	c := call{kind: callProperty, name: types.ExprString(sel)}
+	for _, p := range props {
+		if lit, _ := l.property(f, p); lit != nil {
+			c.props = append(c.props, lit)
+		}
+	}
+	return c
 }
 
 func (l *loader) summarize(fn *fn) summary {
@@ -112,33 +128,48 @@ func (l *loader) summarize(fn *fn) summary {
 func (l *loader) computeSummary(fn *fn) summary {
 	var s summary
 	f := fn.file
+	subtests := map[ast.Node]bool{}
 	walk(fn.body, func(n ast.Node, stack []ast.Node) bool {
 		ce, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
+		own := !slices.ContainsFunc(stack, func(n ast.Node) bool { return subtests[n] })
 		switch c := l.classify(f, ce); c.kind {
 		case callSkip:
-			if s.skip == "" {
+			if s.skip == "" && !replaySkip(stack) {
 				s.skip, s.skipper = c.name, fn.name
 			}
+		case callJudge:
+			switch {
+			case !own:
+			case setupGuard(stack, ce):
+				s.guard = true
+			default:
+				s.judges = true
+			}
 		case callProperty:
-			s.registers = true
+			s.registers, s.guard = true, false
 			s.guarded = s.guarded || guarded(stack, ce)
 		case callSubtest:
-			s.registers = true
+			s.registers, s.guard = true, false
 			s.guarded = s.guarded || guarded(stack, ce)
 			body := ce.Args[1]
+			subtests[body] = true
 			if paramOf(body, fn) {
 				s.shape = max(s.shape, shapeParameter)
-			} else if b := l.function(f, body); b == nil || !l.summarize(b).clean {
+			} else if b := l.function(f, body); b == nil || l.summarize(b).unit() || !l.summarize(b).registers {
 				s.shape = shapeOwn
 			}
 		case callHelper:
 			h := l.summarize(c.helper)
 			if h.registers {
-				s.registers = true
+				s.registers, s.guard = true, false
 				s.guarded = s.guarded || h.guarded || guarded(stack, ce)
+			}
+			if own {
+				s.judges = s.judges || h.judges
+				s.guard = s.guard || h.guard
 			}
 			if h.skip != "" && s.skip == "" && l.passesTesting(f, ce) {
 				s.skip, s.skipper = h.skip, h.skipper
@@ -154,7 +185,6 @@ func (l *loader) computeSummary(fn *fn) summary {
 		}
 		return true
 	})
-	s.clean = l.cleanBody(f, fn.body)
 	return s
 }
 
@@ -176,87 +206,60 @@ func passesParam(c *ast.CallExpr, fn *fn) bool {
 	return false
 }
 
-// cleanBody reports whether every statement registers a property, a
-// subtest whose body is clean, or a clean helper, declares a property,
-// sets the test up with Parallel or Helper, or skips it, or is control flow
-// around such statements. Skips and conditions are no-disabled's to judge.
-func (l *loader) cleanBody(f *File, body *ast.BlockStmt) bool {
-	for _, stmt := range body.List {
-		if !l.cleanStmt(f, stmt) {
-			return false
-		}
+// soleIn is the if statement whose body holds only the call that ends
+// stack, without an else, or nil.
+func soleIn(stack []ast.Node) *ast.IfStmt {
+	n := len(stack)
+	if n < 3 {
+		return nil
 	}
-	return true
+	_, isStmt := stack[n-1].(*ast.ExprStmt)
+	block, _ := stack[n-2].(*ast.BlockStmt)
+	x, _ := stack[n-3].(*ast.IfStmt)
+	if !isStmt || x == nil || x.Body != block || len(block.List) != 1 || x.Else != nil {
+		return nil
+	}
+	return x
 }
 
-func (l *loader) cleanStmt(f *File, stmt ast.Stmt) bool {
-	switch s := stmt.(type) {
-	case *ast.EmptyStmt, *ast.BranchStmt:
-		return true
-	case *ast.ReturnStmt:
-		return len(s.Results) == 0
-	case *ast.BlockStmt:
-		return l.cleanBody(f, s)
-	case *ast.IfStmt:
-		return (s.Init == nil || l.cleanStmt(f, s.Init)) && l.cleanBody(f, s.Body) && (s.Else == nil || l.cleanStmt(f, s.Else))
-	case *ast.ForStmt:
-		return l.cleanBody(f, s.Body)
-	case *ast.RangeStmt:
-		return l.cleanBody(f, s.Body)
-	case *ast.SwitchStmt:
-		return l.cleanClauses(f, s.Body)
-	case *ast.TypeSwitchStmt:
-		return l.cleanClauses(f, s.Body)
-	case *ast.ExprStmt:
-		ce, ok := s.X.(*ast.CallExpr)
-		if !ok {
-			return false
-		}
-		switch c := l.classify(f, ce); c.kind {
-		case callProperty, callSetup, callSkip:
-			return true
-		case callSubtest:
-			b := l.function(f, ce.Args[1])
-			return b != nil && l.summarize(b).clean
-		case callHelper:
-			return l.summarize(c.helper).clean
-		}
-	case *ast.AssignStmt:
-		return s.Tok == token.DEFINE && l.allProperties(f, s.Rhs)
-	case *ast.DeclStmt:
-		g, ok := s.Decl.(*ast.GenDecl)
-		if !ok || g.Tok != token.VAR {
-			return false
-		}
-		for _, spec := range g.Specs {
-			vs := spec.(*ast.ValueSpec)
-			if len(vs.Values) == 0 || !l.allProperties(f, vs.Values) {
-				return false
-			}
-		}
-		return true
+// setupGuard reports whether a judgment only stops a test whose setup
+// failed: t.Fatal or t.Fatalf alone under `if err != nil`. It is setup
+// when a registration follows it.
+func setupGuard(stack []ast.Node, ce *ast.CallExpr) bool {
+	x := soleIn(stack)
+	sel, ok := ce.Fun.(*ast.SelectorExpr)
+	if x == nil || !ok || sel.Sel.Name != "Fatal" && sel.Sel.Name != "Fatalf" {
+		return false
 	}
-	return false
+	cond, ok := x.Cond.(*ast.BinaryExpr)
+	if !ok || cond.Op != token.NEQ {
+		return false
+	}
+	_, isVar := cond.X.(*ast.Ident)
+	null, _ := cond.Y.(*ast.Ident)
+	return isVar && null != nil && null.Name == "nil"
 }
 
-func (l *loader) cleanClauses(f *File, body *ast.BlockStmt) bool {
-	for _, clause := range body.List {
-		for _, stmt := range clause.(*ast.CaseClause).Body {
-			if !l.cleanStmt(f, stmt) {
-				return false
-			}
-		}
+// replaySkip reports whether a skip is the guard that Fuzz needs under a
+// project prefix, `if skip, _ := run.SkipsReplay(); skip { f.Skip() }`,
+// which skips only during a replay that Fuzz cannot run.
+func replaySkip(stack []ast.Node) bool {
+	x := soleIn(stack)
+	if x == nil {
+		return false
 	}
-	return true
-}
-
-func (l *loader) allProperties(f *File, values []ast.Expr) bool {
-	for _, v := range values {
-		if _, ok := l.property(f, v); !ok {
-			return false
-		}
+	init, ok := x.Init.(*ast.AssignStmt)
+	if !ok || len(init.Lhs) != 2 || len(init.Rhs) != 1 {
+		return false
 	}
-	return true
+	ce, ok := init.Rhs[0].(*ast.CallExpr)
+	if !ok || len(ce.Args) != 0 {
+		return false
+	}
+	sel, ok := ce.Fun.(*ast.SelectorExpr)
+	skip, _ := init.Lhs[0].(*ast.Ident)
+	cond, _ := x.Cond.(*ast.Ident)
+	return ok && sel.Sel.Name == "SkipsReplay" && skip != nil && cond != nil && cond.Name == skip.Name
 }
 
 // guarded reports whether n, inside the nodes of stack, runs only under a
