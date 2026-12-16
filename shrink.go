@@ -47,7 +47,8 @@ type failure[H any] struct {
 // Timeout has passed, when the work limit has cut the unit, or when the
 // tree panics, which keeps the last accepted failure. Every run after a
 // cut is cut too, so a child would fail only by the cut, and the Replay
-// line would select a history that never passed the limit. It checks the time before it starts each tree's
+// line would select a history that never passed the limit.
+// It checks the time before it starts each tree's
 // children, before it judges a child and before it asks for the next one,
 // and it discards an attempt that ends past the deadline, whatever the
 // attempt returned. It returns the report of the failure it keeps. The unit
