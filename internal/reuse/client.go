@@ -16,6 +16,11 @@ import (
 	"time"
 )
 
+// Stopped is the code of a check that a stop ended before it began its
+// ending, so that it wrote nothing more. The daemon sends no code for such a
+// check.
+const Stopped = -1
+
 // Dispatch runs a check through the daemon of the package in directory pkg
 // (absolute), starting one when none runs, and returns the check's exit code.
 // args are the CLI's arguments, with --out naming the run's directory, so the
@@ -26,7 +31,8 @@ import (
 // or it sends nothing for the silence bound, in which case it is killed so it
 // writes nothing more), Dispatch notes why on stderr and returns cold(), the
 // check without the daemon. When ctx ends first, the daemon drops the check,
-// and Dispatch returns 0 once that check has ended.
+// and Dispatch returns Stopped once that check has ended, unless the check
+// had begun its ending, whose code stands.
 func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.Writer, cold func() int) int {
 	st, err := stateOf(pkg)
 	o := outcome{kind: unserved, why: "this platform has no daemon support"}
@@ -35,11 +41,11 @@ func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.
 	} else if daemonSupported {
 		o = st.dispatch(ctx, args, stdout, stderr)
 	}
-	if ctx.Err() != nil {
-		return 0
-	}
 	if o.kind == served {
 		return o.code
+	}
+	if ctx.Err() != nil {
+		return Stopped
 	}
 	note(stderr, "%s; this check runs cold", o.why)
 	return cold()

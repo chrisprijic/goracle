@@ -126,7 +126,7 @@ The last line of every check is `goracle gaps: done <status>`.
 | 1 | `done completed, ...` | Only with `--fail-on-gaps`: the check found a gap or is provisional. |
 | 2 | `done refused, report <path>` | A problem the author can fix. A `refused: <cause>` line and a `fix: <step>` line come first, on stderr. |
 | 3 | `done error, log <path>` | A bug in goracle gaps. An `error` line on stderr names it, and `error.log` keeps the details. |
-| 130, 143 | `done stopped (SIGINT)`, `done stopped (SIGTERM)` | A signal stopped the check after every process it started ended. |
+| 130, 143 | `done stopped (SIGINT)`, `done stopped (SIGTERM)` | A signal stopped the check after every process it started ended. A signal after the check began its ending changes nothing, so a check prints one `done` line. |
 
 A refusal or an error writes `results.json` and `summary.md` into the run's directory when it has one, with `status` `refused` or `internal-error`. A refusal before the run claims its directory, such as one for a `run.pid` that is there, writes nothing into it. `go run` maps every nonzero status to 1, so use a built binary when the code matters.
 

@@ -379,7 +379,7 @@ func (d *daemon) execute(ctx context.Context, p *peer, req request) (int, bool) 
 	errW.Close()
 	drain(outR, outDone)
 	drain(errR, errDone)
-	if ctx.Err() != nil {
+	if code == Stopped {
 		d.log.Printf("dropped the check, whose client left")
 		return 0, false
 	}
