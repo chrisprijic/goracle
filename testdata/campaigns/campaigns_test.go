@@ -73,8 +73,10 @@ func TestDrawnBase(t *testing.T) {
 }
 
 // TestScaled fails at the second draw of its fixed seed, which only a runs
-// multiplier reaches, and calls Run through a helper outside a test file.
+// multiplier reaches, and calls Run through a helper outside a test file,
+// after it left the package's directory.
 func TestScaled(t *testing.T) {
+	t.Chdir(t.TempDir())
 	p := below200("scaled", goracle.Generated[uint64]{Arbitrary: whole, Runs: 1, FixedSeeds: []uint64{5}})
 	p.Model = func(h uint64, _ goracle.Trace) bool { return h != at(5, 1) }
 	check(t, p)
