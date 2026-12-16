@@ -31,7 +31,7 @@ func TestStreamAndSummary(t *testing.T) {
 	if got := strings.Join(kinds, " "); got != "note baseline baseline summary legend function gap note note done" || !strings.Contains(stdout.String(), "\n"+gap+"\n") || !strings.HasSuffix(stdout.String(), "\n"+done+"\n") {
 		t.Errorf("stdout kinds %s\n%s", got, stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "\ngoracle gaps: summary ") || !strings.Contains(stdout.String(), ": 4 mutants, 1 killed, 1 gaps, 2 unowned (warnings). 1 source files, 1 oracle files, 0 ordinary test files, 0 authored mutants, seed 1 (drawn), pool threads.\n") {
+	if !strings.Contains(stdout.String(), "\ngoracle gaps: summary ") || !strings.Contains(stdout.String(), ": 4 mutants, 1 killed, 1 gaps, 2 unowned (warnings). 1 source files, 1 oracle files, 1 ordinary test files, 0 authored mutants, seed 1 (drawn), pool threads.\n") {
 		t.Errorf("summary line\n%s", stdout.String())
 	}
 }
