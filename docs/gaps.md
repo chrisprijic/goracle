@@ -51,7 +51,7 @@ Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A 
 
 ## Authored faults
 
-Put one object or an array of objects in each JSON file under `--mutants DIR`. Each ID must be unique. The checker replaces exactly one match of the literal text in a temporary build overlay. Use the report ID `authored:accept-zero` to select this change alone. The patched file is instrumented like the others with no site active, so the copy counts work and a spin past the work limit fails `bounded work`. A survivor is `not-judged` when an observation changed and `not-observed` otherwise.
+Put one object or an array of objects in each JSON file under `--mutants DIR`. Each ID must be unique. The checker replaces exactly one match of the literal text in a temporary build overlay. The edit belongs to the function, variable or constant where `find` and `replace` first differ, and the tests that own it judge it. Use the report ID `authored:accept-zero` to select this change alone. The patched file is instrumented like the others with no site active, so the copy counts work and a spin past the work limit fails `bounded work`. A survivor is `not-judged` when an observation changed and `not-observed` otherwise.
 
 ```json
 {

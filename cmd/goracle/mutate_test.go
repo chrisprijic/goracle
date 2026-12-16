@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,5 +28,30 @@ func (*List[T]) Accept(a, b int) bool {
 	}
 	if ms[0].Function != "List.Accept" || string(ms[0].patch) != strings.Replace(src, "return a <= b", "return a < b", 1) || ms[1].patch != nil {
 		t.Fatal(ms)
+	}
+}
+
+// An authored edit belongs to the declaration its first changed byte is in,
+// wherever its find text starts.
+func TestAuthoredDeclaration(t *testing.T) {
+	const src = "package p\n\nvar Max = 5\n\nvar Low, High = 0, 7\n\n// Allowed is a limit.\nfunc Allowed() int { return 1 }\n\nconst (\n\tA = 2\n\tB = 3\n)\n"
+	for _, c := range []struct{ find, replace, want string }{
+		{"var Max = 5", "var Max = 6", "Max"},
+		{"var Max", "const Max", "Max"},
+		{"7", "8", "High"},
+		{"var Low, High = 0", "var Low, High = 1", "Low"},
+		{"// Allowed is a limit.\nfunc Allowed() int { return 1", "// Allowed is a limit.\nfunc Allowed() int { return 2", "Allowed"},
+		{"A = 2\n\tB = 3", "A = 2\n\tB = 4", "B"},
+		{"return 1", "return 10", "Allowed"},
+	} {
+		dir := t.TempDir()
+		b, _ := json.Marshal(map[string]string{"id": "a", "source": "p.go", "find": c.find, "replace": c.replace, "intent": "i", "author": "review"})
+		if err := os.WriteFile(filepath.Join(dir, "a.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ms, err := readAuthored(dir, map[string][]byte{"p.go": []byte(src)})
+		if err != nil || len(ms) != 1 || ms[0].Function != c.want {
+			t.Errorf("%q to %q: %+v, %v; want %s", c.find, c.replace, ms, err, c.want)
+		}
 	}
 }

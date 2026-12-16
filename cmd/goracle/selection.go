@@ -87,7 +87,12 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 				m.Line = bytes.Count(src[:i], []byte("\n")) + 1
 				m.Column = i - bytes.LastIndexByte(src[:i], '\n')
 				m.EndLine = m.Line + strings.Count(d.Find, "\n")
-				m.Function = symbolAt(d.Source, src, i)
+				// The edit is where the two texts first differ.
+				same := 0
+				for same < min(len(d.Find)-1, len(d.Replace)) && d.Find[same] == d.Replace[same] {
+					same++
+				}
+				m.Function = symbolAt(d.Source, src, i+same)
 			}
 			changes = append(changes, m)
 		}
@@ -97,6 +102,8 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 
 const authoredFix = "Give each authored mutant a unique id, source, find, replace, intent and author, " + help + "."
 
+// symbolAt names the function or the package-level variable or constant
+// that the byte at offset is in, or "" for none.
 func symbolAt(name string, src []byte, offset int) string {
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, name, src, parser.SkipObjectResolution)
@@ -116,9 +123,16 @@ func symbolAt(name string, src []byte, offset int) string {
 		}
 		if gd, ok := d.(*ast.GenDecl); ok {
 			for _, spec := range gd.Specs {
-				if v, ok := spec.(*ast.ValueSpec); ok && pos >= v.Pos() && pos < v.End() {
-					return v.Names[0].Name
+				v, ok := spec.(*ast.ValueSpec)
+				if !ok || pos >= v.End() || pos < v.Pos() && gd.Lparen.IsValid() {
+					continue
 				}
+				for i, value := range v.Values {
+					if len(v.Values) == len(v.Names) && pos >= value.Pos() && pos < value.End() {
+						return v.Names[i].Name
+					}
+				}
+				return v.Names[0].Name
 			}
 		}
 	}
