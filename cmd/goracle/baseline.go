@@ -4,7 +4,7 @@ import (
 	"context"
 	"maps"
 	"os/exec"
-	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -159,8 +159,13 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		if !varied[name] {
 			return b, nil, refuse("Keep "+name+" independent of the source text of --source files. If it is, report this as a goracle gaps bug.", "instrumentation changed the baseline for %s", name)
 		}
-		b.excluded[name] = "nondeterministic"
+		if !failing(b.excluded[name]) {
+			b.excluded[name] = "nondeterministic"
+		}
 	}
+	// A record made here for a test that wrote none names the file that
+	// declares its top-level test, as goracle replay reads it.
+	fileOf := func(root string) string { return evidence.TestFile(filepath.Join(r.pkg, g.TestFile(root))) }
 	// A test that failed while none of its subtests did failed on its own.
 	// The units under it, as under a t.Error beside goracle.Run, judge
 	// nothing, as upstream's tests under a failed hook judge nothing, and a
@@ -187,11 +192,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 				}
 			}
 			if !held && beside != "" {
-				// The file that declares the test reruns it. The unit's is
-				// the one that calls Run.
-				rec := b.rows[beside]
-				file := path.Join(path.Dir(rec.File), g.TestFile(root))
-				b.rows[test] = evidence.Record{Key: evidence.Key{File: file, Test: test}, Prefix: rec.Prefix, Detail: x.Printed[test]}
+				b.rows[test] = evidence.Record{Key: evidence.Key{File: fileOf(root), Test: test}, Prefix: b.rows[beside].Prefix, Detail: x.Printed[test]}
 				b.excluded[test] = "failed outside every unit"
 			}
 		}
@@ -208,7 +209,11 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 			}
 		}
 		if !reached {
-			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Printed[root]}
+			rec := evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Printed[root]}
+			if slices.Contains(passes[0].Failed, root) {
+				rec.File = fileOf(root)
+			}
+			b.rows[root] = rec
 			b.excluded[root] = "broken test"
 		}
 	}

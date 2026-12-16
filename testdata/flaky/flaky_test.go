@@ -34,16 +34,26 @@ func TestAllowed(t *testing.T) {
 }
 
 // TestFlaky observes the time its process started it, which differs from
-// run to run, and with FLAKY_LINE set it observes Line instead. With
-// FLAKY_OUTSIDE set it also fails outside its units. It calls Allowed once
-// more for each shell level, which the store's fingerprint leaves out.
+// run to run, and with FLAKY_LINE set it observes Line instead. It
+// calls Allowed once more for each shell level, which the store's
+// fingerprint leaves out. FLAKY_FAIL makes it fail before its units, in
+// them, or outside them.
 func TestFlaky(t *testing.T) {
 	at, line := time.Now().UnixNano(), 0
 	if os.Getenv("FLAKY_LINE") != "" {
 		at, line = 0, Line()
 	}
 	calls, _ := strconv.Atoi(os.Getenv("SHLVL"))
-	goracle.Run(t, property("flaky", func(_ int, trace goracle.Trace) goracle.Trace { return trace }, func(_ context.Context, n int, observe goracle.Observe) error {
+	fail := os.Getenv("FLAKY_FAIL")
+	if fail == "before" {
+		t.Fatal("no fixture")
+	}
+	goracle.Run(t, property("flaky", func(_ int, trace goracle.Trace) goracle.Trace {
+		if fail == "law" {
+			return nil
+		}
+		return trace
+	}, func(_ context.Context, n int, observe goracle.Observe) error {
 		for range calls + 1 {
 			Allowed(n)
 		}
@@ -51,7 +61,7 @@ func TestFlaky(t *testing.T) {
 		observe("line", line)
 		return nil
 	}))
-	if os.Getenv("FLAKY_OUTSIDE") != "" {
+	if fail == "outside" {
 		t.Error("fails outside its units")
 	}
 }
