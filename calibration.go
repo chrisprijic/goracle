@@ -36,7 +36,7 @@ type Calibration[P any] struct {
 	// is rejected.
 	Fault Fault[P]
 	// Difference, when set, must match the violation's difference with Go's
-	// regexp (RE2) syntax. Use Contains for literal text and \A(?:...) to
+	// regexp (RE2) syntax. Use Literal for literal text and \A(?:...) to
 	// anchor at the start; a bare ^ changes meaning under (?m). A pattern
 	// that matches the empty difference is rejected.
 	Difference *regexp.Regexp
@@ -62,6 +62,6 @@ func Corrupt[P any](change func(trace Trace, plan P) (Trace, bool)) Fault[P] {
 // resolved history, ranked as any execution is.
 func Mutant[P any](driver Driver[P]) Fault[P] { return Fault[P]{driver: driver} }
 
-// Contains returns a pattern that matches text literally. Empty text yields
+// Literal returns a pattern that matches text literally. Empty text yields
 // a pattern the runner rejects.
-func Contains(text string) *regexp.Regexp { return regexp.MustCompile(regexp.QuoteMeta(text)) }
+func Literal(text string) *regexp.Regexp { return regexp.MustCompile(regexp.QuoteMeta(text)) }

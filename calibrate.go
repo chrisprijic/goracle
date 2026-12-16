@@ -326,7 +326,7 @@ func (c Calibration[P]) outcome(v *Violation) string {
 }
 
 // owed is the law and difference c requires. A pattern that is quoted
-// text and nothing else, as Contains builds, reads as upstream's text
+// text and nothing else, as Literal builds, reads as upstream's text
 // requirement.
 func (c Calibration[P]) owed() string {
 	owed := fmt.Sprintf("law %q", c.Law)

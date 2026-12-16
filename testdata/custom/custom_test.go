@@ -63,7 +63,7 @@ func TestFidelity(t *testing.T) {
 				err := c.Run(1, nil, func() error {
 					return goracle.AtCheckpoint("a", "x", func() error { return errors.New("differs") })
 				})
-				if m, ok := errors.AsType[*goracle.CheckpointFailure](err); ok {
+				if m, ok := errors.AsType[*goracle.CheckpointError](err); ok {
 					m.Law = "edited"
 				}
 				return nil

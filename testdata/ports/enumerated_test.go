@@ -202,7 +202,7 @@ func Test_CAL(t *testing.T) {
 				observe("a", h+1)
 				return nil
 			})},
-			{Name: "wrong difference", Law: "value", Difference: goracle.Contains("too large"), History: goracle.At(0), Fault: goracle.Corrupt(plusOne[int])},
+			{Name: "wrong difference", Law: "value", Difference: goracle.Literal("too large"), History: goracle.At(0), Fault: goracle.Corrupt(plusOne[int])},
 		},
 	})
 }

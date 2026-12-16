@@ -222,7 +222,7 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	if strings.TrimSpace(property) == "" {
 		return RunConfig{}, requires(protocol.Path, protocol.Property)
 	}
-	if err := r.AssertRegistered(property); err != nil {
+	if err := r.CheckRegistered(property); err != nil {
 		return RunConfig{}, err
 	}
 	if r.saved != nil {
@@ -303,7 +303,7 @@ func (r RunConfig) Replay() Replay {
 // path replay. A caller skips with t.Skip when it returns true.
 func (r RunConfig) SkipsReplay(ids ...string) (bool, error) {
 	for _, id := range ids {
-		if err := r.AssertRegistered(id); err != nil {
+		if err := r.CheckRegistered(id); err != nil {
 			return false, err
 		}
 	}
@@ -320,9 +320,9 @@ func (r RunConfig) Runs(base int) (int, error) {
 	return n, nil
 }
 
-// AssertRegistered fails for an ID outside a configured registry, upstream's
+// CheckRegistered fails for an ID outside a configured registry, upstream's
 // assertRegisteredOracleProperty.
-func (r RunConfig) AssertRegistered(id string) error {
+func (r RunConfig) CheckRegistered(id string) error {
 	if r.registry != nil && !r.registry[id] {
 		return fmt.Errorf("unknown oracle property: %s", id)
 	}

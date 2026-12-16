@@ -70,7 +70,7 @@ func (col *collection) declare(id string, owns []string) error {
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("goracle: a property has the blank ID %q, which no replay can select. Give it an ID", id)
 	}
-	if err := col.config.AssertRegistered(id); err != nil {
+	if err := col.config.CheckRegistered(id); err != nil {
 		return err
 	}
 	if prev, ok := col.claimed(id); ok {

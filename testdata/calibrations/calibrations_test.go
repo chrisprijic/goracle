@@ -95,7 +95,7 @@ func TestSelectors(t *testing.T) {
 	goracle.Run(t, cases, outside,
 		generated("kind", goracle.Calibration[int]{Name: "first", Law: "l", History: goracle.At(0), Fault: goracle.Corrupt(plusOne)}),
 		generated("absent", goracle.Calibration[int]{Name: "gone", Law: "l", History: goracle.Fixed("nope"), Fault: goracle.Corrupt(plusOne)}),
-		generated("empty", goracle.Calibration[int]{Name: "any", Law: "l", History: goracle.Fixed("low"), Difference: goracle.Contains(""), Fault: goracle.Corrupt(plusOne)}),
+		generated("empty", goracle.Calibration[int]{Name: "any", Law: "l", History: goracle.Fixed("low"), Difference: goracle.Literal(""), Fault: goracle.Corrupt(plusOne)}),
 	)
 }
 

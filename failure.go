@@ -246,10 +246,10 @@ type FailureEvidence struct {
 	route   route.Route
 	rerun   string
 	// primary is the error the verdict and the printed failure come from,
-	// and mark a copy of its *CheckpointFailure, if it has one, so a
+	// and mark a copy of its *CheckpointError, if it has one, so a
 	// change to Err changes no verdict.
 	primary error
-	mark    *CheckpointFailure
+	mark    *CheckpointError
 }
 
 // FailureReport is a custom campaign's first failure and its last

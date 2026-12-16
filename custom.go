@@ -283,7 +283,7 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 // A failure's primary error is the first member of a join, again and
 // again, also below a wrapper, as upstream takes an aggregate's first
 // error. The failure is fingerprinted by law and checkpoint when a
-// *CheckpointFailure is on the primary error's branch, which follows
+// *CheckpointError is on the primary error's branch, which follows
 // Unwrap() error and the first of Unwrap() []error, and otherwise by the
 // primary error's type and message, without any captured stack. The verdict and the printed failure come
 // from the primary error too, so a secondary error, such as one cleanup
@@ -381,14 +381,14 @@ func text(history any) string {
 // primaryFingerprint does (oracle-failure-fidelity.ts lines 38 to 50): at
 // a join its first member, again and again. A Go join often sits below a
 // %w wrapper, whose text holds every member's, so a wrapper does not stop
-// the search. mark is a copy of the *CheckpointFailure on that error's
+// the search. mark is a copy of the *CheckpointError on that error's
 // branch, which follows Unwrap() error and the first of Unwrap() []error,
 // or nil.
-func primary(err error) (mark *CheckpointFailure, p error) {
+func primary(err error) (mark *CheckpointError, p error) {
 	p = err
 	for {
 		switch e := err.(type) {
-		case *CheckpointFailure:
+		case *CheckpointError:
 			m := *e
 			return &m, p
 		case interface{ Unwrap() []error }:
@@ -410,7 +410,7 @@ func primary(err error) (mark *CheckpointFailure, p error) {
 // what primary picked. An unmarked failure's message leaves out the stack
 // of a *PanicError it holds, so the same panic reached by another path
 // reproduces.
-func fingerprint(mark *CheckpointFailure, p error) string {
+func fingerprint(mark *CheckpointError, p error) string {
 	parts := []string{"comparison", "", ""}
 	if mark != nil {
 		parts[1], parts[2] = mark.Law, mark.Checkpoint
@@ -442,12 +442,12 @@ func AtCheckpoint(law, checkpoint string, compare func() error) error {
 	if err == nil {
 		return nil
 	}
-	return &CheckpointFailure{Law: law, Checkpoint: checkpoint, Cause: err}
+	return &CheckpointError{Law: law, Checkpoint: checkpoint, Cause: err}
 }
 
-// CheckpointFailure is a custom comparison's failure, marked by
+// CheckpointError is a custom comparison's failure, marked by
 // AtCheckpoint.
-type CheckpointFailure struct {
+type CheckpointError struct {
 	// Law names the comparison's promise.
 	Law string
 	// Checkpoint names the point of comparison.
@@ -458,12 +458,12 @@ type CheckpointFailure struct {
 
 // Error prints the law, the checkpoint and the cause, as upstream's
 // OracleCheckpointFailure does.
-func (e *CheckpointFailure) Error() string {
+func (e *CheckpointError) Error() string {
 	return fmt.Sprintf("%s at %s: %v", e.Law, e.Checkpoint, e.Cause)
 }
 
 // Unwrap returns Cause.
-func (e *CheckpointFailure) Unwrap() error { return e.Cause }
+func (e *CheckpointError) Unwrap() error { return e.Cause }
 
 // collect checks d in upstream's order, as far as a custom declaration
 // has one, and builds its units with the replay selection in force.

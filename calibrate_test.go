@@ -32,7 +32,7 @@ func TestOwedDifference(t *testing.T) {
 		difference *regexp.Regexp
 		want       string
 	}{
-		{Contains("cost 1.5"), `law "l" with a difference that contains "cost 1.5"`},
+		{Literal("cost 1.5"), `law "l" with a difference that contains "cost 1.5"`},
 		{regexp.MustCompile(`^cost$`), `law "l" with a difference that matches "^cost$"`},
 	} {
 		if got := (Calibration[int]{Law: "l", Difference: c.difference}).owed(); got != c.want {
