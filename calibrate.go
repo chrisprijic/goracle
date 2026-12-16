@@ -37,13 +37,12 @@ type premise[H any] struct {
 	build  func(u *unitState) (sample[H], error)
 }
 
-// calibrationUnits checks the calibrations in upstream's order
-// (oracle-property.ts lines 2116 to 2201) and returns a unit per
-// calibration, named "calibration: <name>": the authored ones, then the
-// probe controls. pick resolves a bound calibration's selector to its
-// premise at registration. An unbound one searches what candidates lists
-// when its unit runs. A collect-only run prints no warning about unbound
-// calibrations, as upstream's prints none (oracle-property.ts line 2183).
+// calibrationUnits checks the calibrations in upstream's order and returns
+// a unit per calibration, named "calibration: <name>": the authored ones,
+// then the probe controls. pick resolves a bound calibration's selector to
+// its premise at registration. An unbound one searches what candidates
+// lists when its unit runs. A collect-only run prints no warning about
+// unbound calibrations, as upstream's prints none.
 func (p *property[H, P, E]) calibrationUnits(col *collection, pick func(sel Selector, calibration string) (premise[H], error), candidates func(*unitState) ([]sample[H], error)) ([]unit, error) {
 	controls, err := p.controls()
 	if err != nil {
@@ -84,12 +83,11 @@ func (p *property[H, P, E]) calibrationUnits(col *collection, pick func(sel Sele
 }
 
 // controls are the two probe controls of each probe-bound state, in table
-// order (oracle-property.ts lines 2116 to 2167). "forced entered" runs the
-// NotEntered history with the probe forced entered, and "forced not
-// entered" runs the Entered history forced not entered. Each passes when
-// the check reports law "reach agreement". With zero Histories both
-// search. Otherwise NotEntered is required, and a zero Entered selects the
-// one construction that names the state.
+// order. "forced entered" runs the NotEntered history with the probe forced
+// entered, and "forced not entered" runs the Entered history forced not
+// entered. Each passes when the check reports law "reach agreement". With
+// zero Histories both search. Otherwise NotEntered is required, and a zero
+// Entered selects the one construction that names the state.
 func (p *property[H, P, E]) controls() ([]calibration[P], error) {
 	if p.grammar == nil {
 		return nil, nil
@@ -140,15 +138,14 @@ func (p *property[H, P, E]) controls() ([]calibration[P], error) {
 }
 
 // warnedSearch holds each property ID whose unbound calibrations a
-// warning named, so a property warns once per process, as upstream does
-// (oracle-property.ts line 2180).
+// warning named, so a property warns once per process, as upstream does.
 var warnedSearch sync.Map
 
-// bound runs cal on its premise pr, as upstream's runBoundCalibration does
-// (oracle-property.ts lines 1992 to 2098). The clean run must record
-// without a driver error or a clock spin, pass, and enter pr's states,
-// and a probe control's clean run must answer its probe the other way.
-// Then the fault must apply, and the check must reject it under cal's law.
+// bound runs cal on its premise pr, as upstream's runBoundCalibration does.
+// The clean run must record without a driver error or a clock spin, pass,
+// and enter pr's states, and a probe control's clean run must answer its
+// probe the other way. Then the fault must apply, and the check must reject
+// it under cal's law.
 func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H]) error {
 	fail := func(reason string, err error) error {
 		if err == nil {
@@ -213,13 +210,12 @@ func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H
 }
 
 // search runs cal on the first candidate that can be its premise, as
-// upstream's transitional search does (oracle-property.ts lines 2203 to
-// 2267). A candidate qualifies when the property's driver records it
-// without an error and the check passes it. A corruption applies before
-// that test, and the first qualifying candidate it applies to decides. A
-// mutant moves on past a candidate where the check passes it, and the
-// first rejection passes. A build, resolve, recording or judgment error
-// fails the unit.
+// upstream's transitional search does. A candidate qualifies when the
+// property's driver records it without an error and the check passes it. A
+// corruption applies before that test, and the first qualifying candidate
+// it applies to decides. A mutant moves on past a candidate where the check
+// passes it, and the first rejection passes. A build, resolve, recording or
+// judgment error fails the unit.
 func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates func(*unitState) ([]sample[H], error)) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: calibration %q"+format, append([]any{p.spec.ID, cal.Name}, args...)...)
@@ -309,7 +305,7 @@ func (p *property[H, P, E]) judgeCorruption(u *unitState, plan P, got Trace, pro
 
 // rejects reports whether v is the violation c owes: its law, with a
 // difference that c.Difference matches when set. The checkpoint does not
-// count (oracle-property.ts lines 1961 to 1988).
+// count.
 func (c Calibration[P]) rejects(v *Violation) bool {
 	return v != nil && v.Law == c.Law && (c.Difference == nil || c.Difference.MatchString(v.Difference))
 }
@@ -339,10 +335,10 @@ func (c Calibration[P]) owed() string {
 	return owed + fmt.Sprintf(" with a difference that matches %q", c.Difference)
 }
 
-// calibrationSeed is upstream's calibrationSeed (oracle-property.ts line
-// 1865): 32-bit FNV-1a over the code points, not the bytes, of the
-// property ID, a NUL and the calibration's name, read as a signed number.
-// It does not move when histories or calibrations are added or reordered.
+// calibrationSeed is upstream's calibrationSeed: 32-bit FNV-1a over the
+// code points, not the bytes, of the property ID, a NUL and the
+// calibration's name, read as a signed number. It does not move when
+// histories or calibrations are added or reordered.
 func calibrationSeed(id, name string) int32 {
 	h := uint32(2166136261)
 	for _, r := range id + "\x00" + name {
@@ -352,9 +348,8 @@ func calibrationSeed(id, name string) int32 {
 }
 
 // candidates are what an unbound calibration searches, built in upstream's
-// order (oracle-property.ts lines 2866 to 2902): the fixed histories, one
-// built history per construction from the first fixed seed plus its
-// index, then 100 draws at the first fixed seed.
+// order: the fixed histories, one built history per construction from the
+// first fixed seed plus its index, then 100 draws at the first fixed seed.
 func (c *campaigns[H, P, E]) candidates(u *unitState) ([]sample[H], error) {
 	var list []sample[H]
 	for _, f := range c.grammar.Fixed {

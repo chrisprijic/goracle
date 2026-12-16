@@ -108,7 +108,7 @@ type Replay struct {
 func (c Config) Read() (RunConfig, error) {
 	r, err := c.read(os.LookupEnv)
 	// Only the process environment declares its seed fixed, as upstream's
-	// readOracleRunConfig does (oracle-config.ts line 150).
+	// readOracleRunConfig does.
 	r.fixedSeed = r.replay.Seed != nil && os.Getenv(string(protocol.DrawnSeed)) != "true"
 	r.replay.env = true
 	return r, err
@@ -128,8 +128,7 @@ func (c Config) Parse(env map[string]string) (RunConfig, error) {
 // int where that is smaller.
 const maxMultiplier = min(1<<53-1, math.MaxInt)
 
-// read is upstream's readRunConfig (oracle-environment.ts lines 123 to
-// 226): the first failure wins.
+// read is upstream's readRunConfig: the first failure wins.
 func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	prefix, err := protocol.Resolve(c.EnvPrefix, lookup)
 	if err != nil {
@@ -249,7 +248,7 @@ func parseSeed(s string) (uint64, error) {
 
 // selectSeed returns seed, or a fresh one when seed is nil, and logs the
 // selection's GORACLE_SEED line for id to t, as upstream's
-// oracleCampaignSeed prints it (oracle-config.ts lines 162 to 172).
+// oracleCampaignSeed prints it.
 func selectSeed(t *testing.T, id string, seed *uint64) uint64 {
 	var n uint64
 	if seed != nil {

@@ -38,9 +38,8 @@ type campaigns[H, P, E any] struct {
 // seeds its dependent draws the same way.
 func stream(s uint64, i int) *rand.Rand { return rand.New(rand.NewPCG(s, uint64(i))) }
 
-// generatedUnits checks a generated source in upstream's order
-// (oracle-property.ts lines 2490 to 2668), then returns its units in
-// generatedTests' order (lines 2903 to 2914): the campaign units of each
+// generatedUnits checks a generated source in upstream's order, then
+// returns its units in generatedTests' order: the campaign units of each
 // fixed seed, then of the run seed, a unit per fixed history, the
 // calibrations, then the determinism units.
 func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {

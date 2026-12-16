@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// The seeds are what upstream's calibrationSeed (oracle-property.ts line
-// 1865) returns under Node. A name outside ASCII tells code points from
-// bytes, and one outside the Basic Multilingual Plane tells them from
-// UTF-16 units.
+// The seeds are what upstream's calibrationSeed returns under Node. A name
+// outside ASCII tells code points from bytes, and one outside the Basic
+// Multilingual Plane tells them from UTF-16 units.
 func TestCalibrationSeedMatchesUpstream(t *testing.T) {
 	for _, c := range []struct {
 		id, name string

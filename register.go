@@ -16,8 +16,8 @@ import (
 	"github.com/chrisprijic/goracle/route"
 )
 
-// collect checks p in upstream's order (oracle-property.ts lines 875 to
-// 981) and builds its units. The first problem decides.
+// collect checks p in upstream's order and builds its units. The first
+// problem decides.
 func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*registration, error) {
 	if as != reflect.TypeFor[ResolvedProperty[H, P, E]]() && as != reflect.TypeFor[*ResolvedProperty[H, P, E]]() {
 		return nil, fmt.Errorf("goracle: unknown declaration %v", as)
@@ -64,8 +64,8 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	return &registration{id: p.ID, timeout: p.Timeout, units: units, record: record}, nil
 }
 
-// declare checks a declaration's ID and Owns in upstream's order
-// (oracle-property.ts lines 880 to 883) and claims the ID's subtest name.
+// declare checks a declaration's ID and Owns in upstream's order and claims
+// the ID's subtest name.
 func (col *collection) declare(id string, owns []string) error {
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("goracle: a property has the blank ID %q, which no replay can select. Give it an ID", id)
@@ -96,10 +96,9 @@ func distinct(id string, units []unit) error {
 }
 
 // manifestLine is one declaration in the manifest of a collect-only run,
-// as upstream's recordRegistration writes it (oracle-property.ts lines
-// 2955 to 2974), with the test and Owns beside it. Histories counts a
-// property's cases, or holds a generated source's runs before the
-// multiplier. A custom declaration lists its units instead.
+// as upstream's recordRegistration writes it, with the test and Owns beside
+// it. Histories counts a property's cases, or holds a generated source's
+// runs before the multiplier. A custom declaration lists its units instead.
 type manifestLine struct {
 	ID        string       `json:"id"`
 	File      string       `json:"file"`
@@ -142,9 +141,9 @@ func appendJSON(path string, v any) error {
 // and a token that names this property but none of its units fails. The
 // token of a case replays on the case route, and any other token on the
 // fixed history route. A path replay checks its unit last, as upstream's
-// assertReplayUnit does (oracle-property.ts lines 962 to 981). A path
-// replay of another property skips every unit. A path replay of an
-// enumerated property skips them too: it has no random unit to replay.
+// assertReplayUnit does. A path replay of another property skips every
+// unit. A path replay of an enumerated property skips them too: it has no
+// random unit to replay.
 func (p *property[H, P, E]) selectReplay(col *collection, units []unit) error {
 	if s := col.config.saved; s != nil {
 		targeted := s.Test == col.t.Name() && s.File == col.file && s.Property == p.spec.ID

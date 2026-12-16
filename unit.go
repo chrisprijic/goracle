@@ -16,7 +16,7 @@ import (
 )
 
 // defaultTimeout is a unit's wall-clock limit when ResolvedProperty.Timeout
-// is zero, as upstream's default test timeout (oracle-property.ts line 951).
+// is zero, as upstream's default test timeout.
 const defaultTimeout = 120 * time.Second
 
 // unitState is one running unit: its wall clock, which is one absolute

@@ -12,9 +12,9 @@ import (
 // determinism resolves each history once and records the plan twice, then
 // compares the two recordings entry by entry: each observation, then where
 // a controlled clock cut the trace, if one did, then the sorted sets of
-// probes reached and entered, as upstream's repeatedRecord does
-// (oracle-property.ts lines 1202 to 1236). No model, check or Predict
-// runs. A recording error or driver error ends the unit with that error.
+// probes reached and entered, as upstream's repeatedRecord does. No model,
+// check or Predict runs. A recording error or driver error ends the unit
+// with that error.
 func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) error {
 	for _, s := range histories {
 		plan, err := p.plan(u, s)
@@ -63,8 +63,7 @@ type probeRecord struct{ Reached, Entered []string }
 // compareRuns returns the first index where the two recordings differ, by
 // checkpoint and by data equality, so map order never counts. It renders
 // only that pair, each side with its checkpoint cut to 2000 bytes as
-// upstream cuts it (oracle-property.ts line 1584), and says why two sides
-// that print alike differ.
+// upstream cuts it, and says why two sides that print alike differ.
 func compareRuns(first, second Trace) *determinismError {
 	i := 0
 	for i < min(len(first), len(second)) && first[i].Checkpoint == second[i].Checkpoint && data.Equal(first[i].Value, second[i].Value) {

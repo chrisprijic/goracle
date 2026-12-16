@@ -12,8 +12,8 @@ import (
 
 // enumeratedUnits checks and names each case in index order, then returns
 // a unit per case, the reach unit when the domain is closed, the
-// calibrations and the determinism unit, as upstream's enumeratedTests does
-// (oracle-property.ts lines 1019 to 1097).
+// calibrations and the determinism unit, as upstream's enumeratedTests
+// does.
 func (p *property[H, P, E]) enumeratedUnits(col *collection) ([]unit, error) {
 	id := p.spec.ID
 	cases := make([]sample[H], len(p.cases.Cases))

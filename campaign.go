@@ -102,9 +102,9 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 }
 
 // constructedBases are construction k's bases in a unit at seed whose
-// drawn bases come from drawnFrom (oracle-property.ts lines 2650 to 2659).
-// When the two differ, the first bases at drawnFrom are built and checked
-// too, then dropped, as upstream builds them.
+// drawn bases come from drawnFrom. When the two differ, the first bases at
+// drawnFrom are built and checked too, then dropped, as upstream builds
+// them.
 func (c *campaigns[H, P, E]) constructedBases(u *unitState, k int, seed, drawnFrom uint64) ([]draw[H], error) {
 	d := c.drawn(k)
 	if seed == drawnFrom {
@@ -132,12 +132,11 @@ func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, from, to in
 	return draws, nil
 }
 
-// build builds bases from up to but not including to of construction k
-// from the stream at seed, in buildBases' three passes (oracle-property.ts
-// lines 1847 to 1860): draw every base, build every history, then check
-// every history as data and take it back. On failure it returns the
-// failing base's offset from from. Past the unit's deadline it starts no
-// draw, build or take-back.
+// build builds bases from up to but not including to of construction k from
+// the stream at seed, in buildBases' three passes: draw every base, build
+// every history, then check every history as data and take it back. On
+// failure it returns the failing base's offset from from. Past the unit's
+// deadline it starts no draw, build or take-back.
 func (c *campaigns[H, P, E]) build(u *unitState, k int, seed uint64, from, to int) ([]draw[H], int, error) {
 	b := c.grammar.Constructed[k]
 	bases := make([]sample[H], to-from)

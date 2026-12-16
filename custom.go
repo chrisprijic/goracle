@@ -161,14 +161,12 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 	return c.RandomParameters(runs, config.Replay()), nil
 }
 
-// RandomParameters returns an unscaled plan from an explicit selection, as
-// upstream's oracleRandomParameters does (oracle-config.ts lines 205 to
-// 252), and logs the selection's GORACLE_SEED line. A nil Seed draws a
-// fresh seed and ignores Path and Property, so the plan stays a random
-// campaign of runs histories. Replay{Seed: &n} runs n as a random seed. A
-// path applies only with a seed and when the selection's property is this
-// ID, and then the plan runs that one history. Building parameters
-// registers no route.
+// RandomParameters returns an unscaled plan from an explicit selection and
+// logs the selection's GORACLE_SEED line. A nil Seed draws a fresh seed and
+// ignores Path and Property, so the plan stays a random campaign of runs
+// histories. Replay{Seed: &n} runs n as a random seed. A path applies only
+// with a seed and when the selection's property is this ID, and then the
+// plan runs that one history. Building parameters registers no route.
 //
 // A selection from Config().Replay() whose seed is unchanged follows the
 // environment. It runs a seed the environment chose as a fixed seed, and
@@ -230,14 +228,13 @@ func (s *campaign) command(label string, pinned bool, set ...evidence.Setting) s
 	return line
 }
 
-// RecordReplay records a completed run for a guarded replay, as upstream's
-// recordOracleReplay does (oracle-replay-witness.ts lines 81 to 102). It
-// appends a witness with this unit's test file, test name and unit name
-// only during a path replay of this ID, in a main unit whose campaign has
-// run a history, when actual's seed and path are the selection's, and
-// before the unit's deadline. completed counts the finished comparisons,
-// and a path replay finishes one. A failed write is printed to standard
-// error and never fails the unit. After the unit ends it does nothing.
+// RecordReplay records a completed run for a guarded replay. It appends a
+// witness with this unit's test file, test name and unit name only during a
+// path replay of this ID, in a main unit whose campaign has run a history,
+// when actual's seed and path are the selection's, and before the unit's
+// deadline. completed counts the finished comparisons, and a path replay
+// finishes one. A failed write is printed to standard error and never fails
+// the unit. After the unit ends it does nothing.
 func (c *Campaign) RecordReplay(actual route.Parameters, completed int, failed bool) {
 	s := c.state
 	s.mu.Lock()
@@ -251,11 +248,10 @@ func (c *Campaign) RecordReplay(actual route.Parameters, completed int, failed b
 	s.col.witness(s.u.t, s.u, completed, failed)
 }
 
-// WithFixedHistories adds examples to a plan, as upstream's
-// withOracleFixedHistories does (oracle-config.ts lines 260 to 274): Runs
-// grows by their count, so they never displace a random history, except
-// on a path replay, which stays at one history. The owner runs example i
-// at draw index i. It fails when Runs would not fit in an int.
+// WithFixedHistories adds examples to a plan: Runs grows by their count, so
+// they never displace a random history, except on a path replay, which
+// stays at one history. The owner runs example i at draw index i. It fails
+// when Runs would not fit in an int.
 func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Parameters, error) {
 	if p.Path != "" {
 		return p, nil
@@ -268,15 +264,13 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 }
 
 // Run runs one history's body and reports whether it reproduces the
-// campaign's failure, as upstream's createOracleFailureFidelity does
-// (oracle-failure-fidelity.ts lines 88 to 115). The first failure fixes
-// the fingerprint, so it reproduces itself, and each later failure with
-// that fingerprint becomes the reduced failure. A pass, a failure with
-// another fingerprint, which the campaign keeps as a non-reproducing
-// reduction, a history past the unit's deadline and a call after the unit
-// ended reproduce nothing. The runner keeps the report and fails the unit
-// with it once CustomUnit.Run returns, so a runner that wants an error
-// writes its own:
+// campaign's failure. The first failure fixes the fingerprint, so it
+// reproduces itself, and each later failure with that fingerprint becomes
+// the reduced failure. A pass, a failure with another fingerprint, which
+// the campaign keeps as a non-reproducing reduction, a history past the
+// unit's deadline and a call after the unit ended reproduce nothing. The
+// runner keeps the report and fails the unit with it once CustomUnit.Run
+// returns, so a runner that wants an error writes its own:
 //
 //	if c.Run(h, nil, body) {
 //		return fmt.Errorf("history %v fails", h)
@@ -357,11 +351,11 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	return true
 }
 
-// report is upstream's OracleFailureReport message for the kept failure
-// (oracle-failure-fidelity.ts lines 71 to 77): the original fingerprint,
-// the original and reduced traces, and the fingerprints of the rejected
-// reductions. When no later attempt reproduced the failure, it says so and
-// prints the original trace only. Call it with mu held and a failure kept.
+// report is upstream's OracleFailureReport message for the kept failure:
+// the original fingerprint, the original and reduced traces, and the
+// fingerprints of the rejected reductions. When no later attempt reproduced
+// the failure, it says so and prints the original trace only. Call it with
+// mu held and a failure kept.
 func (s *campaign) report() string {
 	o, r := s.original, s.reduced
 	text := fmt.Sprintf("Oracle reduction reproduced the original failure %s\nOriginal trace: %s\nReduced trace: %s", o.fingerprint, o.trace, r.trace)
@@ -384,11 +378,11 @@ func text(history any) string {
 }
 
 // primary picks the error that ended a failed run, as upstream's
-// primaryFingerprint does (oracle-failure-fidelity.ts lines 38 to 50): at
-// a join its first member, again and again. A Go join often sits below a
-// %w wrapper, whose text holds every member's, so a wrapper does not stop
-// the search. mark is the *CheckpointError on that error's branch, which
-// follows Unwrap() error and the first of Unwrap() []error, or nil.
+// primaryFingerprint does: at a join its first member, again and again. A
+// Go join often sits below a %w wrapper, whose text holds every member's,
+// so a wrapper does not stop the search. mark is the *CheckpointError on
+// that error's branch, which follows Unwrap() error and the first of
+// Unwrap() []error, or nil.
 func primary(err error) (mark *CheckpointError, p error) {
 	p = err
 	for {
@@ -516,8 +510,7 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 }
 
 // run runs cu as the unit u and finalizes it from the campaign's own
-// record, as upstream's assert does (oracle-failure-fidelity.ts lines 117
-// to 135), whatever Run returned.
+// record, as upstream's assert does, whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
 	name := t.Name()
 	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", pattern: evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), route: u.route}

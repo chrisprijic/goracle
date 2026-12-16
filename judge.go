@@ -82,9 +82,8 @@ type reach []string
 
 // exec resolves one history, records it with driver and the probe answer
 // forced, if any, and judges the recording, ranked as upstream's runOne and
-// judge rank it (oracle-property.ts lines 1605 to 1823): a resolve panic,
-// then a latched observation, then the model, then a driver or callback
-// error, then the verdict.
+// judge rank it: a resolve panic, then a latched observation, then the
+// model, then a driver or callback error, then the verdict.
 func (p *property[H, P, E]) exec(u *unitState, s sample[H], driver Driver[P], forced *forcedProbe) judged {
 	u.histories++
 	plan, err := p.plan(u, s)
@@ -183,14 +182,14 @@ func recordedViolation(v *Violation, tr Trace) bool {
 }
 
 // clocked judges a recording whose controlled clock passed its budget, as
-// upstream judges a clock spin (oracle-property.ts lines 1621 to 1661). It
-// judges the trace up to the cut with no driver error. The cut shortened
-// the trace when anything followed it, an observation or a driver error.
-// Then a model that panics on the prefix fails with a *ModelError, and a
-// panic of the check, Predict or Reached leaves the clock to decide, with
-// no reach. A violation at a checkpoint the prefix records decides, and
-// otherwise law "bounded clock" at checkpoint "clock". The driver's error
-// never decides. It becomes the Cause of what does.
+// upstream judges a clock spin. It judges the trace up to the cut with no
+// driver error. The cut shortened the trace when anything followed it, an
+// observation or a driver error. Then a model that panics on the prefix
+// fails with a *ModelError, and a panic of the check, Predict or Reached
+// leaves the clock to decide, with no reach. A violation at a checkpoint
+// the prefix records decides, and otherwise law "bounded clock" at
+// checkpoint "clock". The driver's error never decides. It becomes the
+// Cause of what does.
 func (p *property[H, P, E]) clocked(u *unitState, plan P, rec recording) judged {
 	tr := rec.trace[:rec.cut.at]
 	j := p.judge(u, plan, recording{trace: tr, probes: rec.probes})
@@ -255,8 +254,8 @@ func (p *property[H, P, E]) reach(plan P, tr Trace, expected E) reach {
 }
 
 // decide is the second stage: a framework failure, then a state outside a
-// closed domain, which upstream asserts before it throws the violation
-// (oracle-property.ts line 1049), then the verdict.
+// closed domain, which upstream asserts before it throws the violation,
+// then the verdict.
 func (p *property[H, P, E]) decide(j judged, s sample[H]) (kind, error) {
 	if j.err != nil {
 		return j.kind, j.err
