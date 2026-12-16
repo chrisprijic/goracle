@@ -398,6 +398,22 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			return b, nil, refuse("Keep "+name+" independent of the source text of --source files. If it is, report this as a goracle gaps bug.", "instrumentation changed the baseline for %s", name)
 		}
 	}
+	// A test that failed while none of its subtests did failed on its own,
+	// as a t.Error outside goracle.Run does. Its units judge nothing, as
+	// upstream's tests under a failed hook judge nothing (classify.mjs
+	// passOf).
+	for _, x := range []execution{all, passes[0], passes[1]} {
+		for _, test := range x.Failed {
+			if slices.ContainsFunc(x.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
+				continue
+			}
+			for name := range b.rows {
+				if strings.HasPrefix(name, test+"/") && b.excluded[name] == "" {
+					b.excluded[name] = test + " failed outside its units"
+				}
+			}
+		}
+	}
 	for root, entries := range decl {
 		if len(entries) == 0 {
 			continue

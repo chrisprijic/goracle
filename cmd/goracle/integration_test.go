@@ -31,7 +31,7 @@ func TestCompiledCommand(t *testing.T) {
 		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
 		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
-		"label": "not-judged",
+		"label": "not-judged", "outside": "blocked",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			dir := filepath.Join(temp, mode)
@@ -77,7 +77,7 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
 				t.Fatalf("no ordinary catches: %+v", found[0])
 			}
-			if (mode == "sibling" || mode == "broken" || mode == "label") != got.Provisional {
+			if (mode == "sibling" || mode == "broken" || mode == "label" || mode == "outside") != got.Provisional {
 				t.Errorf("provisional=%t", got.Provisional)
 			}
 			if want == "killed" && found[0].Law != "strict" {

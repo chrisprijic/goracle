@@ -77,6 +77,8 @@ func TestAllowed(t *testing.T) {
 			label = "zero one"
 		}
 		p.Label = func(int) string { return label }
+	case "outside":
+		t.Error("fails outside its units")
 	case "crash":
 		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
 			if Allowed(n) {
