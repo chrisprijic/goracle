@@ -171,6 +171,9 @@ func (r *reader) assign(lhs ast.Expr, src source) {
 		if obj := object(src.info, x); obj != nil {
 			r.vars[obj] = append(r.vars[obj], src)
 		}
+	case *ast.IndexExpr:
+		// The list that x.X holds then holds src too.
+		r.assign(x.X, source{expr: &ast.CompositeLit{Elts: []ast.Expr{src.expr}}, info: src.info})
 	case *ast.SelectorExpr:
 		if sel := src.info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
 			r.field(x.Sel.Name, sel.Obj().Type(), src)

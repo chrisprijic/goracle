@@ -45,7 +45,7 @@ A package variable whose initializer is a table of functions owns what the table
 
 `Declarations` maps each top-level test to the entries it declares. A top-level test is a function `TestXxx` with one `*testing.T` parameter, where `Xxx` does not start with a lowercase letter. The map has a key only for tests that write an `Owns` field.
 
-A test declares every value that its reference tree writes to a struct field named `Owns` whose type is a string slice. The tree is the test's text and the test-file units it reaches, by the reference rules above, across the internal and external test packages. Production files are not read. A write is a keyed or positional composite literal element, such as `goracle.Property{Owns: ...}` or a wrapper's options struct, or an assignment such as `p.Owns = ...`.
+A test declares every value that its reference tree writes to a struct field named `Owns` whose type is a string slice. The tree is the test's text and the test-file units it reaches, by the reference rules above, across the internal and external test packages. Production files are not read. A write is a keyed or positional composite literal element, such as `goracle.Property{Owns: ...}` or a wrapper's options struct, or an assignment such as `p.Owns = ...` or `p.Owns[0] = ...`.
 
 The reader resolves a value flow-insensitively over the test's tree. A variable or parameter holds every value that the tree assigns or passes to it. A field read holds every value that the tree writes to a field of that name. The reader resolves these forms:
 
@@ -79,6 +79,7 @@ A `Graph` is safe for concurrent use. It memoizes each unit's reference tree on 
 - Ownership is static. Code reached only through reflection, `go:linkname`, or a function value that enters the package from outside is not followed.
 - Interface dispatch considers package-level types only. Promoted methods of types declared inside functions are not candidates.
 - Declarations read only test-file code in the package. A wrapper in another package, or a method chain that builds the list, is a problem.
+- An element written through another variable, as in `list := p.Owns; list[0] = ...`, is not seen. The check still validates the entries that the test registers.
 - Writes in `init` or `TestMain` belong to no test unless the test's tree reaches them.
 - Every struct field named `Owns` with a string-slice type is a declaration, including a type that only holds data, such as an evidence record that a test compares.
 - `f(g())` with a multi-valued `g` binds no parameters.

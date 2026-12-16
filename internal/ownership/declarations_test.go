@@ -13,6 +13,7 @@ func TestDeclarations(t *testing.T) {
 	want := map[string][]string{
 		"TestPackageVar":  {"declare.go#A"},
 		"TestInline":      {"declare.go#A", "declare.go#B"},
+		"TestElement":     {"declare.go#A", "declare.go#D"},
 		"TestWrapperC":    {"declare.go#C"},
 		"TestWrapperD":    {"declare.go#D"},
 		"TestTable":       {"declare.go#A", "declare.go#B"},
