@@ -163,7 +163,7 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 
 // RandomParameters returns an unscaled plan from an explicit selection, as
 // upstream's oracleRandomParameters does (oracle-config.ts lines 205 to
-// 252), and prints the selection's GORACLE_SEED line. A nil Seed draws a
+// 252), and logs the selection's GORACLE_SEED line. A nil Seed draws a
 // fresh seed and ignores Path and Property, so the plan stays a random
 // campaign of runs histories. Replay{Seed: &n} runs n as a random seed. A
 // path applies only with a seed and when the selection's property is this
@@ -182,7 +182,7 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 // before the first plan.
 func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	s := c.state
-	seed := selectSeed(s.id, replay.Seed)
+	seed := selectSeed(s.u.t, s.id, replay.Seed)
 	p := route.Parameters{Seed: &seed, Runs: runs}
 	config := s.col.config
 	env := config.replay.Seed

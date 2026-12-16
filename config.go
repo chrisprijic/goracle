@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
@@ -246,10 +247,10 @@ func parseSeed(s string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
 }
 
-// selectSeed returns seed, or a fresh one when seed is nil, and prints
-// the selection's GORACLE_SEED line for id, as upstream's
-// oracleCampaignSeed does (oracle-config.ts lines 162 to 172).
-func selectSeed(id string, seed *uint64) uint64 {
+// selectSeed returns seed, or a fresh one when seed is nil, and logs the
+// selection's GORACLE_SEED line for id to t, as upstream's
+// oracleCampaignSeed prints it (oracle-config.ts lines 162 to 172).
+func selectSeed(t *testing.T, id string, seed *uint64) uint64 {
 	var n uint64
 	if seed != nil {
 		n = *seed
@@ -262,7 +263,7 @@ func selectSeed(id string, seed *uint64) uint64 {
 		Property string `json:"property"`
 		Seed     uint64 `json:"seed"`
 	}{id, n})
-	fmt.Printf("%s %s\n", protocol.SeedTag, line)
+	fmt.Fprintf(t.Output(), "%s %s\n", protocol.SeedTag, line)
 	return n
 }
 

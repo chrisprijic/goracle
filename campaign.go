@@ -34,7 +34,7 @@ func sampleOf[H any](h H) (sample[H], error) {
 
 // campaign runs one campaign unit at seed: construction k's bases, or past
 // the last construction the generated draws. It judges each history in
-// order and prints the unit's reach counts when every one passed in time.
+// order and logs the unit's reach counts when every one passed in time.
 // A fixed-seed unit's drawn bases come from the run seed.
 func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k int, seed uint64, fixed bool) error {
 	raw := "random seed: " + name
@@ -47,7 +47,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 	drawnBase := false
 	if k < len(c.grammar.Constructed) {
 		if drawnBase = fixed && c.drawn(k) > 0; drawnBase {
-			drawnFrom = c.runSeed()
+			drawnFrom = c.runSeed(t)
 		}
 		var err error
 		if bases, err = c.constructedBases(u, k, seed, drawnFrom); err != nil {
@@ -96,7 +96,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 		}
 	}
 	if !u.expired() {
-		fmt.Printf("%s %s reach %s\n", c.spec.ID, raw, countsText(counts))
+		fmt.Fprintf(t.Output(), "%s %s reach %s\n", c.spec.ID, raw, countsText(counts))
 	}
 	return nil
 }
@@ -206,7 +206,7 @@ func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
 // is the base or draw, and each later one the index of a shrink child.
 // Of a constructed history it builds only the base the path selects.
 func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k int) error {
-	seed, path := c.runSeed(), c.col.config.replay.Path
+	seed, path := c.runSeed(t), c.col.config.replay.Path
 	u.seed, u.path = &seed, path
 	steps, _ := parsePath(path)
 	var d draw[H]

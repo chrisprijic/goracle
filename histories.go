@@ -12,7 +12,7 @@ type Histories[H any] interface{ histories(H) }
 // shorthand is Enumerated[H]{Cases: xs}. Each case runs as its own unit,
 // named by the property's Label. When the source declares states, a reach
 // unit after the cases fails when no case entered a required state and
-// prints "<id> enumerated reach {...}" otherwise. The calibration units
+// logs "<id> enumerated reach {...}" otherwise. The calibration units
 // follow, then a determinism unit that records the cases at indices 0, s,
 // 2s, ... twice, where s is max(1, ceil(n/8)).
 //

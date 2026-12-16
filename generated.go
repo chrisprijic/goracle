@@ -28,9 +28,9 @@ type campaigns[H, P, E any] struct {
 	// first is the first fixed seed, or 0. Registration's builds, the
 	// determinism units and calibration candidates draw at it.
 	first uint64
-	// runSeed selects the run seed and prints its line, once, when the
-	// first unit that needs it asks.
-	runSeed func() uint64
+	// runSeed selects the run seed and logs its line, once, to the first
+	// unit that needs it.
+	runSeed func(t *testing.T) uint64
 }
 
 // stream is the generator of draw i of the stream seeded s. Each draw has
@@ -129,7 +129,12 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.runSeed = sync.OnceValue(func() uint64 { return selectSeed(id, col.config.replay.Seed) })
+	var once sync.Once
+	var runSeed uint64
+	c.runSeed = func(t *testing.T) uint64 {
+		once.Do(func() { runSeed = selectSeed(t, id, col.config.replay.Seed) })
+		return runSeed
+	}
 	names = append(names, "generated")
 	var units []unit
 	for _, seed := range g.FixedSeeds {
@@ -148,7 +153,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			raw:   "random seed: " + name,
 			route: random,
 			run: func(t *testing.T, u *unitState) error {
-				return c.campaign(t, u, name, k, c.runSeed(), false)
+				return c.campaign(t, u, name, k, c.runSeed(t), false)
 			},
 			replay: func(t *testing.T, u *unitState) error { return c.replay(t, u, name, k) },
 		})

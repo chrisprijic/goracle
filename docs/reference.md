@@ -56,6 +56,8 @@ return goracle.UseClock(ctx, goracle.ClockOptions{}, func(ctx context.Context) e
 
 Run tests with `-count=1` to avoid Go's test result cache. `Config.Read` validates the environment and returns a snapshot, and `Config.Parse` does the same for a given map.
 
+A unit logs each seed it selects as `GORACLE_SEED {"property":"spending","seed":123}`, and a campaign or reach unit that passes logs its reach counts. Go shows a passing unit's log only with `-v`, or `-json`, which the goracle command uses. A failed unit prints its seed in its Rerun or Replay line. When the process dies inside a unit, by a panic on another goroutine, `os.Exit` or `go test -timeout`, Go prints that unit's log only with `-v` or `-json`. So run a campaign that may crash the process with `-v` to keep its seed.
+
 | Default variable | Meaning |
 | --- | --- |
 | `GORACLE_SEED` | Integer seed for the fresh campaign. A seed alone runs every test. |
@@ -127,6 +129,7 @@ See [goracle gaps](gaps.md) for source selection, authored mutations, work limit
 - A path or token replay with `GORACLE_REPLAY_WITNESS` set appends one witness line once its unit has judged the history in time, with the test and unit beside upstream's fields. A replay that judged nothing, such as one whose path has no such shrink child, writes none. The seed and path are `null` when a token has none, where upstream leaves out a missing path. A failed write prints to standard error, where upstream drops it.
 - A custom unit fails with the failure its campaign kept even when its `Run` returns nil. Upstream's `assert` reports only an error that escapes the campaign (oracle-failure-fidelity.ts lines 117 to 135).
 - A custom failure that no later attempt reproduced prints `No oracle reduction reproduced the original failure` with its original trace, and `Original failure:` before its error. Upstream says that a reduction reproduced it and prints the same trace twice.
+- The seed and reach lines go to the unit's test log, which `go test` shows on a pass only with `-v`. Upstream writes them to standard output on every run.
 - `Campaign.Run` reports whether the history reproduces the campaign's failure, where upstream's `run` throws its report. The runner prints the final report itself.
 - An unmarked failure's fingerprint is its Go type and its message, with the stack of a recovered panic left out, so one panic reached by two paths reproduces. Upstream's holds JavaScript's `typeof`, the error's name and its message.
 - A `%w` wrapper around a marked comparison keeps the mark, since `Campaign.Run` follows `Unwrap` to find the `*CheckpointError`, as Go code reads any wrapped error. Upstream reads no `cause` of an ordinary `Error`, so there the wrapper is an unmarked failure.

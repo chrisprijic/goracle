@@ -171,6 +171,18 @@ func TestChildFixtures(t *testing.T) {
 	}
 }
 
+// A passing campaign logs its seed and reach lines to its test, so go test
+// prints neither, even in the package's own directory, where it streams
+// the test binary's output as it runs.
+func TestAPassPrintsNoSeedOrReach(t *testing.T) {
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestDefault$")
+	cmd.Dir, cmd.Env = filepath.Join("testdata", "campaigns"), cleanEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil || bytes.Contains(out, []byte("GORACLE_SEED {")) || bytes.Contains(out, []byte(" reach {")) {
+		t.Errorf("go test in testdata/campaigns: %v\n%s", err, out)
+	}
+}
+
 // sameLines fails t unless the file at path holds want's lines, in order,
 // each equal to its line as JSON. A missing file holds none.
 func sameLines(t *testing.T, what, path string, want []json.RawMessage) {

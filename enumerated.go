@@ -110,7 +110,7 @@ func (p *property[H, P, E]) enumeratedReach(u *unitState, cases []sample[H], pub
 		return &ReachError{Property: p.spec.ID, History: "reach", Missing: missing, Counts: counts}
 	}
 	if !u.expired() {
-		fmt.Printf("%s enumerated reach %s\n", p.spec.ID, countsText(counts))
+		fmt.Fprintf(u.t.Output(), "%s enumerated reach %s\n", p.spec.ID, countsText(counts))
 	}
 	return nil
 }
