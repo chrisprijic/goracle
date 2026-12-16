@@ -184,14 +184,17 @@ func (b baseline) selection(row result) []string {
 }
 
 // reproduces reports whether x, a run of the kept tests with no mutant
-// active, gave each of their units the observations, result and work of
-// the first pass (check.mjs lines 3147 to 3159). A test left out may have
-// set state that a kept one reads.
+// active, gave each of their units the observations, result, work, reach
+// and infections of the first pass (check.mjs lines 3147 to 3159). A test
+// left out may have set state that a kept one reads. The state can leave
+// the observations alone and still decide whether a mutant changes a
+// value, as an input of -1 or 0 does for n > 0 and n >= 0.
 func (b baseline) reproduces(kept []string, x execution) bool {
 	for name, want := range b.first.Records {
 		root, _, _ := strings.Cut(name, "/")
 		got, ok := x.Records[name]
-		if slices.Contains(kept, root) && (!ok || got.Key != want.Key || got.Digest != want.Digest || got.Kind != want.Kind || got.Work != want.Work) {
+		if slices.Contains(kept, root) && (!ok || got.Key != want.Key || got.Digest != want.Digest || got.Kind != want.Kind || got.Work != want.Work ||
+			!maps.Equal(got.Hits, want.Hits) || !maps.Equal(got.Infected, want.Infected)) {
 			return false
 		}
 	}

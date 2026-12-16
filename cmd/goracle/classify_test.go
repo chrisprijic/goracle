@@ -81,6 +81,31 @@ func TestEveryStableOwnerJudges(t *testing.T) {
 	}
 }
 
+// A run of fewer tests stands for the whole schedule only when each unit it
+// keeps records what the first pass recorded for it.
+func TestShortenedRun(t *testing.T) {
+	want := checkRecord("T/u", route.Case)
+	b := baseline{first: execution{Records: records{"T/u": want, "U/u": checkRecord("U/u", route.Case)}}}
+	for _, tc := range []struct {
+		name string
+		edit func(*evidence.Record)
+		same bool
+	}{
+		{"the same", func(*evidence.Record) {}, true},
+		{"other observations", func(r *evidence.Record) { r.Digest = "b" }, false},
+		{"another result", func(r *evidence.Record) { r.Kind = "violation" }, false},
+		{"other work", func(r *evidence.Record) { r.Work++ }, false},
+		{"another reach", func(r *evidence.Record) { r.Hits = map[string]bool{"n": true} }, false},
+		{"another infection", func(r *evidence.Record) { r.Infected = map[string]bool{"m": true} }, false},
+	} {
+		got := want
+		tc.edit(&got)
+		if b.reproduces([]string{"T"}, execution{Records: records{"T/u": got}}) != tc.same {
+			t.Errorf("%s: reproduces is %t", tc.name, !tc.same)
+		}
+	}
+}
+
 func TestRouteIsEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		route           route.Route
