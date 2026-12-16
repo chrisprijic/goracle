@@ -168,6 +168,10 @@ func TestPersistentReports(t *testing.T) {
 	if len(want) > 0 {
 		t.Errorf("missing %v", want)
 	}
+	// The test log, as the busy line, names the authored mutant that runs.
+	if log, err := os.ReadFile(filepath.Join(temp, "authored", "test-output.log")); err != nil || !strings.Contains(string(log), "\n=== authored:ties ^") {
+		t.Errorf("no run of authored:ties in the test log: %v", err)
+	}
 	// An edit that imports a package the package does not is never stored,
 	// since the fingerprint does not cover what it imports.
 	if again := check("authored again", "--mutants", dir, "--only", "authored:ties,authored:spin", "--test-timeout", "5000"); again.Evidence.Reused != 1 || again.Evidence.Computed != 1 {

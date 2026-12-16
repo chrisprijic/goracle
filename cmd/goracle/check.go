@@ -218,7 +218,7 @@ func (r *runner) check() (report, error) {
 				} else if len(j.reached) > 0 {
 					j.row, err = r.judge(compiled, b, j.row, j.reached, j.schedule, ordinary)
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
-					j.row, err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
+					j.row, err = r.ordinaryResults(compiled, j.row, ordinary)
 				}
 				mu.Lock()
 				// A job that the first error or a stop cut short reports
@@ -342,7 +342,6 @@ func cacheable(row result) bool {
 }
 
 func (r *runner) judge(binary string, b baseline, row result, reached []string, schedule func() (string, error), ordinary []string) (result, error) {
-	id := row.ID
 	// Each unit's work limit is 100 times the most work of any unit of the
 	// package, as upstream's call budget is 100 times the most calls of any
 	// test of the file (check.mjs line 2833). One process runs the package.
@@ -350,6 +349,8 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 	for _, most := range b.most {
 		limit = max(limit, 100*most)
 	}
+	// An authored mutant's copy holds its edit, and its name, which the
+	// busy line and the test log show, matches no site of the copy.
 	if row.authored() {
 		var err error
 		binary, err = r.compile(row.overlay)
@@ -357,7 +358,6 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 			row.Outcome, row.Detail = "setup-error", err.Error()
 			return row, nil
 		}
-		id = ""
 	}
 	filter, err := schedule()
 	if err != nil {
@@ -365,20 +365,20 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 	}
 	// One run decides, as upstream's does: the two baseline passes already
 	// set aside the tests whose results vary.
-	x, err := r.execute(binary, id, filter, limit)
+	x, err := r.execute(binary, row.ID, filter, limit)
 	if err != nil {
 		return row, err
 	}
 	row.untracked = x.Untracked
 	row = b.classify(row, reached, x)
 	if row.Outcome == "survived" && len(ordinary) > 0 {
-		return r.ordinaryResults(binary, id, row, ordinary)
+		return r.ordinaryResults(binary, row, ordinary)
 	}
 	return row, nil
 }
 
-func (r *runner) ordinaryResults(binary, id string, row result, ordinary []string) (result, error) {
-	x, err := r.execute(binary, id, rootsOf(ordinary), 0)
+func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (result, error) {
+	x, err := r.execute(binary, row.ID, rootsOf(ordinary), 0)
 	if err != nil {
 		return row, err
 	}
