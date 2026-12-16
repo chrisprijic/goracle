@@ -361,3 +361,30 @@ func TestCustomCredit(t *testing.T) {
 		}
 	}
 }
+
+// A mutant's run keeps every test the baseline ran, so a test that reaches
+// no mutant still sets the state a later owner observes. Left out, it
+// made every mutant of the state fixture look killed.
+func TestMutantRunKeepsTheBaseline(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	var output strings.Builder
+	if code := runGaps([]string{"--no-store", "--package", "../../testdata/state", "--source", "state.go", "--out", dir}, &output, &output); code != 0 {
+		t.Fatalf("%d: %s", code, output.String())
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r report
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Results) == 0 {
+		t.Fatalf("no mutants: %s", output.String())
+	}
+	for _, v := range r.Results {
+		if v.Outcome == "killed" {
+			t.Errorf("%s %s killed by %s: %s", v.ID, v.Replacement, v.Test, v.Detail)
+		}
+	}
+}

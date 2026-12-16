@@ -25,10 +25,14 @@ type execution struct {
 }
 
 type baseline struct {
-	findings  []evidence.Record
-	rows      records
-	excluded  map[string]string
-	work      map[string]uint64
+	findings []evidence.Record
+	rows     records
+	excluded map[string]string
+	work     map[string]uint64
+	// schedule selects the tests the instrumented passes ran. A mutant's
+	// run runs them all, so a test that reaches no mutant still sets the
+	// state a later test reads, as it did in the baseline.
+	schedule  string
 	untracked bool
 	seconds   [2]float64 // each instrumented pass's time
 }

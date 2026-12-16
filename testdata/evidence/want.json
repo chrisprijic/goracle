@@ -28,14 +28,6 @@
     }
   },
   {
-    "Args": ["-run", "^TestEvidence$"],
-    "Selected": ["TestEvidence/cases/pass", "TestEvidence/drawn/fixed_history:_pass"],
-    "Records": {
-      "TestEvidence/cases/pass": {"Route": "case", "Kind": ""},
-      "TestEvidence/drawn/fixed_history:_pass": {"Route": "fixed history", "Kind": ""}
-    }
-  },
-  {
     "Args": ["-run", "^TestLeftBehind$"],
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Records": {},

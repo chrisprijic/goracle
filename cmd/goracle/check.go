@@ -297,7 +297,7 @@ func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary
 	}
 	// One run decides, as upstream's does: the two baseline passes already
 	// set aside the tests whose results vary.
-	x, err := r.execute(binary, id, rootsOf(eligible), limit, eligible...)
+	x, err := r.execute(binary, id, b.schedule, limit)
 	if err != nil {
 		return row, err
 	}

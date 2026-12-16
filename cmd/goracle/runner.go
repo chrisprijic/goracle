@@ -127,7 +127,7 @@ var testEvent = regexp.MustCompile(`^\s*(=== (RUN|CONT|PAUSE|NAME)|--- (PASS|FAI
 var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
-func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible ...string) (execution, error) {
+func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution, error) {
 	dir, err := os.MkdirTemp(r.work, "run-")
 	if err != nil {
 		return execution{}, err
@@ -151,12 +151,6 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	}
 	cmd.Dir = r.pkg
 	cmd.Env = r.env(dir, mutant, limit)
-	if len(eligible) > 0 {
-		buf, _ := json.Marshal(eligible)
-		if err := os.WriteFile(filepath.Join(dir, "selected"), buf, 0600); err != nil {
-			return execution{}, err
-		}
-	}
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
 	w := &watch{limit: time.AfterFunc(r.timeout, cancel), every: r.timeout}
@@ -217,7 +211,8 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	if runErr == nil {
 		return x, nil
 	}
-	if _, ok := runErr.(*exec.ExitError); !ok {
+	exit, ok := runErr.(*exec.ExitError)
+	if !ok {
 		return x, runErr
 	}
 	for _, match := range testFailed.FindAllSubmatch(out, -1) {
@@ -235,7 +230,10 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 	}
 	switch {
 	case active == nil:
-		x.Status = "crashed"
+		// A test binary whose tests ran to their end and failed exits 1.
+		if exit.ExitCode() != 1 || len(x.Failed) == 0 {
+			x.Status = "crashed"
+		}
 		return x, nil
 	case active.Kind != "":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
@@ -353,9 +351,10 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	var passes [2]execution
 	var seconds [2]float64
 	start := time.Now()
+	schedule := rootsOf(names(tests))
 	for i := range passes {
 		began := time.Now()
-		x, err := r.execute(instrumented, "", rootsOf(names(tests)), 0)
+		x, err := r.execute(instrumented, "", schedule, 0)
 		seconds[i] = time.Since(began).Seconds()
 		if err != nil {
 			return baseline{}, nil, err
@@ -375,6 +374,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		}
 	}
 	b := compareRuns(passes[0], passes[1])
+	b.schedule = schedule
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
 	b.seconds = seconds
 	for name := range b.rows {

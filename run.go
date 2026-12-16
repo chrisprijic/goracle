@@ -2,14 +2,10 @@ package goracle
 
 import (
 	"cmp"
-	"encoding/json"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,20 +113,6 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	if config.manifest != "" {
 		return
 	}
-	// The goracle command lists the tests it wants evidence from. Without
-	// the list, every unit runs.
-	var selected []string
-	if config.evidence != "" {
-		b, err := os.ReadFile(filepath.Join(config.evidence, "selected"))
-		if err == nil {
-			err = json.Unmarshal(b, &selected)
-		} else if errors.Is(err, fs.ErrNotExist) {
-			err = nil
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
 			t.Helper()
@@ -146,9 +128,6 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 					named(t, u.raw)
 					if u.run == nil {
 						t.Skip("goracle: the replay selects another unit")
-					}
-					if selected != nil && !slices.Contains(selected, t.Name()) {
-						t.Skip("goracle: the goracle command selects other tests")
 					}
 					if config.target != "" {
 						t.Attr(string(protocol.TargetFile), config.target)
