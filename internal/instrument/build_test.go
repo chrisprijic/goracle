@@ -15,7 +15,7 @@ import (
 )
 
 const production = `package sample
-import ("strings";"time";"unicode";"example.org/sample/dep")
+import ("context";"strings";"time";"unicode";"example.org/sample/dep";"github.com/chrisprijic/goracle/probe";p "github.com/chrisprijic/goracle/probe";. "github.com/chrisprijic/goracle/probe")
 type Flag bool
 type Num int
 type Response struct{ OK bool; Code Num }
@@ -42,6 +42,11 @@ func Mask(bits uint) uint64 { var n uint64; n = 1<<bits - 1; return n }
 func Fold(r rune) rune { rune := []rune{r}; return unicode.SimpleFold(rune[0]) }
 func Lines(s string) int { n := 0; for range strings.SplitSeq(s, "\n") { n++ }; return n }
 func Hidden() int { h := dep.New(); return h.N }
+func Probed(ctx context.Context, x bool) { probe.Report(ctx, "a", !x); p.Report(ctx, "b", !x); Report(ctx, "c", !x) }
+type Prober struct{}
+func (Prober) Report(x bool) bool { return x }
+func Probe(x bool) bool { return x }
+func Own(x bool) bool { return Probe(!x) && Prober{}.Report(!x) }
 `
 
 const tester = `package sample
@@ -107,7 +112,7 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	var logical string
 	var masked, imported bool
-	var shadowed int
+	var shadowed, own int
 	ops := map[string]bool{}
 	for i, s := range sites {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
@@ -134,6 +139,12 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Function == "Hidden" && s.Operator == "value-zero" {
 			t.Error("imported an internal package from outside its tree")
 		}
+		if s.Function == "Probed" {
+			t.Errorf("a site in a probe call: %+v", s)
+		}
+		if s.Function == "Own" && s.Operator == "drop-not" {
+			own++
+		}
 		if s.Function == "Once" && s.Original == "&&" {
 			logical = s.ID
 		}
@@ -157,6 +168,9 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	if !imported {
 		t.Error("no site for a call whose type needs a new import")
+	}
+	if own != 2 {
+		t.Errorf("%d of 2 sites in calls of the package's own Probe and Report", own)
 	}
 	write("generated.txt", string(code))
 	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "sample.go"): filepath.Join(dir, "generated.txt")}})

@@ -37,7 +37,7 @@ intended behavior with the developer when adopting or revising the law.
 {"sources":["quota.go"],"envPrefix":"GORACLE","inputs":["fixtures"]}
 ```
 
-Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A symbol owns its static dependency tree within the package. A whole-file entry covers just that file. See [ownership](ownership.md) and [instrumentation](instrument.md).
+Declare an owner on a property with `Owns: []string{"quota.go#Quota.Spend"}`. A symbol owns its static dependency tree within the package. A whole-file entry covers just that file. A call of `probe.Report` gets no mutants, under any import name, since it only reports the path production took. A function of your own named `Probe` or `Report` gets them as any other does. See [ownership](ownership.md) and [instrumentation](instrument.md).
 
 - `--only ID,ID` selects mutations by report ID. A stable key containing `#` is taken as one argument. Repeat the flag to add more. A name that is no mutant of this run prints a `note` and is not judged.
 - `--gaps-of DIR` adds the gaps of a completed report for this package to the `--only` names, by stable key, and prints a `note` with their count. A run that names its mutants this way, or with `--only`, runs only their owner tests in the baseline, and the ordinary tests only with `--ordinary`.
