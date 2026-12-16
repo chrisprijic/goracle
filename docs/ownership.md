@@ -86,12 +86,12 @@ A `Graph` is safe for concurrent use. It memoizes each unit's reference tree on 
 
 ## Package declarations
 
-The public package `declarations` gives the declarations as plain data, for a tool that lists or checks a package's owners without running its tests. `declarations.Read(dir)` returns `Declarations`, whose `Tests` maps each top-level test to its entries and whose `Problems` lists what could not be read, each a `Problem` with the test, position, and reason.
+The public package `declarations` gives the declarations as plain data, for a tool that lists or checks a package's owners without running its tests. `declarations.Read(dir)` returns `Declarations`, whose `Tests` maps each top-level test to its entries and whose `Problems` lists what could not be read, each a `Problem` with the test, position, and reason. `declarations.ReadFile(name, src)` answers for one test file from its syntax alone, as a lint rule or an editor reads it: `OracleFile`, the union of its `Owns` entries, the last `Problem` of a list it could not read, and each candidate registration call `x.Run(t, ...)` with its byte range, its receiver text in `Config`, and each `Argument` with its range, the package variable it names in `Binding`, and its `List` class. `Named` is an `Owns` field with entries, or one that is not a list of literal strings, `Empty` a list with no entries, `Missing` a keyed literal with no `Owns`, and `Unknown` a declaration the file does not show as a literal. One file cannot tell whether `x` is `goracle` or a `Config`, so every such call is a candidate. A value is followed through the variables and constants of the file that hold one value.
 
 Upstream's `declarations.mjs` exports three functions.
 
 | Upstream | Go |
 | --- | --- |
-| `readDeclarations(ts, file)`, line 302 | `declarations.Read(dir)`. It reads the package rather than one file, since an `Owns` value can reach a test through another test file of the package. It has no list of property calls. Upstream's lint rules read that list, and the Go lint rule `oracle/owns` reads the syntax itself. |
+| `readDeclarations(ts, file)`, line 302 | `declarations.ReadFile(name, src)` for one file, and `declarations.Read(dir)` for the package, since an `Owns` value can reach a test through another test file of the package. The Go lint rule `oracle/owns` reads the package's syntax itself, so it follows values across files. |
 | `cliTypeScript()`, line 362 | None. Go's parser and type checker are in the standard library, so there is no compiler copy to choose. |
 | `declarationsOf(path, text, ts)`, line 381 | None. Upstream keeps the last parse for two lint rules that read the same file in turn. A Go analyzer gets the parsed package from `go/analysis`, so there is nothing to keep. |
