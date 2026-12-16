@@ -158,11 +158,11 @@
     "Output": ["GORACLE_DRAWN_SEED must be \"true\" or \"false\""]
   },
   {
-    "Args": ["-run", "^TestScaled$/^scaled$/^fixed_seed_5:_generated$"],
+    "Args": ["-run", "^TestScaled$/^inner$/^scaled$/^fixed_seed_5:_generated$"],
     "Env": ["GORACLE_RUNS_MULTIPLIER=2"],
     "Output": [
       "scaled: fixed seed 5: generated failed at path 1.\n",
-      "Rerun: GORACLE_RUNS_MULTIPLIER=2 goracle replay -run '^TestScaled$/^scaled$/^fixed_seed_5:_generated$' testdata/campaigns/campaigns_test.go\n",
+      "Rerun: GORACLE_RUNS_MULTIPLIER=2 goracle replay -run '^TestScaled$/^inner$/^scaled$/^fixed_seed_5:_generated$' testdata/campaigns/campaigns_test.go\n",
       "' testdata/campaigns/campaigns_test.go\n",
       "' testdata/campaigns/campaigns_test.go\n"
     ],

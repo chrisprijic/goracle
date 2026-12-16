@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"bytes"
 	"cmp"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ type Declaration interface {
 // history in time.
 func Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
-	Config{}.run(t, callerFile(), declarations)
+	Config{}.run(t, callerFile(t), declarations)
 }
 
 // Run collects declarations under this configuration, with the replay
@@ -50,7 +51,7 @@ func Run(t *testing.T, declarations ...Declaration) {
 // does.
 func (c Config) Run(t *testing.T, declarations ...Declaration) {
 	t.Helper()
-	c.run(t, callerFile(), declarations)
+	c.run(t, callerFile(t), declarations)
 }
 
 // collection is one Run call: its test, the test file it was called from,
@@ -152,26 +153,29 @@ func named(t *testing.T, raw string) {
 	}
 }
 
-// callerFile is the test file nearest the Run call, which may sit in a
-// shared helper, as a printed command names it. A build with -trimpath records the file by its import path, so it is
-// found by its base name in the working directory, where go test runs.
-func callerFile() string {
-	pcs := make([]uintptr, 64)
-	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
-	f, more := frames.Next()
-	path := f.File
-	for more && !strings.HasSuffix(f.File, "_test.go") {
-		f, more = frames.Next()
-	}
-	if strings.HasSuffix(f.File, "_test.go") {
-		path = f.File
-	}
+// callerFile is the test file of the Run call, as a printed command names
+// it. When a helper outside a test file called Run, it is the file that
+// declares the test. A build with -trimpath records the file by its import
+// path, so it is found by its base name in the working directory, where go
+// test runs.
+func callerFile(t *testing.T) string {
+	_, path, _, ok := runtime.Caller(2)
 	wd, err := os.Getwd()
-	if err != nil {
+	if !ok || err != nil {
 		return path
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(wd, filepath.Base(path))
+	}
+	if !strings.HasSuffix(path, "_test.go") {
+		root, _, _ := strings.Cut(t.Name(), "/")
+		files, _ := filepath.Glob(filepath.Join(wd, "*_test.go"))
+		for _, file := range files {
+			if src, err := os.ReadFile(file); err == nil && bytes.Contains(src, []byte("\nfunc "+root+"(")) {
+				path = file
+				break
+			}
+		}
 	}
 	return evidence.TestFile(path)
 }
