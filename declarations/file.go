@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"slices"
 	"strconv"
@@ -58,9 +59,9 @@ const (
 	Unknown List = "unknown"
 )
 
-// ReadFile reads the test file name, from src when it is not nil. A value
-// is followed through the variables and constants of the file that hold
-// one value, in the enclosing blocks and at package level.
+// ReadFile reads the test file name, from src when it is not nil. It
+// follows a constant, and a variable that the file gives a value once and
+// never writes again, as upstream follows a const.
 func ReadFile(name string, src []byte) (File, error) {
 	if src == nil {
 		var err error
@@ -73,27 +74,31 @@ func ReadFile(name string, src []byte) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	r := &reader{fset: fset, src: src, global: map[string]ast.Expr{}}
-	for _, decl := range f.Decls {
-		if d, ok := decl.(*ast.GenDecl); ok {
-			r.bind(d, r.global)
-		}
-	}
+	// The type check only resolves the file's own names to what declares
+	// them, so its errors, as for each import, say nothing here.
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	conf := types.Config{Error: func(error) {}}
+	conf.Check("", fset, []*ast.File{f}, info)
+	r := &reader{fset: fset, src: src, info: info, values: map[types.Object]ast.Expr{}}
+	ast.Inspect(f, r.record)
 	var out File
-	var stack []ast.Node
+	owns := func(value ast.Expr) {
+		entries, problem := r.list(value)
+		out.OracleFile = true
+		out.Entries = append(out.Entries, entries...)
+		out.Problem = cmp.Or(problem, out.Problem)
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
-		if n == nil {
-			stack = stack[:len(stack)-1]
-			return true
-		}
-		stack = append(stack, n)
 		switch x := n.(type) {
 		case *ast.KeyValueExpr:
 			if isOwns(x.Key) {
-				entries, problem := r.list(x.Value, stack)
-				out.OracleFile = true
-				out.Entries = append(out.Entries, entries...)
-				out.Problem = cmp.Or(problem, out.Problem)
+				owns(x.Value)
+			}
+		case *ast.AssignStmt:
+			for i, lhs := range x.Lhs {
+				if sel, ok := lhs.(*ast.SelectorExpr); ok && isOwns(sel.Sel) && len(x.Lhs) == len(x.Rhs) {
+					owns(x.Rhs[i])
+				}
 			}
 		case *ast.CallExpr:
 			sel, ok := x.Fun.(*ast.SelectorExpr)
@@ -105,7 +110,7 @@ func ReadFile(name string, src []byte) (File, error) {
 			}
 			call := Call{Start: r.offset(x.Pos()), End: r.offset(x.End()), Config: r.text(sel.X)}
 			for _, arg := range x.Args[1:] {
-				call.Arguments = append(call.Arguments, r.argument(arg, stack, x.Ellipsis.IsValid()))
+				call.Arguments = append(call.Arguments, r.argument(arg, x.Ellipsis.IsValid()))
 			}
 			out.Calls = append(out.Calls, call)
 		}
@@ -117,112 +122,92 @@ func ReadFile(name string, src []byte) (File, error) {
 }
 
 type reader struct {
-	fset   *token.FileSet
-	src    []byte
-	global map[string]ast.Expr // the package variables that hold one value
+	fset *token.FileSet
+	src  []byte
+	info *types.Info
+	// values holds each name's one value, and nil for a name written again.
+	values map[types.Object]ast.Expr
 }
 
-// bind records the variables and constants a declaration gives one value
-// each.
-func (r *reader) bind(d *ast.GenDecl, into map[string]ast.Expr) {
-	for _, spec := range d.Specs {
-		if s, ok := spec.(*ast.ValueSpec); ok && len(s.Names) == len(s.Values) {
-			for i, name := range s.Names {
-				into[name.Name] = s.Values[i]
-			}
+// record keeps the value a declaration gives each name, and drops the value
+// of a name that n writes in whole or in part.
+func (r *reader) record(n ast.Node) bool {
+	var names, values []ast.Expr
+	switch x := n.(type) {
+	case *ast.ValueSpec:
+		for _, name := range x.Names {
+			names = append(names, name)
+		}
+		values = x.Values
+	case *ast.AssignStmt:
+		names, values = x.Lhs, x.Rhs
+	case *ast.RangeStmt:
+		names = []ast.Expr{x.Key, x.Value}
+	}
+	for i, e := range names {
+		id := root(e)
+		if obj := r.info.Defs[id]; obj == nil {
+			r.values[r.info.Uses[id]] = nil
+		} else if _, written := r.values[obj]; !written && len(names) == len(values) {
+			r.values[obj] = values[i]
+		}
+	}
+	return true
+}
+
+// root is the name whose value an assignment to e changes, as p for
+// p.Owns[0], or nil.
+func root(e ast.Expr) *ast.Ident {
+	for {
+		switch x := e.(type) {
+		case *ast.Ident:
+			return x
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		default:
+			return nil
 		}
 	}
 }
 
 // value is what e holds as the file writes it, through parentheses, & and
 // the names it follows, with the package variable or constant it named
-// last. stack holds the nodes that enclose e. A name that refers back to
-// itself stops the walk.
-func (r *reader) value(e ast.Expr, stack []ast.Node) (ast.Expr, string) {
-	binding := ""
+// last. The bound ends a walk through variables that name each other.
+func (r *reader) value(e ast.Expr) (_ ast.Expr, binding string) {
 	for range 10 {
 		switch x := e.(type) {
 		case *ast.ParenExpr:
 			e = x.X
+			continue
 		case *ast.UnaryExpr:
-			if x.Op != token.AND {
-				return e, binding
+			if x.Op == token.AND {
+				e = x.X
+				continue
 			}
-			e = x.X
 		case *ast.Ident:
-			v, local := r.local(x, stack)
-			switch {
-			case local && v == nil:
-				return e, binding
-			case local:
-				e = v
-			case r.global[x.Name] != nil:
-				e, binding, stack = r.global[x.Name], x.Name, nil
-			default:
-				return e, binding
+			if obj := r.info.Uses[x]; r.values[obj] != nil {
+				if obj.Parent() == obj.Pkg().Scope() {
+					binding = x.Name
+				}
+				e = r.values[obj]
+				continue
 			}
-		default:
-			return e, binding
 		}
+		break
 	}
 	return e, binding
 }
 
-// local finds the innermost definition of id in the blocks and functions
-// that enclose it: its one value, or nil when a parameter or a definition
-// with no one value binds it. local is false when none binds it.
-func (r *reader) local(id *ast.Ident, stack []ast.Node) (ast.Expr, bool) {
-	for i := len(stack) - 1; i >= 0; i-- {
-		var fields *ast.FieldList
-		switch s := stack[i].(type) {
-		case *ast.BlockStmt:
-			var found ast.Expr
-			bound := false
-			for _, stmt := range s.List {
-				if stmt.Pos() >= id.Pos() {
-					break
-				}
-				defined := map[string]ast.Expr{}
-				switch d := stmt.(type) {
-				case *ast.AssignStmt:
-					for j, lhs := range d.Lhs {
-						if name, ok := lhs.(*ast.Ident); ok && d.Tok == token.DEFINE {
-							defined[name.Name] = nil
-							if len(d.Lhs) == len(d.Rhs) {
-								defined[name.Name] = d.Rhs[j]
-							}
-						}
-					}
-				case *ast.DeclStmt:
-					r.bind(d.Decl.(*ast.GenDecl), defined)
-				}
-				if v, ok := defined[id.Name]; ok {
-					found, bound = v, true
-				}
-			}
-			if bound {
-				return found, true
-			}
-		case *ast.FuncDecl:
-			fields = s.Type.Params
-		case *ast.FuncLit:
-			fields = s.Type.Params
-		}
-		if fields != nil {
-			for _, field := range fields.List {
-				if slices.ContainsFunc(field.Names, func(n *ast.Ident) bool { return n.Name == id.Name }) {
-					return nil, true
-				}
-			}
-		}
-	}
-	return nil, false
-}
-
 // list reads an Owns value: its literal string entries, and why it could
 // not read all of them.
-func (r *reader) list(e ast.Expr, stack []ast.Node) (entries []string, problem string) {
-	v, _ := r.value(e, stack)
+func (r *reader) list(e ast.Expr) (entries []string, problem string) {
+	v, _ := r.value(e)
 	if id, ok := v.(*ast.Ident); ok && id.Name == "nil" {
 		return nil, ""
 	}
@@ -231,7 +216,7 @@ func (r *reader) list(e ast.Expr, stack []ast.Node) (entries []string, problem s
 		return nil, "its Owns list is not a literal list, so the gap check cannot read what it owns"
 	}
 	for _, elt := range lit.Elts {
-		v, _ := r.value(elt, stack)
+		v, _ := r.value(elt)
 		if b, ok := v.(*ast.BasicLit); ok && b.Kind == token.STRING {
 			if text, err := strconv.Unquote(b.Value); err == nil {
 				entries = append(entries, text)
@@ -244,8 +229,8 @@ func (r *reader) list(e ast.Expr, stack []ast.Node) (entries []string, problem s
 }
 
 // argument classifies a declaration that a call registers.
-func (r *reader) argument(arg ast.Expr, stack []ast.Node, spread bool) Argument {
-	v, binding := r.value(arg, stack)
+func (r *reader) argument(arg ast.Expr, spread bool) Argument {
+	v, binding := r.value(arg)
 	a := Argument{Start: r.offset(arg.Pos()), End: r.offset(arg.End()), Binding: binding, List: Unknown}
 	lit, ok := v.(*ast.CompositeLit)
 	if spread || !ok {
@@ -260,7 +245,7 @@ func (r *reader) argument(arg ast.Expr, stack []ast.Node, spread bool) Argument 
 		}
 		if isOwns(kv.Key) {
 			a.List = Empty
-			if entries, problem := r.list(kv.Value, stack); len(entries) > 0 || problem != "" {
+			if entries, problem := r.list(kv.Value); len(entries) > 0 || problem != "" {
 				a.List = Named
 			}
 		}
