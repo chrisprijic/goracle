@@ -27,8 +27,8 @@ type Observation struct {
 	// values at checkpoint "reach" name declared states by default.
 	Checkpoint string
 	// Value is data (docs/data.md). Observe stores a deep copy taken at the
-	// call, which shares error values. Checkpoints may carry values of
-	// different types.
+	// call. Errors held in interfaces are shared and must not change.
+	// Checkpoints may carry values of different types.
 	Value any
 }
 
@@ -49,8 +49,8 @@ type Observe func(checkpoint string, value any)
 // Driver runs one plan through production and records what the contract
 // exposes. It decides nothing. Its error, or its panic as a *PanicError,
 // fails the history as a setup error unless the trace recorded before it
-// already violates the law. Then that violation decides, with the driver
-// error as its Cause.
+// already violates the law at a recorded checkpoint. Then that violation
+// decides, with the driver error as its Cause.
 //
 // ctx carries the history's probe window, so production that calls
 // probe.Report must receive ctx or a context derived from it. ctx is

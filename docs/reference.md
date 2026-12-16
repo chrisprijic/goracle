@@ -102,7 +102,7 @@ See [goracle gaps](gaps.md) for source selection, authored mutations, work limit
 
 - `Observe` never panics for bad data. The first value that is not data fails the history after the driver returns, even when the driver recovered. Later calls record nothing. Upstream throws into the driver instead.
 - Default reach takes a value of string kind at checkpoint `reach` as the state's name. Any other value names the state by its data encoding, so no `String` or `Error` method runs. Upstream calls `String(value)`.
-- An observation is a deep copy, except that error values inside it are shared, so `errors.Is` still matches sentinels.
+- An observation is a deep copy, except that errors held in interfaces are shared and must not change, so `errors.Is` still matches sentinels.
 - `Exact` marks an owed observation that was never recorded. That violation never outranks a driver error, even when an earlier observation has the owed checkpoint. Upstream compares checkpoint names only.
 - Determinism compares two recordings by data equality, so map order never counts. When the two sides print alike, as `1` and `1.0` do, or differ only past the 2,000 bytes shown, the failure says so.
 - Determinism records where a controlled clock cut a recording as a value of its own type at checkpoint `clock`, so a driver's own observation there never equals it. Upstream records the cut as a plain number, so a run that observes the same number at `clock` hides another run's cut.
