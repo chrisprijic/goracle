@@ -17,9 +17,8 @@ import (
 // 3 s, and the mutant that makes one wait 5 s is cut as a timeout, though
 // the wait prints lines that look like test events. Each test has 2 s to
 // spare, because a loaded machine has stretched a 500 ms test past
-// 1200 ms.
+// 1200 ms. It runs beside no other test of the package for the same reason.
 func TestPerTestLimit(t *testing.T) {
-	t.Parallel()
 	dir := module(t, map[string]string{
 		"slow.go": `package slow
 
@@ -117,15 +116,14 @@ func module(t *testing.T, files map[string]string) string {
 }
 
 // The per-test limit starts with the first test, so a package that takes
-// longer to start than the limit still runs. The test itself has 2 s of
-// the limit to spare on a busy machine. The hang limit ends a package
-// initializer that never returns.
+// longer to start than the limit still runs. The hang limit ends a package
+// initializer that never returns. It runs beside no other test of the
+// package, since a loaded machine has stretched its test past 2 s.
 func TestLaunchLimit(t *testing.T) {
-	t.Parallel()
 	gaps := func(start string, flags ...string) (int, string) {
 		return cli(t, []string{"LAUNCH_START=" + start}, append([]string{"gaps", "--no-store", "--package", "../../testdata/launch", "--source", "launch.go", "--only", "launch.go:3:37", "--out", filepath.Join(t.TempDir(), "out")}, flags...)...)
 	}
-	if code, out := gaps("2500ms", "--test-timeout", "2000"); code != 0 {
+	if code, out := gaps("1500ms", "--test-timeout", "1000"); code != 0 {
 		t.Errorf("a slow start: exit %d\n%s", code, out)
 	}
 	if code, out := gaps("1h", "--hang-limit", "500"); code != 2 || !strings.Contains(out, "the package's start past the hang limit of 500ms") {

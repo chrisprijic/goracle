@@ -157,7 +157,7 @@ func TestPersistentReports(t *testing.T) {
 	// An authored copy is instrumented, though it imports a package that
 	// the package does not, so a spin is cut by its work limit, not by the
 	// per-test limit (check.mjs:3600-3645).
-	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "3000")
+	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "5000")
 	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
 	for _, row := range authored.Results {
 		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" || row.ID == "authored:spin" && row.Law != "bounded work" {
@@ -283,7 +283,7 @@ func TestVerdictOutlivesTheUnit(t *testing.T) {
 	t.Parallel()
 	for end, law := range map[string]string{"hang": "next", "exit": "next", "cut hang": "bounded work", "cut exit": "bounded work"} {
 		dir := filepath.Join(t.TempDir(), "out")
-		code, output := cli(t, []string{"EARLY_END=" + end}, "gaps", "--no-store", "--package", "../../testdata/early", "--source", "early.go", "--test-timeout", "3000", "--out", dir)
+		code, output := cli(t, []string{"EARLY_END=" + end}, "gaps", "--no-store", "--package", "../../testdata/early", "--source", "early.go", "--test-timeout", "5000", "--out", dir)
 		if code != 0 {
 			t.Fatalf("%s: %d: %s", end, code, output)
 		}
@@ -331,7 +331,7 @@ func TestCustomCredit(t *testing.T) {
 			only = "authored:wrong"
 		}
 		dir := filepath.Join(t.TempDir(), "out")
-		code, output := cli(t, []string{"FOREIGN=" + tc.steps}, "gaps", "--no-store", "--package", "../../testdata/foreign", "--source", "foreign.go", "--mutants", changes, "--only", only, "--test-timeout", "3000", "--out", dir)
+		code, output := cli(t, []string{"FOREIGN=" + tc.steps}, "gaps", "--no-store", "--package", "../../testdata/foreign", "--source", "foreign.go", "--mutants", changes, "--only", only, "--test-timeout", "5000", "--out", dir)
 		if code != 0 {
 			t.Fatalf("%s: %d: %s", tc.steps, code, output)
 		}
