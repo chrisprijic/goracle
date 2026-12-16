@@ -75,6 +75,9 @@ func (f *file) binary(x *ast.BinaryExpr) {
 	if typ == "" {
 		return
 	}
+	if (op == "&&" || op == "||") && f.recovers(x.Y) {
+		return
+	}
 	left, right := f.code(x.X), f.code(x.Y)
 	id := f.add(x, x.OpPos, "binary-swap", op, to)
 	m := &f.sites[len(f.sites)-1]
@@ -237,9 +240,25 @@ func inList(n ast.Node) bool {
 	return false
 }
 
+// recovers reports whether e calls recover itself. Only the deferred
+// function can, so e must not move into a function literal.
+func (f *file) recovers(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.Ident:
+			found = found || f.Info.Uses[x] == types.Universe.Lookup("recover")
+		}
+		return !found
+	})
+	return found
+}
+
 func (f *file) lazy(e ast.Expr, pos token.Pos, op string, t types.Type) {
 	typ := f.typeName(t, e.Pos())
-	if typ == "" {
+	if typ == "" || f.recovers(e) {
 		return
 	}
 	id := f.add(e, pos, op, f.original(e), "zero")

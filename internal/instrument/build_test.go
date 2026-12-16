@@ -15,7 +15,7 @@ import (
 )
 
 const production = `package sample
-import ("context";"strings";"time";"unicode";"example.org/sample/dep";"github.com/chrisprijic/goracle/probe";p "github.com/chrisprijic/goracle/probe";. "github.com/chrisprijic/goracle/probe")
+import ("context";"fmt";"strings";"time";"unicode";"example.org/sample/dep";"github.com/chrisprijic/goracle/probe";p "github.com/chrisprijic/goracle/probe";. "github.com/chrisprijic/goracle/probe")
 type Flag bool
 type Num int
 type Response struct{ OK bool; Code Num }
@@ -51,6 +51,8 @@ func Probe(x bool) bool { return x }
 func Own(x bool) bool { return Probe(!x) && Prober{}.Report(!x) }
 func Same(n int) bool { if n > 0 { return false }; return false }
 func Differ(n int) bool { if n > 0 { return true }; return false }
+func Recovered() (s string) { defer func() { s = fmt.Sprint(recover()) }(); panic("stop") }
+func Caught(x bool) (ok bool) { defer func() { ok = x && recover() != nil }(); panic("stop") }
 func Scoped(n int) bool { ok := false; if ok := n > 0; ok { return ok }; return ok }
 `
 
@@ -62,6 +64,7 @@ func TestSemantics(t *testing.T){
  if Record()!=(Response{true,3}){t.Fatal("changed record")}
  if Shadow().buf.n!=2||Fold('a')!='A'||Mask(40)!=1<<40-1{t.Fatal("changed shadowed or shifted value")}
  if Lines("a\nb")!=2||Hidden()!=4{t.Fatal("changed a value of an unimported type")}
+ if Recovered()!="stop"||!Caught(true){t.Fatal("changed recover")}
  if Sum(1,2)!=5||Join("a","b")!="ab"{t.Fatal("changed generic arithmetic")}
  if Once(false)!=(os.Getenv("GORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
  if steps!=0 && os.Getenv("GORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
