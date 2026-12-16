@@ -26,11 +26,11 @@ import (
 //     condition is needed for one.
 //   - goracle.Run, p.Fuzz, t.Run, or t.Skip passed around as a value.
 //   - A generated property whose literal Runs is at most 1.
-//   - A read of a private replay variable: an environment name that ends
-//     in _SEED, _PATH, _PROPERTY, _UNIT, _RUNS, or _REPLAY, other than the
-//     shared ones the framework reads: PREFIX_SEED, PREFIX_PATH,
-//     PREFIX_PROPERTY, PREFIX_UNIT, and GORACLE_REPLAY, where PREFIX is the
-//     prefix that Config.EnvPrefix sets.
+//   - A read of a private replay variable: an environment name under
+//     GORACLE_ or PREFIX_ that ends in _SEED, _PATH, _PROPERTY, _UNIT,
+//     _RUNS, or _REPLAY, other than the shared ones the framework reads:
+//     PREFIX_SEED, PREFIX_PATH, PREFIX_PROPERTY, PREFIX_UNIT, and
+//     GORACLE_REPLAY, where PREFIX is the prefix that Config.EnvPrefix sets.
 //   - A //go:build or // +build constraint on an oracle file.
 //   - A TestMain in the package's test files that calls m.Run only under
 //     a condition, or never, itself or through goleak.VerifyTestMain or a
@@ -55,6 +55,7 @@ var replayVariable = regexp.MustCompile(`_(PATH|PROPERTY|REPLAY|RUNS|SEED|UNIT)$
 // env holds the environment variables the framework reads: the ones code
 // may read, and the ones only a command line may set.
 type env struct {
+	prefix         string
 	seed           string
 	shared, writes []string
 }
@@ -62,7 +63,15 @@ type env struct {
 func envFor(prefix string) env {
 	name := func(k protocol.Key) string { return prefix + "_" + string(k) }
 	shared := []string{name(protocol.Seed), name(protocol.Path), name(protocol.Property), name(protocol.Unit), string(protocol.Replay)}
-	return env{seed: name(protocol.Seed), shared: shared, writes: append(slices.Clone(shared), name(protocol.RunsMultiplier))}
+	return env{prefix: prefix, seed: name(protocol.Seed), shared: shared, writes: append(slices.Clone(shared), name(protocol.RunsMultiplier))}
+}
+
+// private reports whether a variable is a replay variable of the
+// framework's or the project's prefix that the framework does not read.
+// A name under another prefix, such as TESTDATA_PATH, is the project's own.
+func (e env) private(name string) bool {
+	prefixed := strings.HasPrefix(name, protocol.DefaultPrefix+"_") || strings.HasPrefix(name, e.prefix+"_")
+	return prefixed && replayVariable.MatchString(name) && !slices.Contains(e.shared, name)
 }
 
 func checkNoDisabled(p *pass) {
@@ -101,7 +110,7 @@ func checkNoDisabled(p *pass) {
 func (p *pass) disabledCall(ce *ast.CallExpr, stack []ast.Node) {
 	f := p.file
 	if p.readsEnvironment(ce) {
-		if v, ok := stringValue(f, ce.Args[0]); ok && replayVariable.MatchString(v) && !slices.Contains(p.env.shared, v) {
+		if v, ok := stringValue(f, ce.Args[0]); ok && p.env.private(v) {
 			p.report(ce.Pos(), "replayVariable", v, strings.Join(p.env.shared, ", "))
 		}
 		return

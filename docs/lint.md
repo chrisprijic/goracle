@@ -2,7 +2,7 @@
 
 Read this when you run `goracle lint`, when a report names an `oracle/` rule, when you add a probe to production code, or when you change `internal/oraclelint`.
 
-`goracle lint` reports the shortcuts that let an oracle pass without enforcing its law. It ports the nine rules of `@tanstack/eslint-plugin-oracles` to Go. It reads source with `go/parser`, does no type checking, and needs neither a build nor anything outside the standard library. It resolves names across the files of a package, and into the other packages of the same module, which it finds through the nearest `go.mod`.
+`goracle lint` reports the shortcuts that let an oracle pass without enforcing its law. It ports the nine rules of `@tanstack/eslint-plugin-oracles` to Go. It reads source with `go/parser`, does no type checking, and builds nothing. Only `owns` runs `go list`, to learn which files the active build includes. It resolves names across the files of a package, and into the other packages of the same module, which it finds through the nearest `go.mod`.
 
 ## Running it
 
@@ -84,7 +84,7 @@ The entry forms are the ones [static ownership](ownership.md) accepts.
 
 | Entry | Accepted when |
 | --- | --- |
-| `quota.go` | `quota.go` is a production file of the package directory that this platform builds. |
+| `quota.go` | `quota.go` is a production file of the package directory that the active build includes, as `go list` reports it under `GOOS`, `GOARCH` and the tags in `GOFLAGS`. |
 | `quota.go#New` | The file also declares a function `New`. |
 | `quota.go#Quota.Spend` | The file also declares a method `Spend` on `Quota`, generic or not. |
 | `quota.go#limit` | The file also declares a package variable or constant `limit`. `init` names the file's `init` functions. |
@@ -97,7 +97,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 - `guarded` reports a property registration inside `if`, `switch`, or `select`, or after a statement that can return or exit early. A registration inside a guarded helper in another file is reported at the call.
 - `alias` reports `goracle.Run`, `t.Run`, or `t.Skip` passed as a value, because the linter cannot follow it.
 - `singleRun` reports a property with `Generated.Arbitrary` whose `Runs` is 0 or 1.
-- `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name ending in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS` that is not a shared variable. The shared variables are `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY`, `GORACLE_UNIT`, and `GORACLE_REPLAY`, with `-env-prefix` replacing `GORACLE` in all but the last.
+- `replayVariable` reports `os.Getenv`, `os.LookupEnv`, or `syscall.Getenv` of a name that starts with `GORACLE_` or the `-env-prefix`, ends in `_SEED`, `_PATH`, `_PROPERTY`, `_UNIT`, `_REPLAY`, or `_RUNS`, and is not a shared variable. A name under another prefix, such as `TESTDATA_PATH`, is the project's own. The shared variables are `GORACLE_SEED`, `GORACLE_PATH`, `GORACLE_PROPERTY`, `GORACLE_UNIT`, and `GORACLE_REPLAY`, with `-env-prefix` replacing `GORACLE` in all but the last.
 - `buildConstraint` reports a `//go:build` or `// +build` line on an oracle file.
 - `testMain` reports an oracle file whose package has a `TestMain` that calls `m.Run` only under a condition, or never. It follows a function that `TestMain` hands `m` to, and `goleak.VerifyTestMain(m)` from `go.uber.org/goleak` calls `m.Run`.
 
@@ -161,7 +161,7 @@ The linter reads syntax, so it misses what only types or execution show.
 - A function the linter cannot read that gets a test's value counts as an assertion, even one that only sets up. Write `if err != nil { t.Fatal(err) }` instead of `require.NoError(t, err)`.
 - Packages outside the module are not read, so a helper in another module that reads the clock or registers tests is invisible.
 - Map iteration order and goroutine scheduling in a pure part are not detected.
-- A file name suffix such as `_linux.go` is not reported as a build constraint. `owns` does refuse an entry that names a file this platform does not build, so its result can differ by platform, as `ownership.Validate` does.
+- A file name suffix such as `_linux.go` is not reported as a build constraint. `owns` refuses an entry that names a file the active build excludes, so its result can differ by platform and tags, as the gap check's does. When `go list` fails, `owns` skips that check.
 - A `var` without an initializer is opaque, so an `Owns` list held in one is not reported as empty.
 - The package part of a probe name is not checked against the package clause.
 - Test frameworks that register specs at package level, such as Ginkgo, are not recognized.
