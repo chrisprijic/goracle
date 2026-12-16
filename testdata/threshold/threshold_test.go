@@ -81,6 +81,8 @@ func TestAllowed(t *testing.T) {
 	case "outside":
 		defer fmt.Print("output with no newline")
 		t.Error("fails outside its units")
+	case "setup":
+		t.Run("setup", func(t *testing.T) { t.Error("setup failed") })
 	case "crash":
 		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
 			if Allowed(n) {

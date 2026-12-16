@@ -445,19 +445,32 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		}
 		b.excluded[name] = "nondeterministic"
 	}
-	// A test that failed while none of its subtests did failed on its own,
-	// as a t.Error outside goracle.Run does. Its units judge nothing, as
-	// upstream's tests under a failed hook judge nothing (classify.mjs
-	// passOf).
+	// A test that failed while none of its subtests did failed on its own.
+	// The units under it, as under a t.Error beside goracle.Run, judge
+	// nothing, as upstream's tests under a failed hook judge nothing. One
+	// that holds no unit, such as a setup subtest, is a failing test beside
+	// the units of its top-level test, which still judge, as upstream's
+	// passing tests beside a failing one do (classify.mjs lines 280 to 316).
 	for _, x := range []execution{all, passes[0], passes[1]} {
 		for _, test := range x.Failed {
-			if slices.ContainsFunc(x.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
+			if _, unit := b.rows[test]; unit || slices.ContainsFunc(x.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
 				continue
 			}
-			for name := range b.rows {
-				if strings.HasPrefix(name, test+"/") && b.excluded[name] == "" {
-					b.excluded[name] = test + " failed outside its units"
+			root, _, _ := strings.Cut(test, "/")
+			held, beside := false, ""
+			for _, name := range names(b.rows) {
+				switch {
+				case strings.HasPrefix(name, test+"/"):
+					held = true
+					b.excluded[name] = cmp.Or(b.excluded[name], test+" failed outside its units")
+				case beside == "" && strings.HasPrefix(name, root+"/"):
+					beside = name
 				}
+			}
+			if !held && beside != "" {
+				rec := b.rows[beside]
+				b.rows[test] = evidence.Record{Key: evidence.Key{File: rec.File, Test: test}, Prefix: rec.Prefix, Detail: x.Printed[test]}
+				b.excluded[test] = "failed outside every unit"
 			}
 		}
 	}
