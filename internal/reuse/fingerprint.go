@@ -260,9 +260,9 @@ func (m *manifest) packageDir(dir string, target bool) error {
 	return nil
 }
 
-// tree adds a path: a file by its mode and bytes, a directory by every entry under it,
-// a symbolic link by its target and what it reaches, a missing path as
-// missing, and any other file by its kind alone.
+// tree adds a path: a file by its mode and bytes, a directory by every
+// entry under it, a symbolic link by its target and what it reaches, a
+// missing path as missing, and any other file by its kind alone.
 func (m *manifest) tree(kind, path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {

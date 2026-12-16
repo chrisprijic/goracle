@@ -123,11 +123,12 @@ func rootsOf(tests []string) string {
 	return "^(" + strings.Join(names(roots), "|") + ")$"
 }
 
-// testEvent matches a line that starts or ends a test. Under
-// -test.v=test2json the test binary marks its own such lines with \x16, so
-// a test's output cannot pass for one.
-var testEvent = regexp.MustCompile(`^\x16(=== (RUN|CONT)|--- (PASS|FAIL|SKIP):) `)
-var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
+// testEvent matches the start or the end of a test. Under
+// -test.v=test2json the test binary marks its own events with \x16, so a
+// test's output cannot pass for one. An event follows output that ends in
+// no newline on the same line.
+var testEvent = regexp.MustCompile(`\x16(=== (RUN|CONT)|--- (PASS|FAIL|SKIP):) `)
+var testFailed = regexp.MustCompile(`\x16--- FAIL: ([^ ]+) `)
 
 // markers removes the bytes that -test.v=test2json adds around its own
 // lines and a test's errors.
@@ -226,7 +227,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	if !ok {
 		return x, runErr
 	}
-	for _, match := range testFailed.FindAllSubmatch(out, -1) {
+	for _, match := range testFailed.FindAllSubmatch(w.out.Bytes(), -1) {
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])

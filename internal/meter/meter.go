@@ -161,10 +161,11 @@ func Startup() Stats {
 // mutation when infected is set, and reports whether id is the process's
 // mutation. In a window the evaluation is work, as upstream counts each
 // site evaluation (check.mjs lines 2855 to 2858). Only Tick cuts, since
-// every loop pass and call ticks. branch, when not zero, is the direction an if took. operands,
-// when not nil, renders a comparison's operands: the first pair each window
-// sees is kept in a run with no mutation, as upstream keeps the first pair
-// of each test and none outside one (capture-setup.mjs line 809).
+// every loop pass and call ticks. branch, when not zero, is the direction
+// an if took. operands, when not nil, renders a comparison's operands: the
+// first pair each window sees is kept in a run with no mutation, as
+// upstream keeps the first pair of each test and none outside one
+// (capture-setup.mjs line 809).
 func Hit(id string, infected bool, branch uint8, operands func() string) bool {
 	window.Lock()
 	t := &window.startup
