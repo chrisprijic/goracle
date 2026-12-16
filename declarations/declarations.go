@@ -5,6 +5,7 @@
 package declarations
 
 import (
+	"context"
 	"path/filepath"
 
 	"github.com/chrisprijic/goracle/internal/ownership"
@@ -47,7 +48,7 @@ func Read(dir string) (Declarations, error) {
 	if err != nil {
 		return Declarations{}, err
 	}
-	g, err := ownership.Analyze(real)
+	g, err := ownership.Analyze(context.Background(), real)
 	if err != nil {
 		return Declarations{}, err
 	}

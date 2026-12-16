@@ -94,7 +94,7 @@ func TestTypedOverlay(t *testing.T) {
 	write("dep/dep.go", "package dep\nimport \"example.org/sample/dep/internal/hid\"\nfunc New() hid.T { return hid.T{N: 4} }\n")
 	build := func(src string) ([]byte, []instrument.Mutation) {
 		write("sample.go", src)
-		graph, err := ownership.Analyze(dir)
+		graph, err := ownership.Analyze(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}

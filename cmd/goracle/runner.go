@@ -293,7 +293,12 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	if r.ordinary {
 		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
 		cmd.Dir = r.pkg
+		// A TestMain runs here, and may start processes that hold the
+		// output open, so a stop ends them all as it does a test run's.
+		cmd.WaitDelay = 2 * time.Second
+		supervise(cmd)
 		list, err := cmd.Output()
+		reap(cmd)
 		if err != nil {
 			return baseline{}, nil, err
 		}

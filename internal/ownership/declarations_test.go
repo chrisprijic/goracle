@@ -107,7 +107,7 @@ func TestExternal(t *testing.T) {
 }
 `,
 	})
-	g, err := Analyze(dir)
+	g, err := Analyze(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestExternal(t *testing.T) {
 }
 
 func TestDeclarationsWithoutTests(t *testing.T) {
-	g, err := Analyze(module(t, map[string]string{"p.go": "package fixture\n\nfunc F() {}\n"}))
+	g, err := Analyze(t.Context(), module(t, map[string]string{"p.go": "package fixture\n\nfunc F() {}\n"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestThing(t *testing.T) {
 		return m
 	}
 	for _, internal := range []bool{false, true} {
-		g, err := Analyze(module(t, files(internal)))
+		g, err := Analyze(t.Context(), module(t, files(internal)))
 		if err != nil {
 			t.Fatal(err)
 		}

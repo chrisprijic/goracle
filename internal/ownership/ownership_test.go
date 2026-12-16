@@ -14,7 +14,7 @@ func analyze(t *testing.T, dir string) *Graph {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := Analyze(abs)
+	g, err := Analyze(t.Context(), abs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestAnalyzeExample(t *testing.T) {
 }
 
 func TestAnalyzeRefuses(t *testing.T) {
-	if _, err := Analyze("testdata/graph"); err == nil {
+	if _, err := Analyze(t.Context(), "testdata/graph"); err == nil {
 		t.Error("Analyze(relative) = nil error")
 	}
 	for name, files := range map[string]map[string]string{
@@ -207,7 +207,7 @@ func TestAnalyzeRefuses(t *testing.T) {
 		"no package": {"README": "nothing\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Analyze(module(t, files)); err == nil {
+			if _, err := Analyze(t.Context(), module(t, files)); err == nil {
 				t.Error("Analyze = nil error")
 			}
 		})

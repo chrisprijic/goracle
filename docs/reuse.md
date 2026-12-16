@@ -94,7 +94,9 @@ The daemon sends a beat every second to each client that waits, whether its requ
 - No daemon answers within 10 seconds.
 - The daemon refuses the request, for example when it cannot enter the working directory.
 - The daemon dies during the check. Output it sent before it died stays, and the cold run's output follows.
-- The daemon sends nothing for 60 seconds. The note reads `the package's daemon sent nothing for 60 s; this check runs cold`, as upstream's does. Upstream leaves such a daemon to drop the check once it runs again. The Go client kills the daemon and its process group first, since the frozen check would otherwise write into the directory that the cold run now writes.
+- The daemon sends nothing for 60 seconds. The note reads `the package's daemon sent nothing for 60 s; this check runs cold`, as upstream's does. Upstream leaves such a daemon to drop the check once it runs again. The Go client kills the daemon and its process group first, since the frozen check would otherwise write into the directory that the cold run now writes. Each test process runs in a process group of its own, so that the daemon can end it with the processes it started. Such a kill misses them, and a test process that never ends runs on until you end it.
+
+When the client is stopped, as by SIGINT, it closes its side of the connection for writing. The daemon then drops the check, and the client waits until that check has ended before it releases `run.pid`, as upstream's client waits for its stop (index.mjs lines 609 to 638).
 
 A daemon whose code differs from the client's answers "other code" and closes. A daemon that is closing answers "closing". In both cases the client waits for the daemon to release its lock, starts a new one, and asks again, at most three times in all.
 

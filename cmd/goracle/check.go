@@ -45,14 +45,14 @@ func (r *runner) check() (report, error) {
 	var fp string
 	var err error
 	if !r.noStore {
-		if fp, err = reuse.Fingerprint(r.pkg, r.inputs); err == nil {
+		if fp, err = reuse.Fingerprint(r.ctx, r.pkg, r.inputs); err == nil {
 			store, err = reuse.Open(r.pkg)
 		}
 		if err != nil {
 			r.say("note", "reuse disabled: %v", err)
 		}
 	}
-	g, err := ownership.Analyze(r.pkg)
+	g, err := ownership.Analyze(r.ctx, r.pkg)
 	if err != nil {
 		return out, refuse("Make the package's production code build and type-check without cgo, then check again.", "%v", err)
 	}
@@ -223,7 +223,7 @@ func (r *runner) check() (report, error) {
 		return out, err
 	}
 	if store != nil {
-		now, err := reuse.Fingerprint(r.pkg, r.inputs)
+		now, err := reuse.Fingerprint(r.ctx, r.pkg, r.inputs)
 		if err != nil || now != fp {
 			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}

@@ -25,8 +25,8 @@ import (
 // When no daemon can take the check (none starts, or it refuses, or it dies,
 // or it sends nothing for the silence bound, in which case it is killed so it
 // writes nothing more), Dispatch notes why on stderr and returns cold(), the
-// check without the daemon. When ctx ends first, Dispatch closes its
-// connection, the daemon drops the check, and Dispatch returns 0.
+// check without the daemon. When ctx ends first, the daemon drops the check,
+// and Dispatch returns 0 once that check has ended.
 func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.Writer, cold func() int) int {
 	st, err := stateOf(pkg)
 	o := outcome{kind: unserved, why: "this platform has no daemon support"}
@@ -93,15 +93,19 @@ type outcome struct {
 	why  string
 }
 
-// ask sends one request and relays the daemon's frames until the run ends,
-// or until ctx ends, which closes the connection.
+// ask sends one request and relays the daemon's frames until the run ends.
+// When ctx ends, it closes its side of the connection for writing, which
+// tells the daemon to drop the check, and relays on until the daemon's check
+// has ended. So the caller keeps its claim on the run's directory while the
+// check could still write there, as upstream's client waits for its stop
+// (index.mjs lines 609 to 638).
 func (st state) ask(ctx context.Context, req request, stdout, stderr io.Writer) outcome {
 	c, err := st.connect(true)
 	if err != nil {
 		return outcome{kind: unserved, why: err.Error()}
 	}
 	defer c.Close()
-	defer context.AfterFunc(ctx, func() { c.Close() })()
+	defer context.AfterFunc(ctx, func() { c.(*net.UnixConn).CloseWrite() })()
 	body, err := json.Marshal(req)
 	if err == nil {
 		err = writeFrame(c, kindRequest, body)

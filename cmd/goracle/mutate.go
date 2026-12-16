@@ -14,7 +14,7 @@ import (
 )
 
 func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, error) {
-	cmd := exec.Command("go", "list", "-json", ".")
+	cmd := exec.CommandContext(r.ctx, "go", "list", "-json", ".")
 	cmd.Dir = r.pkg
 	b, err := cmd.Output()
 	if err != nil {

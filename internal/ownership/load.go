@@ -2,6 +2,7 @@ package ownership
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -37,12 +38,12 @@ type listing struct {
 // refuses a package whose production code uses cgo, does not parse, or does
 // not type-check. Test files that do not parse or type-check never refuse:
 // Declarations reads them as far as it can and Problems says what it could
-// not read.
-func Analyze(dir string) (*Graph, error) {
+// not read. The go commands it runs end when ctx does.
+func Analyze(ctx context.Context, dir string) (*Graph, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("ownership: %q is not an absolute package directory", dir)
 	}
-	l, err := list(dir)
+	l, err := list(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("ownership: %w", err)
 	}
@@ -53,7 +54,7 @@ func Analyze(dir string) (*Graph, error) {
 	if target.Error != nil {
 		return nil, fmt.Errorf("ownership: go list in %s: %s", dir, target.Error.Err)
 	}
-	ld := newLoader(l)
+	ld := newLoader(ctx, l)
 	files := make([]*ast.File, len(target.GoFiles))
 	for i, name := range target.GoFiles {
 		if files[i], err = parse(ld.fset, target.Dir, name); err != nil {
@@ -87,8 +88,8 @@ func Analyze(dir string) (*Graph, error) {
 }
 
 // list runs `go list` in dir.
-func list(dir string) (*listing, error) {
-	cmd := exec.Command("go", "list", "-e", "-export", "-deps", "-test",
+func list(ctx context.Context, dir string) (*listing, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-export", "-deps", "-test",
 		"-json=ImportPath,Dir,Export,ForTest,DepOnly,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,ImportMap,Error", ".")
 	cmd.Dir = dir
 	var stderr bytes.Buffer

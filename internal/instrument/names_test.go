@@ -23,7 +23,7 @@ func instrumented(t *testing.T, dir string, names ...string) (string, []instrume
 		}
 		files[name] = b
 	}
-	graph, err := ownership.Analyze(dir)
+	graph, err := ownership.Analyze(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

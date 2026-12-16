@@ -2,6 +2,7 @@ package ownership
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -30,7 +31,7 @@ type loader struct {
 	variants map[string]*types.Package // dependency test variants, checked from source
 }
 
-func newLoader(l *listing) *loader {
+func newLoader(ctx context.Context, l *listing) *loader {
 	fset := token.NewFileSet()
 	gc := importer.ForCompiler(fset, "gc", func(id string) (io.ReadCloser, error) {
 		file, ok := l.exports[id]
@@ -38,7 +39,7 @@ func newLoader(l *listing) *loader {
 			// An authored mutant can import a package that the package does
 			// not, as upstream resolves a patched copy's imports anew
 			// (check.mjs lines 3601 to 3645).
-			cmd := exec.Command("go", "list", "-export", "-f", "{{.Export}}", id)
+			cmd := exec.CommandContext(ctx, "go", "list", "-export", "-f", "{{.Export}}", id)
 			cmd.Dir = l.target.Dir
 			out, _ := cmd.Output()
 			file = strings.TrimSpace(string(out))

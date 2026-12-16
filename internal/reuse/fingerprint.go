@@ -2,6 +2,7 @@ package reuse
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -64,7 +65,7 @@ type listed struct {
 //
 // It reads files every time and keeps no memo, so a changed file is always
 // seen, whatever its timestamps say.
-func Fingerprint(pkg string, extra []string) (string, error) {
+func Fingerprint(ctx context.Context, pkg string, extra []string) (string, error) {
 	if !filepath.IsAbs(pkg) {
 		return "", fmt.Errorf("package directory %q is not absolute", pkg)
 	}
@@ -76,11 +77,11 @@ func Fingerprint(pkg string, extra []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	env, err := goEnv(pkg)
+	env, err := goEnv(ctx, pkg)
 	if err != nil {
 		return "", err
 	}
-	pkgs, err := goList(pkg)
+	pkgs, err := goList(ctx, pkg)
 	if err != nil {
 		return "", err
 	}
@@ -169,8 +170,8 @@ func Fingerprint(pkg string, extra []string) (string, error) {
 	return hex.EncodeToString(m.h.Sum(nil)), nil
 }
 
-func goEnv(dir string) (map[string]string, error) {
-	out, err := goCommand(dir, "env", "-json")
+func goEnv(ctx context.Context, dir string) (map[string]string, error) {
+	out, err := goCommand(ctx, dir, "env", "-json")
 	if err != nil {
 		return nil, err
 	}
@@ -184,8 +185,8 @@ func goEnv(dir string) (map[string]string, error) {
 	return env, nil
 }
 
-func goList(dir string) ([]listed, error) {
-	out, err := goCommand(dir, "list", "-deps", "-test", "-json", ".")
+func goList(ctx context.Context, dir string) ([]listed, error) {
+	out, err := goCommand(ctx, dir, "list", "-deps", "-test", "-json", ".")
 	if err != nil {
 		return nil, err
 	}
@@ -202,8 +203,8 @@ func goList(dir string) ([]listed, error) {
 	}
 }
 
-func goCommand(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("go", args...)
+func goCommand(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

@@ -20,7 +20,7 @@ func selection(t *testing.T, args []string, all []mutation) (string, string) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	r := &runner{options: o, output: &out}
+	r := &runner{options: o, output: &out, ctx: t.Context()}
 	ms, err := r.selectMutations(all)
 	if err != nil {
 		t.Fatal(err)

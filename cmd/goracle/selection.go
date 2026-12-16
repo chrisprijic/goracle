@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -127,9 +128,9 @@ var hunk = regexp.MustCompile(`(?m)^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+
 // commit: every line of a file that git does not track, since git diff
 // leaves such a file out, and otherwise each line the diff adds or changes.
 // Paths are literal, so a name with * or : names one file (check.mjs:3920-3960).
-func changedLines(pkg, commit, name string) (map[int]bool, error) {
+func changedLines(ctx context.Context, pkg, commit, name string) (map[int]bool, error) {
 	git := func(args ...string) ([]byte, error) {
-		cmd := exec.Command("git", append([]string{"--literal-pathspecs"}, args...)...)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs"}, args...)...)
 		cmd.Dir = pkg
 		b, err := cmd.Output()
 		if err != nil {
@@ -258,7 +259,7 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 	}
 	selected := append(operators, authored...)
 	if r.diffBase != "" {
-		cmd := exec.Command("git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
+		cmd := exec.CommandContext(r.ctx, "git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
 		cmd.Dir = r.pkg
 		b, err := cmd.Output()
 		if err != nil {
@@ -266,7 +267,7 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 		}
 		diff := map[string]map[int]bool{}
 		for _, name := range r.sources {
-			if diff[name], err = changedLines(r.pkg, strings.TrimSpace(string(b)), name); err != nil {
+			if diff[name], err = changedLines(r.ctx, r.pkg, strings.TrimSpace(string(b)), name); err != nil {
 				return nil, err
 			}
 		}

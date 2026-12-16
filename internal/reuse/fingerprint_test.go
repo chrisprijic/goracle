@@ -36,7 +36,7 @@ func newFixture(t *testing.T) fixture {
 
 func (f fixture) fingerprint(t *testing.T) string {
 	t.Helper()
-	fp, err := Fingerprint(f.pkg, []string{filepath.Join(f.outside, "data.txt"), "../../outside/absent"})
+	fp, err := Fingerprint(t.Context(), f.pkg, []string{filepath.Join(f.outside, "data.txt"), "../../outside/absent"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,11 +130,11 @@ func TestFingerprintSeesTargetInsideModuleCache(t *testing.T) {
 
 func TestFingerprintRefusesWhatItCannotRead(t *testing.T) {
 	f := newFixture(t)
-	if _, err := Fingerprint("relative/pkg", nil); err == nil {
+	if _, err := Fingerprint(t.Context(), "relative/pkg", nil); err == nil {
 		t.Fatal("accepted a relative package directory")
 	}
 	mustWrite(t, filepath.Join(f.pkg, "a.go"), "not go\n")
-	if _, err := Fingerprint(f.pkg, nil); err == nil {
+	if _, err := Fingerprint(t.Context(), f.pkg, nil); err == nil {
 		t.Fatal("fingerprinted a package go list rejects")
 	}
 }
