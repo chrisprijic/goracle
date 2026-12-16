@@ -22,6 +22,8 @@ type execution struct {
 	Verdicts    map[string][]evidence.Record
 	Status, Log string
 	Failed      []string
+	// Startup holds the sites reached outside every unit.
+	Startup map[string]bool
 	// Untracked means the run read an input outside the fingerprint, or left
 	// no action log to show what it read.
 	Untracked bool
@@ -37,10 +39,11 @@ type baseline struct {
 	// most is the most work any unit of each test file did in either
 	// instrumented pass, clocked or not.
 	most map[string]uint64
-	// schedule selects the tests the instrumented passes ran. A mutant's
-	// run runs them all, so a test that reaches no mutant still sets the
-	// state a later test reads, as it did in the baseline.
-	schedule  string
+	// schedule selects the tests the instrumented passes ran.
+	schedule string
+	// first is the first instrumented pass, which a mutant's selection of
+	// tests must reproduce.
+	first     execution
 	untracked bool
 	seconds   [2]float64 // each instrumented pass's time
 }
@@ -49,7 +52,7 @@ type baseline struct {
 // pass or ran differently in the second, and keeps the work of each that
 // ran alike with no clock (classify.mjs lines 358 to 371).
 func compareRuns(first, second execution) baseline {
-	b := baseline{rows: first.Records, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
+	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
 	for _, x := range []execution{first, second} {
 		for _, rec := range x.Records {
 			b.most[rec.File] = max(b.most[rec.File], rec.Work)
@@ -125,6 +128,57 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, eligible []
 		row.Outcome = "unreached"
 	}
 	return
+}
+
+// selection is the top-level tests a mutant's run needs, or nil when it
+// needs the baseline's whole schedule. As upstream runs each owner file from
+// its first test that reached the mutant (check.mjs lines 3120 to 3146), it
+// keeps the top-level tests with a unit in an owner's test file, from the
+// first one that reached the mutant. An authored mutant, which records no
+// reach, and a site that startup reached need every test.
+func (b baseline) selection(row result) []string {
+	if row.authored() || b.first.Startup[row.ID] {
+		return nil
+	}
+	files := map[string]bool{}
+	for _, name := range row.Owners {
+		files[b.first.Records[name].File] = true
+	}
+	units := slices.SortedFunc(maps.Values(b.first.Records), func(x, y evidence.Record) int { return cmp.Compare(x.Seq, y.Seq) })
+	at := slices.IndexFunc(units, func(u evidence.Record) bool { return files[u.File] && u.Hits[row.ID] })
+	if at < 0 {
+		return nil
+	}
+	// Tests run one at a time, so the first reaching test began at its
+	// first unit.
+	root := func(u evidence.Record) string { r, _, _ := strings.Cut(u.Test, "/"); return r }
+	test := root(units[at])
+	at = slices.IndexFunc(units, func(u evidence.Record) bool { return root(u) == test })
+	kept := map[string]bool{}
+	for _, u := range units[at:] {
+		if files[u.File] {
+			kept[root(u)] = true
+		}
+	}
+	if rootsOf(names(kept)) == b.schedule {
+		return nil
+	}
+	return names(kept)
+}
+
+// reproduces reports whether x, a run of the kept tests with no mutant
+// active, gave each of their units the observations, result and work of
+// the first pass (check.mjs lines 3147 to 3159). A test left out may have
+// set state that a kept one reads.
+func (b baseline) reproduces(kept []string, x execution) bool {
+	for name, want := range b.first.Records {
+		root, _, _ := strings.Cut(name, "/")
+		got, ok := x.Records[name]
+		if slices.Contains(kept, root) && (!ok || got.Key != want.Key || got.Digest != want.Digest || got.Kind != want.Kind || got.Work != want.Work) {
+			return false
+		}
+	}
+	return x.Status == ""
 }
 
 func above(after, before, ratio uint64) bool {

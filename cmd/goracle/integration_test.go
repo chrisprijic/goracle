@@ -364,13 +364,14 @@ func TestCustomCredit(t *testing.T) {
 	}
 }
 
-// A mutant's run keeps every test the baseline ran, so a test that reaches
-// no mutant still sets the state a later owner observes. Left out, it
-// made every mutant of the state fixture look killed.
+// A mutant's run runs the tests of its owners' files from the first that
+// reached it, when that selection reproduces the baseline alone, and every
+// test otherwise. TestAllowed alone does not see the state TestPrime sets,
+// and run so it made every mutant of Allowed look killed.
 func TestMutantRunKeepsTheBaseline(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	var output strings.Builder
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/state", "--source", "state.go", "--out", dir}, &output, &output); code != 0 {
+	if code := runGaps([]string{"--no-store", "--package", "../../testdata/state", "--source", "state.go,twice.go", "--out", dir}, &output, &output); code != 0 {
 		t.Fatalf("%d: %s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
@@ -384,9 +385,20 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 	if len(r.Results) == 0 {
 		t.Fatalf("no mutants: %s", output.String())
 	}
+	log, err := os.ReadFile(filepath.Join(dir, "test-output.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, v := range r.Results {
-		if v.Outcome == "killed" {
-			t.Errorf("%s %s killed by %s: %s", v.ID, v.Replacement, v.Test, v.Detail)
+		killed, schedule := v.File == "twice.go", "^(TestAllowed|TestPrime|TestTwice)$"
+		if killed {
+			schedule = "^(TestTwice)$"
+		}
+		if (v.Outcome == "killed") != killed {
+			t.Errorf("%s %s is %s by %s: %s", v.ID, v.Replacement, v.Outcome, v.Test, v.Detail)
+		}
+		if run := "=== " + v.ID + " " + schedule + "\n"; !strings.Contains(string(log), run) {
+			t.Errorf("no run %q", run)
 		}
 	}
 }

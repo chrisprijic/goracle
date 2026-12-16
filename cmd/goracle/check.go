@@ -21,6 +21,8 @@ import (
 type job struct {
 	row      result
 	eligible []string
+	// schedule gives the tests the mutant's run runs.
+	schedule func() (string, error)
 	key      string
 	cached   *result
 	audit    bool
@@ -131,10 +133,26 @@ func (r *runner) check() (report, error) {
 		store = nil
 	}
 	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, out.Baseline, b.work)
+	whole := func() (string, error) { return b.schedule, nil }
+	schedules := map[string]func() (string, error){}
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
 		j.row, j.eligible = b.targets(g, m)
+		j.schedule = whole
+		if kept := b.selection(j.row); kept != nil {
+			filter := rootsOf(kept)
+			if schedules[filter] == nil {
+				schedules[filter] = sync.OnceValues(func() (string, error) {
+					x, err := r.execute(compiled, "", filter, 0)
+					if err != nil || !b.reproduces(kept, x) {
+						return b.schedule, err
+					}
+					return filter, nil
+				})
+			}
+			j.schedule = schedules[filter]
+		}
 		if store == nil || len(j.eligible) == 0 {
 			continue
 		}
@@ -173,7 +191,7 @@ func (r *runner) check() (report, error) {
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
 				} else if len(j.eligible) > 0 {
-					j.row, j.err = r.judge(compiled, b, j.row, j.eligible, ordinary)
+					j.row, j.err = r.judge(compiled, b, j.row, j.eligible, j.schedule, ordinary)
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
 					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
 				}
@@ -294,7 +312,7 @@ func cacheable(row result) bool {
 	return (row.Outcome == "killed" || row.Outcome == "survived" && row.Class != "indeterminate") && len(row.Ordinary) == 0
 }
 
-func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary []string) (result, error) {
+func (r *runner) judge(binary string, b baseline, row result, eligible []string, schedule func() (string, error), ordinary []string) (result, error) {
 	id := row.ID
 	// Each unit's work limit is 100 times the most work of any unit of the
 	// package, as upstream's call budget is 100 times the most calls of any
@@ -312,9 +330,13 @@ func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary
 		}
 		id = ""
 	}
+	filter, err := schedule()
+	if err != nil {
+		return row, err
+	}
 	// One run decides, as upstream's does: the two baseline passes already
 	// set aside the tests whose results vary.
-	x, err := r.execute(binary, id, b.schedule, limit)
+	x, err := r.execute(binary, id, filter, limit)
 	if err != nil {
 		return row, err
 	}
