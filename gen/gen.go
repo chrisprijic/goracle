@@ -16,22 +16,25 @@
 // function, or an empty or negative range. So only the zero Arbitrary is
 // invalid, and registration rejects it before drawing.
 //
-//	upstream                     gen
-//	fc.integer({min, max})       Integer(min, max)
-//	fc.double({min, max})        Float(min, max)
-//	fc.float({min, max})         Float[float32](min, max)
-//	fc.boolean()                 Bool()
-//	fc.constant(v)               Constant(v)
-//	fc.constantFrom(...vs)       ConstantFrom(vs...)
-//	fc.oneof(...arbs)            OneOf(arbs...)
-//	fc.array(a, {min, max})      Slice(a, min, max)
-//	fc.string({unit, min, max})  String(runes, min, max)
-//	fc.option(a)                 Ptr(a)
-//	fc.record({...})             Struct(Field(...), ...)
-//	a.map(f)                     Map(a, f)
-//	a.map(f, unmap)              MapBack(a, f, unmap)
-//	a.filter(p)                  Filter(a, p)
-//	a.chain(f)                   Chain(a, f)
+//	upstream                       gen
+//	fc.integer({min, max})         Integer(min, max)
+//	fc.double({min, max})          Float(min, max)
+//	fc.float({min, max})           Float[float32](min, max)
+//	fc.boolean()                   Bool()
+//	fc.constant(v)                 Constant(v)
+//	fc.constantFrom(...vs)         ConstantFrom(vs...)
+//	fc.oneof(...arbs)              OneOf(arbs...)
+//	fc.array(a, {min, max})        Slice(a, min, max)
+//	fc.uniqueArray(a, {selector})  UniqueSlice(a, key, min, max)
+//	fc.string({unit, min, max})    String(runes, min, max)
+//	fc.dictionary(k, v), fc.map    MapOf(k, v, min, max)
+//	fc.set(a)                      MapOf(a, Constant(struct{}{}), min, max)
+//	fc.option(a)                   Ptr(a)
+//	fc.record({...})               Struct(Field(...), ...)
+//	a.map(f)                       Map(a, f)
+//	a.map(f, unmap)                MapBack(a, f, unmap)
+//	a.filter(p)                    Filter(a, p)
+//	a.chain(f)                     Chain(a, f)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a
@@ -40,13 +43,19 @@
 // Draws lean toward the edges of their ranges as fast-check's do, so a
 // campaign meets boundary values that uniform draws would almost never
 // reach. Integer and Float sometimes draw next to zero, min or max, and
-// Slice and String sometimes draw a short length. How often depends on the
-// draw's index, which Draw takes beside the random stream. ConstantFrom,
-// Bool and OneOf's choice of branch stay uniform, as in fast-check. String
-// does not mix in fast-check's JavaScript property names such as
-// __proto__, which mean nothing in Go. Float never draws NaN unless asked,
-// and it shrinks toward whole numbers and short fractions, where
-// fast-check's double shrinks toward the bound or the smallest double.
+// Slice, String, UniqueSlice and MapOf sometimes draw a short length. How
+// often depends on the draw's index, which Draw takes beside the random
+// stream. ConstantFrom, Bool and OneOf's choice of branch stay uniform, as
+// in fast-check.
+//
+// Some behavior differs from fast-check's on purpose. String does not mix
+// in JavaScript property names such as __proto__, which mean nothing in
+// Go. Float never draws NaN unless asked, and it shrinks toward whole
+// numbers and short fractions, where fast-check's double shrinks toward
+// the bound or the smallest double. UniqueSlice and MapOf compare keys
+// with ==, as Go maps do, where fast-check's SameValue holds NaN equal to
+// itself and -0 apart from 0. They panic when they cannot reach their
+// minimum length, where fast-check keeps drawing without end.
 package gen
 
 import (

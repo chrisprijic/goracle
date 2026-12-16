@@ -151,6 +151,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`99.99997 [3 1 0] 84`,
 			`2.2994792e-25 [4 2 0] 0`,
 		}},
+		{"UniqueSlice", walk(gen.UniqueSlice(gen.Integer(0, 9), func(v int) int { return v }, 2, 8)), []string{
+			`[7,0] [1 0 0] [4,0]`,
+			`[0,5] [0 0 0] [0,1]`,
+			`[0,5,2,4,1,9,8] [3 10 7] [0,5,1,4,7]`,
+			`[3,6,9,5,0,2] [4 11 7] [6,7,5,0,1]`,
+		}},
+		{"MapOf", walk(gen.MapOf(gen.String(gen.Integer[rune]('a', 'c'), 1, 2), gen.Integer(-9, 9), 0, 6)), []string{
+			`{} [] {}`,
+			`{} [] {}`,
+			`{"a":7,"ab":-2,"b":-8,"ba":0,"c":-7} [3 10 17] {"a":7,"ab":-1,"ba":0,"c":-6}`,
+			`{"a":4,"b":6,"ba":8,"cb":-2} [4 11 5] {"a":2,"ab":-2,"b":6}`,
+		}},
 		{"Struct", walk(gen.Struct(
 			gen.Field(func(p *parcel) *[]string { return &p.Tags }, gen.Slice(gen.String(gen.Integer[rune]('a', 'f'), 0, 3), 0, 4)),
 			gen.Field(func(p *parcel) *int8 { return &p.Size }, gen.Integer[int8](-10, 10)),

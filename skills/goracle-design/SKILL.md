@@ -231,7 +231,8 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
   to (`gen.Chain`). Bound every list with the maximum length of `gen.Slice`.
   Draw numbers with `gen.Integer` and `gen.Float`. `gen.Float` draws every
   power of two in its range about as often as any other, so bound it to the
-  magnitudes the law needs.
+  magnitudes the law needs. Draw distinct IDs or keys with `gen.UniqueSlice`
+  and maps with `gen.MapOf`, a set as a map to `struct{}`.
   `gen.Chain` cannot take a history back (`TakeBack`), so `Run` refuses a
   `Fixed` history with it: use a reversible grammar or `gen.Custom` there.
 - **Changing `Generated.Arbitrary` or a construction's domain is a contract change.**
