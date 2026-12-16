@@ -89,10 +89,10 @@ type Replay struct {
 	Unit *string
 	// Calibration names the fault a custom witness unit replays.
 	Calibration string
-	// declared is a copy of the seed that RunConfig.Replay returned when
-	// the environment chose it, so a campaign built from this selection
-	// runs it as a fixed seed while Seed still holds it.
-	declared *uint64
+	// env says Read took this selection from the process environment, so
+	// a campaign plan built from it follows the environment while Seed
+	// still holds the environment's seed.
+	env bool
 }
 
 // Read validates the configuration and reads the process environment into an
@@ -109,6 +109,7 @@ func (c Config) Read() (RunConfig, error) {
 	// Only the process environment declares its seed fixed, as upstream's
 	// readOracleRunConfig does (oracle-config.ts line 150).
 	r.fixedSeed = r.replay.Seed != nil && os.Getenv(string(protocol.DrawnSeed)) != "true"
+	r.replay.env = true
 	return r, err
 }
 
@@ -280,17 +281,14 @@ func parsePath(path string) ([]int, error) {
 }
 
 // Replay returns the selection, with its own copies of the seed and unit.
-// A seed that Read took from the environment, unless GORACLE_DRAWN_SEED is
-// true, stays a fixed seed for Campaign.RandomParameters while Seed still
-// holds it.
+// A selection that Read took from the environment follows it in
+// Campaign.RandomParameters while Seed still holds the environment's seed,
+// drawn or not.
 func (r RunConfig) Replay() Replay {
 	c := r.replay
 	if c.Seed != nil {
-		seed, declared := *c.Seed, *c.Seed
+		seed := *c.Seed
 		c.Seed = &seed
-		if r.fixedSeed {
-			c.declared = &declared
-		}
 	}
 	if c.Unit != nil {
 		unit := *c.Unit

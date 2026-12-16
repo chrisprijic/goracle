@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -78,8 +79,8 @@ func TestFidelity(t *testing.T) {
 
 // TestTimeout's units wait for their context, which their Timeout
 // cancels. One waits before a history, one in the body of its second,
-// after its first failed, and one in a body on a controlled clock, whose
-// time the Timeout does not read.
+// after its first failed under a plan, and one in a body on a controlled
+// clock, whose time the Timeout does not read.
 func TestTimeout(t *testing.T) {
 	goracle.Run(t, goracle.Custom{
 		ID:      "timeout",
@@ -91,6 +92,9 @@ func TestTimeout(t *testing.T) {
 				return c.Run(1, nil, func() error { return errors.New("never runs") })
 			}},
 			{Name: "shrinks", Run: func(ctx context.Context, c *goracle.Campaign) error {
+				if _, err := c.Parameters(1); err != nil {
+					return err
+				}
 				c.Run(1, nil, func() error { return errors.New("found") })
 				return c.Run(2, nil, func() error {
 					<-ctx.Done()
@@ -161,6 +165,44 @@ func TestPlans(t *testing.T) {
 			{Name: "fault", Fault: "off", Run: func(ctx context.Context, c *goracle.Campaign) error {
 				c.RegisterRoute(route.FixedSeed)
 				return plan(ctx, c)
+			}},
+		},
+	})
+}
+
+// drawZero runs p's histories, drawn from its seed, and fails on a
+// history of 0, so it fails on about one seed in a hundred, such as
+// 20261282.
+func drawZero(c *goracle.Campaign, p route.Parameters) {
+	r := rand.New(rand.NewPCG(*p.Seed, 0))
+	for range p.Runs {
+		h := r.IntN(100)
+		c.Run(h, nil, func() error {
+			if h == 0 {
+				return errors.New("drew 0")
+			}
+			return nil
+		})
+	}
+}
+
+// TestSeeds draws from the seed of its Config and from a seed of its own.
+func TestSeeds(t *testing.T) {
+	goracle.Run(t, goracle.Custom{
+		ID:   "seeds",
+		Owns: []string{"x.go"},
+		Units: []goracle.CustomUnit{
+			{Name: "draws", Run: func(_ context.Context, c *goracle.Campaign) error {
+				p, err := c.Parameters(1)
+				if err == nil {
+					drawZero(c, p)
+				}
+				return err
+			}},
+			{Name: "pinned", Run: func(_ context.Context, c *goracle.Campaign) error {
+				seed := uint64(20261282)
+				drawZero(c, c.RandomParameters(1, goracle.Replay{Seed: &seed}))
+				return nil
 			}},
 		},
 	})

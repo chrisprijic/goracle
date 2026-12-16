@@ -240,9 +240,11 @@ type FailureEvidence struct {
 	// Err is the failure.
 	Err error
 	// attempt numbers the Campaign.Run call that failed, from 1, and route
-	// is the route in force when it started.
+	// and rerun are the route and the command line of the plan in force
+	// when it started.
 	attempt int
 	route   route.Route
+	rerun   string
 	// primary is the error the verdict and the printed failure come from,
 	// and mark a copy of its *CheckpointFailure, if it has one, so a
 	// change to Err changes no verdict.

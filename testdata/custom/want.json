@@ -18,6 +18,7 @@
       "Non-reproducing reductions: [\"comparison\",\"b\",\"x\"]\n",
       "Reduced failure: a at x: differs\n",
       "Law: s\n",
+      "This campaign takes no seed from GORACLE_SEED, so the rerun may draw other histories.\n",
       "goracle replay -run '^TestFidelity$/^fidelity$' testdata/custom/custom_test.go",
       "foreign: Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
       "Original trace: 1\n",
@@ -59,6 +60,7 @@
       "The unit found this failure before its Timeout:\n",
       "Original trace: 1\n",
       "Reduced trace: 1\n",
+      "GORACLE_SEED=",
       "goracle replay -run '^TestTimeout$/^timeout$' testdata/custom/custom_test.go",
       "late on a clock: context deadline exceeded\n"
     ],
@@ -130,5 +132,14 @@
       {"Test": "TestPlans/plans/plan", "Result": "pass"},
       {"Test": "TestPlans/plans/fault", "Result": "skip"}
     ]
+  },
+  {
+    "Args": ["-run", "^TestSeeds$"],
+    "Env": ["GORACLE_SEED=20261282", "GORACLE_PATH=0", "GORACLE_PROPERTY=seeds"],
+    "Output": [
+      "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n",
+      "Rerun: goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n"
+    ],
+    "Absent": ["takes no seed"]
   }
 ]

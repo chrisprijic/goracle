@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/route"
 )
 
@@ -86,8 +88,9 @@ type campaign struct {
 	u     *unitState
 	id    string
 	fault bool
-	// rerun is the Rerun line a failure of the unit prints.
-	rerun string
+	// pattern selects the declaration's subtest, which a failure's command
+	// line runs again.
+	pattern string
 
 	mu sync.Mutex
 	// ended says the unit's Run returned, after which nothing is recorded.
@@ -97,6 +100,9 @@ type campaign struct {
 	// names.
 	route    route.Route
 	verdicts []route.Route
+	// rerun is the command line of the plan in force, the last one built,
+	// which a failure in a history that starts under it prints.
+	rerun    string
 	attempts int
 	// live counts the Run calls that have captured their route and not
 	// returned. The active record keeps the route in force at the last
@@ -163,21 +169,62 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 // 252), and prints the selection's GORACLE_SEED line. A nil Seed draws a
 // fresh seed and ignores Path and Property, so the plan stays a random
 // campaign of runs histories. Replay{Seed: &n} runs n as a random seed. A
-// selection from Config().Replay() whose seed is unchanged runs it as a
-// fixed seed when the environment chose it. A path applies only with a
-// seed and when the selection's property is this ID, and then the plan
-// runs that one history. Building parameters registers no route.
+// path applies only with a seed and when the selection's property is this
+// ID, and then the plan runs that one history. Building parameters
+// registers no route.
+//
+// A selection from Config().Replay() whose seed is unchanged follows the
+// environment. It runs a seed the environment chose as a fixed seed, and
+// a failure in a history that starts under the plan prints a Rerun line
+// that sets the plan's seed, as GORACLE_SEED under the Config's prefix.
+// During a path replay that line is a Replay line that also sets the path,
+// the ID and any calibration, so it replays the same history. Under any
+// other plan the line sets nothing, and when the caller's selection held
+// no seed it says that the rerun may draw other histories, as it does
+// before the first plan.
 func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	s := c.state
 	seed := selectSeed(s.id, replay.Seed)
 	p := route.Parameters{Seed: &seed, Runs: runs}
-	if d := replay.declared; d != nil && replay.Seed != nil && *d == seed {
+	config := s.col.config
+	env := config.replay.Seed
+	follows := replay.env && (replay.Seed == nil && env == nil || replay.Seed != nil && env != nil && *replay.Seed == *env)
+	if follows && config.fixedSeed {
 		p = p.DeclareFixedSeed(seed)
 	}
 	if replay.Seed != nil && replay.Path != "" && replay.Property == s.id {
 		p.Runs, p.Path = 1, replay.Path
 	}
+	name := config.prefix.Name
+	set := []evidence.Setting{{Name: name(protocol.Seed), Value: strconv.FormatUint(seed, 10)}}
+	var line string
+	switch {
+	case follows && p.Path != "":
+		set = append(set, evidence.Setting{Name: name(protocol.Path), Value: p.Path}, evidence.Setting{Name: name(protocol.Property), Value: s.id, Quote: true})
+		if replay.Calibration != "" {
+			set = append(set, evidence.Setting{Name: name(protocol.Calibration), Value: replay.Calibration, Quote: true})
+		}
+		line = s.command("Replay", true, set...)
+	case follows:
+		line = s.command("Rerun", true, set...)
+	default:
+		line = s.command("Rerun", replay.Seed != nil)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rerun = line
 	return p
+}
+
+// command is a line that runs the declaration's subtest again with set,
+// under label. Unless pinned, nothing it sets selects the campaign's seed,
+// so it says that the rerun may draw other histories.
+func (s *campaign) command(label string, pinned bool, set ...evidence.Setting) string {
+	line := evidence.NewCommand(set, s.pattern, s.col.file).Lines(label)
+	if !pinned {
+		line = fmt.Sprintf("This campaign takes no seed from %s, so the rerun may draw other histories.\n%s", s.col.config.prefix.Name(protocol.Seed), line)
+	}
+	return line
 }
 
 // RecordReplay records a completed run for a guarded replay, as upstream's
@@ -252,7 +299,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	}
 	s.attempts++
 	s.live++
-	n, on := s.attempts, s.route
+	n, on, rerun := s.attempts, s.route, s.rerun
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -277,7 +324,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	}
 	var f FailureEvidence
 	if failure != nil {
-		f = FailureEvidence{Trace: trace, Err: failure, attempt: n, route: on}
+		f = FailureEvidence{Trace: trace, Err: failure, attempt: n, route: on, rerun: rerun}
 		f.mark, f.primary = primary(failure)
 		f.Fingerprint = fingerprint(f.mark, f.primary)
 	}
@@ -305,7 +352,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		s.u.early(&Violation{Law: f.mark.Law, Checkpoint: f.mark.Checkpoint}, on)
 	}
 	report := s.report()
-	s.u.find(report.Error() + "\n" + s.rerun)
+	s.u.find(report.Error() + "\n" + f.rerun)
 	return report
 }
 
@@ -463,15 +510,17 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 // to 135), whatever Run returned.
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
 	name := t.Name()
-	rerun := evidence.NewCommand(nil, evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), col.file).Lines("Rerun")
-	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", rerun: rerun, route: u.route}
+	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", pattern: evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), route: u.route}
+	s.rerun = s.command("Rerun", false)
 	err := apart("custom", errRunnerExit, func() error { return cu.Run(u.ctx, &Campaign{s}) })
 	s.mu.Lock()
 	s.ended = true
 	u.histories, u.route = s.attempts, s.route
+	rerun := s.rerun
 	var report *FailureReport
 	if s.reduced != nil {
 		report = s.report()
+		rerun = report.Reduced.rerun
 	}
 	s.mu.Unlock()
 	mark, cause := primary(err)
