@@ -231,12 +231,15 @@ func (e *ReachError) Error() string {
 }
 
 // failureEvidence is one failing history of a custom campaign, upstream's
-// FailureEvidence: its fingerprint, its description taken before it ran
-// and its error, with the route and the command line of the plan in force
-// when it started.
+// FailureEvidence: its fingerprint, its description taken before it ran,
+// the text of its primary error, that error, and the route and the command
+// line in force when it started. violation is the broken law when the
+// failure is marked. The texts are taken when the history fails, since a
+// runner may change its error and return it again for a later history.
 type failureEvidence struct {
-	fingerprint, trace string
-	err                error
-	route              route.Route
-	rerun              string
+	fingerprint, trace, text string
+	violation                *Violation
+	cause                    error
+	route                    route.Route
+	rerun                    string
 }

@@ -8,7 +8,9 @@
       {"Test": "TestFidelity/fidelity/returns_its_own_error", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/describe_panics", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/fatal", "Result": "fail"},
-      {"Test": "TestFidelity/fidelity/comparison_panics", "Result": "fail"}
+      {"Test": "TestFidelity/fidelity/comparison_panics", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/reuses_its_error", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/draws_two_plans", "Result": "fail"}
     ],
     "Output": [
       "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
@@ -17,7 +19,7 @@
       "Non-reproducing reductions: [\"comparison\",\"b\",\"x\"]\n",
       "Reduced failure: a at x: differs\n",
       "Law: s\n",
-      "This campaign takes no seed from GORACLE_SEED, so the rerun may draw other histories.\n",
+      "GORACLE_SEED may not set every seed of this campaign, so the rerun may draw other histories.\n",
       "goracle replay -run '^TestFidelity$/^fidelity$' testdata/custom/custom_test.go",
       "foreign: history 4 fails\n",
       "Oracle reduction reproduced the original failure [\"comparison\",\"a\",\"x\"]\n",
@@ -30,7 +32,11 @@
       "Law: s\n",
       "goracle replay -run '^TestFidelity$/^fidelity$'",
       "Original failure: a at x: check panicked: compared nothing\n",
-      "custom.TestFidelity.func"
+      "custom.TestFidelity.func",
+      "Original failure: a at x: first\n",
+      "Original failure: failed under either\n",
+      "GORACLE_SEED may not set every seed",
+      "Rerun: GORACLE_SEED="
     ],
     "Absent": ["subtest may have called FailNow on a parent test"],
     "Records": {
@@ -38,7 +44,9 @@
       "TestFidelity/fidelity/returns_its_own_error": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
       "TestFidelity/fidelity/describe_panics": {"Kind": "crash", "Histories": 1},
       "TestFidelity/fidelity/fatal": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
-      "TestFidelity/fidelity/comparison_panics": {"Kind": "violation", "Law": "a", "Checkpoint": "x"}
+      "TestFidelity/fidelity/comparison_panics": {"Kind": "violation", "Law": "a", "Checkpoint": "x"},
+      "TestFidelity/fidelity/reuses_its_error": {"Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "1", "Histories": 2},
+      "TestFidelity/fidelity/draws_two_plans": {"Kind": "crash", "Histories": 1}
     }
   },
   {
@@ -137,6 +145,6 @@
       "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n",
       "Rerun: goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n"
     ],
-    "Absent": ["takes no seed"]
+    "Absent": ["may not set every seed"]
   }
 ]

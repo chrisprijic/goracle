@@ -63,6 +63,22 @@ func TestFidelity(t *testing.T) {
 				})
 				return nil
 			}},
+			{Name: "reuses its error", Run: func(_ context.Context, c *goracle.Campaign) error {
+				e := &goracle.CheckpointError{Law: "a", Checkpoint: "x", Cause: errors.New("first")}
+				c.Run(1, nil, func() error { return e })
+				e.Law, e.Cause = "b", errors.New("second")
+				c.Run(2, nil, func() error { return e })
+				return nil
+			}},
+			{Name: "draws two plans", Run: func(_ context.Context, c *goracle.Campaign) error {
+				for range 2 {
+					if _, err := c.Parameters(1); err != nil {
+						return err
+					}
+				}
+				c.Run(1, nil, func() error { return errors.New("failed under either") })
+				return nil
+			}},
 		},
 	})
 }
@@ -185,10 +201,14 @@ func TestSeeds(t *testing.T) {
 		Units: []goracle.CustomUnit{
 			{Name: "draws", Run: func(_ context.Context, c *goracle.Campaign) error {
 				p, err := c.Parameters(1)
-				if err == nil {
-					drawZero(c, p)
+				if err != nil {
+					return err
 				}
-				return err
+				one := uint64(1)
+				pinned := c.RandomParameters(1, goracle.Replay{Seed: &one})
+				drawZero(c, p)
+				drawZero(c, pinned)
+				return nil
 			}},
 			{Name: "pinned", Run: func(_ context.Context, c *goracle.Campaign) error {
 				seed := uint64(20261282)
