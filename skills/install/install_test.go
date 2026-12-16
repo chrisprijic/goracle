@@ -99,9 +99,10 @@ func TestPointersResolveToInstalledSkills(t *testing.T) {
 	}
 }
 
+// The file has CRLF line ends, as git checks it out on some Windows machines.
 func TestInstructionBlockIsAddedThenReplaced(t *testing.T) {
 	repo := consumer(t)
-	writeFile(t, filepath.Join(repo, "AGENTS.md"), "# Agents\n\nKeep this line.\n")
+	writeFile(t, filepath.Join(repo, "AGENTS.md"), "# Agents\r\n\r\nKeep this line.\r\n")
 	out := run(t, defaults(repo))
 	if !strings.Contains(out, "placeholder <gap check command>") || !strings.Contains(out, "placeholder <lint command>") {
 		t.Fatalf("unfilled placeholders not reported:\n%s", out)
@@ -125,6 +126,9 @@ func TestInstructionBlockIsAddedThenReplaced(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("AGENTS.md lacks %q:\n%s", want, text)
 		}
+	}
+	if strings.Count(text, "\n") != strings.Count(text, "\r\n") {
+		t.Fatalf("mixed line ends:\n%q", text)
 	}
 	if strings.Contains(text, "[[") {
 		t.Fatalf("unrendered template field:\n%s", text)

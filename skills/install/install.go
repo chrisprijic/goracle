@@ -219,7 +219,10 @@ func instructionWrite(o options) (write, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return write{}, err
 	}
-	text := string(old)
+	// The block is matched and written with LF, and a file that git checked
+	// out with CRLF keeps it.
+	text := strings.ReplaceAll(string(old), "\r\n", "\n")
+	crlf := len(text) < len(old)
 	start := strings.Index(text, beginMarker)
 	end := strings.Index(text, endMarker)
 	if (start < 0) != (end < 0) || end < start {
@@ -234,13 +237,18 @@ func instructionWrite(o options) (write, error) {
 	if err != nil {
 		return write{}, err
 	}
-	if start < 0 {
-		if text != "" {
-			text = strings.TrimRight(text, "\n") + "\n\n"
-		}
-		return write{path, text + block}, nil
+	switch {
+	case start >= 0:
+		text = text[:start] + strings.TrimSuffix(block, "\n") + text[end+len(endMarker):]
+	case text != "":
+		text = strings.TrimRight(text, "\n") + "\n\n" + block
+	default:
+		text = block
 	}
-	return write{path, text[:start] + strings.TrimSuffix(block, "\n") + text[end+len(endMarker):]}, nil
+	if crlf {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	return write{path, text}, nil
 }
 
 // heldValues matches the lines of a block that hold the flag values, so a
