@@ -8,7 +8,6 @@ import (
 	"math"
 	"reflect"
 	"strconv"
-	"unsafe"
 )
 
 func decodeInto(b []byte, dst any) error {
@@ -77,9 +76,6 @@ func decode(dst reflect.Value, node any, quoted bool) error {
 		}
 		if !dst.CanSet() {
 			return fail("an unexported embedded pointer cannot be set")
-		}
-		if stdErrors[dst.Type()] {
-			return decodeOpaque(dst, node)
 		}
 		p := reflect.New(dst.Type().Elem())
 		if err := decode(p.Elem(), node, quoted); err != nil {
@@ -256,30 +252,6 @@ func decodeTagged(dst reflect.Value, obj map[string]any) error {
 		return err
 	}
 	dst.Set(v)
-	return nil
-}
-
-// decodeOpaque rebuilds a standard library error from the fields that
-// encoder.opaque wrote, and sets them directly. Its constructor cannot be
-// called instead, because fmt.Errorf formats the errors it wraps, which
-// runs their Error or Format methods and can change the message.
-func decodeOpaque(dst reflect.Value, node any) error {
-	obj, ok := node.(map[string]any)
-	if !ok {
-		return fail("want an object, got " + describe(node))
-	}
-	p := reflect.New(dst.Type().Elem())
-	for key, item := range obj {
-		f := p.Elem().FieldByName(key)
-		if !f.IsValid() {
-			return fail("unknown field " + strconv.Quote(key))
-		}
-		f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
-		if err := decode(f, item, false); err != nil {
-			return within(err, key)
-		}
-	}
-	dst.Set(p)
 	return nil
 }
 

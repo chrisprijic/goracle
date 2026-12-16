@@ -20,9 +20,10 @@ const maxToken = 120 << 10
 
 // saved is the Saved line that replays history h of the unit t through
 // tok, or why it cannot. A token is saved only when it replays exactly the
-// history that failed, in exactly the unit it names: the history's
-// encoding decodes to a value that encodes to the same bytes, the whole
-// token reads back as written, and it fits in a command line.
+// history that failed, in exactly the unit it names: the history shares no
+// pointer or map, its encoding decodes to a value that encodes to the same
+// bytes, the whole token reads back as written, and it fits in a command
+// line.
 func (p *property[H, P, E]) saved(col *collection, t *testing.T, h H, tok evidence.Token) string {
 	none := func(err error) string {
 		instead := "rerun with the Rerun line"
@@ -34,6 +35,9 @@ func (p *property[H, P, E]) saved(col *collection, t *testing.T, h H, tok eviden
 	b, err := data.EncodeTyped(h)
 	if err != nil {
 		return none(err)
+	}
+	if data.Shares(h) {
+		return none(errors.New("it reaches one pointer or map twice, and a token would split it in two"))
 	}
 	var back H
 	if err := data.Decode(b, &back); err != nil {
