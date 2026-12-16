@@ -97,7 +97,7 @@ func (l *loader) classify(f *File, c *ast.CallExpr) call {
 				break
 			}
 			_, ok := l.member(f, sel, l.framework.path, "Run")
-			if ok || method && l.testingParam(f, c.Args[0]) != "" {
+			if ok || l.config(f, sel.X) || method && l.testingParam(f, c.Args[0]) != "" {
 				return l.registration(sel, f, c.Args[1:]...)
 			}
 		}
