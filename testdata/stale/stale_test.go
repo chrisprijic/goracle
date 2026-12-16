@@ -18,7 +18,9 @@ func TestAllowed(t *testing.T) {
 		Owns:      []string{"stale.go#Allowed"},
 		Histories: goracle.Enumerated[int]{Cases: []int{0}},
 		Label:     func(int) string { return "zero" },
-		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}} },
+		Model: func(n int, _ goracle.Trace) goracle.Trace {
+			return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}}
+		},
 		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
 			allowed := Allowed(n)
 			if st, err := os.Stat("stamp"); allowed && err == nil && st.ModTime().Unix()%2 == 1 {
