@@ -74,7 +74,7 @@ func (r *runner) check() (report, error) {
 		}
 		r.say("note", "%s", problem.Error())
 	}
-	overlay, mutations, err := r.load(g)
+	overlay, mutations, err := r.load(g, decl)
 	if err != nil {
 		return out, err
 	}
@@ -101,7 +101,7 @@ func (r *runner) check() (report, error) {
 	if err != nil {
 		return out, err
 	}
-	b, ordinary, err := r.baseline(plain, compiled, g, mutations)
+	b, ordinary, err := r.baseline(plain, compiled, g, decl, mutations)
 	if err != nil {
 		return out, err
 	}
@@ -157,13 +157,15 @@ func (r *runner) check() (report, error) {
 	// limit and each mutant's budget.
 	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
 	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
-	whole := func() (string, error) { return b.schedule, nil }
-	schedules := map[string]func() (string, error){}
+	// The whole schedule needs no check that it reproduces the baseline.
+	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
-		j.row, j.reached = b.targets(g, m)
-		j.schedule = whole
+		if j.row, j.reached = b.targets(g, m); len(j.reached) == 0 {
+			continue
+		}
+		j.schedule = schedules[b.schedule]
 		if kept := b.selection(j.row); kept != nil {
 			filter := rootsOf(kept)
 			if schedules[filter] == nil {
@@ -177,7 +179,7 @@ func (r *runner) check() (report, error) {
 			}
 			j.schedule = schedules[filter]
 		}
-		if store == nil || len(j.reached) == 0 || m.foreign {
+		if store == nil || m.foreign {
 			continue
 		}
 		j.key = digest(baseKey, m, m.patch, j.reached)

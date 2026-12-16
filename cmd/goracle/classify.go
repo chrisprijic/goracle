@@ -177,9 +177,6 @@ func (b baseline) selection(row result) []string {
 			kept[root(u)] = true
 		}
 	}
-	if rootsOf(names(kept)) == b.schedule {
-		return nil
-	}
 	return names(kept)
 }
 

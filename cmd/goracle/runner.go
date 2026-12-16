@@ -306,8 +306,7 @@ func (w *watch) Write(p []byte) (int, error) {
 	}
 }
 
-func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, selected []mutation) (baseline, []string, error) {
-	decl := g.Declarations()
+func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl map[string][]string, selected []mutation) (baseline, []string, error) {
 	// The baseline has no backstop, so a test past the per-test limit ends the
 	// process and leaves the tests after it unrun.
 	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s, or the package's start past the hang limit of %s, with no mutant active", r.timeout, r.hang)
@@ -344,6 +343,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		// A run that names its mutants runs only their owner tests, and the
 		// ordinary tests with --ordinary (check.mjs lines 3024 to 3045). When
 		// no test owns them, nothing runs, and they are unowned.
+		decl = maps.Clone(decl)
 		for root, entries := range decl {
 			if !slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
 				delete(decl, root)

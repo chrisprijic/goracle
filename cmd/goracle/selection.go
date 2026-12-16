@@ -228,8 +228,9 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 	}
 	var unknown []string
 	for _, name := range only {
-		if !found[name] && !slices.Contains(unknown, name) {
+		if !found[name] {
 			unknown = append(unknown, name)
+			found[name] = true
 		}
 	}
 	if n := len(unknown); n > 0 {

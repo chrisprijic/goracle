@@ -14,7 +14,7 @@ import (
 	"github.com/chrisprijic/goracle/internal/ownership"
 )
 
-func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, error) {
+func (r *runner) load(graph *ownership.Graph, decl map[string][]string) (map[string][]byte, []mutation, error) {
 	cmd := exec.CommandContext(r.ctx, "go", "list", "-json", ".")
 	cmd.Dir = r.pkg
 	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
@@ -53,7 +53,7 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	// A run that owns no declaration of a selected source would read every
 	// mutant as unowned (analysis.mjs lines 364 to 371).
 	var entries []string
-	for _, owns := range graph.Declarations() {
+	for _, owns := range decl {
 		entries = append(entries, owns...)
 	}
 	if !slices.ContainsFunc(r.sources, func(file string) bool { return graph.OwnsAny(entries, file) }) {
