@@ -18,6 +18,8 @@ a local path that must change before the work is shared.
 
 **A vendored repository.** With a `vendor/` directory, run `go mod vendor`
 after adding the requirement, or the build ignores it. Say so in one line.
+Run goracle commands with `GOFLAGS=-mod=readonly`, since `vendor/` holds
+only the packages the code imports.
 
 **A workspace (`go.work`).** Add the requirement to the module that holds the
 code you test, and run commands from that module's directory.

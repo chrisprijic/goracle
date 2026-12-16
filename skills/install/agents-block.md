@@ -43,7 +43,7 @@ module.
   investigate. A kill shows detection of that edit.
 
 **Skills.** Find the installed module with
-`go list -m -f '{{.Dir}}' [[.Module]]`, then read the skill at
+`go list -mod=readonly -m -f '{{.Dir}}' [[.Module]]`, then read the skill at
 `<that directory>/skills/<name>/SKILL.md` in full and follow it:
 
 - `goracle-explore`: to explore an area of the code (or the whole
