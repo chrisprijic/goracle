@@ -177,6 +177,7 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 // environment. It runs a seed the environment chose as a fixed seed, and
 // a failure in a history that starts under the plan prints a Rerun line
 // that sets the plan's seed, as GORACLE_SEED under the Config's prefix.
+// Every line also sets a runs multiplier above 1.
 // During a path replay that line is a Replay line that also sets the path,
 // the ID and any calibration, so it replays the same history. Under any
 // other plan the line sets nothing, and when the caller's selection held
@@ -216,13 +217,18 @@ func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	return p
 }
 
-// command is a line that runs the declaration's subtest again with set,
-// under label. Unless pinned, nothing it sets selects the campaign's seed,
+// command is a line that runs the declaration's subtest again with set
+// and the runs multiplier in force, which a late history needs to run
+// again, under label. Unless pinned, nothing it sets selects the campaign's seed,
 // so it says that the rerun may draw other histories.
 func (s *campaign) command(label string, pinned bool, set ...evidence.Setting) string {
+	config := s.col.config
+	if config.multiplier > 1 {
+		set = append(set, evidence.Setting{Name: config.prefix.Name(protocol.RunsMultiplier), Value: strconv.Itoa(config.multiplier)})
+	}
 	line := evidence.NewCommand(set, s.pattern, s.col.file).Lines(label)
 	if !pinned {
-		line = fmt.Sprintf("This campaign takes no seed from %s, so the rerun may draw other histories.\n%s", s.col.config.prefix.Name(protocol.Seed), line)
+		line = fmt.Sprintf("This campaign takes no seed from %s, so the rerun may draw other histories.\n%s", config.prefix.Name(protocol.Seed), line)
 	}
 	return line
 }

@@ -264,12 +264,13 @@ var (
 )
 
 // A custom runner that fails on few seeds fails at the seed the goracle
-// command drew, and the Rerun line it prints fails the same unit again.
+// command drew, in a history that only the runs multiplier adds. The Rerun
+// line it prints fails the same unit again.
 func TestCustomRerunFailsAgain(t *testing.T) {
 	t.Parallel()
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GORACLE_") })
 	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestSeeds$", "./testdata/custom")
-	cmd.Env = append(slices.Clip(env), "GORACLE_SEED=20261282", "GORACLE_DRAWN_SEED=true")
+	cmd.Env = append(slices.Clip(env), "GORACLE_SEED=20261316", "GORACLE_RUNS_MULTIPLIER=2", "GORACLE_DRAWN_SEED=true")
 	out, _ := cmd.CombinedOutput()
 	m := rerunLine.FindSubmatch(out)
 	if m == nil {
