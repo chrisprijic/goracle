@@ -153,15 +153,16 @@ func TestPersistentReports(t *testing.T) {
  {"id":"stale","find":"no such code","replace":"true","source":"threshold.go","author":"test","intent":"stale"},
  {"id":"mistyped","find":"n > 0","replace":"3","source":"threshold.go","author":"test","intent":"invalid"},
  {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"},
- {"id":"spin","find":"n > 0","replace":"func()bool{for{}}()","source":"threshold.go","author":"test","intent":"spin"}
+ {"id":"spin","find":"func Allowed(n int) bool   { return n > 0 }","replace":"import _ \"hash/adler32\"\n\nfunc Allowed(n int) bool { for {} }","source":"threshold.go","author":"test","intent":"spin"}
  ]`
 	if err := os.WriteFile(filepath.Join(dir, "changes.json"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// With cgo linked, the runtime can wait for a callback instead of reporting the deadlock.
 	t.Setenv("CGO_ENABLED", "0")
-	// An authored copy is instrumented, so a spin is cut by its work limit,
-	// not by the per-test limit (check.mjs:3600-3645).
+	// An authored copy is instrumented, though it imports a package that
+	// the package does not, so a spin is cut by its work limit, not by the
+	// per-test limit (check.mjs:3600-3645).
 	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "3000")
 	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
 	for _, row := range authored.Results {

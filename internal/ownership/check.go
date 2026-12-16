@@ -12,6 +12,7 @@ import (
 	"go/types"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,7 +33,17 @@ type loader struct {
 func newLoader(l *listing) *loader {
 	fset := token.NewFileSet()
 	gc := importer.ForCompiler(fset, "gc", func(id string) (io.ReadCloser, error) {
-		file := l.exports[id]
+		file, ok := l.exports[id]
+		if !ok {
+			// An authored mutant can import a package that the package does
+			// not, as upstream resolves a patched copy's imports anew
+			// (check.mjs lines 3601 to 3645).
+			cmd := exec.Command("go", "list", "-export", "-f", "{{.Export}}", id)
+			cmd.Dir = l.target.Dir
+			out, _ := cmd.Output()
+			file = strings.TrimSpace(string(out))
+			l.exports[id] = file
+		}
 		if file == "" {
 			return nil, fmt.Errorf("go list built no export data for %q", id)
 		}
