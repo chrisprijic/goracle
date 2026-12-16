@@ -383,6 +383,8 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		}
 	}
 	b.findings = []evidence.Record{}
+	same := func(x, y evidence.Record) bool { return x.Digest == y.Digest && x.Kind == y.Kind }
+	var differing []string
 	for _, name := range names(all.Records) {
 		clean := all.Records[name]
 		if clean.Kind == "violation" && clean.Route != route.Calibration && clean.Law != "reach agreement" {
@@ -394,9 +396,35 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			b.excluded[name] = "broken instrumented test"
 			continue
 		}
-		if (b.excluded[name] == "" || got.Kind != "" && passes[1].Records[name].Kind == got.Kind) && (clean.Digest != got.Digest || clean.Kind != got.Kind) {
+		if (b.excluded[name] == "" || got.Kind != "" && passes[1].Records[name].Kind == got.Kind) && !same(clean, got) {
+			differing = append(differing, name)
+		}
+	}
+	// A test that the plain and the instrumented runs disagree on may only
+	// be flaky. Each side runs up to three more times, and a test that
+	// varies within either side is nondeterministic. A difference that
+	// stays the same on every run is instrumentation's.
+	varied := map[string]bool{}
+	for i := 0; i < 3 && len(varied) < len(differing); i++ {
+		again, err := r.execute(plain, "", filter, 0)
+		if err != nil {
+			return baseline{}, nil, err
+		}
+		instrumentedAgain, err := r.execute(instrumented, "", schedule, 0)
+		if err != nil {
+			return baseline{}, nil, err
+		}
+		for _, name := range differing {
+			if !same(again.Records[name], all.Records[name]) || !same(instrumentedAgain.Records[name], b.rows[name]) {
+				varied[name] = true
+			}
+		}
+	}
+	for _, name := range differing {
+		if !varied[name] {
 			return b, nil, refuse("Keep "+name+" independent of the source text of --source files. If it is, report this as a goracle gaps bug.", "instrumentation changed the baseline for %s", name)
 		}
+		b.excluded[name] = "nondeterministic"
 	}
 	// A test that failed while none of its subtests did failed on its own,
 	// as a t.Error outside goracle.Run does. Its units judge nothing, as

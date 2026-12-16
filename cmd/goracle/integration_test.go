@@ -425,3 +425,44 @@ func TestAuditRemovesWhatItDisproves(t *testing.T) {
 		t.Errorf("the check reused the result the audit disproved: %+v", v)
 	}
 }
+
+// A test whose observations vary from run to run is left out as
+// nondeterministic, and the tests beside it still judge. A difference that
+// instrumentation makes on every run still refuses the check.
+func TestFlakyBaseline(t *testing.T) {
+	t.Setenv("FLAKY_COUNTER", filepath.Join(t.TempDir(), "count"))
+	dir := filepath.Join(t.TempDir(), "out")
+	var output strings.Builder
+	if code := runGaps([]string{"--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", dir}, &output, &output); code != 0 {
+		t.Fatalf("%d: %s", code, output.String())
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r report
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Excluded["TestFlaky/flaky/0"] != "nondeterministic" || r.Excluded["TestAllowed/allowed/0"] != "" {
+		t.Errorf("excluded %v", r.Excluded)
+	}
+	killed := 0
+	for _, v := range r.Results {
+		if v.Outcome == "killed" && !strings.HasPrefix(v.Test, "TestAllowed/") {
+			t.Errorf("%s killed by %s", v.ID, v.Test)
+		}
+		if v.Outcome == "killed" {
+			killed++
+		}
+	}
+	if killed == 0 {
+		t.Errorf("TestAllowed killed nothing: %s", output.String())
+	}
+	t.Setenv("FLAKY_COUNTER", "")
+	t.Setenv("FLAKY_LINE", "1")
+	output.Reset()
+	if code := runGaps([]string{"--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out")}, &output, &output); code != 2 || !strings.Contains(output.String(), "instrumentation changed the baseline for TestFlaky/flaky/0") {
+		t.Errorf("%d: %s", code, output.String())
+	}
+}
