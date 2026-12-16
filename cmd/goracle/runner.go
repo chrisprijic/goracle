@@ -21,6 +21,7 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 type runner struct {
@@ -77,9 +78,7 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 		}
 		args = append(args, "-overlay", path)
 	}
-	cmd := exec.CommandContext(r.ctx, "go", append(args, ".")...)
-	cmd.Dir = r.pkg
-	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
+	cmd := tool.Command(r.ctx, r.pkg, "go", append(args, ".")...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("go test -c: %w\n%s", err, out)
 	}

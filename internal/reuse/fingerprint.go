@@ -12,12 +12,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"time"
+
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 // volatileEnv are shell bookkeeping variables left out of a fingerprint. The
@@ -206,9 +206,7 @@ func goList(ctx context.Context, dir string) ([]listed, error) {
 }
 
 func goCommand(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = dir
-	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
+	cmd := tool.Command(ctx, dir, "go", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

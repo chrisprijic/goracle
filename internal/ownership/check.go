@@ -13,11 +13,11 @@ import (
 	"go/types"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
+
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 // A loader type-checks the package and its tests in one file set, so that
@@ -40,9 +40,7 @@ func newLoader(ctx context.Context, l *listing) *loader {
 			// An authored mutant can import a package that the package does
 			// not, as upstream resolves a patched copy's imports anew
 			// (check.mjs lines 3601 to 3645).
-			cmd := exec.CommandContext(ctx, "go", "list", "-export", "-f", "{{.Export}}", id)
-			cmd.Dir = l.target.Dir
-			cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
+			cmd := tool.Command(ctx, l.target.Dir, "go", "list", "-export", "-f", "{{.Export}}", id)
 			out, _ := cmd.Output()
 			file = strings.TrimSpace(string(out))
 			l.exports[id] = file

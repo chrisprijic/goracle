@@ -10,16 +10,15 @@ import (
 	"go/token"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/chrisprijic/goracle/internal/ownership"
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 type mutation struct {
@@ -134,9 +133,7 @@ var hunk = regexp.MustCompile(`(?m)^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+
 // Paths are literal, so a name with * or : names one file (check.mjs:3920-3960).
 func changedLines(ctx context.Context, pkg, commit, name string) (map[int]bool, error) {
 	git := func(args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs"}, args...)...)
-		cmd.Dir = pkg
-		cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
+		cmd := tool.Command(ctx, pkg, "git", append([]string{"--literal-pathspecs"}, args...)...)
 		b, err := cmd.Output()
 		if err != nil {
 			return nil, fmt.Errorf("git %s failed: %s", strings.Join(args, " "), stderrOf(err))
@@ -267,9 +264,7 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 	}
 	selected := append(operators, authored...)
 	if r.diffBase != "" {
-		cmd := exec.CommandContext(r.ctx, "git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
-		cmd.Dir = r.pkg
-		cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
+		cmd := tool.Command(r.ctx, r.pkg, "git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
 		b, err := cmd.Output()
 		if err != nil {
 			return nil, refuse("Pass --diff-base a commit, branch, or tag of the package's git repository, such as HEAD.", "--diff-base %q names no commit of the git repository that holds the package", r.diffBase)
