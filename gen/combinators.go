@@ -18,7 +18,7 @@ func OneOf[T any](arbs ...Arbitrary[T]) Arbitrary[T] {
 	}
 	arbs = slices.Clone(arbs)
 	for i, a := range arbs {
-		must(a, "gen.OneOf: branch "+strconv.Itoa(i))
+		panicIfZero(a, "gen.OneOf: branch "+strconv.Itoa(i))
 	}
 	return Arbitrary[T]{
 		draw: func(r *rand.Rand, bias int) Tree[T] { return arbs[r.IntN(len(arbs))].draw(r, bias) },
@@ -45,11 +45,11 @@ func OneOf[T any](arbs ...Arbitrary[T]) Arbitrary[T] {
 // such as another Ptr, it draws non-nil pointers to nil, which are not
 // data: a history holding one is replayed by path but never saved.
 func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
-	must(elem, "gen.Ptr: elem")
+	panicIfZero(elem, "gen.Ptr: elem")
 	var node func(Tree[T]) Tree[*T]
 	node = func(t Tree[T]) Tree[*T] {
 		v := t.value
-		return Tree[*T]{value: &v, kids: func(yield func(Tree[*T]) bool) {
+		return Tree[*T]{value: &v, children: func(yield func(Tree[*T]) bool) {
 			if !yield(leaf[*T](nil)) {
 				return
 			}
@@ -84,7 +84,7 @@ func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
 // values. Draw panics after 100 rejections in a row: legality belongs in the
 // grammar or in Resolve. It takes back a value keep accepts and a takes back.
 func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
-	must(a, "gen.Filter: a")
+	panicIfZero(a, "gen.Filter: a")
 	if keep == nil {
 		panic("gen.Filter: nil keep")
 	}
@@ -92,7 +92,7 @@ func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
 		draw: func(r *rand.Rand, bias int) Tree[T] {
 			for range 100 {
 				if t := a.draw(r, bias); keep(t.value) {
-					return kept(t, keep)
+					return filterTree(t, keep)
 				}
 			}
 			panic("gen.Filter: 100 draws in a row were rejected")
@@ -105,7 +105,7 @@ func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
 			if err != nil {
 				return Tree[T]{}, err
 			}
-			return kept(t, keep), nil
+			return filterTree(t, keep), nil
 		},
 	}
 }
@@ -113,7 +113,7 @@ func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
 // Map draws to(a's value) and shrinks through the drawn tree. It cannot take
 // a value back, so a source with fixed or constructed histories uses MapBack.
 func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
-	must(a, "gen.Map: a")
+	panicIfZero(a, "gen.Map: a")
 	if to == nil {
 		panic("gen.Map: nil to")
 	}
@@ -125,12 +125,11 @@ func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
 	}
 }
 
-// MapBack is Map with an inverse, fast-check's map with an unmapper; the name
-// is upstream's own phrase for what the inverse does, mapping a value back.
-// It draws and shrinks as Map does. It takes back b when from(b) returns a
+// MapBack is Map with an inverse, fast-check's map with an unmapper. It
+// draws and shrinks as Map does. It takes back b when from(b) returns a
 // value that a takes back and that to maps to a value data-equal to b.
 func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arbitrary[B] {
-	must(a, "gen.MapBack: a")
+	panicIfZero(a, "gen.MapBack: a")
 	if to == nil || from == nil {
 		panic("gen.MapBack: nil function")
 	}
@@ -168,17 +167,17 @@ func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arb
 // cannot take a value back. It panics when next returns the zero
 // Arbitrary.
 func Chain[A, B any](a Arbitrary[A], next func(A) Arbitrary[B]) Arbitrary[B] {
-	must(a, "gen.Chain: a")
+	panicIfZero(a, "gen.Chain: a")
 	if next == nil {
 		panic("gen.Chain: nil next")
 	}
 	var node func(ta Tree[A], seed uint64, bias int) Tree[B]
 	node = func(ta Tree[A], seed uint64, bias int) Tree[B] {
 		b := next(ta.value)
-		must(b, "gen.Chain: next's result")
+		panicIfZero(b, "gen.Chain: next's result")
 		// stream(seed, 0), the seeding convention of every goracle stream.
 		tb := b.draw(rand.New(rand.NewPCG(seed, 0)), bias)
-		return Tree[B]{value: tb.value, kids: func(yield func(Tree[B]) bool) {
+		return Tree[B]{value: tb.value, children: func(yield func(Tree[B]) bool) {
 			for ca := range ta.Shrinks() {
 				if !yield(node(ca, seed, bias)) {
 					return

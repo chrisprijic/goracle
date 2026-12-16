@@ -202,7 +202,7 @@ func Test_CAL(t *testing.T) {
 				observe("a", h+1)
 				return nil
 			})},
-			{Name: "wrong difference", Law: "value", Difference: goracle.Contains("too large"), History: goracle.At(0), Fault: goracle.Corrupt(plusOne[int])},
+			{Name: "wrong difference", Law: "value", Difference: goracle.Literal("too large"), History: goracle.At(0), Fault: goracle.Corrupt(plusOne[int])},
 		},
 	})
 }
@@ -264,9 +264,9 @@ func Test_CLOCK(t *testing.T) {
 		Driver: func(ctx context.Context, h int, observe goracle.Observe) error {
 			s := goracle.ScheduleFrom(ctx, orders[h].choices)
 			value := 0
-			s.Schedule(func() { value = 1 }, "write 1", "")
-			s.Schedule(func() { value = 2 }, "write 2", "")
-			s.Schedule(func() { observe("a", value) }, "read", "")
+			s.Schedule("write 1", func() { value = 1 })
+			s.Schedule("write 2", func() { value = 2 })
+			s.Schedule("read", func() { observe("a", value) })
 			s.WaitIdle()
 			observe("order", s.Released())
 			return nil

@@ -80,13 +80,13 @@ func runLegacy(_ context.Context, c *goracle.Campaign) error {
 			}
 			amount = towardZero(amount)
 		}
-		failed := c.Run(amount, nil, func() error { return check(amount) }) != nil
+		failed := c.Run(amount, nil, func() error { return check(amount) })
 		c.RecordReplay(p, 1, failed)
 		return nil // a kept failure fails the unit
 	}
 	for i := range p.Runs {
 		amount := r.IntN(15) - 2
-		if c.Run(amount, nil, func() error { return check(amount) }) == nil {
+		if !c.Run(amount, nil, func() error { return check(amount) }) {
 			continue
 		}
 		// The shrinker steps toward zero. Campaign.Run keeps the first
@@ -94,7 +94,7 @@ func runLegacy(_ context.Context, c *goracle.Campaign) error {
 		steps := 0
 		for amount != 0 {
 			next := towardZero(amount)
-			if c.Run(next, nil, func() error { return check(next) }) == nil {
+			if !c.Run(next, nil, func() error { return check(next) }) {
 				break
 			}
 			amount, steps = next, steps+1

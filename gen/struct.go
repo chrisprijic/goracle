@@ -22,8 +22,8 @@ type StructField[T any] struct {
 // fieldTree is one field's drawn tree: it sets the field, and its children
 // keep their own children, so a nested shrink continues at later depths.
 type fieldTree[T any] struct {
-	set  func(*T)
-	kids iter.Seq[fieldTree[T]]
+	set      func(*T)
+	children iter.Seq[fieldTree[T]]
 }
 
 // Field binds the field of T that get points into to the arbitrary a:
@@ -37,7 +37,7 @@ type fieldTree[T any] struct {
 // anywhere else, and when several zero-sized fields of one type share the
 // address it returns.
 func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
-	must(a, "gen.Field: a")
+	panicIfZero(a, "gen.Field: a")
 	if get == nil {
 		panic("gen.Field: nil get")
 	}
@@ -46,7 +46,7 @@ func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
 	conv = func(t Tree[F]) fieldTree[T] {
 		return fieldTree[T]{
 			set: func(dst *T) { *at(dst) = t.value },
-			kids: func(yield func(fieldTree[T]) bool) {
+			children: func(yield func(fieldTree[T]) bool) {
 				for c := range t.Shrinks() {
 					if !yield(conv(c)) {
 						return
@@ -94,9 +94,9 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 		for _, f := range fs {
 			f.set(&v)
 		}
-		return Tree[T]{value: v, kids: func(yield func(Tree[T]) bool) {
+		return Tree[T]{value: v, children: func(yield func(Tree[T]) bool) {
 			for i := range fs {
-				for c := range fs[i].kids {
+				for c := range fs[i].children {
 					next := slices.Clone(fs)
 					next[i] = c
 					if !yield(node(next)) {

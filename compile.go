@@ -124,8 +124,7 @@ func (c *property[H, P, E]) declare(required, measured []string) {
 // bind declares a generated source's states as declare does and builds
 // the probe-bound state table: a state keeps the slot of its first
 // declaration with a Probe and takes the Probe and Histories of its last
-// one, as upstream's Map keyed by state name does (oracle-property.ts line
-// 2495).
+// one, as upstream's Map keyed by state name does.
 func (c *property[H, P, E]) bind(required, measured []State) {
 	if required != nil || measured != nil {
 		c.declared = make(map[string]bool)

@@ -18,7 +18,7 @@ import (
 // slice of legal length whose elements elem takes back; nil only when min
 // is 0, as nil. It panics when min is negative or above max.
 func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
-	must(elem, "gen.Slice: elem")
+	panicIfZero(elem, "gen.Slice: elem")
 	lengths(min, max, "gen.Slice")
 	return Arbitrary[[]T]{
 		draw: func(r *rand.Rand, bias int) Tree[[]T] { return sliceTree(drawn(r, bias, elem.draw, min, max), min) },
@@ -49,14 +49,14 @@ func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 // back; a path in its error is a byte offset. It panics when min is
 // negative or above max.
 func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
-	must(runes, "gen.String: runes")
+	panicIfZero(runes, "gen.String: runes")
 	lengths(min, max, "gen.String")
 	scalar := func(r *rand.Rand, bias int) Tree[rune] {
 		t := runes.draw(r, bias)
 		if !utf8.ValidRune(t.value) {
 			panic("gen.String: drew " + strconv.QuoteRune(t.value) + ", which is not a Unicode scalar value")
 		}
-		return kept(t, utf8.ValidRune)
+		return filterTree(t, utf8.ValidRune)
 	}
 	str := func(rs []rune) string { return string(rs) }
 	return Arbitrary[string]{
@@ -76,7 +76,7 @@ func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
 				if err != nil {
 					return Tree[string]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}
-				elems = append(elems, kept(t, utf8.ValidRune))
+				elems = append(elems, filterTree(t, utf8.ValidRune))
 			}
 			return mapTree(sliceTree(elems, min), str), nil
 		},
@@ -119,7 +119,7 @@ func sliceTree[T any](elems []Tree[T], min int) Tree[[]T] {
 	for i, e := range elems {
 		value[i] = e.value
 	}
-	return Tree[[]T]{value: value, kids: func(yield func(Tree[[]T]) bool) {
+	return Tree[[]T]{value: value, children: func(yield func(Tree[[]T]) bool) {
 		n := len(elems)
 		for size := n - min; size > 0; size /= 2 {
 			for start := 0; start+size <= n; start += size {

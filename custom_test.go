@@ -19,47 +19,37 @@ func failing(law string) func() error {
 	}
 }
 
-// Eight goroutines share one campaign while one of them changes every
-// report it receives. The campaign keeps each failure once and its own
-// report stays as it was.
+// Eight goroutines share one campaign. It keeps each failure once.
 func TestCampaignIsSafeForConcurrentUse(t *testing.T) {
-	c := &Campaign{&campaign{u: &unitState{}}}
+	c := &Campaign{&campaign{col: &collection{}, u: &unitState{}}}
 	c.Run("first", nil, failing("a"))
 	var wg sync.WaitGroup
-	for g := range 8 {
+	for range 8 {
 		wg.Go(func() {
 			for i := range 50 {
-				err := c.Run(i, nil, failing([]string{"a", "b"}[i%2]))
-				if r, ok := err.(*FailureReport); ok && g == 0 {
-					r.Original.Trace = "changed"
-					r.NonReproducing = append(r.NonReproducing, FailureEvidence{Fingerprint: "added"})
-					if len(r.NonReproducing) > 1 {
-						r.NonReproducing[0].Fingerprint = "changed"
-					}
-				}
+				c.Run(i, nil, failing([]string{"a", "b"}[i%2]))
 			}
 		})
 	}
 	wg.Wait()
 	s := c.state
-	r := s.report()
 	b := fingerprint(primary(failing("b")()))
-	if r.Original.Trace != `"first"` || s.attempts != 401 || len(r.NonReproducing) != 200 ||
-		slices.ContainsFunc(r.NonReproducing, func(f FailureEvidence) bool { return f.Fingerprint != b }) {
-		t.Errorf("after %d attempts: original %q, %d rejected reductions, want 401, \"first\" and 200 of %s", s.attempts, r.Original.Trace, len(r.NonReproducing), b)
+	if s.original.trace != `"first"` || s.attempts != 401 || len(s.rejected) != 200 ||
+		slices.ContainsFunc(s.rejected, func(f string) bool { return f != b }) {
+		t.Errorf("after %d attempts: original %q, %d rejected reductions, want 401, \"first\" and 200 of %s", s.attempts, s.original.trace, len(s.rejected), b)
 	}
 }
 
 // A history whose wrapped join differs only in a later error reproduces
 // the first failure, as its first error did.
 func TestCampaignJudgesAWrappedJoinByItsFirstError(t *testing.T) {
-	c := &Campaign{&campaign{u: &unitState{}}}
+	c := &Campaign{&campaign{col: &collection{}, u: &unitState{}}}
 	for _, h := range []int{8, 4} {
-		err := c.Run(h, nil, func() error {
+		reproduces := c.Run(h, nil, func() error {
 			return fmt.Errorf("batch: %w", errors.Join(errors.New("read failed"), fmt.Errorf("cleanup of %d failed", h)))
 		})
-		if r, ok := errors.AsType[*FailureReport](err); !ok || r.Reduced.Trace != fmt.Sprint(h) {
-			t.Errorf("history %d returned %v, want a report that reduces to it", h, err)
+		if !reproduces || c.state.reduced.trace != fmt.Sprint(h) {
+			t.Errorf("history %d reproduces %v, want true and the failure reduced to it", h, reproduces)
 		}
 	}
 }
@@ -69,10 +59,22 @@ func TestCampaignJudgesAWrappedJoinByItsFirstError(t *testing.T) {
 // the comparison reads each as the same placeholder.
 var unmarkedPrint = regexp.MustCompile(`\["unmarked",[^\]]*\]`)
 
+// notReduced words upstream's report for a failure that no later attempt
+// reproduced as the runner does. Upstream says a reduction reproduced it.
+func notReduced(report string) string {
+	lines := strings.Split(report, "\n")
+	if len(lines) > 2 && strings.TrimPrefix(lines[1], "Original") == strings.TrimPrefix(lines[2], "Reduced") {
+		lines[0] = "No oracle" + strings.TrimPrefix(lines[0], "Oracle")
+		lines = slices.Delete(lines, 2, 3)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // TestUpstreamFidelity runs each sequence of passes and failures that
 // testdata/upstream ran through upstream's createOracleFailureFidelity
 // through a Campaign, and compares what each call returned, the text of
-// each report and the final report. An empty text stands for none.
+// the report after each call that reproduced the failure and the final
+// report. An empty text stands for none.
 func TestUpstreamFidelity(t *testing.T) {
 	b, err := os.ReadFile("testdata/upstream/recorded.json")
 	if err != nil {
@@ -88,10 +90,10 @@ func TestUpstreamFidelity(t *testing.T) {
 		t.Fatalf("no recorded fidelity: %v", err)
 	}
 	for _, want := range file.Fidelity {
-		c := &Campaign{&campaign{u: &unitState{}}}
+		c := &Campaign{&campaign{col: &collection{}, u: &unitState{}}}
 		var outcomes, reports []string
 		for i, step := range want.Steps {
-			err := c.Run(i+1, nil, func() error {
+			reproduces := c.Run(i+1, nil, func() error {
 				if step == "" {
 					return nil
 				}
@@ -109,8 +111,8 @@ func TestUpstreamFidelity(t *testing.T) {
 				return errors.Join(errs...)
 			})
 			outcome, report := "kept", ""
-			if r, ok := err.(*FailureReport); ok {
-				outcome, report = "report", r.Error()
+			if reproduces {
+				outcome, report = "report", c.state.report()
 			} else if step == "" {
 				outcome = "pass"
 			}
@@ -118,12 +120,12 @@ func TestUpstreamFidelity(t *testing.T) {
 		}
 		final := ""
 		if s := c.state; s.reduced != nil {
-			final = unmarkedPrint.ReplaceAllString(s.report().Error(), "[unmarked]")
+			final = unmarkedPrint.ReplaceAllString(s.report(), "[unmarked]")
 		}
 		for i, r := range want.Reports {
-			want.Reports[i] = unmarkedPrint.ReplaceAllString(r, "[unmarked]")
+			want.Reports[i] = notReduced(unmarkedPrint.ReplaceAllString(r, "[unmarked]"))
 		}
-		want.Final = unmarkedPrint.ReplaceAllString(want.Final, "[unmarked]")
+		want.Final = notReduced(unmarkedPrint.ReplaceAllString(want.Final, "[unmarked]"))
 		if !slices.Equal(outcomes, want.Outcomes) || !slices.Equal(reports, want.Reports) || final != want.Final {
 			t.Errorf("%q: outcomes %q, reports %q, final %q\nupstream: %q, %q, %q", want.Steps, outcomes, reports, final, want.Outcomes, want.Reports, want.Final)
 		}

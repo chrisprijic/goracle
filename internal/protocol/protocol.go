@@ -128,10 +128,10 @@ const (
 // Tools lists every tool variable.
 var Tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant, GapsCache, GapsDaemon}
 
-// Tag is a fixed log tag tooling reads from a test binary's output.
+// Tag is a fixed tag that starts a line of a unit's test log.
 type Tag string
 
-// SeedTag starts the log line printed at each seed selection: once per
+// SeedTag starts the line logged at each seed selection: once per
 // registration for a property, once per call for a custom campaign:
 // GORACLE_SEED {"property":"spending","seed":123}.
 const SeedTag Tag = "GORACLE_SEED"

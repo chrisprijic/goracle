@@ -25,10 +25,10 @@ type window struct {
 	closed bool
 
 	// scoped says a UseClock scope runs, cut is where a scope first passed
-	// its budget, and overruns are the *ClockError results scopes returned.
-	scoped   bool
-	cut      *cut
-	overruns []*ClockError
+	// its budget, and spins are the *ClockError results scopes returned.
+	scoped bool
+	cut    *cut
+	spins  []*ClockError
 }
 
 // windowKey is the context key of the window, which UseClock reads.
@@ -61,12 +61,11 @@ type recording struct {
 // notice. A driver that ends through runtime.Goexit leaves a partial
 // trace, so that counts as a driver error, never as a return. When forced
 // is set, closing the window reports its probe with its answer, whatever
-// the driver reported, as upstream's close does (oracle-property.ts line
-// 1715). The driver's own reports see nothing of it. A unit that keeps
-// evidence adds the trace to its digest, as upstream's gap report hashes
-// every observation of a test (capture-setup.mjs line 1110). A driver that
-// returns, as is, the *ClockError one of its scopes returned has returned
-// that error's Later.
+// the driver reported, as upstream's close does. The driver's own reports
+// see nothing of it. A unit that keeps evidence adds the trace to its
+// digest, as upstream's gap report hashes every observation of a test. A
+// driver that returns, as is, the *ClockError one of its scopes returned
+// has returned that error's Later.
 func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, history func() string) recording {
 	if !u.begin(history) {
 		return recording{err: context.DeadlineExceeded}
@@ -80,7 +79,7 @@ func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, 
 	if forced != nil {
 		w.probes[forced.probe] = forced.entered
 	}
-	if e, ok := driverErr.(*ClockError); ok && slices.Contains(w.overruns, e) {
+	if e, ok := driverErr.(*ClockError); ok && slices.Contains(w.spins, e) {
 		driverErr = e.Later
 	}
 	w.mu.Unlock()

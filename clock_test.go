@@ -3,6 +3,7 @@ package goracle_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -116,7 +117,7 @@ func TestClockCutThatShortensNothingLetsTheCheckPanicStand(t *testing.T) {
 			return spin(ctx)
 		})
 		if _, ok := err.(*goracle.ClockError); !ok {
-			t.Errorf("UseClock returned %v, want its overrun", err)
+			t.Errorf("UseClock returned %v, want its spin", err)
 		}
 		return nil
 	}
@@ -170,7 +171,7 @@ func TestClockScopesRunInTurnAndTheFirstCutCounts(t *testing.T) {
 	err := p.RunOne(t, 0)
 	var c *goracle.ClockError
 	if next != nil || !errors.As(third, &c) || c.MaxTime != time.Millisecond {
-		t.Fatalf("second scope returned %v and third %v, want nil and the third's own overrun", next, third)
+		t.Fatalf("second scope returned %v and third %v, want nil and the third's own spin", next, third)
 	}
 	if !boundedClock(err, "1s") {
 		t.Fatalf("got %v, want bounded clock at the first scope's 1s", err)
@@ -178,7 +179,7 @@ func TestClockScopesRunInTurnAndTheFirstCutCounts(t *testing.T) {
 }
 
 // A worker started before UseClock observes during the scope and after
-// the overrun. Observe reads no clock, so nothing outside the bubble
+// the spin. Observe reads no clock, so nothing outside the bubble
 // touches the bubble. The driver's own observations at 0, 400 and 800 ms
 // fall before the cut and the one at 1.2 s after it. Run with -race.
 func TestClockLetsAnOutsideWorkerObserve(t *testing.T) {
@@ -244,6 +245,61 @@ func TestClockRefusesANestedScope(t *testing.T) {
 	}
 }
 
+// A wait on the driver's context inside the clock stops virtual time, so
+// the clock never reaches its budget and the unit times out. The failure
+// says that a clock was running then.
+func TestClockAtTheTimeoutIsNamed(t *testing.T) {
+	p := prop()
+	p.Timeout = 100 * time.Millisecond
+	p.Driver = func(ctx context.Context, _ int, _ goracle.Observe) error {
+		return goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+			<-ctx.Done()
+			return nil
+		})
+	}
+	p.Check = passing
+	if err := p.RunOne(t, 0); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "A controlled clock was running at the deadline") {
+		t.Fatalf("got %v, want a timeout that names the clock", err)
+	}
+}
+
+// Only the context f receives reaches the bubble. While UseClock runs,
+// Settled and ScheduleFrom refuse the driver's context, which would never
+// settle it, and once it returned ScheduleFrom takes that context as no
+// clock. Settled refuses a context on no clock.
+func TestClockRefusesAContextOutsideItsBubble(t *testing.T) {
+	p := prop()
+	var inside []error
+	p.Driver = func(ctx context.Context, _ int, _ goracle.Observe) error {
+		for _, call := range []func(){
+			func() { goracle.ScheduleFrom(ctx, nil) },
+			func() { goracle.Settled(ctx, nil) },
+		} {
+			inside = append(inside, goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+				call()
+				return nil
+			}))
+		}
+		goracle.ScheduleFrom(ctx, nil)
+		return nil
+	}
+	p.Check = passing
+	if err := p.RunOne(t, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range inside {
+		if e, ok := errors.AsType[*goracle.PanicError](err); !ok || !strings.Contains(fmt.Sprint(e.Value), "Pass the context UseClock passed to f") {
+			t.Errorf("got %v, want a panic that names the context to pass", err)
+		}
+	}
+	defer func() {
+		if r := recover(); !strings.Contains(fmt.Sprint(r), "on which no controlled clock runs") {
+			t.Errorf("Settled on no clock panicked with %v", r)
+		}
+	}()
+	goracle.Settled(context.Background(), nil)
+}
+
 // The bubble keeps the driver's values but not its cancellation: a
 // cancellation from outside would close a channel of the bubble from
 // outside it, which the runtime ends the process for.
@@ -288,7 +344,7 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
 		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
 			s := goracle.ScheduleFrom(ctx, nil)
-			s.Schedule(func() { s.Schedule(func() {}, "", "") }, "", "")
+			s.Schedule("outer", func() { s.Schedule("inner", func() {}) })
 			var worker sync.WaitGroup
 			worker.Go(func() {
 				time.Sleep(time.Second)
@@ -314,7 +370,7 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 	}
 }
 
-func TestClockTestReturnsItsOverrun(t *testing.T) {
+func TestClockTestReturnsItsSpin(t *testing.T) {
 	err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: time.Minute}, spin)
 	var c *goracle.ClockError
 	if !errors.As(err, &c) || c.MaxTime != time.Minute || c.Later != nil {

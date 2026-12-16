@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -14,10 +15,11 @@ import (
 )
 
 // sequence fails under law a, then under law b, passes, then fails under
-// law a again, with the histories 1 to 4. It returns the first report.
-func sequence(c *goracle.Campaign) (first error) {
+// law a again, with the histories 1 to 4. It reports whether the last
+// history reproduced the first failure.
+func sequence(c *goracle.Campaign) (reproduces bool) {
 	for i, law := range []string{"a", "b", "", "a"} {
-		err := c.Run(i+1, nil, func() error {
+		reproduces = c.Run(i+1, nil, func() error {
 			return goracle.AtCheckpoint(law, "x", func() error {
 				if law == "" {
 					return nil
@@ -25,11 +27,8 @@ func sequence(c *goracle.Campaign) (first error) {
 				return errors.New("differs")
 			})
 		})
-		if first == nil {
-			first = err
-		}
 	}
-	return first
+	return reproduces
 }
 
 func TestFidelity(t *testing.T) {
@@ -42,35 +41,54 @@ func TestFidelity(t *testing.T) {
 				sequence(c)
 				return nil
 			}},
-			{Name: "wraps the first report", Run: func(_ context.Context, c *goracle.Campaign) error {
-				return fmt.Errorf("foreign: %w", sequence(c))
-			}},
-			{Name: "describe panics", Run: func(_ context.Context, c *goracle.Campaign) error {
-				err := c.Run(1, func(any) string { panic("no description") }, func() error { return errors.New("never runs") })
-				if p, ok := errors.AsType[*goracle.PanicError](err); !ok || p.Phase != "describe" {
-					return fmt.Errorf("describe's panic returned %v", err)
-				}
-				return c.Run(2, nil, func() error { return nil })
-			}},
-			{Name: "fatal", Run: func(_ context.Context, c *goracle.Campaign) error {
-				if err := sequence(c); err != nil {
-					t.Fatal(err)
+			{Name: "returns its own error", Run: func(_ context.Context, c *goracle.Campaign) error {
+				if sequence(c) {
+					return errors.New("foreign: history 4 fails")
 				}
 				return nil
 			}},
-			{Name: "edits its report", Run: func(_ context.Context, c *goracle.Campaign) error {
-				err := c.Run(1, nil, func() error {
-					return goracle.AtCheckpoint("a", "x", func() error { return errors.New("differs") })
-				})
-				if m, ok := errors.AsType[*goracle.CheckpointFailure](err); ok {
-					m.Law = "edited"
+			{Name: "describe panics", Run: func(_ context.Context, c *goracle.Campaign) error {
+				c.Run(1, func(any) string { panic("no description") }, func() error { return errors.New("never runs") })
+				return nil
+			}},
+			{Name: "fatal", Run: func(_ context.Context, c *goracle.Campaign) error {
+				if sequence(c) {
+					t.Fatal("history 4 fails")
 				}
 				return nil
 			}},
 			{Name: "comparison panics", Run: func(_ context.Context, c *goracle.Campaign) error {
-				return c.Run(1, nil, func() error {
+				c.Run(1, nil, func() error {
 					return goracle.AtCheckpoint("a", "x", func() error { panic("compared nothing") })
 				})
+				return nil
+			}},
+			{Name: "reuses its error", Run: func(_ context.Context, c *goracle.Campaign) error {
+				e := &goracle.CheckpointError{Law: "a", Checkpoint: "x", Cause: errors.New("first")}
+				c.Run(1, nil, func() error { return e })
+				e.Law, e.Cause = "b", errors.New("second")
+				c.Run(2, nil, func() error { return e })
+				return nil
+			}},
+			{Name: "chooses its seed", Run: func(_ context.Context, c *goracle.Campaign) error {
+				seed := rand.Uint64()
+				c.RandomParameters(1, goracle.Replay{Seed: &seed})
+				c.Run(1, nil, func() error { return errors.New("failed at its own seed") })
+				return nil
+			}},
+			{Name: "plans after it fails", Run: func(_ context.Context, c *goracle.Campaign) error {
+				c.Run(1, nil, func() error { return errors.New("failed before a plan") })
+				_, err := c.Parameters(1)
+				return err
+			}},
+			{Name: "draws two plans", Run: func(_ context.Context, c *goracle.Campaign) error {
+				for range 2 {
+					if _, err := c.Parameters(1); err != nil {
+						return err
+					}
+				}
+				c.Run(1, nil, func() error { return errors.New("failed under either") })
+				return nil
 			}},
 		},
 	})
@@ -78,8 +96,8 @@ func TestFidelity(t *testing.T) {
 
 // TestTimeout's units wait for their context, which their Timeout
 // cancels. One waits before a history, one in the body of its second,
-// after its first failed, and one in a body on a controlled clock, whose
-// time the Timeout does not read.
+// after its first failed under a plan, and one in a body on a controlled
+// clock, whose time the Timeout does not read.
 func TestTimeout(t *testing.T) {
 	goracle.Run(t, goracle.Custom{
 		ID:      "timeout",
@@ -88,20 +106,24 @@ func TestTimeout(t *testing.T) {
 		Units: []goracle.CustomUnit{
 			{Name: "waits", Run: func(ctx context.Context, c *goracle.Campaign) error {
 				<-ctx.Done()
-				return c.Run(1, nil, func() error { return errors.New("never runs") })
+				c.Run(1, nil, func() error { return errors.New("never runs") })
+				return nil
 			}},
 			{Name: "shrinks", Run: func(ctx context.Context, c *goracle.Campaign) error {
+				if _, err := c.Parameters(1); err != nil {
+					return err
+				}
 				c.Run(1, nil, func() error { return errors.New("found") })
-				return c.Run(2, nil, func() error {
+				c.Run(2, nil, func() error {
 					<-ctx.Done()
 					return errors.New("found")
 				})
+				return nil
 			}},
 			{Name: "on a clock", Run: func(ctx context.Context, c *goracle.Campaign) error {
 				return goracle.ClockTest(t, goracle.ClockOptions{}, func(context.Context) error {
-					err := c.Run(1, nil, func() error { <-ctx.Done(); return errors.New("found late") })
-					fmt.Println("late on a clock:", err)
-					return err
+					fmt.Println("late on a clock:", c.Run(1, nil, func() error { <-ctx.Done(); return errors.New("found late") }))
+					return nil
 				})
 			}},
 		},
@@ -119,13 +141,13 @@ func TestBusy(t *testing.T) {
 		Timeout: timeout,
 		Units: []goracle.CustomUnit{{Name: "works", Run: func(_ context.Context, c *goracle.Campaign) error {
 			start := time.Now()
-			err := c.Run(1, nil, func() error {
+			reproduces := c.Run(1, nil, func() error {
 				for time.Since(start) <= timeout {
 				}
 				return errors.New("found late")
 			})
-			fmt.Println("late on a busy processor:", err)
-			return err
+			fmt.Println("late on a busy processor:", reproduces)
+			return nil
 		}}},
 	})
 }
@@ -161,6 +183,48 @@ func TestPlans(t *testing.T) {
 			{Name: "fault", Fault: "off", Run: func(ctx context.Context, c *goracle.Campaign) error {
 				c.RegisterRoute(route.FixedSeed)
 				return plan(ctx, c)
+			}},
+		},
+	})
+}
+
+// drawZero runs p's histories, drawn from its seed, and fails on a
+// history of 0, so it fails on about one seed in a hundred, such as
+// 20261282.
+func drawZero(c *goracle.Campaign, p route.Parameters) {
+	r := rand.New(rand.NewPCG(*p.Seed, 0))
+	for range p.Runs {
+		h := r.IntN(100)
+		c.Run(h, nil, func() error {
+			if h == 0 {
+				return errors.New("drew 0")
+			}
+			return nil
+		})
+	}
+}
+
+// TestSeeds draws from the seed of its Config and from a seed of its own.
+func TestSeeds(t *testing.T) {
+	goracle.Run(t, goracle.Custom{
+		ID:   "seeds",
+		Owns: []string{"x.go"},
+		Units: []goracle.CustomUnit{
+			{Name: "draws", Run: func(_ context.Context, c *goracle.Campaign) error {
+				p, err := c.Parameters(1)
+				if err != nil {
+					return err
+				}
+				one := uint64(1)
+				pinned := c.RandomParameters(1, goracle.Replay{Seed: &one})
+				drawZero(c, p)
+				drawZero(c, pinned)
+				return nil
+			}},
+			{Name: "pinned", Run: func(_ context.Context, c *goracle.Campaign) error {
+				seed := uint64(20261282)
+				drawZero(c, c.RandomParameters(1, goracle.Replay{Seed: &seed}))
+				return nil
 			}},
 		},
 	})

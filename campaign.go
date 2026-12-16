@@ -20,9 +20,9 @@ type draw[H any] struct {
 	what   string
 }
 
-// sampleOf holds a drawn value, which is data or borrowed. Only a value
-// the data domain rejects is borrowed: one past the codec's limits fails
-// as setup with the limit error, and the sample, borrowed, only prints it.
+// sampleOf holds a drawn value, which is data or shared. Only a value
+// the data domain rejects is shared: one past the codec's limits fails
+// as setup with the limit error, and the sample, shared, only prints it.
 func sampleOf[H any](h H) (sample[H], error) {
 	_, err := data.EncodeTyped(h)
 	s := sample[H]{value: h, data: err == nil}
@@ -34,7 +34,7 @@ func sampleOf[H any](h H) (sample[H], error) {
 
 // campaign runs one campaign unit at seed: construction k's bases, or past
 // the last construction the generated draws. It judges each history in
-// order and prints the unit's reach counts when every one passed in time.
+// order and logs the unit's reach counts when every one passed in time.
 // A fixed-seed unit's drawn bases come from the run seed.
 func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k int, seed uint64, fixed bool) error {
 	raw := "random seed: " + name
@@ -47,7 +47,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 	drawnBase := false
 	if k < len(c.grammar.Constructed) {
 		if drawnBase = fixed && c.drawn(k) > 0; drawnBase {
-			drawnFrom = c.runSeed()
+			drawnFrom = c.runSeed(t)
 		}
 		var err error
 		if bases, err = c.constructedBases(u, k, seed, drawnFrom); err != nil {
@@ -96,15 +96,15 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 		}
 	}
 	if !u.expired() {
-		fmt.Printf("%s %s reach %s\n", c.spec.ID, raw, countsText(counts))
+		fmt.Fprintf(t.Output(), "%s %s reach %s\n", c.spec.ID, raw, countsText(counts))
 	}
 	return nil
 }
 
 // constructedBases are construction k's bases in a unit at seed whose
-// drawn bases come from drawnFrom (oracle-property.ts lines 2650 to 2659).
-// When the two differ, the first bases at drawnFrom are built and checked
-// too, then dropped, as upstream builds them.
+// drawn bases come from drawnFrom. When the two differ, the first bases at
+// drawnFrom are built and checked too, then dropped, as upstream builds
+// them.
 func (c *campaigns[H, P, E]) constructedBases(u *unitState, k int, seed, drawnFrom uint64) ([]draw[H], error) {
 	d := c.drawn(k)
 	if seed == drawnFrom {
@@ -132,12 +132,11 @@ func (c *campaigns[H, P, E]) built(u *unitState, k int, seed uint64, from, to in
 	return draws, nil
 }
 
-// build builds bases from up to but not including to of construction k
-// from the stream at seed, in buildBases' three passes (oracle-property.ts
-// lines 1847 to 1860): draw every base, build every history, then check
-// every history as data and take it back. On failure it returns the
-// failing base's offset from from. Past the unit's deadline it starts no
-// draw, build or take-back.
+// build builds bases from up to but not including to of construction k from
+// the stream at seed, in buildBases' three passes: draw every base, build
+// every history, then check every history as data and take it back. On
+// failure it returns the failing base's offset from from. Past the unit's
+// deadline it starts no draw, build or take-back.
 func (c *campaigns[H, P, E]) build(u *unitState, k int, seed uint64, from, to int) ([]draw[H], int, error) {
 	b := c.grammar.Constructed[k]
 	bases := make([]sample[H], to-from)
@@ -206,7 +205,7 @@ func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
 // is the base or draw, and each later one the index of a shrink child.
 // Of a constructed history it builds only the base the path selects.
 func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k int) error {
-	seed, path := c.runSeed(), c.col.config.replay.Path
+	seed, path := c.runSeed(t), c.col.config.replay.Path
 	u.seed, u.path = &seed, path
 	steps, _ := parsePath(path)
 	var d draw[H]
