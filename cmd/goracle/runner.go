@@ -130,9 +130,8 @@ func rootsOf(tests []string) string {
 var testEvent = regexp.MustCompile(`\x16(?:(=== (?:RUN|CONT))|--- (?:PASS|FAIL|SKIP):) +(\S+)`)
 var testFailed = regexp.MustCompile(`\x16--- FAIL: ([^ ]+) `)
 
-// testError matches a line that names the test whose output follows, or
-// an error a test reported.
-var testError = regexp.MustCompile(`\x16=== (?:RUN|CONT|NAME) +(\S*)|\x0f(?s:(.*?))\x0e`)
+// testStart matches a line that names the test whose output follows.
+var testStart = regexp.MustCompile(`^\x16=== (?:RUN|CONT|NAME) +(\S*)`)
 
 // markers removes the bytes that -test.v=test2json adds around its own
 // lines and a test's errors.
@@ -238,13 +237,13 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
-	x.Errors = map[string]string{}
+	x.Printed = map[string]string{}
 	test := ""
-	for _, m := range testError.FindAllSubmatch(w.out.Bytes(), -1) {
-		if m[2] == nil {
-			test = string(m[1])
-		} else if x.Errors[test] == "" {
-			x.Errors[test] = strings.TrimSpace(string(m[2]))
+	for line := range strings.Lines(w.out.String()) {
+		if m := testStart.FindStringSubmatch(line); m != nil {
+			test = m[1]
+		} else if !strings.HasPrefix(line, "\x16") && x.Printed[test] == "" {
+			x.Printed[test] = strings.TrimSpace(markers.Replace(line))
 		}
 	}
 	// A cut that the active record saved stands even when the backstop
@@ -474,7 +473,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			}
 		}
 		if !reached {
-			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Errors[root]}
+			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Printed[root]}
 			b.excluded[root] = "broken test"
 		}
 	}

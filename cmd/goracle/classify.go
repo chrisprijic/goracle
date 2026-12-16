@@ -22,9 +22,9 @@ type execution struct {
 	Verdicts    map[string][]evidence.Record
 	Status, Log string
 	Failed      []string
-	// Errors holds the first error each test reported, which
-	// -test.v=test2json marks, when the process failed.
-	Errors map[string]string
+	// Printed holds the first line each test printed, when the process
+	// failed.
+	Printed map[string]string
 	// Startup holds the sites reached outside every unit.
 	Startup map[string]bool
 	// Untracked means the run read an input outside the fingerprint, or left
