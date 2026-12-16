@@ -20,4 +20,15 @@ const (
 	second
 )
 
+// Each blank constant is filed under the name that repeats it.
+const (
+	_ = iota + 10
+	ten
+)
+
+const (
+	_ = iota + 20
+	twenty
+)
+
 func split(n int) (int, int) { return 0, n }

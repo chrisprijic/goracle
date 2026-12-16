@@ -89,6 +89,10 @@ func (r *runner) load(graph *ownership.Graph, decl map[string][]string) (map[str
 		if selected[i].overlay, _, err = instrument.Build(patched, sources); err != nil {
 			return nil, nil, fmt.Errorf("instrumenting authored mutant %s: %w", m.ID, err)
 		}
+		// Build leaves out a file without a site, such as one of constants.
+		if selected[i].overlay[m.File] == nil {
+			selected[i].overlay[m.File] = m.patch
+		}
 	}
 	return overlay, selected, nil
 }

@@ -134,10 +134,10 @@ func symbolAt(name string, src []byte, offset int) string {
 				}
 				for i, value := range v.Values {
 					if pos >= value.Pos() && pos <= value.End() {
-						return ownership.Initialized(v, i)
+						return ownership.Initialized(gd, v, i)
 					}
 				}
-				return ownership.Initialized(v, 0)
+				return ownership.Initialized(gd, v, 0)
 			}
 		}
 	}

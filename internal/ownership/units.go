@@ -66,7 +66,7 @@ func (u *universe) add(c *checked, name string, file *ast.File) {
 					}
 					for i, id := range s.Names {
 						if id.Name != "_" {
-							put(id, id.Name, Initialized(from, i), s, initializer(from, i))
+							put(id, id.Name, Initialized(d, from, i), s, initializer(from, i))
 						}
 					}
 				case *ast.TypeSpec:
@@ -93,14 +93,26 @@ func initializer(s *ast.ValueSpec, i int) ast.Node {
 	return nil
 }
 
-// Initialized names the declaration that a site in the i-th value of s is
-// filed under: the value's own name, or the first name that is not blank
-// when all names share one value.
-func Initialized(s *ast.ValueSpec, i int) string {
+// Initialized names the declaration of d that a site in the i-th value of s
+// is filed under: the first name that is not blank of those the value
+// initializes. One value can initialize every name of s, and the constants
+// after s that have no value repeat those of s.
+func Initialized(d *ast.GenDecl, s *ast.ValueSpec, i int) string {
+	names := slices.Clone(s.Names[i : i+1])
 	if len(s.Values) == 1 {
-		i = max(0, slices.IndexFunc(s.Names, func(id *ast.Ident) bool { return id.Name != "_" }))
+		names = slices.Clone(s.Names)
 	}
-	return s.Names[i].Name
+	for _, spec := range d.Specs {
+		r := spec.(*ast.ValueSpec)
+		if r.Pos() <= s.Pos() {
+			continue
+		}
+		if d.Tok == token.VAR || r.Values != nil || i >= len(r.Names) {
+			break
+		}
+		names = append(names, r.Names[i])
+	}
+	return names[max(0, slices.IndexFunc(names, func(id *ast.Ident) bool { return id.Name != "_" }))].Name
 }
 
 // Receiver names a method's receiver by its base type, as the gap command
