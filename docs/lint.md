@@ -158,6 +158,7 @@ The linter reads syntax, so it misses what only types or execution show.
 
 - Method calls are not followed. A pure part that calls a method that reads the clock is not reported, and a registration through a method of a wrapper type is not seen as one.
 - A property reached through a range variable, a map, a parameter, or a function result is not seen as a property literal, so `incompleteProperty` cannot check it. `Run` refuses it if it is incomplete.
+- A fixed seed read from a variable that was set from a clock is not reported. The unit prints the seed, so the run can still be repeated.
 - A function the linter cannot read that gets a test's value counts as an assertion when its result is not assigned, even one that only sets up. Write `if err != nil { t.Fatal(err) }` instead of `require.NoError(t, err)`.
 - Packages outside the module are not read, so a helper in another module that reads the clock or registers tests is invisible.
 - Map iteration order and goroutine scheduling in a pure part are not detected.
