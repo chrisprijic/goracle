@@ -70,7 +70,7 @@ API; `go doc github.com/chrisprijic/goracle` lists the current set.
 | gap check | `goracle gaps`: it runs the package's properties against production and against mutants of the owned code, and reports every mutant no law rejects. |
 | mutant | A small deliberate change to owned production code, such as `<` for `<=`. Every mutant is wrong, so do not qualify the word. |
 | mutation testing | The older technique the gap check builds on: change the code, and see whether the tests notice. |
-| kill | A mutant that an owning property's law rejects, the same way twice, on a case, a fixed seed, or a construction. A plain test failure, or a kill only the fresh seed finds, is not a kill. |
+| kill | A mutant that an owning property's law rejects on a case, a fixed seed, or a fixed history. One run decides, since two baseline runs set aside unstable tests. A plain test failure, or a kill only the fresh seed finds, is not a kill. |
 | survivor | A mutant that no law rejects. Every survivor is a gap. |
 | gap | Owned behavior that no law judges: every report status except `killed`. It closes only when a law kills it or the code is removed. |
 | exit | Any reasoning that puts a gap out of reach: calling a mutant equivalent or unobservable, or accepting a gap. None is allowed. |

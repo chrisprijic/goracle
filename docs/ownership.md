@@ -95,4 +95,4 @@ Upstream's `declarations.mjs` exports three functions.
 | --- | --- |
 | `readDeclarations(ts, file)`, line 302 | `declarations.ReadFile(name, src)` for one file, and `declarations.Read(dir)` for the package, since an `Owns` value can reach a test through another test file of the package. The Go lint rule `oracle/owns` reads the package's syntax itself, so it follows values across files. |
 | `cliTypeScript()`, line 362 | None. Go's parser and type checker are in the standard library, so there is no compiler copy to choose. |
-| `declarationsOf(path, text, ts)`, line 381 | None. Upstream keeps the last parse for two lint rules that read the same file in turn. A Go analyzer gets the parsed package from `go/analysis`, so there is nothing to keep. |
+| `declarationsOf(path, text, ts)`, line 381 | None. Upstream keeps the last parse for two lint rules that read the same file in turn. `goracle lint` parses each package once and shares its syntax among the rules, so there is nothing to keep. |

@@ -11,9 +11,9 @@ repository's own `go` line is the developer's decision: tell them what it
 changes, and do not raise it until they agree.
 
 **`go get` cannot find `github.com/chrisprijic/goracle`.** The module is used from a
-local checkout. Add the `replace` directive from the README's
-[add a property to another module](../../../README.md#add-a-property-to-another-module)
-section first, then `go get`. Tell the developer that `go.mod` now points at
+local checkout. Point the module at it first, as
+`go mod edit -replace github.com/chrisprijic/goracle=../goracle` with the
+checkout's path, then `go get`. Tell the developer that `go.mod` now points at
 a local path that must change before the work is shared.
 
 **A vendored repository.** With a `vendor/` directory, run `go mod vendor`
@@ -60,7 +60,7 @@ match. These catch people:
 
 | Value | What happens | Do instead |
 | --- | --- | --- |
-| a `time.Time` from `time.Now()` | not data: its unexported fields are set | observe a duration measured inside `goracle.UseClock`, or `t.UTC().Round(0)` |
+| a nonzero `time.Time`, such as `time.Now()` | not data, even after `Round(0)` or `UTC()` | observe `t.UnixNano()` for an instant, or a duration measured inside `goracle.UseClock` |
 | a func, a channel, a complex number | never data | observe what the contract says it produces |
 | a struct with set unexported fields | not data | observe exported fields or getters |
 | `-0` against `0` | different values | the model returns the sign the contract promises |
