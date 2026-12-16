@@ -1,0 +1,185 @@
+package gen_test
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/internal/data"
+)
+
+type parcel struct {
+	Tags  []string
+	Size  int8
+	Fast  *bool
+	Count uint16
+}
+
+// walk draws from a, then takes up to three shrink steps, choosing a child
+// by the seed and the step. It prints the drawn value, the path it took and
+// the value it reached.
+func walk[T any](a gen.Arbitrary[T]) func(seed uint64, i int) string {
+	return func(seed uint64, i int) string {
+		tree := a.Draw(stream(seed, i), i)
+		drawn := encode(tree.Value())
+		var path []int
+		for step := range 3 {
+			kids := slices.Collect(tree.Shrinks())
+			if len(kids) == 0 {
+				break
+			}
+			k := (int(seed) + 7*step) % len(kids)
+			tree, path = kids[k], append(path, k)
+		}
+		return fmt.Sprint(drawn, " ", path, " ", encode(tree.Value()))
+	}
+}
+
+func encode[T any](v T) string {
+	b, err := data.EncodeTyped(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// A saved seed and path name a value only while every generator draws and
+// shrinks as it did when the replay was saved. Each generator draws at four
+// seeds and indexes, under three edge biases, walks three steps from each
+// draw, and must reach the paths and values recorded here.
+func TestSavedPathsKeepTheirValues(t *testing.T) {
+	draws := []struct {
+		seed uint64
+		i    int
+	}{{1, 0}, {2, 5}, {3, 50}, {4, 500}}
+	for _, c := range []struct {
+		name string
+		walk func(uint64, int) string
+		want []string
+	}{
+		{"Integer", walk(gen.Integer(-1000, 1000)), []string{
+			`-822 [1 0 1] -155`,
+			`-961 [2 2 0] -676`,
+			`999 [3 4 1] 871`,
+			`323 [4 3 0] 301`,
+		}},
+		{"Integer int8", walk(gen.Integer[int8](-128, 127)), []string{
+			`-42 [1 0 0] -6`,
+			`22 [2 1 0] 15`,
+			`126 [3 2 0] 108`,
+			`90 [4 1 0] 83`,
+		}},
+		{"Integer uint64", walk(gen.Integer[uint64](0, 1<<64-1)), []string{
+			`1643822163114873686 [1 8 15] 820305761981410949`,
+			`368241725416910998 [2 9 16] 276091390611785223`,
+			`18446744073709551603 [3 10 17] 16139775160294047734`,
+			`12196805936441609434 [4 11 18] 11434319456570014663`,
+		}},
+		{"Bool", walk(gen.Bool()), []string{
+			`true [0] false`,
+			`true [0] false`,
+			`false [] false`,
+			`false [] false`,
+		}},
+		{"ConstantFrom", walk(gen.ConstantFrom("a", "b", "c", "d")), []string{
+			`"d" [0] "a"`,
+			`"d" [0] "a"`,
+			`"c" [0] "a"`,
+			`"c" [0] "a"`,
+		}},
+		{"Slice", walk(gen.Slice(gen.Integer(0, 99), 0, 12)), []string{
+			`[71] [1 0] []`,
+			`[] [] []`,
+			`[1,52,4,41,0,5,50,95,88,46,41] [3 10 17] [3,41,0,50,95,88,46,41]`,
+			`[38,30,69,93,51,8,91,23] [4 11 18] [29,30,26,8,91,23]`,
+		}},
+		{"Slice fixed", walk(gen.Slice(gen.Integer(-5, 5), 3, 3)), []string{
+			`[3,2,-2] [1 3 0] [1,2,0]`,
+			`[0,3,1] [2 1 0] [0,1,0]`,
+			`[4,-5,0] [3 1 0] [1,0,0]`,
+			`[-1,2,0] [1 0] [0,0,0]`,
+		}},
+		{"String", walk(gen.String(gen.Integer[rune]('a', 'z'), 0, 8)), []string{
+			`"" [] ""`,
+			`"" [] ""`,
+			`"anckadn" [3 10 17] "hckaan"`,
+			`"khsyn" [4 11 18] "kayk"`,
+		}},
+		{"Ptr", walk(gen.Ptr(gen.Integer(0, 50))), []string{
+			`45 [1 0] null`,
+			`3 [2 1 0] null`,
+			`43 [3 2 1] 30`,
+			`19 [4 1 0] null`,
+		}},
+		{"OneOf", walk(gen.OneOf(gen.Integer(100, 200), gen.Integer(-50, -10))), []string{
+			`-50 [1 0 0] -15`,
+			`-12 [0] -10`,
+			`186 [3 1 0] 173`,
+			`139 [4 0 0] 135`,
+		}},
+		{"Filter", walk(gen.Filter(gen.Integer(0, 100), func(v int) bool { return v%3 == 0 })), []string{
+			`9 [0] 0`,
+			`57 [0] 0`,
+			`99 [3 0] 90`,
+			`66 [0] 0`,
+		}},
+		{"Map", walk(gen.Map(gen.Slice(gen.Integer(0, 9), 0, 6), func(v []int) int { return len(v) })), []string{
+			`0 [] 0`,
+			`0 [] 0`,
+			`5 [3 10 4] 3`,
+			`4 [4 11 8] 3`,
+		}},
+		{"Chain", walk(gen.Chain(gen.Integer(1, 4), func(n int) gen.Arbitrary[[]int] {
+			return gen.Slice(gen.Integer(0, 20), n, n)
+		})), []string{
+			`[3,1,14] [1 0 1] [2]`,
+			`[15,5,17] [2 1 4] [0,3,15]`,
+			`[9,0,0,0] [3 0 0] [2,0,0,0]`,
+			`[4,4,20] [4 2 4] [3,2,15]`,
+		}},
+		{"Float", walk(gen.Float(math.Inf(-1), math.Inf(1))), []string{
+			`-2.8139414897718746e+198 [1 8 15] -5.483329813644975e+106`,
+			`-4.735540703586259e+283 [2 9 16] -3.413580640478184e+216`,
+			`1.7976931348623155e+308 [3 10 17] 4.448197913186804e+271`,
+			`5.089792625846704e-110 [4 0] 0`,
+		}},
+		{"Float float32", walk(gen.Float[float32](-1.5, 100)), []string{
+			`-1.4737326e-7 [1 0] 0`,
+			`-0.040267494 [2 1 0] 0`,
+			`99.99997 [3 1 0] 84`,
+			`2.2994792e-25 [4 2 0] 0`,
+		}},
+		{"UniqueSlice", walk(gen.UniqueSlice(gen.Integer(0, 9), func(v int) int { return v }, 2, 8)), []string{
+			`[7,0] [1 0 0] [4,0]`,
+			`[0,5] [0 0 0] [0,1]`,
+			`[0,5,2,4,1,9,8] [3 10 7] [0,5,1,4,7]`,
+			`[3,6,9,5,0,2] [4 11 7] [6,7,5,0,1]`,
+		}},
+		{"MapOf", walk(gen.MapOf(gen.String(gen.Integer[rune]('a', 'c'), 1, 2), gen.Integer(-9, 9), 0, 6)), []string{
+			`{} [] {}`,
+			`{} [] {}`,
+			`{"a":7,"ab":-2,"b":-8,"ba":0,"c":-7} [3 10 17] {"a":7,"ab":-1,"ba":0,"c":-6}`,
+			`{"a":4,"b":6,"ba":8,"cb":-2} [4 11 5] {"a":2,"ab":-2,"b":6}`,
+		}},
+		{"Struct", walk(gen.Struct(
+			gen.Field(func(p *parcel) *[]string { return &p.Tags }, gen.Slice(gen.String(gen.Integer[rune]('a', 'f'), 0, 3), 0, 4)),
+			gen.Field(func(p *parcel) *int8 { return &p.Size }, gen.Integer[int8](-10, 10)),
+			gen.Field(func(p *parcel) **bool { return &p.Fast }, gen.Ptr(gen.Bool())),
+			gen.Field(func(p *parcel) *uint16 { return &p.Count }, gen.Integer[uint16](0, 1000)),
+		)), []string{
+			`{"Tags":[],"Size":1,"Fast":false,"Count":1} [1 0 0] {"Tags":[],"Size":0,"Fast":null,"Count":0}`,
+			`{"Tags":[],"Size":-1,"Fast":true,"Count":5} [2 4 1] {"Tags":[],"Size":-1,"Fast":null,"Count":4}`,
+			`{"Tags":["dd","ca","d",""],"Size":8,"Fast":false,"Count":415} [3 10 17] {"Tags":["ca","a",""],"Size":8,"Fast":false,"Count":312}`,
+			`{"Tags":["be","d",""],"Size":-6,"Fast":true,"Count":768} [4 11 18] {"Tags":["","d",""],"Size":-6,"Fast":false,"Count":762}`,
+		}},
+	} {
+		for k, d := range draws {
+			got := c.walk(d.seed, d.i)
+			if got != c.want[k] {
+				t.Errorf("%s at seed %d, draw %d: got %s, saved %s", c.name, d.seed, d.i, got, c.want[k])
+			}
+		}
+	}
+}

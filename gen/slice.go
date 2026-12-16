@@ -21,7 +21,9 @@ func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 	panicIfZero(elem, "gen.Slice: elem")
 	lengths(min, max, "gen.Slice")
 	return Arbitrary[[]T]{
-		draw: func(r *rand.Rand, bias int) Tree[[]T] { return sliceTree(drawn(r, bias, elem.draw, min, max), min) },
+		draw: func(r *rand.Rand, bias int) Tree[[]T] {
+			return sliceTree(drawn(r, bias, elem.draw, min, max), min, nil)
+		},
 		back: func(v []T) (Tree[[]T], error) {
 			if len(v) < min || len(v) > max {
 				return Tree[[]T]{}, refuse("gen.Slice", "length "+strconv.Itoa(len(v))+" is outside "+span(min, max))
@@ -37,7 +39,7 @@ func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 				}
 				elems[i] = t
 			}
-			return sliceTree(elems, min), nil
+			return sliceTree(elems, min, nil), nil
 		},
 	}
 }
@@ -61,7 +63,7 @@ func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
 	str := func(rs []rune) string { return string(rs) }
 	return Arbitrary[string]{
 		draw: func(r *rand.Rand, bias int) Tree[string] {
-			return mapTree(sliceTree(drawn(r, bias, scalar, min, max), min), str)
+			return mapTree(sliceTree(drawn(r, bias, scalar, min, max), min, nil), str)
 		},
 		back: func(s string) (Tree[string], error) {
 			if !utf8.ValidString(s) {
@@ -78,7 +80,7 @@ func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
 				}
 				elems = append(elems, filterTree(t, utf8.ValidRune))
 			}
-			return mapTree(sliceTree(elems, min), str), nil
+			return mapTree(sliceTree(elems, min, nil), str), nil
 		},
 	}
 }
@@ -91,12 +93,12 @@ func lengths(min, max int, who string) {
 
 func span(min, max int) string { return "[" + strconv.Itoa(min) + ", " + strconv.Itoa(max) + "]" }
 
-// drawn draws a length in [min, max], then that many elements, in order,
+// length draws a length in [min, max] and the bias its elements draw with,
 // as fast-check's ArrayArbitrary does. A fixed length passes bias to every
 // element. Otherwise one draw in bias passes it, and of those, one in bias
 // also takes a length at most log2(max-min) above min. The rest draw their
 // elements with no edge draws.
-func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], min, max int) []Tree[T] {
+func length(r *rand.Rand, bias, min, max int) (n, each int) {
 	top, each := max, bias
 	switch {
 	case bias == 0 || min == max:
@@ -105,7 +107,13 @@ func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], mi
 	case r.IntN(bias) == 0:
 		top = min + bits.Len(uint(max-min)) - 1
 	}
-	elems := make([]Tree[T], min+int(r.Uint64N(uint64(top-min)+1)))
+	return min + int(r.Uint64N(uint64(top-min)+1)), each
+}
+
+// drawn draws a length, then that many elements, in order.
+func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], min, max int) []Tree[T] {
+	n, each := length(r, bias, min, max)
+	elems := make([]Tree[T], n)
 	for i := range elems {
 		elems[i] = draw(r, each)
 	}
@@ -113,8 +121,9 @@ func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], mi
 }
 
 // sliceTree is the tree of a non-nil slice of elems whose length may not
-// fall below min.
-func sliceTree[T any](elems []Tree[T], min int) Tree[[]T] {
+// fall below min. When fits is not nil, element i shrinks only to a value v
+// for which fits(elems)(i, v) is true.
+func sliceTree[T any](elems []Tree[T], min int, fits func([]Tree[T]) func(int, T) bool) Tree[[]T] {
 	value := make([]T, len(elems))
 	for i, e := range elems {
 		value[i] = e.value
@@ -123,16 +132,23 @@ func sliceTree[T any](elems []Tree[T], min int) Tree[[]T] {
 		n := len(elems)
 		for size := n - min; size > 0; size /= 2 {
 			for start := 0; start+size <= n; start += size {
-				if !yield(sliceTree(slices.Delete(slices.Clone(elems), start, start+size), min)) {
+				if !yield(sliceTree(slices.Delete(slices.Clone(elems), start, start+size), min, fits)) {
 					return
 				}
 			}
 		}
+		var ok func(int, T) bool
+		if fits != nil {
+			ok = fits(elems)
+		}
 		for i := range elems {
 			for c := range elems[i].Shrinks() {
+				if ok != nil && !ok(i, c.value) {
+					continue
+				}
 				next := slices.Clone(elems)
 				next[i] = c
-				if !yield(sliceTree(next, min)) {
+				if !yield(sliceTree(next, min, fits)) {
 					return
 				}
 			}

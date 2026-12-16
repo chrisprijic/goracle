@@ -2,8 +2,7 @@ name: Go
 
 on:
   push:
-    # Take rewrite/design-and-parity out of this list before it merges.
-    branches: [main, rewrite/design-and-parity]
+    branches: [main]
   pull_request:
 
 permissions:

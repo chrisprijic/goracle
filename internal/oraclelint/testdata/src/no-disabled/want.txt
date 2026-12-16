@@ -17,6 +17,8 @@ quota_oracle_test.go:94:10 alias `t.Skip`
 # QUOTA_RUNS and QUOTA_UNIT are under neither GORACLE nor -env-prefix.
 quota_oracle_test.go:100:9 replayVariable `GORACLE_RUNS`
 quota_oracle_test.go:122:3 skip `t.Skip`
+shared_oracle_test.go:4:9 testMain
+shared_oracle_test.go:13:33 skip `t.Skip` `Run`
 tagged_oracle_test.go:1:1 buildConstraint `//go:build integration`
 # The TestMain in main_test.go never calls m.Run without a guard.
 tagged_oracle_test.go:6:9 testMain

@@ -30,9 +30,9 @@ import (
 // concurrent use.
 type Graph struct {
 	syntax   map[string]Source
-	files    map[string][]*unit // production file base name to its units
-	absent   map[string]string  // other .go files of the directory, by why an entry cannot name them
-	tests    map[string]string  // top-level test to its test file's base name
+	files    map[string][]*unit  // production file base name to its units
+	absent   map[string]string   // other .go files of the directory, by why an entry cannot name them
+	tests    map[string][]string // top-level test to the base names of the test files that declare it
 	declared map[string][]string
 	problems []Problem
 
@@ -89,9 +89,7 @@ func (g *Graph) tree(root *unit) map[string]bool {
 		}
 		seen[u] = true
 		tree[u.file+"#"+u.name] = true
-		if u.shared != "" {
-			tree[u.file+"#"+u.shared] = true
-		}
+		tree[u.file+"#"+u.site] = true
 		for _, next := range u.edges {
 			walk(next)
 		}
@@ -145,7 +143,20 @@ func (g *Graph) Declarations() map[string][]string {
 
 // TestFile returns the base name of the test file that declares the
 // top-level test, or "" when no test file that parses does.
-func (g *Graph) TestFile(test string) string { return g.tests[test] }
+func (g *Graph) TestFile(test string) string {
+	if files := g.tests[test]; len(files) > 0 {
+		return files[0]
+	}
+	return ""
+}
+
+// SharesFile reports whether one test file may declare both top-level tests.
+// The package and its external test package can each declare a test of the
+// same name, and a test that no file seems to declare may be in any.
+func (g *Graph) SharesFile(a, b string) bool {
+	x, y := g.tests[a], g.tests[b]
+	return len(x) == 0 || len(y) == 0 || slices.ContainsFunc(x, func(file string) bool { return slices.Contains(y, file) })
+}
 
 // Problems lists what Declarations could not read: test files that do not
 // parse or type-check, and Owns values outside the supported forms.

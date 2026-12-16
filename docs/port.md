@@ -5,7 +5,7 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Upstream capability | Go entry | Verification |
 | --- | --- | --- |
 | Law, history grammar, model, driver, check | [Property](reference.md) and [examples](../examples) | `go test -count=1 . ./examples/...` |
-| Fixed and generated units, shrinking, generation | `Run`, [gen](../gen/gen.go) | `go test -count=1 . ./gen` |
+| Fixed and generated units, shrinking, generation | `Run`, [gen](../gen/gen.go) and its [fast-check coverage](fast-check.md) | `go test -count=1 . ./gen` |
 | Data, trace isolation and error fidelity | [Data](data.md), `Exact`, `Differs` | `go test ./internal/data .` |
 | Registration, routes, configuration and replay evidence | `Config`, [route](../route/route.go), `goracle replay` | `go test ./route .`, `TestReplayGuard` |
 | Reach, calibration, probe controls, controlled time | `probe.Report`, `Calibration`, `UseClock`, `ClockTest`, `Settled`, `ScheduleFrom` | [Calibration fixtures](../testdata/calibrations/calibrations_test.go), [search](../examples/search/find_oracle_test.go) and `go test -race -run 'Clock|Schedul|Settled' .` |
@@ -30,7 +30,7 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 
 ## Where the runtimes differ
 
-Go subtests and the gen package replace Vitest tasks and fast-check. Replay tokens, shrink paths and mutation keys belong to the Go suite. A JavaScript path or corpus cannot be loaded into a Go generator. A Go driver receives an explicit probe context. It must arrange for the code under test to use it. Where time matters it runs that code inside `UseClock`, which makes package `time` virtual instead of replacing timers.
+Go subtests replace Vitest tasks. The gen package stands in for fast-check but does not cover all of it yet: [the fast-check coverage report](fast-check.md) lists each export with its Go form or the gap that remains, and the goal of eventual equivalence. Replay tokens, shrink paths and mutation keys belong to the Go suite. A JavaScript path or corpus cannot be loaded into a Go generator. A Go driver receives an explicit probe context. It must arrange for the code under test to use it. Where time matters it runs that code inside `UseClock`, which makes package `time` virtual instead of replacing timers.
 
 The gap checker targets one pure Go package per invocation. It uses Go build constraints and type information in place of a TypeScript config, Vite plugins and JavaScript loaders. Both pool names isolate test binaries in processes. The [operators and measurement boundaries](instrument.md) cover Go syntax. A gap report concerns the chosen code and inputs only. The [linter](lint.md) reads Go syntax, with Go-specific checks for test registration and build constraints.
 

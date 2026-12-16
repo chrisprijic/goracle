@@ -135,7 +135,7 @@ func (ld *loader) check(p *listed, path string, files []*ast.File, report func(e
 // readTests type-checks the package's test files as `go test` builds them,
 // and reads their declarations: the internal tests with the production
 // files, and the external test package against that result.
-func (ld *loader) readTests(prod *checked, files []*ast.File) (tests map[string]string, declared map[string][]string, problems []Problem) {
+func (ld *loader) readTests(prod *checked, files []*ast.File) (tests, declared map[string][]string, problems []Problem) {
 	parseAll := func(names []string) (parsed []*ast.File, kept []string) {
 		for _, name := range names {
 			f, err := parse(ld.fset, ld.target.Dir, name)

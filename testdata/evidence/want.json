@@ -57,10 +57,22 @@
       "TestEnds/ends/cut": {"Kind": "violation", "Law": "bounded work", "Work": 101},
       "TestEnds/ends/deadlock": {"Kind": "violation", "Law": "no progress"},
       "TestEnds/ends/blocked": {"Kind": "violation", "Law": "no progress"},
+      "TestEnds/ends/late_write": {"Kind": "violation", "Law": "bounded clock"},
       "TestEnds/ends/violate": {"Kind": "violation", "Law": "out"},
       "TestEnds/ends/model": {"Kind": "crash", "Law": ""},
       "TestEnds/ends/determinism": {"Route": "calibration"}
     }
+  },
+  {
+    "Args": ["-run", "^TestDeadlockHistory$"],
+    "Records": {
+      "TestDeadlockHistory/stuck/random_seed:_generated": {"Kind": "violation", "Law": "no progress"},
+      "TestDeadlockHistory/stuck/determinism:_generated_0": {"Route": "calibration"},
+      "TestDeadlockHistory/stuck/determinism:_generated_1": {"Route": "calibration"},
+      "TestDeadlockHistory/stuck/determinism:_generated_2": {"Route": "calibration"}
+    },
+    "Output": ["Counterexample: \"work\""],
+    "Absent": ["Counterexample: \"pass\""]
   },
   {
     "Args": ["-run", "^TestConcurrent$"],
