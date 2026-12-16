@@ -30,10 +30,14 @@ var quotaConfig = goracle.Config{EnvPrefix: "QUOTA"}
 
 func TestAll(t *testing.T) { quotaConfig.Run(t, all...) }
 
-// The property tells a Config the linter cannot resolve.
+// The linter cannot tell the type of a field, so a Run method that takes t
+// registers.
 func TestEachConfig(t *testing.T) {
-	for _, c := range []goracle.Config{quotaConfig} {
-		c.Run(t, spending)
+	for _, c := range []struct {
+		config   goracle.Config
+		property goracle.Declaration
+	}{{quotaConfig, spending}} {
+		c.config.Run(t, c.property)
 	}
 }
 

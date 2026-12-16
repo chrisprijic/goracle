@@ -83,19 +83,21 @@ func (l *loader) classify(f *File, c *ast.CallExpr) call {
 			}
 			return call{}
 		}
+		// The type of a field or an element is out of the loader's reach, so
+		// a method of the right name that takes the test counts.
+		pkg, _ := f.qualified(sel, l.framework)
+		method := pkg == ""
 		switch sel.Sel.Name {
 		case "Fuzz":
-			// Nothing else has a Fuzz method that takes a *testing.F.
-			if len(c.Args) == 1 && l.testingParam(f, c.Args[0]) == "F" {
+			if _, ok := l.property(f, sel.X); len(c.Args) == 1 && (ok || method && l.testingParam(f, c.Args[0]) == "F") {
 				return l.registration(sel, f, sel.X)
 			}
 		case "Run":
 			if len(c.Args) < 2 {
 				break
 			}
-			// The property tells a Config whose type the loader cannot see.
 			_, ok := l.member(f, sel, l.framework.path, "Run")
-			if ok || l.config(f, sel.X) || slices.ContainsFunc(c.Args[1:], func(p ast.Expr) bool { _, ok := l.property(f, p); return ok }) {
+			if ok || method && l.testingParam(f, c.Args[0]) != "" {
 				return l.registration(sel, f, c.Args[1:]...)
 			}
 		}
@@ -263,7 +265,7 @@ func setupGuard(stack []ast.Node, ce *ast.CallExpr) bool {
 func (l *loader) replaySkip(f *File, skipper *ast.CallExpr, stack []ast.Node) bool {
 	x := soleIn(stack)
 	by, ok := skipper.Fun.(*ast.SelectorExpr)
-	if x == nil || !ok || l.testingParam(f, by.X) != "F" {
+	if x == nil || !ok || l.testingParam(f, by.X) == "T" {
 		return false
 	}
 	init, ok := x.Init.(*ast.AssignStmt)

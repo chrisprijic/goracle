@@ -154,12 +154,6 @@ func (l *loader) property(f *File, expr ast.Expr) (*ast.CompositeLit, bool) {
 	return l.value(f, expr, propertyTypes, 0)
 }
 
-// config reports whether expr is a goracle.Config value.
-func (l *loader) config(f *File, expr ast.Expr) bool {
-	_, ok := l.value(f, expr, []string{"Config"}, 0)
-	return ok
-}
-
 // value resolves expr to a value of one of the framework's types names.
 func (l *loader) value(f *File, expr ast.Expr, names []string, depth int) (*ast.CompositeLit, bool) {
 	if depth > 8 {
