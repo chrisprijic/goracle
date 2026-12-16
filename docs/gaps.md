@@ -80,7 +80,7 @@ Work is the number of function entries, loop passes and site evaluations in inst
 | `not-distinguished` | The operator changes a value only on some inputs, and no site measures which: `loop-false`, `value-zero`, `field-drop`, `delete-call`, `return-zero`, and a `&&` or `\|\|` swap. Check whether a public consequence can be observed. |
 | `not-judged` | An observation changed without a violation. Strengthen the check or explain why the difference is allowed. |
 | `extra-work` | Operations rose with the same observation. Review the suggested `WorkRatio`. |
-| `outside-annotation`, `dead-code` | Review the type or reachability evidence before adding cases. No input can show a `dead-code` mutant: a `&&` or `\|\|` of one name with itself, or a forced outcome of an `if` whose branches return the same thing, or a site of such an `if`'s condition when the condition only compares names and constants. |
+| `outside-annotation`, `dead-code` | Review the type or reachability evidence before adding cases. No input can show a `dead-code` mutant: a `&&` or `\|\|` of one name with itself, or a forced outcome of an `if` with no initializer whose branches return the same thing, or a site of such an `if`'s condition when the condition only compares names and constants. |
 | `random-only-kill` | Save the witness as a fixed history. |
 | `agreement-only-kill` | Only probe agreement failed. Look for an observable behavior. |
 | `unregistered-kill`, `framework-error` | Register a route, or separate the behavioral judgment from the self-check. |

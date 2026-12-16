@@ -51,6 +51,7 @@ func Probe(x bool) bool { return x }
 func Own(x bool) bool { return Probe(!x) && Prober{}.Report(!x) }
 func Same(n int) bool { if n > 0 { return false }; return false }
 func Differ(n int) bool { if n > 0 { return true }; return false }
+func Scoped(n int) bool { ok := false; if ok := n > 0; ok { return ok }; return ok }
 `
 
 const tester = `package sample
@@ -159,7 +160,8 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Function == "Same" && s.Evidence == "dead code" {
 			same++
 		}
-		if s.Function == "Differ" && s.Evidence == "dead code" {
+		// Scoped's two returns read two variables of one name.
+		if (s.Function == "Differ" || s.Function == "Scoped") && s.Evidence == "dead code" {
 			t.Errorf("dead code in an if whose branches differ: %+v", s)
 		}
 		if s.Function == "Once" && s.Original == "&&" {

@@ -148,7 +148,12 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		// When both branches return the same thing, no change to the
 		// condition can show: not a forced outcome, which still evaluates
 		// the condition, nor a site of a condition that calls nothing
-		// (schemata.mjs lines 726 to 748 and 1144 to 1162).
+		// (schemata.mjs lines 726 to 748 and 1144 to 1162). A name the
+		// initializer declares can mean another variable in each branch,
+		// so such an if is left alone.
+		if x.Init != nil {
+			return
+		}
 		var otherwise ast.Stmt = x.Else
 		var list []ast.Stmt
 		switch p := parent.(type) {
