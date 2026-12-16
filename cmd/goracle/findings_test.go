@@ -26,6 +26,7 @@ func shell(line string) *exec.Cmd {
 }
 
 func TestUnchangedCodeFindings(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -57,10 +58,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 	if out, err := exec.Command("go", "-C", dir, "mod", "tidy").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	bin := filepath.Join(dir, "goracle")
-	if out, err := exec.Command("go", "build", "-o", dir, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	bin := command(t)
 	src := read("queryids.go")
 	for _, tc := range []struct{ scenario, source, comparison string }{
 		{"clean", src, ""},
@@ -131,14 +129,12 @@ func TestBaselineReplayLines(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		seeded = "$env:GORACLE_SEED='1'; goracle replay "
 	}
+	t.Parallel()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, bin := t.TempDir(), t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	dir, bin := t.TempDir(), filepath.Dir(command(t))
 	oracle := func(test, run, histories string) string {
 		return "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n\nfunc " + test + "(t *testing.T) { " + run + "(t, admits(" + histories + ")) }\n"
 	}

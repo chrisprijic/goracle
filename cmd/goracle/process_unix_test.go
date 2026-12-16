@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 // not end the check, and the process does not outlive the run that started
 // it (index.mjs lines 120 to 125: no process outlives the CLI).
 func TestLeftoverProcess(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -70,15 +70,15 @@ func TestDouble(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("GOWORK", "off")
-	if out, err := exec.Command("go", "-C", dir, "mod", "tidy").CombinedOutput(); err != nil {
+	pids := filepath.Join(dir, "pids")
+	env := []string{"GOWORK=off", "LEFTOVER_PIDS=" + pids}
+	tidy := exec.Command("go", "-C", dir, "mod", "tidy")
+	tidy.Env = append(os.Environ(), env...)
+	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	pids := filepath.Join(dir, "pids")
-	t.Setenv("LEFTOVER_PIDS", pids)
-	var output bytes.Buffer
-	if code := runGaps([]string{"--no-store", "--package", dir, "--source", "left.go", "--out", filepath.Join(dir, "out")}, &output, &output); code != 0 || !strings.Contains(output.String(), "goracle gaps: done completed, 0 gaps") {
-		t.Fatalf("exit %d\n%s", code, output.String())
+	if code, output := cli(t, env, "gaps", "--no-store", "--package", dir, "--source", "left.go", "--out", filepath.Join(dir, "out")); code != 0 || !strings.Contains(output, "goracle gaps: done completed, 0 gaps") {
+		t.Fatalf("exit %d\n%s", code, output)
 	}
 	b, err := os.ReadFile(pids)
 	if err != nil {
