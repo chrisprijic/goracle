@@ -130,6 +130,10 @@ func rootsOf(tests []string) string {
 var testEvent = regexp.MustCompile(`\x16(?:(=== (?:RUN|CONT))|--- (?:PASS|FAIL|SKIP):) +(\S+)`)
 var testFailed = regexp.MustCompile(`\x16--- FAIL: ([^ ]+) `)
 
+// testError matches a line that names the test whose output follows, or
+// an error a test reported.
+var testError = regexp.MustCompile(`\x16=== (?:RUN|CONT|NAME) +(\S*)|\x0f(?s:(.*?))\x0e`)
+
 // markers removes the bytes that -test.v=test2json adds around its own
 // lines and a test's errors.
 var markers = strings.NewReplacer("\x16", "", "\x0e", "", "\x0f", "")
@@ -234,6 +238,15 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
+	x.Errors = map[string]string{}
+	test := ""
+	for _, m := range testError.FindAllSubmatch(w.out.Bytes(), -1) {
+		if m[2] == nil {
+			test = string(m[1])
+		} else if x.Errors[test] == "" {
+			x.Errors[test] = strings.TrimSpace(string(m[2]))
+		}
+	}
 	// A cut that the active record saved stands even when the backstop
 	// ends the process after it, as upstream reads a spin row from a copy
 	// that never returned (oracle-gaps/check.mjs lines 1411 to 1413).
@@ -461,7 +474,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 			}
 		}
 		if !reached {
-			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Log}
+			b.rows[root] = evidence.Record{Key: evidence.Key{Test: root}, Kind: "broken", Owns: entries, Detail: passes[0].Errors[root]}
 			b.excluded[root] = "broken test"
 		}
 	}
