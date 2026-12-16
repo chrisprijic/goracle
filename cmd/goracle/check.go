@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/ownership"
 	"github.com/chrisprijic/goracle/internal/reuse"
 )
@@ -114,7 +115,17 @@ func (r *runner) check() (report, error) {
 			store = nil
 		}
 	}
-	out.Provisional = len(b.excluded)+len(r.omitted) > 0
+	// A failing test makes the report provisional. A nondeterministic one
+	// is left out, named in the report, and blocks nothing, as upstream's.
+	out.Provisional = len(r.omitted) > 0
+	unstable := 0
+	for _, why := range b.excluded {
+		if failing(why) {
+			out.Provisional = true
+		} else {
+			unstable++
+		}
+	}
 	oracleFiles := map[string]bool{}
 	for _, rec := range out.Baseline {
 		if len(rec.Owns) > 0 && rec.File != "" {
@@ -127,12 +138,6 @@ func (r *runner) check() (report, error) {
 	for _, line := range baselineLines(out) {
 		r.print(line)
 	}
-	unstable := 0
-	for _, why := range b.excluded {
-		if why == "nondeterministic" {
-			unstable++
-		}
-	}
 	r.say("progress", "unmutated: %s in %.1fs and %.1fs; nondeterministic: %d", counted(len(out.Baseline), "test"), b.seconds[0], b.seconds[1], unstable)
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
@@ -141,7 +146,10 @@ func (r *runner) check() (report, error) {
 	if out.Provisional {
 		store = nil
 	}
-	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, out.Baseline, b.work)
+	// The key holds the left out tests by name only, since a
+	// nondeterministic test's records differ from run to run.
+	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
+	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work)
 	whole := func() (string, error) { return b.schedule, nil }
 	schedules := map[string]func() (string, error){}
 	jobs := make([]job, len(mutations))

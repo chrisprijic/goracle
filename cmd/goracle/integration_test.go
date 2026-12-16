@@ -443,22 +443,32 @@ func TestAuditRemovesWhatItDisproves(t *testing.T) {
 // nondeterministic, and the tests beside it still judge. A difference that
 // instrumentation makes on every run still refuses the check.
 func TestFlakyBaseline(t *testing.T) {
-	t.Setenv("FLAKY_COUNTER", filepath.Join(t.TempDir(), "count"))
-	dir := filepath.Join(t.TempDir(), "out")
+	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(t.TempDir(), "cache"))
 	var output strings.Builder
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", dir}, &output, &output); code != 0 {
-		t.Fatalf("%d: %s", code, output.String())
+	check := func() report {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "out")
+		output.Reset()
+		if code := runGaps([]string{"--package", "../../testdata/flaky", "--source", "flaky.go", "--out", dir, "--fail-on-gaps"}, &output, &output); code != 0 {
+			t.Fatalf("%d: %s", code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
-	if err != nil {
-		t.Fatal(err)
+	r := check()
+	// It is named, but blocks nothing and keeps the store on.
+	if r.Excluded["TestFlaky/flaky/0"] != "nondeterministic" || r.Excluded["TestAllowed/allowed/0"] != "" || r.Provisional {
+		t.Errorf("excluded %v, provisional %t", r.Excluded, r.Provisional)
 	}
-	var r report
-	if err := json.Unmarshal(b, &r); err != nil {
-		t.Fatal(err)
-	}
-	if r.Excluded["TestFlaky/flaky/0"] != "nondeterministic" || r.Excluded["TestAllowed/allowed/0"] != "" {
-		t.Errorf("excluded %v", r.Excluded)
+	if again := check(); again.Evidence.Reused == 0 {
+		t.Errorf("nothing reused: %s", output.String())
 	}
 	killed := 0
 	for _, v := range r.Results {
@@ -472,7 +482,6 @@ func TestFlakyBaseline(t *testing.T) {
 	if killed == 0 {
 		t.Errorf("TestAllowed killed nothing: %s", output.String())
 	}
-	t.Setenv("FLAKY_COUNTER", "")
 	t.Setenv("FLAKY_LINE", "1")
 	output.Reset()
 	if code := runGaps([]string{"--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out")}, &output, &output); code != 2 || !strings.Contains(output.String(), "instrumentation changed the baseline for TestFlaky/flaky/0") {

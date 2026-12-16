@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle"
 )
@@ -32,24 +33,16 @@ func TestAllowed(t *testing.T) {
 	}))
 }
 
-// TestFlaky observes whether its process is the first to run it since
-// FLAKY_COUNTER was made, and with FLAKY_LINE set it observes Line.
+// TestFlaky observes the time its process started it, which differs from
+// run to run, and with FLAKY_LINE set it observes Line instead.
 func TestFlaky(t *testing.T) {
-	first := false
-	if path := os.Getenv("FLAKY_COUNTER"); path != "" {
-		b, _ := os.ReadFile(path)
-		first = len(b) == 0
-		if err := os.WriteFile(path, append(b, '.'), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	line := 0
+	at, line := time.Now().UnixNano(), 0
 	if os.Getenv("FLAKY_LINE") != "" {
-		line = Line()
+		at, line = 0, Line()
 	}
 	goracle.Run(t, property("flaky", func(_ int, trace goracle.Trace) goracle.Trace { return trace }, func(_ context.Context, n int, observe goracle.Observe) error {
 		Allowed(n)
-		observe("first", first)
+		observe("at", at)
 		observe("line", line)
 		return nil
 	}))
