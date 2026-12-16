@@ -47,6 +47,8 @@ type Prober struct{}
 func (Prober) Report(x bool) bool { return x }
 func Probe(x bool) bool { return x }
 func Own(x bool) bool { return Probe(!x) && Prober{}.Report(!x) }
+func Same(n int) bool { if n > 0 { return false }; return false }
+func Differ(n int) bool { if n > 0 { return true }; return false }
 `
 
 const tester = `package sample
@@ -112,7 +114,7 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	var logical string
 	var masked, imported bool
-	var shadowed, own int
+	var shadowed, own, same int
 	ops := map[string]bool{}
 	for i, s := range sites {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
@@ -145,6 +147,12 @@ func TestTypedOverlay(t *testing.T) {
 		if s.Function == "Own" && s.Operator == "drop-not" {
 			own++
 		}
+		if s.Function == "Same" && s.Evidence == "dead code" {
+			same++
+		}
+		if s.Function == "Differ" && s.Evidence == "dead code" {
+			t.Errorf("dead code in an if whose branches differ: %+v", s)
+		}
 		if s.Function == "Once" && s.Original == "&&" {
 			logical = s.ID
 		}
@@ -168,6 +176,11 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	if !imported {
 		t.Error("no site for a call whose type needs a new import")
+	}
+	// Both of Same's branches return false: no forced outcome of its if, nor
+	// the swap of its comparison, can show.
+	if same != 3 {
+		t.Errorf("%d of 3 sites in an if with the same branches are dead code", same)
 	}
 	if own != 2 {
 		t.Errorf("%d of 2 sites in calls of the package's own Probe and Report", own)

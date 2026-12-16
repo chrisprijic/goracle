@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 )
 
@@ -126,6 +127,34 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		yes := f.add(c, c.Pos(), "if-true", f.original(c), "true")
 		no := f.add(c, c.Pos(), "if-false", f.original(c), "false")
 		f.replace(c, fmt.Sprintf("%s.Branch(%s,%s,%s)", a, yes, no, f.code(c)))
+		// When both branches return the same thing, no change to the
+		// condition can show: not a forced outcome, which still evaluates
+		// the condition, nor a site of a condition that calls nothing
+		// (schemata.mjs lines 726 to 748 and 1144 to 1162).
+		var otherwise ast.Stmt = x.Else
+		var list []ast.Stmt
+		switch p := parent.(type) {
+		case *ast.BlockStmt:
+			list = p.List
+		case *ast.CaseClause:
+			list = p.Body
+		case *ast.CommClause:
+			list = p.Body
+		}
+		if i := slices.Index(list, ast.Stmt(x)); otherwise == nil && i >= 0 && i+1 < len(list) {
+			otherwise = list[i+1]
+		}
+		if then := f.returned(x.Body); then == "" || then != f.returned(otherwise) {
+			return
+		}
+		lo, hi := f.offsets.PositionFor(c.Pos(), false), f.offsets.PositionFor(c.End(), false)
+		for i, m := range f.sites {
+			from := m.Line > lo.Line || m.Line == lo.Line && m.Column >= lo.Column
+			to := m.Line < hi.Line || m.Line == hi.Line && m.Column < hi.Column
+			if m.ID == yes || m.ID == no || from && to && pure(c) {
+				f.sites[i].Evidence = "dead code"
+			}
+		}
 	case *ast.ForStmt:
 		if c := x.Cond; c != nil {
 			id := f.add(c, c.Pos(), "loop-false", f.original(c), "false")
@@ -289,4 +318,33 @@ func (f *file) outside(operand, bound ast.Expr) string {
 		return ""
 	}
 	return fmt.Sprintf("tie at %g requires a fractional %s", n, from)
+}
+
+// returned is the source of the return statement that s is, alone or in a
+// block, and "" for any other statement.
+func (f *file) returned(s ast.Stmt) string {
+	if b, ok := s.(*ast.BlockStmt); ok && len(b.List) == 1 {
+		s = b.List[0]
+	}
+	if r, ok := s.(*ast.ReturnStmt); ok {
+		return f.original(r)
+	}
+	return ""
+}
+
+// pure reports whether e reads only names and constants, through
+// comparisons, logical operators and !, so it calls nothing.
+func pure(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.Ident, *ast.BasicLit:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op == token.NOT && pure(x.X)
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ, token.LAND, token.LOR:
+			return pure(x.X) && pure(x.Y)
+		}
+	}
+	return false
 }
