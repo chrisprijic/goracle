@@ -23,7 +23,7 @@ import (
 type Stats struct {
 	// Seq numbers the process's windows from 1 in Begin order.
 	Seq uint64
-	// Work counts site evaluations.
+	// Work counts function entries, loop passes and site evaluations.
 	Work uint64
 	// Clocked is true when the window made an opaque call, or when a
 	// goroutine outlived it or an earlier window of the process, so its
@@ -87,6 +87,7 @@ const ending = 50 * time.Millisecond
 var window = struct {
 	sync.Mutex // guards the rest
 	open       bool
+	cut        bool // the limit has cut the open window
 	seq, limit uint64
 	unit       tally
 	startup    tally
@@ -112,7 +113,7 @@ func Begin(limit uint64, beforeCut func(Stats)) uint64 {
 	window.Lock()
 	defer window.Unlock()
 	window.seq++
-	window.open, window.limit, window.beforeCut, window.saved = true, limit, beforeCut, make(chan struct{})
+	window.open, window.cut, window.limit, window.beforeCut, window.saved = true, false, limit, beforeCut, make(chan struct{})
 	window.unit = tally{clocked: leaked, marks: map[string]*mark{}}
 	routines = runtime.NumGoroutine()
 	return window.seq
@@ -124,9 +125,9 @@ func End() Stats {
 	window.Lock()
 	window.open = false
 	s := window.unit.stats(window.seq)
-	limit, saved := window.limit, window.saved
+	cut, saved := window.cut, window.saved
 	window.Unlock()
-	if limit != 0 && s.Work > limit {
+	if cut {
 		<-saved
 	}
 	for wait := time.Microsecond; !leaked && runtime.NumGoroutine() > routines; wait *= 2 {
@@ -158,7 +159,9 @@ func Startup() Stats {
 
 // Hit records one evaluation of site id, which changes a value under the
 // mutation when infected is set, and reports whether id is the process's
-// mutation. branch, when not zero, is the direction an if took. operands,
+// mutation. In a window the evaluation is work, as upstream counts each
+// site evaluation (check.mjs lines 2855 to 2858). Only Tick cuts, since
+// every loop pass and call ticks. branch, when not zero, is the direction an if took. operands,
 // when not nil, renders a comparison's operands: the first pair each window
 // sees is kept in a run with no mutation, as upstream keeps the first pair
 // of each test and none outside one (capture-setup.mjs line 809).
@@ -167,6 +170,7 @@ func Hit(id string, infected bool, branch uint8, operands func() string) bool {
 	t := &window.startup
 	if window.open {
 		t = &window.unit
+		t.work++
 	}
 	m := t.marks[id]
 	if m == nil {
@@ -201,11 +205,12 @@ func Tick(opaque bool) {
 		return
 	}
 	saved := window.saved
-	if t.work > limit+1 {
+	if window.cut {
 		window.Unlock()
 		<-saved
 		panic(BudgetExceeded{limit})
 	}
+	window.cut = true
 	defer close(saved)
 	cut, s := window.beforeCut, t.stats(window.seq)
 	window.Unlock()
