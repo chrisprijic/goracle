@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // A loader type-checks the package and its tests in one file set, so that
@@ -41,6 +42,7 @@ func newLoader(ctx context.Context, l *listing) *loader {
 			// (check.mjs lines 3601 to 3645).
 			cmd := exec.CommandContext(ctx, "go", "list", "-export", "-f", "{{.Export}}", id)
 			cmd.Dir = l.target.Dir
+			cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
 			out, _ := cmd.Output()
 			file = strings.TrimSpace(string(out))
 			l.exports[id] = file

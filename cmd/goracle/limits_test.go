@@ -126,8 +126,11 @@ func TestLaunchLimit(t *testing.T) {
 	if code, out := gaps("1500ms", "--test-timeout", "1000"); code != 0 {
 		t.Errorf("a slow start: exit %d\n%s", code, out)
 	}
-	if code, out := gaps("1h", "--hang-limit", "500"); code != 2 || !strings.Contains(out, "the package's start past the hang limit of 500ms") {
-		t.Errorf("a start that hangs: exit %d\n%s", code, out)
+	// The listing of the ordinary tests starts the package too.
+	for _, flags := range [][]string{{"--hang-limit", "500"}, {"--hang-limit", "500", "--ordinary"}} {
+		if code, out := gaps("1h", flags...); code != 2 || !strings.Contains(out, "the package's start past the hang limit of 500ms") {
+			t.Errorf("a start that hangs, %v: exit %d\n%s", flags, code, out)
+		}
 	}
 }
 

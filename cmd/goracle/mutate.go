@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/instrument"
 	"github.com/chrisprijic/goracle/internal/ownership"
@@ -16,6 +17,7 @@ import (
 func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, error) {
 	cmd := exec.CommandContext(r.ctx, "go", "list", "-json", ".")
 	cmd.Dir = r.pkg
+	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
 	b, err := cmd.Output()
 	if err != nil {
 		return nil, nil, refuse("Pass --package a directory where go list finds one Go package.", "go list in %s failed: %v", r.pkg, stderrOf(err))

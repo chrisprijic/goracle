@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // listed is the part of a `go list -json` record that the analysis reads.
@@ -92,6 +93,7 @@ func list(ctx context.Context, dir string) (*listing, error) {
 	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-export", "-deps", "-test",
 		"-json=ImportPath,Dir,Export,ForTest,DepOnly,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,ImportMap,Error", ".")
 	cmd.Dir = dir
+	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

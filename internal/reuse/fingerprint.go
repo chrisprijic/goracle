@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // volatileEnv are shell bookkeeping variables left out of a fingerprint. The
@@ -207,6 +208,7 @@ func goList(ctx context.Context, dir string) ([]listed, error) {
 func goCommand(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
+	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -81,6 +81,7 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 	}
 	cmd := exec.CommandContext(r.ctx, "go", append(args, ".")...)
 	cmd.Dir = r.pkg
+	cmd.WaitDelay = 2 * time.Second // a stop does not wait for a child that holds the output open
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("go test -c: %w\n%s", err, out)
 	}
@@ -307,11 +308,18 @@ func (w *watch) Write(p []byte) (int, error) {
 
 func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, selected []mutation) (baseline, []string, error) {
 	decl := g.Declarations()
+	// The baseline has no backstop, so a test past the per-test limit ends the
+	// process and leaves the tests after it unrun.
+	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s, or the package's start past the hang limit of %s, with no mutant active", r.timeout, r.hang)
 	// The ordinary tests are the listed tests that declare no Owns and record
 	// nothing in the plain run.
 	var listed []string
 	if r.ordinary {
-		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
+		// The package starts here, so the hang limit bounds the listing as
+		// it bounds a run's start.
+		ctx, cancel := context.WithTimeout(r.ctx, r.hang)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, plain, "-test.list", "^Test")
 		cmd.Dir = r.pkg
 		// A TestMain runs here, and may start processes that hold the
 		// output open, so a stop ends them all as it does a test run's.
@@ -319,6 +327,9 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		supervise(cmd)
 		list, err := cmd.Output()
 		reap(cmd)
+		if r.ctx.Err() == nil && ctx.Err() != nil {
+			return baseline{}, nil, slow
+		}
 		if err != nil {
 			return baseline{}, nil, err
 		}
@@ -343,9 +354,6 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		}
 		filter = rootsOf(slices.Concat(names(decl), listed))
 	}
-	// The baseline has no backstop, so a test past the per-test limit ends the
-	// process and leaves the tests after it unrun.
-	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s, or the package's start past the hang limit of %s, with no mutant active", r.timeout, r.hang)
 	all, err := r.execute(plain, "", filter, 0)
 	if err != nil {
 		return baseline{}, nil, err
