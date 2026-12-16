@@ -130,8 +130,8 @@ func (u *unitState) held(history func() string) string {
 	return s
 }
 
-// clock marks whether a controlled clock of the running driver runs. One
-// that ends past the deadline stays marked, since it ran at the deadline.
+// clock marks whether a controlled clock of the running driver runs. Past
+// the deadline the mark stays as it was then.
 // A ClockTest belongs to no unit, and for it u is nil.
 func (u *unitState) clock(on bool) {
 	if u == nil {
@@ -139,7 +139,9 @@ func (u *unitState) clock(on bool) {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.clocked = on || u.expired()
+	if !u.expired() {
+		u.clocked = on
+	}
 }
 
 // accept takes err, which failed with kind k, as the unit's failure. A
