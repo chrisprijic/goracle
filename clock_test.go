@@ -117,7 +117,7 @@ func TestClockCutThatShortensNothingLetsTheCheckPanicStand(t *testing.T) {
 			return spin(ctx)
 		})
 		if _, ok := err.(*goracle.ClockError); !ok {
-			t.Errorf("UseClock returned %v, want its overrun", err)
+			t.Errorf("UseClock returned %v, want its spin", err)
 		}
 		return nil
 	}
@@ -171,7 +171,7 @@ func TestClockScopesRunInTurnAndTheFirstCutCounts(t *testing.T) {
 	err := p.RunOne(t, 0)
 	var c *goracle.ClockError
 	if next != nil || !errors.As(third, &c) || c.MaxTime != time.Millisecond {
-		t.Fatalf("second scope returned %v and third %v, want nil and the third's own overrun", next, third)
+		t.Fatalf("second scope returned %v and third %v, want nil and the third's own spin", next, third)
 	}
 	if !boundedClock(err, "1s") {
 		t.Fatalf("got %v, want bounded clock at the first scope's 1s", err)
@@ -179,7 +179,7 @@ func TestClockScopesRunInTurnAndTheFirstCutCounts(t *testing.T) {
 }
 
 // A worker started before UseClock observes during the scope and after
-// the overrun. Observe reads no clock, so nothing outside the bubble
+// the spin. Observe reads no clock, so nothing outside the bubble
 // touches the bubble. The driver's own observations at 0, 400 and 800 ms
 // fall before the cut and the one at 1.2 s after it. Run with -race.
 func TestClockLetsAnOutsideWorkerObserve(t *testing.T) {
@@ -370,7 +370,7 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 	}
 }
 
-func TestClockTestReturnsItsOverrun(t *testing.T) {
+func TestClockTestReturnsItsSpin(t *testing.T) {
 	err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: time.Minute}, spin)
 	var c *goracle.ClockError
 	if !errors.As(err, &c) || c.MaxTime != time.Minute || c.Later != nil {

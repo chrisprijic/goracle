@@ -44,9 +44,9 @@ func TestOneOfShrinksWithinTheBranchThatDrew(t *testing.T) {
 func TestPtrDrawsNilOneTimeInSixAndShrinksToNil(t *testing.T) {
 	p := gen.Ptr(gen.Integer(0, 9))
 	seven := 7
-	kids := children(mustBack(t, p, &seven))
-	if kids[0] != nil || *kids[1] != 0 {
-		t.Fatalf("children start %v %v, want nil then 0", kids[0], kids[1])
+	got := children(mustBack(t, p, &seven))
+	if got[0] != nil || *got[1] != 0 {
+		t.Fatalf("children start %v %v, want nil then 0", got[0], got[1])
 	}
 	if mustBack(t, p, nil).Value() != nil {
 		t.Fatal("nil took back as a pointer")

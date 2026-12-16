@@ -52,7 +52,7 @@ type Generated[H any] struct {
 	// Arbitrary draws every history of this source and shrinks it. Fixed and
 	// constructed histories must be data it can take back. A draw need not
 	// be data, as upstream permits for generated histories: such a history
-	// is borrowed and read-only by contract, never copied, printed without
+	// is shared and read-only by contract, never copied, printed without
 	// calling its methods, and replayed by seed and path but never saved as
 	// a value. A draw past the codec's limits fails its unit as setup with
 	// the limit error. The zero Arbitrary is rejected.

@@ -293,16 +293,16 @@ func TestProbeSelectors(t *testing.T) {
 	)
 }
 
-// TestOverrun runs a bound corruption, a bound mutant and both probe
+// TestSpin runs a bound corruption, a bound mutant and both probe
 // controls on clean runs whose controlled clock passes its budget. Each
-// fails with the overrun before the model, which panics, runs.
-func TestOverrun(t *testing.T) {
-	p := probed("overrun",
+// fails with the spin before the model, which panics, runs.
+func TestSpin(t *testing.T) {
+	p := probed("spin",
 		[]goracle.State{{Name: "big", Probe: "p#big", Histories: goracle.ProbeHistories{NotEntered: goracle.Fixed("high")}}},
 		goracle.Calibration[int]{Name: "corrupt", Law: "l", History: goracle.Fixed("high"), Fault: goracle.Corrupt(plusOne)},
 		goracle.Calibration[int]{Name: "mutant", Law: "l", History: goracle.Constructed("c"), Fault: goracle.Mutant(observing(1))},
 	)
-	p.Model = func(int, goracle.Trace) any { panic("the model judged an overrun") }
+	p.Model = func(int, goracle.Trace) any { panic("the model judged a spin") }
 	p.Driver = func(ctx context.Context, h int, observe goracle.Observe) error {
 		return goracle.UseClock(ctx, goracle.ClockOptions{}, func(ctx context.Context) error {
 			probe.Report(ctx, "p#big", h >= 100)

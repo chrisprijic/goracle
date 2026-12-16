@@ -20,9 +20,9 @@ type draw[H any] struct {
 	what   string
 }
 
-// sampleOf holds a drawn value, which is data or borrowed. Only a value
-// the data domain rejects is borrowed: one past the codec's limits fails
-// as setup with the limit error, and the sample, borrowed, only prints it.
+// sampleOf holds a drawn value, which is data or shared. Only a value
+// the data domain rejects is shared: one past the codec's limits fails
+// as setup with the limit error, and the sample, shared, only prints it.
 func sampleOf[H any](h H) (sample[H], error) {
 	_, err := data.EncodeTyped(h)
 	s := sample[H]{value: h, data: err == nil}

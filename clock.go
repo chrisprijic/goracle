@@ -14,7 +14,7 @@ import (
 // ClockOptions configure UseClock and ClockTest.
 type ClockOptions struct {
 	// MaxTime is the virtual time one scope may pass, inclusive: work at
-	// exactly MaxTime is in budget and the first later instant overruns.
+	// exactly MaxTime is in budget and the first later instant is a spin.
 	// Zero means one hour. A negative value is a setup error.
 	MaxTime time.Duration
 }
@@ -22,18 +22,19 @@ type ClockOptions struct {
 // defaultMaxTime is the budget when ClockOptions.MaxTime is zero.
 const defaultMaxTime = time.Hour
 
-// errClockBudget is the cause of the bubble context's cancellation at an
-// overrun. Callers match the overrun with errors.As and *ClockError.
+// errClockBudget is the cause of the bubble context's cancellation at a
+// spin. Callers match the spin with errors.As and *ClockError.
 var errClockBudget = errors.New("goracle: the controlled clock passed its budget")
 
-// ClockError is a scope's own result after it overran. It is not a driver
-// error: the runner judges the trace up to the overrun and reads Later as
-// the driver error. Only the pointer the scope returned counts. A driver
-// that wraps it returns a driver error of its own.
+// ClockError is a scope's own result after a spin, when its clock passed
+// MaxTime. It is not a driver error: the runner judges the trace up to the
+// spin and reads Later as the driver error. Only the pointer the scope
+// returned counts. A driver that wraps it returns a driver error of its
+// own.
 type ClockError struct {
 	// MaxTime is the budget this scope passed.
 	MaxTime time.Duration
-	// Later is the error f returned after the overrun, or nil when every
+	// Later is the error f returned after the spin, or nil when every
 	// leaf of that error, through Unwrap() error and Unwrap() []error, was
 	// the bubble's own cancellation (context.Canceled or its cause).
 	Later error
@@ -44,7 +45,7 @@ type ClockError struct {
 func (e *ClockError) Error() string {
 	s := fmt.Sprintf("bounded clock: the controlled clock passed %v of virtual time: work that never goes quiet (raise MaxTime if a legal test needs more)", e.MaxTime)
 	if e.Later != nil {
-		s += "\nAfter the overrun the callback returned: " + e.Later.Error()
+		s += "\nAfter the spin the callback returned: " + e.Later.Error()
 	}
 	return s
 }
@@ -95,7 +96,7 @@ func (e *ClockDeadlockError) Error() string {
 // same history is running returns an error before any bubble starts.
 // Sequential scopes each have their own budget and their own result. The
 // history keeps its first cut and that scope's budget. UseClock returns a
-// *ClockError only when its own scope overran.
+// *ClockError only when its own scope spun.
 //
 // The budget counts virtual time, not work or timer firings. A loop that
 // never blocks, or a goroutine blocked outside the bubble, never lets the
@@ -122,7 +123,7 @@ func UseClock(ctx context.Context, opts ClockOptions, f func(ctx context.Context
 
 // ClockTest runs f on a controlled clock from a plain test, outside any
 // property, as upstream's useOracleClock does outside a history. It is the
-// same scope as UseClock on a private recording: on an overrun it cancels
+// same scope as UseClock on a private recording: on a spin it cancels
 // f's context and returns the scope's *ClockError, which the caller reports
 // itself, such as with t.Fatal. It writes no evidence. Call it from the
 // test's goroutine or from a custom unit's Run, never inside a bubble.
@@ -181,21 +182,21 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 		ctx, stop := context.WithCancelCause(context.WithoutCancel(ctx))
 		defer stop(nil)
 		s.stop, s.lock = stop, make(chan struct{}, 1)
-		done, overran := make(chan struct{}), make(chan bool, 1)
-		go func() { overran <- s.watch(done) }()
+		done, spun := make(chan struct{}), make(chan bool, 1)
+		go func() { spun <- s.watch(done) }()
 		ret, panicked := guard("clock", func() error {
 			defer close(done)
 			return f(context.WithValue(ctx, scopeKey{}, s))
 		})
 		err = cmp.Or(panicked, ret)
-		if <-overran {
+		if <-spun {
 			later := err
 			if canceled(err) {
 				later = nil
 			}
 			e := &ClockError{MaxTime: s.max, Later: later}
 			w.mu.Lock()
-			w.overruns = append(w.overruns, e)
+			w.spins = append(w.spins, e)
 			w.mu.Unlock()
 			err = e
 		}
@@ -209,7 +210,7 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 // work at this instant. If f has not returned by then, nothing in the
 // bubble can run at this instant, so it marks the trace and lets one
 // nanosecond pass. It then latches the mark as the window's first cut and
-// cancels f's context. It reports whether the scope overran.
+// cancels f's context. It reports whether the scope spun.
 func (s *scope) watch(done <-chan struct{}) bool {
 	timer := time.NewTimer(s.max)
 	defer timer.Stop()

@@ -94,13 +94,13 @@ type ResolvedProperty[H, P, E any] struct {
 	// encoding of the history. A name may be empty; it is unique among the
 	// property's units after Go's subtest name rewriting, and never "reach"
 	// or "determinism". Label runs once per case, right after that case's
-	// encoding check, on a borrowed case it must not change. A generated
+	// encoding check, on the shared case, which it must not change. A generated
 	// source ignores Label, as upstream reads it only for cases.
 	Label func(history H) string
 	// Resolve turns a history into its plan, once per execution, after
 	// shrinking; determinism resolves once and records the plan twice. A
 	// data history arrives as a fresh copy. A generated history that is
-	// not data arrives borrowed and read-only, as upstream's ReadonlyHistory,
+	// not data arrives shared and read-only, as upstream's ReadonlyHistory,
 	// so a driver that changes its plan resolves a fresh one. Nil is the
 	// identity, which is legal only when H and P are the same type;
 	// otherwise the property is rejected. A resolver derives identity from

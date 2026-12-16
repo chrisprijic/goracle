@@ -32,7 +32,7 @@ const (
 type sample[H any] struct {
 	value H
 	// data says the value is in the data domain, so it is copied before
-	// each Resolve. A generated draw that is not data is borrowed instead,
+	// each Resolve. A generated draw that is not data is shared instead,
 	// and read-only by contract.
 	data bool
 	// name is the history's name in messages, such as a case's label.
@@ -101,7 +101,7 @@ func (p *property[H, P, E]) exec(u *unitState, s sample[H], driver Driver[P], fo
 	return p.judge(u, plan, rec)
 }
 
-// plan resolves a copy of a data history, or the borrowed history itself.
+// plan resolves a copy of a data history, or the shared history itself.
 func (p *property[H, P, E]) plan(u *unitState, s sample[H]) (P, error) {
 	return callback(u, "resolve", func() P {
 		if s.data {

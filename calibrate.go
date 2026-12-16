@@ -146,7 +146,7 @@ var warnedSearch sync.Map
 
 // bound runs cal on its premise pr, as upstream's runBoundCalibration does
 // (oracle-property.ts lines 1992 to 2098). The clean run must record
-// without a driver error or a clock overrun, pass, and enter pr's states,
+// without a driver error or a clock spin, pass, and enter pr's states,
 // and a probe control's clean run must answer its probe the other way.
 // Then the fault must apply, and the check must reject it under cal's law.
 func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H]) error {

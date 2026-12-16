@@ -93,7 +93,7 @@ func TestClockWaitersShareOneLock(t *testing.T) {
 			wg.Wait()
 			return nil
 		})
-		if _, overran := err.(*goracle.ClockError); err != nil && !overran {
+		if _, spun := err.(*goracle.ClockError); err != nil && !spun {
 			t.Fatal(err)
 		}
 	}
