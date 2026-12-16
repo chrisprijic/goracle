@@ -70,6 +70,12 @@ func TestFidelity(t *testing.T) {
 				c.Run(2, nil, func() error { return e })
 				return nil
 			}},
+			{Name: "chooses its seed", Run: func(_ context.Context, c *goracle.Campaign) error {
+				seed := rand.Uint64()
+				c.RandomParameters(1, goracle.Replay{Seed: &seed})
+				c.Run(1, nil, func() error { return errors.New("failed at its own seed") })
+				return nil
+			}},
 			{Name: "draws two plans", Run: func(_ context.Context, c *goracle.Campaign) error {
 				for range 2 {
 					if _, err := c.Parameters(1); err != nil {

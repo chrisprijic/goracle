@@ -10,6 +10,7 @@
       {"Test": "TestFidelity/fidelity/fatal", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/comparison_panics", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/reuses_its_error", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/chooses_its_seed", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/draws_two_plans", "Result": "fail"}
     ],
     "Output": [
@@ -34,6 +35,8 @@
       "Original failure: a at x: check panicked: compared nothing\n",
       "custom.TestFidelity.func",
       "Original failure: a at x: first\n",
+      "Original failure: failed at its own seed\n",
+      "GORACLE_SEED may not set every seed",
       "Original failure: failed under either\n",
       "GORACLE_SEED may not set every seed",
       "Rerun: GORACLE_SEED="
@@ -46,6 +49,7 @@
       "TestFidelity/fidelity/fatal": {"Comparison": "custom", "Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "4", "Histories": 4},
       "TestFidelity/fidelity/comparison_panics": {"Kind": "violation", "Law": "a", "Checkpoint": "x"},
       "TestFidelity/fidelity/reuses_its_error": {"Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "1", "Histories": 2},
+      "TestFidelity/fidelity/chooses_its_seed": {"Kind": "crash", "Histories": 1},
       "TestFidelity/fidelity/draws_two_plans": {"Kind": "crash", "Histories": 1}
     }
   },
@@ -142,9 +146,9 @@
     "Args": ["-run", "^TestSeeds$"],
     "Env": ["GORACLE_SEED=20261282", "GORACLE_PATH=0", "GORACLE_PROPERTY=seeds"],
     "Output": [
+      "GORACLE_SEED may not set every seed",
       "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n",
       "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n"
-    ],
-    "Absent": ["may not set every seed"]
+    ]
   }
 ]

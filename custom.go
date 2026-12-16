@@ -100,8 +100,8 @@ type campaign struct {
 	route    route.Route
 	verdicts []route.Route
 	// drawn is the last seed drawn for a plan that GORACLE_SEED would set.
-	// planned says the runner built a plan, and loose that one drew a seed
-	// that a command line cannot set beside the rest.
+	// planned says the runner built a plan, and loose that two plans used
+	// different seeds or one used a seed that GORACLE_SEED did not set.
 	drawn          *uint64
 	planned, loose bool
 	attempts       int
@@ -173,8 +173,8 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 // failure prints a Rerun line that sets the environment's seed, path and
 // runs multiplier again, or the seed such a selection drew when the
 // environment set none. The line says that the rerun may draw other
-// histories when a plan drew a seed it cannot set, as one from any other
-// selection without a seed does, and when the runner built no plan.
+// histories when a plan used any other seed, since the runner may choose
+// that one anew, and when the runner built no plan.
 func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	s := c.state
 	seed := selectSeed(s.u.t, s.id, replay.Seed)
@@ -190,23 +190,23 @@ func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if replay.Seed == nil {
-		s.loose = s.loose || !follows || s.drawn != nil
-		if follows {
-			s.drawn = new(seed)
-		}
+	if follows && env == nil {
+		s.loose = s.loose || s.drawn != nil
+		s.drawn = new(seed) // the caller may change the plan it gets
+	} else if env == nil || seed != *env {
+		s.loose = true
 	}
 	s.planned = true
 	return p
 }
 
 // rerun is a line that runs the declaration's subtest again as it ran: at
-// the seed, the path and the runs multiplier of the environment, or at the
-// seed it drew when the environment set none. A path replay's line names
-// the prefix in force, which goracle replay announces for it. It announces
-// none for a Rerun line, which names the prefix the Config reads then.
-// Call it with mu held.
-func (s *campaign) rerun() string {
+// the seed, the path and the runs multiplier of the environment, or at
+// drawn, a seed it drew, when the environment set none. A path replay's
+// line names the prefix in force, which goracle replay announces for it.
+// It announces none for a Rerun line, which names the prefix the Config
+// reads then. Call it with mu held.
+func (s *campaign) rerun(drawn *uint64) string {
 	config := s.col.config
 	replay := config.replay
 	label, prefix := "Rerun", s.col.prefix
@@ -217,7 +217,7 @@ func (s *campaign) rerun() string {
 	set := func(k protocol.Key, value string, quote bool) {
 		env = append(env, evidence.Setting{Name: prefix + "_" + string(k), Value: value, Quote: quote})
 	}
-	if seed := cmp.Or(replay.Seed, s.drawn); seed != nil {
+	if seed := cmp.Or(replay.Seed, drawn); seed != nil {
 		set(protocol.Seed, strconv.FormatUint(*seed, 10), false)
 	}
 	if replay.Path != "" {
@@ -350,7 +350,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		s.rejected = append(s.rejected, f.fingerprint)
 		return false
 	}
-	f.rerun = s.rerun()
+	f.drawn = s.drawn
 	s.reduced = f
 	// A route earns its own verdict, so a failure kept on one route is
 	// never credited to another.
@@ -358,7 +358,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		s.verdicts = append(s.verdicts, on)
 		s.u.early(f.violation, on)
 	}
-	s.u.find(s.report() + "\n" + f.rerun)
+	s.u.find(s.report() + "\n" + s.rerun(f.drawn))
 	return true
 }
 
@@ -529,14 +529,15 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	s.mu.Lock()
 	s.ended = true
 	u.histories, u.route = s.attempts, s.route
-	rerun, reduced, label := s.rerun(), s.reduced, "Reduced"
+	drawn, reduced, label := s.drawn, s.reduced, "Reduced"
 	var report string
 	if reduced != nil {
-		report, rerun = s.report(), reduced.rerun
+		report, drawn = s.report(), reduced.drawn
 		if reduced == s.original {
 			label = "Original"
 		}
 	}
+	rerun := s.rerun(drawn)
 	s.mu.Unlock()
 	u.deadlock = deadlocked(primary(err))
 	if reduced != nil {
