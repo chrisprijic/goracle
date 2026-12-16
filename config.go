@@ -22,11 +22,9 @@ import (
 // goracle command announces, or GORACLE without one. Keep a package-level
 // Config value and call its Run in each test.
 //
-// Each Run reads the environment into its own immutable snapshot. Upstream
-// freezes the first read for the whole process; here two Configs with
-// different prefixes select independently, so a path replay under one
-// prefix runs every campaign under another. Under the goracle command every
-// Config must use the command's prefix.
+// Each Run reads the environment into its own immutable snapshot, so two
+// Configs with different prefixes select independently. Under the goracle
+// command every Config must use the command's prefix.
 type Config struct {
 	// EnvPrefix prefixes every replay variable: <prefix>_SEED, _PATH,
 	// _PROPERTY, _UNIT, _RUNS_MULTIPLIER, _CALIBRATION, _REPLAY_WITNESS and
@@ -97,14 +95,13 @@ type Replay struct {
 }
 
 // Read validates the configuration and reads the process environment into an
-// immutable snapshot, in upstream's order: the prefix and registry, retired
+// immutable snapshot, in this order: the prefix and registry, retired
 // variables, the runs multiplier, GORACLE_DRAWN_SEED, then the goracle
 // command's tool variables and the GORACLE_REPLAY token, then seed, path,
 // property and unit presence, the seed, the path, the property and its
-// registration. A replay variable that is set but empty counts as set, as
-// upstream reads one; an empty tool variable counts as unset. The seed it
-// reads is declared fixed unless GORACLE_DRAWN_SEED is true, and Parse
-// declares none.
+// registration. A replay variable that is set but empty counts as set, and
+// an empty tool variable counts as unset. The seed it reads is declared
+// fixed unless GORACLE_DRAWN_SEED is true, and Parse declares none.
 func (c Config) Read() (RunConfig, error) {
 	r, err := c.read(os.LookupEnv)
 	// Only the process environment declares its seed fixed, as upstream's

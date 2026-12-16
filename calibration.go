@@ -10,18 +10,18 @@ import "regexp"
 // states; the fault must apply; and the check must then report Law, with a
 // difference that Difference matches when it is set.
 //
-// Without a History, the unit searches candidates in upstream's order: the
-// cases, or the fixed histories, one built history per construction, and
-// 100 draws at the first fixed seed. A candidate whose clean run has a
-// driver error or a violation is skipped; a build, resolve, recording,
-// judgment or mutant execution error fails the unit. A corruption is applied
-// before eligibility is checked and is skipped where it does not apply; on
-// the first applicable candidate with a passing clean run its result is
-// checked as data and judged, and that judgment decides. A mutant that
-// passes moves on, and one that reports another law or difference moves on
-// with a note; the first rejection passes, and a unit that finds none prints
-// the first three notes. Each property ID with unbound calibrations prints
-// one warning per process to stderr.
+// Without a History, the unit searches candidates in this order: the cases,
+// or the fixed histories, one built history per construction, and 100 draws
+// at the first fixed seed. A candidate whose clean run has a driver error
+// or a violation is skipped; a build, resolve, recording, judgment or
+// mutant execution error fails the unit. A corruption is applied before
+// eligibility is checked and is skipped where it does not apply; on the
+// first applicable candidate with a passing clean run its result is checked
+// as data and judged, and that judgment decides. A mutant that passes moves
+// on, and one that reports another law or difference moves on with a note;
+// the first rejection passes, and a unit that finds none prints the first
+// three notes. Each property ID with unbound calibrations prints one
+// warning per process to stderr.
 type Calibration[P any] struct {
 	// Name names the unit "calibration: <Name>", which must not collide
 	// with another unit of the property after Go's name rewriting.

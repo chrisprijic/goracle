@@ -125,9 +125,8 @@ func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
 	}
 }
 
-// MapBack is Map with an inverse, fast-check's map with an unmapper; the name
-// is upstream's own phrase for what the inverse does, mapping a value back.
-// It draws and shrinks as Map does. It takes back b when from(b) returns a
+// MapBack is Map with an inverse, fast-check's map with an unmapper. It
+// draws and shrinks as Map does. It takes back b when from(b) returns a
 // value that a takes back and that to maps to a value data-equal to b.
 func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arbitrary[B] {
 	panicIfZero(a, "gen.MapBack: a")

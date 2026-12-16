@@ -24,9 +24,9 @@ import (
 // shrinks itself, under the same selection, replay and evidence rules as a
 // property. Run registers one subtest per unit. During a path replay of
 // another ID every unit stands aside. During a path replay of this ID every
-// main unit runs, as upstream's oracleReplayTest keeps it, and a fault
-// unit runs only when the replay's calibration is its Fault. A saved
-// replay token selects no custom unit. UNIT is not read.
+// main unit runs, and a fault unit runs only when the replay's calibration
+// is its Fault. A saved replay token selects no custom unit. UNIT is not
+// read.
 type Custom struct {
 	// ID follows the rules of ResolvedProperty.ID.
 	ID string
@@ -65,8 +65,7 @@ type CustomUnit struct {
 	// the enclosing test, which ends only Run's goroutine. After Run
 	// ends, the runner finalizes from its own record of the campaign: a
 	// failure that Campaign.Run kept fails the unit even when Run returns
-	// nil, which is stronger than upstream's assert, and prints after
-	// Run's error, as upstream prints its aggregate.
+	// nil, and prints after Run's error.
 	Run func(ctx context.Context, c *Campaign) error
 }
 
@@ -119,16 +118,15 @@ type campaign struct {
 // Config returns the snapshot the collecting Run read.
 func (c *Campaign) Config() RunConfig { return c.state.col.config }
 
-// RegisterRoute names the route of the histories that start after it, as
-// upstream's oracleRoute does per campaign. A Run before any RegisterRoute
-// runs on no route and earns no mutation credit. A history keeps the route
-// in force when it started, so work cut short while its body runs counts
-// on that route even when the body registers another. Upstream has one
-// current route, so histories on two routes must not run at once: a cut
-// cannot tell them apart. In a fault unit it changes nothing, since that
-// unit's evidence stays on the calibration route. After the unit ends it
-// does nothing. Foreign production code may receive the method value
-// c.RegisterRoute as a route.Register, importing only the route package.
+// RegisterRoute names the route of the histories that start after it. A Run
+// before any RegisterRoute runs on no route and earns no mutation credit. A
+// history keeps the route in force when it started, so work cut short while
+// its body runs counts on that route even when the body registers another.
+// Histories on two routes must not run at once: a cut cannot tell them
+// apart. In a fault unit it changes nothing, since that unit's evidence
+// stays on the calibration route. After the unit ends it does nothing.
+// Foreign production code may receive the method value c.RegisterRoute as a
+// route.Register, importing only the route package.
 func (c *Campaign) RegisterRoute(source route.Route) {
 	s := c.state
 	s.mu.Lock()
@@ -148,10 +146,9 @@ func (s *campaign) publish() {
 	}
 }
 
-// Parameters returns the scaled plan for this ID, as upstream's
-// oraclePropertyOptions does: RandomParameters with base runs times the
-// runs multiplier, and the selection Config().Replay(). It fails only when
-// the scaled runs do not fit in an int.
+// Parameters returns the scaled plan for this ID: RandomParameters with
+// base runs times the runs multiplier, and the selection Config().Replay().
+// It fails only when the scaled runs do not fit in an int.
 func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 	config := c.Config()
 	runs, err := config.Runs(base)
@@ -280,18 +277,18 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 // evidence. describe renders the history before body runs. Nil renders its
 // data encoding, or, for a history that is not data, a rendering that
 // reads fields by reflection and calls no method. A panic in describe
-// reaches the caller before body runs, as upstream's description throws
-// before its try. A panic in body is recovered with its stack and fails
-// the history. Past the unit's deadline Run starts no body.
+// reaches the caller before body runs. A panic in body is recovered with
+// its stack and fails the history. Past the unit's deadline Run starts no
+// body.
 //
 // A failure's primary error is the first member of a join, again and
-// again, also below a wrapper, as upstream takes an aggregate's first
-// error. The failure is fingerprinted by law and checkpoint when a
-// *CheckpointError is on the primary error's branch, which follows
-// Unwrap() error and the first of Unwrap() []error, and otherwise by the
-// primary error's type and message, without any captured stack. The
-// verdict and the printed failure come from the primary error too, so a
-// secondary error, such as one cleanup adds, changes none of them.
+// again, also below a wrapper. The failure is fingerprinted by law and
+// checkpoint when a *CheckpointError is on the primary error's branch,
+// which follows Unwrap() error and the first of Unwrap() []error, and
+// otherwise by the primary error's type and message, without any captured
+// stack. The verdict and the printed failure come from the primary error
+// too, so a secondary error, such as one cleanup adds, changes none of
+// them.
 func (c *Campaign) Run(history any, describe func(any) string, body func() error) (reproduces bool) {
 	s := c.state
 	s.mu.Lock()
