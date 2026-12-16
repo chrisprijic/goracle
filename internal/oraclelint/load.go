@@ -45,6 +45,7 @@ type loader struct {
 	framework framework
 	env       env
 	dirs      map[string][]*Package
+	builds    map[string]map[string]bool
 	modules   map[string]module
 	memo      memo
 }
@@ -55,6 +56,7 @@ func newLoader(fw framework, prefix string) *loader {
 		framework: fw,
 		env:       envFor(prefix),
 		dirs:      make(map[string][]*Package),
+		builds:    make(map[string]map[string]bool),
 		modules:   make(map[string]module),
 		memo:      newMemo(),
 	}

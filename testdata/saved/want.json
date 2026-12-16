@@ -82,5 +82,15 @@
       " bytes, more than the 122880 a command line can carry; rerun with the Rerun line\n"
     ],
     "Absent": ["Saved:"]
+  },
+  {
+    "Args": ["-run", "^TestIdentity$"],
+    "Output": [
+      "Actual:   true\n",
+      "no saved token: type *errors.errorString cannot be built from its name in this process; rerun with the Rerun line\n",
+      "Actual:   2\n",
+      "no saved token: it reaches one pointer or map twice, and a token would split it in two; rerun with the Rerun line\n"
+    ],
+    "Absent": ["Saved:"]
   }
 ]

@@ -147,61 +147,60 @@ func (l *loader) frameworkTypeSeen(f *File, typ ast.Expr, names []string, depth 
 	return false
 }
 
-// property is a value the rules can see as a goracle.Property: its
-// composite literal and the file that writes it, or a nil literal when
-// only the declared type shows it.
-type property struct {
-	lit  *ast.CompositeLit
-	file *File
+// property resolves expr to a goracle.Property value: the composite
+// literal that writes it, or a nil literal when only a declared type or a
+// function result shows the type.
+func (l *loader) property(f *File, expr ast.Expr) (*ast.CompositeLit, bool) {
+	return l.value(f, expr, propertyTypes, 0)
 }
 
-func (l *loader) property(f *File, expr ast.Expr) (property, bool) {
-	return l.propertySeen(f, expr, 0)
+// config reports whether expr is a goracle.Config value.
+func (l *loader) config(f *File, expr ast.Expr) bool {
+	_, ok := l.value(f, expr, []string{"Config"}, 0)
+	return ok
 }
 
-func (l *loader) propertySeen(f *File, expr ast.Expr, depth int) (property, bool) {
+// value resolves expr to a value of one of the framework's types names.
+func (l *loader) value(f *File, expr ast.Expr, names []string, depth int) (*ast.CompositeLit, bool) {
 	if depth > 8 {
-		return property{}, false
+		return nil, false
 	}
 	switch x := expr.(type) {
 	case *ast.ParenExpr:
-		return l.propertySeen(f, x.X, depth+1)
+		return l.value(f, x.X, names, depth+1)
 	case *ast.StarExpr:
-		return l.propertySeen(f, x.X, depth+1)
+		return l.value(f, x.X, names, depth+1)
 	case *ast.UnaryExpr:
 		if x.Op == token.AND {
-			return l.propertySeen(f, x.X, depth+1)
+			return l.value(f, x.X, names, depth+1)
 		}
 	case *ast.CompositeLit:
-		if l.frameworkType(f, x.Type, propertyTypes...) {
-			return property{lit: x, file: f}, true
+		if l.frameworkType(f, x.Type, names...) {
+			return x, true
 		}
 	case *ast.Ident:
 		if b, ok := f.lookup(x); ok {
-			return l.bindingProperty(b, depth)
+			return l.bindingValue(b, names, depth)
 		}
 	case *ast.SelectorExpr:
 		if b, ok := l.external(f, x); ok {
-			return l.bindingProperty(b, depth)
+			return l.bindingValue(b, names, depth)
 		}
 	case *ast.CallExpr:
 		if fn := l.function(f, x.Fun); fn != nil && fn.typ.Results != nil && len(fn.typ.Results.List) == 1 {
-			return property{}, l.frameworkType(fn.file, fn.typ.Results.List[0].Type, propertyTypes...)
+			return nil, l.frameworkType(fn.file, fn.typ.Results.List[0].Type, names...)
 		}
 	}
-	return property{}, false
+	return nil, false
 }
 
-func (l *loader) bindingProperty(b binding, depth int) (property, bool) {
+func (l *loader) bindingValue(b binding, names []string, depth int) (*ast.CompositeLit, bool) {
 	if b.value != nil {
-		if p, ok := l.propertySeen(b.file, b.value, depth+1); ok {
-			return p, true
+		if lit, ok := l.value(b.file, b.value, names, depth+1); ok {
+			return lit, true
 		}
 	}
-	if b.typ != nil && l.frameworkType(b.file, b.typ, propertyTypes...) {
-		return property{}, true
-	}
-	return property{}, false
+	return nil, b.typ != nil && l.frameworkType(b.file, b.typ, names...)
 }
 
 // external resolves pkg.Name to an exported declaration of a package in

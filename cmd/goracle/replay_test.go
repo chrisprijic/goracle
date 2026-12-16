@@ -154,10 +154,8 @@ func TestReplayGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin, dir := t.TempDir(), t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	t.Parallel()
+	bin, dir := filepath.Dir(command(t)), t.TempDir()
 	write := func(name, body string) {
 		t.Helper()
 		path := filepath.Join(dir, name)

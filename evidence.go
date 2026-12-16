@@ -29,7 +29,7 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	rec.Test, rec.Unit, rec.Route = t.Name(), u.raw, u.route
 	limit := col.config.workLimit
 	bounded := func(rec *evidence.Record) {
-		rec.Kind, rec.Law, rec.Checkpoint, rec.Detail = "violation", "bounded work", "work", meter.BudgetExceeded{Limit: limit}.Error()
+		rec.Kind, rec.Law, rec.Checkpoint, rec.Detail, rec.Cut = "violation", "bounded work", "work", meter.BudgetExceeded{Limit: limit}.Error(), true
 		rec.Difference = rec.Detail
 	}
 	// The active record names the unit when its process ends inside it.

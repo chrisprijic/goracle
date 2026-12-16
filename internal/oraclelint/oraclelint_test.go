@@ -171,9 +171,10 @@ func TestEnvPrefix(t *testing.T) {
 		}
 		return out
 	}
-	// QUOTA_UNIT becomes shared; GORACLE_SEED and GORACLE_PATH become private.
+	// QUOTA_UNIT becomes shared; QUOTA_RUNS, GORACLE_SEED and GORACLE_PATH
+	// become private.
 	compare(t, ids("no-disabled", "QUOTA"), []string{
-		"quota_oracle_test.go:99:6 replayVariable `MY_SEED`",
+		"quota_oracle_test.go:99:6 replayVariable `QUOTA_RUNS`",
 		"quota_oracle_test.go:100:9 replayVariable `GORACLE_RUNS`",
 		"quota_oracle_test.go:101:6 replayVariable `GORACLE_SEED`",
 		"quota_oracle_test.go:102:6 replayVariable `GORACLE_PATH`",
@@ -182,6 +183,17 @@ func TestEnvPrefix(t *testing.T) {
 	compare(t, ids("replayable-seed", "QUOTA"), []string{
 		"quota_oracle_test.go:52:2 sharedWrite `os.Unsetenv`",
 	})
+}
+
+// owns reads the files that go list builds under the active tags, as the
+// gap check does, so a tag can bring a file into the package.
+func TestOwnsBuildTags(t *testing.T) {
+	t.Setenv("GOFLAGS", "-tags=ignore")
+	for _, d := range lint(t, Options{Dir: filepath.Join("testdata", "src", "owns")}, ".") {
+		if strings.Contains(d.Message, "quota_ignored.go") {
+			t.Errorf("an entry for a file the tag builds is refused: %s", d)
+		}
+	}
 }
 
 // A file pattern limits reports to that file while its package is still

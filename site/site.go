@@ -6,6 +6,7 @@ package site
 
 import (
 	"cmp"
+	"crypto/sha1"
 	"fmt"
 	"reflect"
 
@@ -77,14 +78,18 @@ func Order[T cmp.Ordered](id, op string, x, y T) bool {
 	}
 }
 
-// scalar avoids invoking String or Format methods on production values.
+// scalar avoids invoking String or Format methods on production values. A
+// string past 40 characters shows its first 37 and a digest of the whole,
+// so two different strings never show alike, and the cut never splits a
+// character (capture-setup.mjs lines 732 to 749).
 func scalar(x any) string {
 	v := reflect.ValueOf(x)
 	switch v.Kind() {
 	case reflect.String:
 		s := v.String()
-		if len(s) > 80 {
-			s = s[:80] + "…"
+		if r := []rune(s); len(r) > 40 {
+			sum := sha1.Sum([]byte(s))
+			return fmt.Sprintf("%q#%x", string(r[:37])+"...", sum[:4])
 		}
 		return fmt.Sprintf("%q", s)
 	case reflect.Float32, reflect.Float64:

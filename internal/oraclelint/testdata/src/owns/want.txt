@@ -13,7 +13,7 @@ quota_oracle_test.go:49:3 unknownOwner `quota.go#Quota`
 # A property behind &.
 quota_oracle_test.go:53:16 missingOwns
 # limit, spent, and init are units; the blank name is not. The gap check
-# refuses files that this platform does not build.
+# refuses files that this build excludes (TestOwnsBuildTags).
 quota_oracle_test.go:67:3 unknownOwner `quota.go#_`
 quota_oracle_test.go:68:3 unknownOwner `quota_ignored.go#Ignored`
 quota_oracle_test.go:69:3 unknownOwner `quota_plan9.go`

@@ -51,12 +51,13 @@ go run github.com/chrisprijic/goracle/cmd/goracle init
 It writes a pointer skill for each skill into `.claude/skills/` and
 `.agents/skills/`, and adds an instruction block to `AGENTS.md` (or
 `CLAUDE.md` when only that exists). A pointer finds the installed copy with
-`go list -m -f '{{.Dir}}' github.com/chrisprijic/goracle`, so it follows whatever
+`go list -mod=readonly -m -f '{{.Dir}}' github.com/chrisprijic/goracle`, so it follows whatever
 version the module requires. Rerunning replaces earlier pointers and the
 block, and keeps the rest of the instruction file. The installer refuses to
 overwrite a skill it did not write.
 
-- `-oracle-files`, `-gap-check`, and `-lint` fill the block's placeholders.
+- `-oracle-files`, `-gap-check`, and `-lint` fill the block's placeholders. A
+  rerun keeps the block's value for each of these flags it leaves out.
 - `-into ~/.claude/skills,~/.agents/skills -instructions none` writes global
   pointers instead.
 - `-h` lists every flag.

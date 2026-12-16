@@ -31,6 +31,13 @@ func TestInline(t *testing.T) {
 	p.Run(t)
 }
 
+// An entry replaced by index.
+func TestElement(t *testing.T) {
+	p := property{ID: "element", Owns: []string{"declare.go#A"}}
+	p.Owns[0] = file + "#D"
+	p.Run(t)
+}
+
 // A wrapper that forwards a variadic parameter, called by two tests.
 func check(t *testing.T, id string, owns ...string) {
 	property{ID: id, Owns: owns}.Run(t)

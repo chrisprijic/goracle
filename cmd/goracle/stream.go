@@ -109,7 +109,9 @@ func baselineLines(rep report) []string {
 		// its test at the check's seed, under the prefix its Config reads
 		// when no prefix is announced. The runner's own command builder
 		// writes the line, so Windows gets a PowerShell line and a cmd line.
-		if first.File != "" {
+		// A test that failed before it registered a unit shows no prefix,
+		// and may have failed only under the check's, so it gets no line.
+		if first.Prefix != "" {
 			test, env := first.Test, []evidence.Setting{{Name: first.Prefix + "_SEED", Value: strconv.FormatUint(rep.Options.Seed, 10)}}
 			if r := first.Replay; r != nil {
 				p := rep.Options.EnvPrefix

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -9,7 +10,6 @@ import (
 	"go/token"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/ownership"
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 type mutation struct {
@@ -37,6 +38,9 @@ type mutation struct {
 	Outside     string            `json:"outside,omitempty"`
 	patch       []byte            // an authored mutant's source file, patched
 	overlay     map[string][]byte // an authored mutant's build overlay
+	// foreign says an authored mutant's edit imports a package that the
+	// package does not, whose files the store's fingerprint may not cover.
+	foreign bool
 }
 
 func (m mutation) authored() bool { return m.Operator == "authored" }
@@ -47,7 +51,7 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, refuse("Pass --mutants the directory that holds the authored mutants' JSON files.", "--mutants %s is not a directory", dir)
 	}
 	var changes []mutation
 	ids := map[string]bool{}
@@ -83,7 +87,12 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 				m.Line = bytes.Count(src[:i], []byte("\n")) + 1
 				m.Column = i - bytes.LastIndexByte(src[:i], '\n')
 				m.EndLine = m.Line + strings.Count(d.Find, "\n")
-				m.Function = symbolAt(d.Source, src, i)
+				// The edit is where the two texts first differ.
+				same := 0
+				for same < min(len(d.Find)-1, len(d.Replace)) && d.Find[same] == d.Replace[same] {
+					same++
+				}
+				m.Function = symbolAt(d.Source, src, i+same)
 			}
 			changes = append(changes, m)
 		}
@@ -93,6 +102,9 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 
 const authoredFix = "Give each authored mutant a unique id, source, find, replace, intent and author, " + help + "."
 
+// symbolAt names the function or the package-level variable or constant
+// that the byte at offset is in or right after, or "" for none. Text
+// inserted at the end of a declaration changes that declaration.
 func symbolAt(name string, src []byte, offset int) string {
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, name, src, parser.SkipObjectResolution)
@@ -101,7 +113,7 @@ func symbolAt(name string, src []byte, offset int) string {
 	}
 	pos := fs.File(file.Pos()).Pos(offset)
 	for _, d := range file.Decls {
-		if pos < d.Pos() || pos >= d.End() {
+		if pos < d.Pos() || pos > d.End() {
 			continue
 		}
 		if f, ok := d.(*ast.FuncDecl); ok {
@@ -112,9 +124,16 @@ func symbolAt(name string, src []byte, offset int) string {
 		}
 		if gd, ok := d.(*ast.GenDecl); ok {
 			for _, spec := range gd.Specs {
-				if v, ok := spec.(*ast.ValueSpec); ok && pos >= v.Pos() && pos < v.End() {
-					return v.Names[0].Name
+				v, ok := spec.(*ast.ValueSpec)
+				if !ok || pos > v.End() || pos < v.Pos() && gd.Lparen.IsValid() {
+					continue
 				}
+				for i, value := range v.Values {
+					if pos >= value.Pos() && pos <= value.End() {
+						return ownership.Initialized(v, i)
+					}
+				}
+				return ownership.Initialized(v, 0)
 			}
 		}
 	}
@@ -127,10 +146,9 @@ var hunk = regexp.MustCompile(`(?m)^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+
 // commit: every line of a file that git does not track, since git diff
 // leaves such a file out, and otherwise each line the diff adds or changes.
 // Paths are literal, so a name with * or : names one file (check.mjs:3920-3960).
-func changedLines(pkg, commit, name string) (map[int]bool, error) {
+func changedLines(ctx context.Context, pkg, commit, name string) (map[int]bool, error) {
 	git := func(args ...string) ([]byte, error) {
-		cmd := exec.Command("git", append([]string{"--literal-pathspecs"}, args...)...)
-		cmd.Dir = pkg
+		cmd := tool.Command(ctx, pkg, "git", append([]string{"--literal-pathspecs"}, args...)...)
 		b, err := cmd.Output()
 		if err != nil {
 			return nil, fmt.Errorf("git %s failed: %s", strings.Join(args, " "), stderrOf(err))
@@ -199,37 +217,40 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 			}
 		}
 		r.say("note", "--gaps-of %s: that check reported %d gaps, and this run selects them by their keys", r.gapsOf, gaps)
-		r.only = only // the report's options name them, as upstream's only does
+		// The report's options name them, as upstream's only does, in a list
+		// that is there when it is empty.
+		r.only = append([]string{}, only...)
 	}
 	byName := len(only) > 0 || r.gapsOf != ""
-	if byName {
-		known := map[string]bool{}
-		for _, m := range all {
-			known[m.ID], known[m.Key] = true, true
-		}
-		var unknown []string
-		for _, name := range only {
-			if !known[name] && !slices.Contains(unknown, name) {
-				unknown = append(unknown, name)
-			}
-		}
-		if n := len(unknown); n > 0 {
-			more := ""
-			if n > 10 {
-				unknown, more = unknown[:10], fmt.Sprintf(", and %d more", n-10)
-			}
-			r.say("note", "%d of the selected names are no mutant of this run, so it does not judge them: %s%s", n, strings.Join(unknown, ", "), more)
-		}
+	requested, found := map[string]bool{}, map[string]bool{}
+	for _, name := range only {
+		requested[name] = true
 	}
 	var operators, authored []mutation
 	for _, m := range all {
 		switch {
-		case byName && !slices.Contains(only, m.ID) && !slices.Contains(only, m.Key):
+		case byName && !requested[m.ID] && !requested[m.Key]:
+			continue
 		case m.authored():
 			authored = append(authored, m)
 		default:
 			operators = append(operators, m)
 		}
+		found[m.ID], found[m.Key] = true, true
+	}
+	var unknown []string
+	for _, name := range only {
+		if !found[name] {
+			unknown = append(unknown, name)
+			found[name] = true
+		}
+	}
+	if n := len(unknown); n > 0 {
+		more := ""
+		if n > 10 {
+			unknown, more = unknown[:10], fmt.Sprintf(", and %d more", n-10)
+		}
+		r.say("note", "%d of the selected names are no mutant of this run, so it does not judge them: %s%s", n, strings.Join(unknown, ", "), more)
 	}
 	if r.sample > 0 {
 		// A fixed-seed shuffle of each source's mutants, so a survey samples
@@ -258,15 +279,15 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 	}
 	selected := append(operators, authored...)
 	if r.diffBase != "" {
-		cmd := exec.Command("git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
-		cmd.Dir = r.pkg
+		cmd := tool.Command(r.ctx, r.pkg, "git", "rev-parse", "--verify", "--end-of-options", r.diffBase+"^{commit}")
 		b, err := cmd.Output()
 		if err != nil {
 			return nil, refuse("Pass --diff-base a commit, branch, or tag of the package's git repository, such as HEAD.", "--diff-base %q names no commit of the git repository that holds the package", r.diffBase)
 		}
+		r.diffCommit = strings.TrimSpace(string(b))
 		diff := map[string]map[int]bool{}
 		for _, name := range r.sources {
-			if diff[name], err = changedLines(r.pkg, strings.TrimSpace(string(b)), name); err != nil {
+			if diff[name], err = changedLines(r.ctx, r.pkg, r.diffCommit, name); err != nil {
 				return nil, err
 			}
 		}

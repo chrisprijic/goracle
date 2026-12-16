@@ -1,6 +1,7 @@
 package site
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/meter"
@@ -37,5 +38,19 @@ func TestFirstOperands(t *testing.T) {
 	})
 	if len(s.Operands["o"]) != 1 || s.Operands["o"][0] != "1, 2" || !s.Infected["o"] {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// A long string shows as its first 37 characters and a digest of the
+// whole, so strings that differ past the cut still differ, and the cut
+// keeps whole characters.
+func TestLongStringOperands(t *testing.T) {
+	long := strings.Repeat("é", 45)
+	a, b := scalar(long+"a"), scalar(long+"b")
+	if a == b || !strings.HasPrefix(a, `"`+strings.Repeat("é", 37)+`..."#`) || len(a) != len(b) {
+		t.Fatalf("%s and %s", a, b)
+	}
+	if s := scalar(strings.Repeat("é", 40)); s != `"`+strings.Repeat("é", 40)+`"` {
+		t.Fatalf("a string of 40 characters is cut: %s", s)
 	}
 }

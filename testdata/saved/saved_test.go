@@ -4,7 +4,9 @@ package saved
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"math/rand/v2"
 	"strings"
@@ -56,6 +58,23 @@ func TestUnregistered(t *testing.T) {
 	p := observing("boxed", goracle.Enumerated[boxed]{Cases: []boxed{{V: point{1, 2}}}}, func(boxed) any { return true })
 	p.Label = func(boxed) string { return "point" }
 	goracle.Run(t, p)
+}
+
+type aliased struct{ A, B map[string]int }
+
+// TestIdentity fails on two histories whose encodings are exact but whose
+// decoded copies behave otherwise: a sentinel error, and one map that two
+// fields share.
+func TestIdentity(t *testing.T) {
+	sentinel := observing("sentinel", goracle.Enumerated[error]{Cases: []error{io.EOF}}, func(h error) any { return errors.Is(h, io.EOF) })
+	sentinel.Label = func(error) string { return "eof" }
+	m := map[string]int{"x": 1}
+	shared := observing("shared", goracle.Enumerated[aliased]{Cases: []aliased{{m, m}}}, func(h aliased) any {
+		h.B["x"] = 2
+		return h.A["x"]
+	})
+	shared.Label = func(aliased) string { return "map" }
+	goracle.Run(t, sentinel, shared)
 }
 
 func TestBuilt(t *testing.T) {

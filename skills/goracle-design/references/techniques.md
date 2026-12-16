@@ -142,8 +142,8 @@ counts), the comparison executed, and it would reject the fault
 rejected it, it timed out, it failed to build, it crashed outside the
 comparison, it never ran, or it survived.
 
-**Preserve the violation, not a red exit.** Shrinking keeps the first law and
-checkpoint (ORC-010). Keep the replay command and the original history
+**Preserve the violation, not a red exit.** Shrinking keeps the first law, and
+for `AtCheckpoint` also its checkpoint (ORC-010). Keep the replay command and the original history
 beside the reduced one. A replay that ran but did not reproduce the
 violation is not a reproduction.
 

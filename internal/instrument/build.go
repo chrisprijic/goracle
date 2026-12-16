@@ -95,7 +95,7 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 				for _, spec := range n.Specs {
 					v := spec.(*ast.ValueSpec)
 					for i, value := range v.Values {
-						f.owner = v.Names[min(i, len(v.Names)-1)].Name
+						f.owner = ownership.Initialized(v, i)
 						f.visit(value)
 					}
 				}
@@ -314,10 +314,16 @@ func (f *file) visit(root ast.Node) {
 				return false
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Probe" {
-				return false
+			// A probe call only reports the path production took, so its
+			// arguments get no sites, however the file imports it.
+			var name *ast.Ident
+			switch fun := ast.Unparen(x.Fun).(type) {
+			case *ast.Ident:
+				name = fun
+			case *ast.SelectorExpr:
+				name = fun.Sel
 			}
-			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "Probe" {
+			if fn, ok := f.Info.Uses[name].(*types.Func); ok && fn.FullName() == "github.com/chrisprijic/goracle/probe.Report" {
 				return false
 			}
 		}

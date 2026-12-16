@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	if code := os.Getenv("REUSE_TEST_CODE"); code != "" {
-		codeIdentity = func() (string, error) { return code, nil }
+		CodeIdentity = func() (string, error) { return code, nil }
 	}
 	if os.Getenv(daemonEnv) != "" && os.Getenv("REUSE_TEST_SLOW_START") == "1" {
 		fmt.Fprintln(os.Stderr, "starting test daemon")
@@ -51,7 +52,8 @@ func TestMain(m *testing.M) {
 // directory, and the run's flags.
 func demoMain(args []string) int {
 	mode, pkg, rest := args[0], args[1], args[2:]
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	switch mode {
 	case "cold":
 		return demoRun(ctx, rest, os.Stdout)
@@ -77,6 +79,7 @@ func demoRun(ctx context.Context, args []string, w io.Writer) int {
 	stderr := fs.String("stderr", "", "print to os.Stderr")
 	logFile := fs.String("log", "", "append start and end lines to this file")
 	sleep := fs.Duration("sleep", 0, "sleep between start and end, or until the client leaves")
+	linger := fs.Duration("linger", 0, "sleep this long after the client leaves")
 	store := fs.String("store", "", "open this package's store")
 	put := fs.String("put", "", "store key=value")
 	get := fs.String("get", "", "print the stored value of a key")
@@ -130,6 +133,7 @@ func demoRun(ctx context.Context, args []string, w io.Writer) int {
 	select {
 	case <-time.After(*sleep):
 	case <-ctx.Done():
+		time.Sleep(*linger)
 		mark("dropped")
 		return 0
 	}
@@ -294,7 +298,9 @@ func mustWrite(t *testing.T, name, text string) {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+	// The mode os.CopyFS restores a file with, so a restored fixture has
+	// the fingerprint it had.
+	if err := os.WriteFile(name, []byte(text), 0o666); err != nil {
 		t.Fatal(err)
 	}
 }

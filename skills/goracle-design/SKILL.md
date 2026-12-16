@@ -229,6 +229,8 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
 - **Grammar.** `Generated.Arbitrary` is a `gen` grammar that draws only
   legal histories. Choose the action kind first, then an argument it applies
   to (`gen.Chain`). Bound every list with the maximum length of `gen.Slice`.
+  `gen.Chain` cannot take a history back (`TakeBack`), so `Run` refuses a
+  `Fixed` history with it: use a reversible grammar or `gen.Custom` there.
 - **Changing `Generated.Arbitrary` or a construction's domain is a contract change.**
   Say which previously legal histories it removes and why (ORC-004).
 - **Reach.** Declare each state a law needs in `States`, name it in

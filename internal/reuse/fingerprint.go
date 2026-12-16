@@ -2,6 +2,7 @@ package reuse
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,11 +12,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 // volatileEnv are shell bookkeeping variables left out of a fingerprint. The
@@ -28,9 +30,10 @@ var sourceExt = []string{
 	".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso",
 }
 
-// codeIdentity is the SHA-256 of this process's executable, so evidence and a
-// daemon are tied to the code that made them. Tests replace it.
-var codeIdentity = sync.OnceValues(func() (string, error) {
+// CodeIdentity is the SHA-256 of this process's executable, so evidence, a
+// daemon and a report's identity are tied to the code that made them. Tests
+// replace it.
+var CodeIdentity = sync.OnceValues(func() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -64,7 +67,7 @@ type listed struct {
 //
 // It reads files every time and keeps no memo, so a changed file is always
 // seen, whatever its timestamps say.
-func Fingerprint(pkg string, extra []string) (string, error) {
+func Fingerprint(ctx context.Context, pkg string, extra []string) (string, error) {
 	if !filepath.IsAbs(pkg) {
 		return "", fmt.Errorf("package directory %q is not absolute", pkg)
 	}
@@ -72,15 +75,15 @@ func Fingerprint(pkg string, extra []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	code, err := codeIdentity()
+	code, err := CodeIdentity()
 	if err != nil {
 		return "", err
 	}
-	env, err := goEnv(pkg)
+	env, err := goEnv(ctx, pkg)
 	if err != nil {
 		return "", err
 	}
-	pkgs, err := goList(pkg)
+	pkgs, err := goList(ctx, pkg)
 	if err != nil {
 		return "", err
 	}
@@ -169,8 +172,8 @@ func Fingerprint(pkg string, extra []string) (string, error) {
 	return hex.EncodeToString(m.h.Sum(nil)), nil
 }
 
-func goEnv(dir string) (map[string]string, error) {
-	out, err := goCommand(dir, "env", "-json")
+func goEnv(ctx context.Context, dir string) (map[string]string, error) {
+	out, err := goCommand(ctx, dir, "env", "-json")
 	if err != nil {
 		return nil, err
 	}
@@ -184,8 +187,8 @@ func goEnv(dir string) (map[string]string, error) {
 	return env, nil
 }
 
-func goList(dir string) ([]listed, error) {
-	out, err := goCommand(dir, "list", "-deps", "-test", "-json", ".")
+func goList(ctx context.Context, dir string) ([]listed, error) {
+	out, err := goCommand(ctx, dir, "list", "-deps", "-test", "-json", ".")
 	if err != nil {
 		return nil, err
 	}
@@ -202,9 +205,8 @@ func goList(dir string) ([]listed, error) {
 	}
 }
 
-func goCommand(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
+func goCommand(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := tool.Command(ctx, dir, "go", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -259,9 +261,9 @@ func (m *manifest) packageDir(dir string, target bool) error {
 	return nil
 }
 
-// tree adds a path: a file by its bytes, a directory by every entry under it,
-// a symbolic link by its target and what it reaches, a missing path as
-// missing, and any other file by its kind alone.
+// tree adds a path: a file by its mode and bytes, a directory by every
+// entry under it, a symbolic link by its target and what it reaches, a
+// missing path as missing, and any other file by its kind alone.
 func (m *manifest) tree(kind, path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -307,7 +309,7 @@ func (m *manifest) tree(kind, path string) error {
 		if err != nil {
 			return err
 		}
-		m.add(kind, path, sum)
+		m.add(kind, path, info.Mode().String()+" "+sum)
 		return nil
 	default:
 		m.add(kind, path, info.Mode().Type().String())

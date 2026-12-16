@@ -33,7 +33,7 @@ module.
   Give each law a calibration: a wrong answer the check must reject.
 - **Run the oracles through the gap check, not `go test` alone.** Every line
   it prints starts with `goracle gaps:`, and a completed run ends with one
-  `goracle gaps: done` line. A run can take minutes: start it in the
+  `goracle gaps: done` line on each output stream. A run can take minutes: start it in the
   background with output to a log at a path of its own (never a fixed path
   under `/tmp`), read the new lines every few seconds, and act on a failure
   first. Stop a run only by the process ID you recorded, never by name.
@@ -43,7 +43,7 @@ module.
   investigate. A kill shows detection of that edit.
 
 **Skills.** Find the installed module with
-`go list -m -f '{{.Dir}}' [[.Module]]`, then read the skill at
+`go list -mod=readonly -m -f '{{.Dir}}' [[.Module]]`, then read the skill at
 `<that directory>/skills/<name>/SKILL.md` in full and follow it:
 
 - `goracle-explore`: to explore an area of the code (or the whole

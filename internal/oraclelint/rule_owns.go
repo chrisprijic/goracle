@@ -2,7 +2,7 @@ package oraclelint
 
 import (
 	"go/ast"
-	"go/build"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,7 +13,7 @@ import (
 // for in Owns, in the forms that ownership.Validate accepts: file.go, or
 // file.go#Unit where a unit is a function, Type.Method, or a package
 // variable or constant of that file. The file is a production file of the
-// package directory that the current platform builds. The list is read
+// package directory that the active build includes. The list is read
 // as elements reads it. A list with a part the rule cannot read may carry
 // entries unseen, so it is not reported as missing or empty.
 var ownsRule = &rule{
@@ -73,8 +73,8 @@ func (p *pass) owner(entry string) string {
 			if filepath.Base(f.Path) != m[1] {
 				continue
 			}
-			if ok, _ := build.Default.MatchFile(p.file.Pkg.Dir, m[1]); !ok {
-				return "names a file that this platform does not build"
+			if built := p.built(p.file.Pkg.Dir); built != nil && !built[m[1]] {
+				return "names a file that this build excludes"
 			}
 			if m[2] == "" || declares(f.AST, m[2]) {
 				return ""
@@ -83,6 +83,26 @@ func (p *pass) owner(entry string) string {
 		}
 	}
 	return "names no Go source file in this directory"
+}
+
+// built is the set of files that go list puts in the package in dir,
+// under the active GOOS, GOARCH and build tags, as the gap check reads
+// them. It is nil when go list fails, so no entry is refused for its build.
+func (l *loader) built(dir string) map[string]bool {
+	if files, ok := l.builds[dir]; ok {
+		return files
+	}
+	var files map[string]bool
+	cmd := exec.Command("go", "list", "-e", "-f", `{{join .GoFiles "\n"}}{{"\n"}}{{join .CgoFiles "\n"}}`, ".")
+	cmd.Dir = dir
+	if out, err := cmd.Output(); err == nil {
+		files = map[string]bool{}
+		for _, name := range strings.Split(string(out), "\n") {
+			files[name] = true
+		}
+	}
+	l.builds[dir] = files
+	return files
 }
 
 // declares reports whether a file declares the unit symbol, named as the

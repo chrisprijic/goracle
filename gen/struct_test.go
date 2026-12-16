@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -125,6 +126,11 @@ func TestFieldMustPointIntoItsArgument(t *testing.T) {
 			gen.Field(func(m *twoMarks) *struct{} { return &m.Second }, gen.Constant(struct{}{}))
 		},
 	} {
+		// Recovering from a nil read can end the process on some Windows
+		// machines (go.dev/issue/81238).
+		if runtime.GOOS == "windows" && name == "through a nil" {
+			continue
+		}
 		if msg := panics(build); msg == nil || !strings.HasPrefix(msg.(string), "gen.") {
 			t.Errorf("%s: got panic %v", name, msg)
 		}

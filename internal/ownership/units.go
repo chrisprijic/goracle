@@ -4,16 +4,20 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 )
 
 // A unit is a top-level declaration that an owns entry can name.
 type unit struct {
 	file, name string
-	obj        types.Object
-	decl       ast.Node // *ast.FuncDecl or *ast.ValueSpec
-	text       ast.Node // the body or initializer whose references the unit owns; nil for none
-	typed      *checked
-	edges      []*unit
+	// shared names the declaration that the sites of text are filed under
+	// when several names share one initializer.
+	shared string
+	obj    types.Object
+	decl   ast.Node // *ast.FuncDecl or *ast.ValueSpec
+	text   ast.Node // the body or initializer whose references the unit owns; nil for none
+	typed  *checked
+	edges  []*unit
 }
 
 // checked is one type-checked package.
@@ -58,6 +62,9 @@ func (u *universe) add(c *checked, name string, file *ast.File) {
 					for i, id := range s.Names {
 						if id.Name != "_" {
 							put(id, id.Name, s, initializer(s, i))
+							if len(s.Values) == 1 && len(s.Names) > 1 {
+								u.units[len(u.units)-1].shared = Initialized(s, 0)
+							}
 						}
 					}
 				case *ast.TypeSpec:
@@ -82,6 +89,16 @@ func initializer(s *ast.ValueSpec, i int) ast.Node {
 		return s.Values[0]
 	}
 	return nil
+}
+
+// Initialized names the declaration that a site in the i-th value of s is
+// filed under: the value's own name, or the first name that is not blank
+// when all names share one value.
+func Initialized(s *ast.ValueSpec, i int) string {
+	if len(s.Values) != len(s.Names) {
+		i = max(0, slices.IndexFunc(s.Names, func(id *ast.Ident) bool { return id.Name != "_" }))
+	}
+	return s.Names[i].Name
 }
 
 // Receiver names a method's receiver by its base type, as the gap command

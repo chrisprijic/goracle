@@ -6,8 +6,28 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 )
+
+// number is site's constraint of the types that + and - both apply to.
+var number = func() *types.Interface {
+	var terms []*types.Term
+	for k := types.Int; k <= types.Complex128; k++ {
+		terms = append(terms, types.NewTerm(true, types.Typ[k]))
+	}
+	return types.NewInterfaceType(nil, []types.Type{types.NewUnion(terms)}).Complete()
+}()
+
+// numeric reports whether + and - both apply to t: a numeric type, or a type
+// parameter whose every type is one.
+func numeric(t types.Type) bool {
+	if p, ok := t.(*types.TypeParam); ok {
+		return types.Satisfies(p, number)
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsNumeric != 0
+}
 
 var swap = map[string]string{"==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">", "&&": "||", "||": "&&", "+": "-", "-": "+", "+=": "-=", "-=": "+=", "++": "--", "--": "++", "true": "false", "false": "true"}
 
@@ -37,8 +57,7 @@ func (f *file) binary(x *ast.BinaryExpr) {
 	// operand such as 1<<n its default type instead of the one the context set.
 	typ := f.typeName(t, x.Pos())
 	if op == "+" || op == "-" {
-		b, ok := t.Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsNumeric == 0 {
+		if !numeric(t) {
 			return
 		}
 		// A type with no name here is left to inference, which needs an
@@ -54,6 +73,9 @@ func (f *file) binary(x *ast.BinaryExpr) {
 		return
 	}
 	if typ == "" {
+		return
+	}
+	if (op == "&&" || op == "||") && f.recovers(x.Y) {
 		return
 	}
 	left, right := f.code(x.X), f.code(x.Y)
@@ -126,6 +148,39 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		yes := f.add(c, c.Pos(), "if-true", f.original(c), "true")
 		no := f.add(c, c.Pos(), "if-false", f.original(c), "false")
 		f.replace(c, fmt.Sprintf("%s.Branch(%s,%s,%s)", a, yes, no, f.code(c)))
+		// When both branches return the same thing, no change to the
+		// condition can show: not a forced outcome, which still evaluates
+		// the condition, nor a site of a condition that calls nothing
+		// (schemata.mjs lines 726 to 748 and 1144 to 1162). A name the
+		// initializer declares can mean another variable in each branch,
+		// so such an if is left alone.
+		if x.Init != nil {
+			return
+		}
+		var otherwise ast.Stmt = x.Else
+		var list []ast.Stmt
+		switch p := parent.(type) {
+		case *ast.BlockStmt:
+			list = p.List
+		case *ast.CaseClause:
+			list = p.Body
+		case *ast.CommClause:
+			list = p.Body
+		}
+		if i := slices.Index(list, ast.Stmt(x)); otherwise == nil && i >= 0 && i+1 < len(list) {
+			otherwise = list[i+1]
+		}
+		if then := f.returned(x.Body); then == "" || then != f.returned(otherwise) {
+			return
+		}
+		lo, hi := f.offsets.PositionFor(c.Pos(), false), f.offsets.PositionFor(c.End(), false)
+		for i, m := range f.sites {
+			from := m.Line > lo.Line || m.Line == lo.Line && m.Column >= lo.Column
+			to := m.Line < hi.Line || m.Line == hi.Line && m.Column < hi.Column
+			if m.ID == yes || m.ID == no || from && to && pure(c) {
+				f.sites[i].Evidence = "dead code"
+			}
+		}
 	case *ast.ForStmt:
 		if c := x.Cond; c != nil {
 			id := f.add(c, c.Pos(), "loop-false", f.original(c), "false")
@@ -145,8 +200,7 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		if !inList(parent) {
 			return
 		}
-		b, ok := f.Info.TypeOf(x.Lhs[0]).Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsNumeric == 0 {
+		if !numeric(f.Info.TypeOf(x.Lhs[0])) {
 			return
 		}
 		op := x.Tok.String()
@@ -186,9 +240,25 @@ func inList(n ast.Node) bool {
 	return false
 }
 
+// recovers reports whether e calls recover itself. Only the deferred
+// function can, so e must not move into a function literal.
+func (f *file) recovers(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.Ident:
+			found = found || f.Info.Uses[x] == types.Universe.Lookup("recover")
+		}
+		return !found
+	})
+	return found
+}
+
 func (f *file) lazy(e ast.Expr, pos token.Pos, op string, t types.Type) {
 	typ := f.typeName(t, e.Pos())
-	if typ == "" {
+	if typ == "" || f.recovers(e) {
 		return
 	}
 	id := f.add(e, pos, op, f.original(e), "zero")
@@ -289,4 +359,33 @@ func (f *file) outside(operand, bound ast.Expr) string {
 		return ""
 	}
 	return fmt.Sprintf("tie at %g requires a fractional %s", n, from)
+}
+
+// returned is the source of the return statement that s is, alone or in a
+// block, and "" for any other statement.
+func (f *file) returned(s ast.Stmt) string {
+	if b, ok := s.(*ast.BlockStmt); ok && len(b.List) == 1 {
+		s = b.List[0]
+	}
+	if r, ok := s.(*ast.ReturnStmt); ok {
+		return f.original(r)
+	}
+	return ""
+}
+
+// pure reports whether e reads only names and constants, through
+// comparisons, logical operators and !, so it calls nothing.
+func pure(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.Ident, *ast.BasicLit:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op == token.NOT && pure(x.X)
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ, token.LAND, token.LOR:
+			return pure(x.X) && pure(x.Y)
+		}
+	}
+	return false
 }

@@ -96,13 +96,13 @@ func TestAlias(t *testing.T) {
 }
 
 func TestVariables(t *testing.T) {
-	_ = os.Getenv("MY_SEED")
+	_ = os.Getenv("QUOTA_RUNS")
 	_, _ = os.LookupEnv("GORACLE_RUNS")
 	_ = os.Getenv("GORACLE_SEED")
 	_ = os.Getenv("GORACLE_PATH")
 	_ = os.Getenv("GORACLE_REPLAY")
 	_ = os.Getenv(privateUnit)
-	_ = os.Getenv("HOME")
+	_ = os.Getenv("TESTDATA_PATH")
 	goracle.Run(t, p)
 }
 
@@ -111,6 +111,15 @@ const privateUnit = "QUOTA_UNIT"
 func TestFatalIsNotAGuard(t *testing.T) {
 	if err := os.Setenv("X", "1"); err != nil {
 		t.Fatal(err)
+	}
+	goracle.Run(t, p)
+}
+
+// Run selects the replay itself, so this guard skips the history to replay.
+func TestSkipsItsReplay(t *testing.T) {
+	run, _ := goracle.Config{}.Read()
+	if skip, _ := run.SkipsReplay(); skip {
+		t.Skip()
 	}
 	goracle.Run(t, p)
 }

@@ -2,19 +2,72 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
+// commandPath is where the tests build the goracle command, in a
+// directory that TestMain removes.
+var commandPath string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "goracle-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	commandPath = filepath.Join(dir, "goracle")
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// buildFlags build the command as go test built the tests, so under -race
+// the command looks for races too.
+var buildFlags = []string{"build"}
+
+var build = sync.OnceValue(func() error {
+	if out, err := exec.Command("go", append(buildFlags, "-o", filepath.Dir(commandPath), ".")...).CombinedOutput(); err != nil {
+		return fmt.Errorf("build: %v\n%s", err, out)
+	}
+	return nil
+})
+
+// command builds the goracle command once for all tests and returns its
+// path.
+func command(t *testing.T) string {
+	t.Helper()
+	if err := build(); err != nil {
+		t.Fatal(err)
+	}
+	return commandPath
+}
+
+// cli runs the goracle command with env added to the test's environment,
+// and returns its exit code and output. A test that passes the
+// environment this way can run in parallel, where t.Setenv cannot.
+func cli(t *testing.T, env []string, args ...string) (int, string) {
+	t.Helper()
+	cmd := exec.Command(command(t), args...)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); ok {
+		return exit.ExitCode(), string(out)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return 0, string(out)
+}
+
 // The binary passes Main's exit code to the process and its streams through.
 func TestExitCodes(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "goracle")
-	if out, err := exec.Command("go", "build", "-o", dir, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := command(t)
 	for _, c := range []struct {
 		args   []string
 		code   int

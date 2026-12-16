@@ -32,6 +32,7 @@ type Graph struct {
 	syntax   map[string]Source
 	files    map[string][]*unit // production file base name to its units
 	absent   map[string]string  // other .go files of the directory, by why an entry cannot name them
+	tests    map[string]string  // top-level test to its test file's base name
 	declared map[string][]string
 	problems []Problem
 
@@ -66,6 +67,12 @@ func (g *Graph) Owns(entries []string, file, symbol string) bool {
 	return false
 }
 
+// OwnsAny reports whether any entry owns file or one of its units, as
+// upstream asks of a source's declarations (owners.mjs lines 485 to 487).
+func (g *Graph) OwnsAny(entries []string, file string) bool {
+	return g.Owns(entries, file, "") || slices.ContainsFunc(g.files[file], func(u *unit) bool { return g.Owns(entries, file, u.name) })
+}
+
 // tree returns the units that root reaches, itself included.
 func (g *Graph) tree(root *unit) map[string]bool {
 	g.mu.Lock()
@@ -82,6 +89,9 @@ func (g *Graph) tree(root *unit) map[string]bool {
 		}
 		seen[u] = true
 		tree[u.file+"#"+u.name] = true
+		if u.shared != "" {
+			tree[u.file+"#"+u.shared] = true
+		}
 		for _, next := range u.edges {
 			walk(next)
 		}
@@ -132,6 +142,10 @@ func (g *Graph) Declarations() map[string][]string {
 	}
 	return declared
 }
+
+// TestFile returns the base name of the test file that declares the
+// top-level test, or "" when no test file that parses does.
+func (g *Graph) TestFile(test string) string { return g.tests[test] }
 
 // Problems lists what Declarations could not read: test files that do not
 // parse or type-check, and Owns values outside the supported forms.
@@ -191,7 +205,7 @@ func (g *Graph) Patched(name string, src []byte) (*Graph, error) {
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("ownership: %s does not type-check: %w", name, errs[0])
 	}
-	p := &Graph{syntax: map[string]Source{}, files: g.files, absent: g.absent, declared: g.declared, problems: g.problems, ld: g.ld, trees: map[*unit]map[string]bool{}}
+	p := &Graph{syntax: map[string]Source{}, files: g.files, absent: g.absent, tests: g.tests, declared: g.declared, problems: g.problems, ld: g.ld, trees: map[*unit]map[string]bool{}}
 	for i, file := range target.GoFiles {
 		p.syntax[file] = Source{files[i], g.ld.fset, c.info, c.pkg}
 	}

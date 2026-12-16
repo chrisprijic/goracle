@@ -13,7 +13,7 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Mutation switches, site evidence and authored edits | [goracle gaps](gaps.md), [site](instrument.md) | `TestTypedOverlay`, `TestCompiledCommand` |
 | Baseline exclusions, classification, work budgets, ordinary tests and report filtering | `goracle gaps` | `TestJudgingEligibility`, `TestDeterministicWork`, `TestPersistentReports` |
 | Cache, reuse audits and per-package daemon | [Reuse](reuse.md) | `go test -race ./internal/reuse ./cmd/goracle` |
-| All nine ESLint rules and three configurations | [goracle lint](lint.md) and [lint.Check](../lint/lint.go) | `go test ./cmd/goracle ./internal/oraclelint` |
+| All nine ESLint rules, the `recommended` and `production` configurations, and Go's own `strict` | [goracle lint](lint.md) and [lint.Check](../lint/lint.go) | `go test ./cmd/goracle ./internal/oraclelint` |
 | Snapshot, verify, prefix, private keys, judge modes and scoring | [goracle bug-search](bug-search.md), [upstream's manifests](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac/packages/bug-search/bench) | `go test ./cmd/goracle ./internal/bugsearch` |
 | Exploration, design, review, evaluation and setup workflows | [Five agent skills and installer](agent-guide.md) | `go test ./skills/...` |
 

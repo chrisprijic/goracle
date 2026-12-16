@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,7 +21,7 @@ func selection(t *testing.T, args []string, all []mutation) (string, string) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	r := &runner{options: o, output: &out}
+	r := &runner{options: o, output: &out, ctx: t.Context()}
 	ms, err := r.selectMutations(all)
 	if err != nil {
 		t.Fatal(err)
@@ -108,28 +109,132 @@ func TestDiffBase(t *testing.T) {
 	}
 }
 
-// A run that names its mutants runs only their owner tests in the baseline
-// (check.mjs:3024-3045).
-func TestOnlyNarrowsBaseline(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "out")
-	var output bytes.Buffer
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--only", "meter.go:16:8", "--out", dir}, &output, &output); code != 0 {
-		t.Fatalf("exit %d\n%s", code, output.String())
+// Every declaration is checked before any mutant is selected, and so is
+// every entry a test registers, and a run in which no test owns a
+// declaration of a selected source is refused, as upstream's analysis
+// refuses both (analysis.mjs lines 282 to 371).
+func TestDeclarationsRefuse(t *testing.T) {
+	property := func(owns string) string {
+		return `package owners
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+)
+
+var _ = strings.Fields
+
+func TestAllowed(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID:        "allowed",
+		Law:       goracle.Law{Statement: "Only a positive number is allowed.", Authority: "owners fixture", Limits: "Zero only."},
+		Owns:      ` + owns + `,
+		Histories: goracle.Enumerated[int]{Cases: []int{0}},
+		Label:     func(int) string { return "zero" },
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("allowed", Allowed(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
+`
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rep report
-	if err := json.Unmarshal(b, &rep); err != nil {
-		t.Fatal(err)
-	}
-	if len(rep.Results) != 1 || rep.Results[0].Outcome != "killed" || len(rep.Baseline) == 0 {
-		t.Fatalf("%+v\n%s", rep.Results, output.String())
-	}
-	for _, rec := range rep.Baseline {
-		if !strings.HasPrefix(rec.Test, "TestProgress/") {
-			t.Fatalf("%s ran\n%s", rec.Test, output.String())
+	// TestBad declares an entry that names nothing, and owns no mutant
+	// that --only names.
+	bad := "package owners\n\nimport \"testing\"\n\nfunc TestBad(t *testing.T) { _ = struct{ Owns []string }{Owns: []string{\"owners.go#Bad\"}} }\n"
+	// An entry changed before registration names nothing.
+	changed := "package owners\n\nvar owns = []string{\"owners.go#Allowed\"}\n\nfunc init() { owns[0] = \"owners.go#Bad\" }\n"
+	// A declared function with no site owns a source whose other function
+	// has one, so the check runs.
+	bare := "package owners\n\nfunc Allowed(n int) (ok bool) { return }\n"
+	for _, tc := range []struct{ owns, bad, allowed, source, want string }{
+		{`[]string{"owners.go#Allowed"}`, "", "", "other.go", "no test owns any selected source"},
+		{`[]string{"owners.go#Allowed"}`, bad, "", "owners.go", `TestBad: owns entry "owners.go#Bad": owners.go declares no function`},
+		{`strings.Fields("owners.go#Allowed")`, "", "", "owners.go", "calls a function outside the package's test files"},
+		{"owns", changed, "", "owners.go", `TestAllowed/allowed/determinism: owns entry "owners.go#Bad": owners.go declares no function`},
+		{`[]string{"owners.go#Allowed"}`, "", bare, "owners.go,other.go", ""},
+	} {
+		dir := module(t, map[string]string{
+			"owners.go":      cmp.Or(tc.allowed, "package owners\n\nfunc Allowed(n int) bool { return n > 0 }\n"),
+			"other.go":       "package owners\n\nfunc Other(n int) bool { return n > 0 }\n",
+			"owners_test.go": property(tc.owns),
+			"bad_test.go":    cmp.Or(tc.bad, "package owners\n"),
+		})
+		var output bytes.Buffer
+		code := runGaps([]string{"--no-store", "--package", dir, "--source", tc.source, "--only", "owners.go:3:37", "--out", filepath.Join(dir, "out")}, &output, &output)
+		want := 0
+		if tc.want != "" {
+			want = 2
 		}
+		if code != want || strings.Contains(output.String(), "\nrefused: ") != (want == 2) || !strings.Contains(output.String(), tc.want) {
+			t.Errorf("%s: exit %d\n%s", tc.owns, code, output.String())
+		}
+	}
+}
+
+// A run whose named mutants no test owns runs no test, and a run of the
+// gaps of a check that found none is a partial run that judges nothing.
+func TestEmptySelectionRunsNothing(t *testing.T) {
+	dir := module(t, map[string]string{
+		"owners.go": "package owners\n\nfunc Allowed(n int) bool { return n > 0 }\n\nfunc Unowned(n int) bool { return n > 1 }\n",
+		"owners_test.go": `package owners
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/chrisprijic/goracle"
+)
+
+func TestAllowed(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID:        "allowed",
+		Law:       goracle.Law{Statement: "Only a positive number is allowed.", Authority: "owners fixture", Limits: "Zero only."},
+		Owns:      []string{"owners.go#Allowed"},
+		Histories: goracle.Enumerated[int]{Cases: []int{0}},
+		Label:     func(int) string { return "zero" },
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("allowed", Allowed(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
+
+// TestHangs would refuse any baseline it ran in.
+func TestHangs(t *testing.T) { time.Sleep(time.Hour) }
+`,
+	})
+	gaps := func(name string, flags ...string) report {
+		t.Helper()
+		var output bytes.Buffer
+		if code := runGaps(append([]string{"--no-store", "--package", dir, "--source", "owners.go", "--test-timeout", "5000", "--out", filepath.Join(dir, name)}, flags...), &output, &output); code != 0 {
+			t.Fatalf("%s: exit %d\n%s", name, code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rep report
+		if err := json.Unmarshal(b, &rep); err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	if rep := gaps("gone", "--only", "gone"); len(rep.Results) != 0 || len(rep.Baseline) != 0 {
+		t.Errorf("an unknown name: %+v", rep)
+	}
+	if rep := gaps("unowned", "--only", "owners.go:5:37"); len(rep.Results) != 1 || rep.Results[0].Outcome != "unowned" || len(rep.Baseline) != 0 {
+		t.Errorf("an unowned mutant: %+v", rep)
+	}
+	if rep := gaps("none", "--gaps-of", filepath.Join(dir, "gone")); len(rep.Results) != 0 || rep.Options.Only == nil || !strings.Contains(rep.Run.Inputs, "a partial run") {
+		t.Errorf("the gaps of a check with none: %+v", rep)
 	}
 }

@@ -39,7 +39,7 @@ func BenchmarkCheapUnit(b *testing.B) {
 	}
 	u := r.units[slices.IndexFunc(r.units, func(u unit) bool { return u.raw == "random seed: generated" })]
 	for b.Loop() {
-		if err := col.runUnit(nil, r, u); err != nil {
+		if err := col.runUnit(new(testing.T), r, u); err != nil {
 			b.Fatal(err)
 		}
 	}

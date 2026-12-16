@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -128,28 +127,14 @@ func signature(t reflect.Type) string {
 }
 
 // named holds the types that Decode can build from a name. Go cannot look a
-// type up by name at run time, so this is the predeclared types, error, and
-// the standard library errors in stdErrors.
+// type up by name at run time, so this is the predeclared types and error.
+// The standard library errors are left out: a rebuilt one would match no
+// sentinel.
 var named = map[string]reflect.Type{}
-
-// registered holds the types Register added to the names Decode can build.
-var registered sync.Map
-
-// Register adds a concrete interface member to this process's replay vocabulary.
-func Register[T any]() {
-	t := reflect.TypeFor[T]()
-	name := typeName(t)
-	if old, loaded := registered.LoadOrStore(name, t); loaded && old != t {
-		panic("ambiguous replay type " + name)
-	}
-}
 
 // resolve parses a name that typeName wrote. It builds pointer, slice,
 // array, and map types around the types in named.
 func resolve(s string) (reflect.Type, bool) {
-	if t, ok := registered.Load(s); ok {
-		return t.(reflect.Type), true
-	}
 	switch {
 	case s == "interface {}":
 		return anyType, true
@@ -201,8 +186,8 @@ func resolve(s string) (reflect.Type, bool) {
 }
 
 // stdErrors holds the error types that errors.New, fmt.Errorf with %w, and
-// errors.Join return. Their fields are unexported, so the codec reads and
-// sets those fields by name.
+// errors.Join return. Their fields are unexported, so the encoder reads
+// those fields by name.
 var stdErrors = map[reflect.Type]bool{
 	reflect.TypeOf(errors.New("")):                     true,
 	reflect.TypeOf(fmt.Errorf("%w", io.EOF)):           true,
@@ -220,8 +205,5 @@ func init() {
 		reflect.TypeFor[float32](), float64Type,
 	} {
 		named[typeName(t)] = t
-	}
-	for t := range stdErrors {
-		named[typeName(t.Elem())] = t.Elem()
 	}
 }

@@ -10,3 +10,8 @@ var limit = base * 2
 const base = 5
 
 var registry = map[string]func(int) int{}
+
+// The sites of the shared value are filed under low.
+var low, high = split(3)
+
+func split(n int) (int, int) { return 0, n }

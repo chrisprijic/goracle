@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
 // A report is results.json: the run's identity and options, the baseline,
@@ -51,9 +52,10 @@ type settings struct {
 	Contexts    int      `json:"contexts"`
 	Sources     []string `json:"sources"`
 	Seed        uint64   `json:"seed"`
-	DiffBase    string   `json:"diffBase,omitempty"`
+	DrawnSeed   bool     `json:"drawnSeed,omitempty"`
+	DiffBase    *commit  `json:"diffBase,omitempty"`
 	Out         string   `json:"out"`
-	Only        []string `json:"only,omitempty"`
+	Only        []string `json:"only,omitzero"`
 	GapsOf      string   `json:"gapsOf,omitempty"`
 	Sample      int      `json:"sample,omitempty"`
 	AuditReuse  float64  `json:"auditReuse,omitempty"`
@@ -64,20 +66,40 @@ type settings struct {
 	Config      string   `json:"config,omitempty"`
 }
 
+// A commit is what --diff-base names and the commit it named when the
+// check ran, as upstream records it (args.mjs lines 294 to 299).
+type commit struct {
+	Rev    string `json:"rev"`
+	Commit string `json:"commit"`
+}
+
 func (o options) settings() settings {
-	return settings{
+	s := settings{
 		Pkg: o.pkg, EnvPrefix: o.prefix, Daemon: o.daemon, NoStore: o.noStore, Ordinary: o.ordinary,
-		Contexts: o.contexts, Sources: o.sources, Seed: o.seed, DiffBase: o.diffBase, Out: o.out,
+		Contexts: o.contexts, Sources: o.sources, Seed: o.seed, DrawnSeed: !o.explicitSeed, Out: o.out,
 		Only: o.only, GapsOf: o.gapsOf, Sample: o.sample, AuditReuse: o.audit,
 		TestTimeout: o.timeout.Milliseconds(), HangLimit: o.hang.Milliseconds(), Pool: o.pool,
 		Mutants: o.mutants, Config: o.config,
 	}
+	if o.diffBase != "" {
+		s.DiffBase = &commit{o.diffBase, o.diffCommit}
+	}
+	return s
 }
 
-// identity hashes the source and test files by name, the authored
-// mutants, and the options that decide results. The output directory, the
-// daemon, the store, --gaps-of and the reuse audit change how a result is
-// produced, never the result, so they are left out.
+// seed is the seed as a report says it, marked when no --seed set it.
+func (s settings) seed() string {
+	if s.DrawnSeed {
+		return fmt.Sprintf("%d (drawn)", s.Seed)
+	}
+	return fmt.Sprint(s.Seed)
+}
+
+// identity hashes this executable, the source and test files by name, the
+// authored mutants, and the options that decide results, among them
+// whether the check drew its seed and the commit --diff-base named. The
+// output directory, the daemon, the store, --gaps-of and the reuse audit
+// change how a result is produced, never the result, so they are left out.
 func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error) {
 	tests, err := filepath.Glob(filepath.Join(r.pkg, "*_test.go"))
 	if err != nil {
@@ -88,7 +110,12 @@ func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error
 		files = append(files, filepath.Join(r.pkg, name))
 	}
 	slices.Sort(files)
+	code, err := reuse.CodeIdentity()
+	if err != nil {
+		return identity{}, err
+	}
 	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00", code)
 	for _, file := range files {
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -102,8 +129,8 @@ func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error
 	if err := errors.Join(enc.Encode(authored), enc.Encode(decisive)); err != nil {
 		return identity{}, err
 	}
-	inputs := fmt.Sprintf("%d source files, %d oracle files, %d ordinary test files, %d authored mutants, seed %d, pool %s", len(r.sources), oracleFiles, len(tests)-oracleFiles, len(authored), r.seed, r.pool)
-	if len(r.only) > 0 || r.sample != 0 || r.diffBase != "" {
+	inputs := fmt.Sprintf("%d source files, %d oracle files, %d ordinary test files, %d authored mutants, seed %s, pool %s", len(r.sources), oracleFiles, len(tests)-oracleFiles, len(authored), decisive.seed(), r.pool)
+	if len(r.only) > 0 || r.gapsOf != "" || r.sample != 0 || r.diffBase != "" {
 		inputs += "; a partial run (--only, --sample, or --diff-base)"
 	}
 	return identity{ID: fmt.Sprintf("%x", h.Sum(nil))[:12], Inputs: inputs}, nil
@@ -125,13 +152,19 @@ func (r report) tally() (killed, gaps, unowned int) {
 }
 
 // totals counts how the results were produced: mutants judged from stored
-// runs and from runs of this check, and under --audit-reuse the stored ones
-// judged again from fresh runs, with each whose class or outcome differed.
+// runs and from runs of this check, and the audit when --audit-reuse ran
+// one. Upstream counts units where these count mutants.
 type totals struct {
-	Reused   int        `json:"reused"`
-	Computed int        `json:"computed"`
-	Audited  int        `json:"audited,omitempty"`
-	Differed []differed `json:"differed,omitempty"`
+	Reused   int `json:"reused"`
+	Computed int `json:"computed"`
+	*Audit
+}
+
+// Audit counts the stored mutants that --audit-reuse judged again from fresh
+// runs, with each whose class or outcome differed.
+type Audit struct {
+	Audited  int        `json:"audited"`
+	Differed []differed `json:"differed"`
 }
 
 // differed is a mutant whose stored runs gave another class or outcome than
@@ -233,11 +266,11 @@ func (r report) write(dir string) error {
 		}
 	}
 	killed, gaps, unowned := r.tally()
-	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d unowned. Seed %d.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), killed, gaps, unowned, r.Options.Seed)
+	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d unowned. Seed %s.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), killed, gaps, unowned, r.Options.seed())
 	if r.Provisional {
 		md.WriteString("\nProvisional. Some baseline tests cannot judge changes.\n")
 	}
-	if o := r.Options; len(o.Only) > 0 || o.Sample != 0 || o.DiffBase != "" {
+	if o := r.Options; len(o.Only) > 0 || o.GapsOf != "" || o.Sample != 0 || o.DiffBase != nil {
 		md.WriteString("\nThis run covers a selection of mutations.\n")
 	}
 	if r.judgedOnly != "" {
@@ -267,6 +300,9 @@ func (r report) write(dir string) error {
 		}
 		if m.Law != "" {
 			fmt.Fprintf(&md, "\nTest `%s`, law `%s`.\n", m.Test, m.Law)
+		}
+		if len(m.Changed) > 0 {
+			fmt.Fprintf(&md, "\nChanged observations in %s.\n", strings.Join(m.Changed[:min(len(m.Changed), 3)], ", "))
 		}
 		if len(m.BlockedBy) > 0 {
 			fmt.Fprintf(&md, "\nWaiting for %s.\n", strings.Join(m.BlockedBy, ", "))

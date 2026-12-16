@@ -54,11 +54,17 @@ func run(t *testing.T, o options) string {
 }
 
 func defaults(repo string) options {
-	return options{module: module, repo: repo, into: ".claude/skills,.agents/skills", oracleFiles: "*_oracle_test.go"}
+	return options{module: module, repo: repo, into: ".claude/skills,.agents/skills"}
 }
 
+// A vendored module answers go list -m with no directory unless -mod=readonly.
 func TestPointersResolveToInstalledSkills(t *testing.T) {
 	repo := consumer(t)
+	vendor := exec.Command("go", "mod", "vendor")
+	vendor.Dir = repo
+	if out, err := vendor.CombinedOutput(); err != nil {
+		t.Fatalf("go mod vendor: %v\n%s", err, out)
+	}
 	run(t, defaults(repo))
 	sources, err := readSkills("..")
 	if err != nil {
@@ -67,7 +73,7 @@ func TestPointersResolveToInstalledSkills(t *testing.T) {
 	if len(sources) != 5 {
 		t.Fatalf("want 5 skills, found %d", len(sources))
 	}
-	lookup := regexp.MustCompile(`(?m)^go list -m -f '\{\{\.Dir\}\}' (\S+)$`)
+	lookup := regexp.MustCompile(`(?m)^go list -mod=readonly -m -f '\{\{\.Dir\}\}' (\S+)$`)
 	for _, into := range []string{".claude/skills", ".agents/skills"} {
 		for _, src := range sources {
 			text := readFile(t, filepath.Join(repo, into, src.name, "SKILL.md"))
@@ -79,7 +85,7 @@ func TestPointersResolveToInstalledSkills(t *testing.T) {
 			if m == nil {
 				t.Fatalf("%s/%s has no lookup command:\n%s", into, src.name, text)
 			}
-			cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", m[1])
+			cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", m[1])
 			cmd.Dir = repo
 			dir, err := cmd.Output()
 			if err != nil {
@@ -93,9 +99,10 @@ func TestPointersResolveToInstalledSkills(t *testing.T) {
 	}
 }
 
+// The file has CRLF line ends, as git checks it out on some Windows machines.
 func TestInstructionBlockIsAddedThenReplaced(t *testing.T) {
 	repo := consumer(t)
-	writeFile(t, filepath.Join(repo, "AGENTS.md"), "# Agents\n\nKeep this line.\n")
+	writeFile(t, filepath.Join(repo, "AGENTS.md"), "# Agents\r\n\r\nKeep this line.\r\n")
 	out := run(t, defaults(repo))
 	if !strings.Contains(out, "placeholder <gap check command>") || !strings.Contains(out, "placeholder <lint command>") {
 		t.Fatalf("unfilled placeholders not reported:\n%s", out)
@@ -103,23 +110,28 @@ func TestInstructionBlockIsAddedThenReplaced(t *testing.T) {
 	o := defaults(repo)
 	o.gapCheck = "go run github.com/chrisprijic/goracle/cmd/goracle gaps --source a.go"
 	o.lint = "go vet ./..."
+	o.oracleFiles = "a_oracle_test.go"
 	if out := run(t, o); strings.Contains(out, "placeholder") {
 		t.Fatalf("filled placeholders still reported:\n%s", out)
+	}
+	// A run without the flags keeps the values the block holds.
+	if out := run(t, defaults(repo)); strings.Contains(out, "wrote") {
+		t.Fatalf("a run without flags changed files:\n%s", out)
 	}
 	text := readFile(t, filepath.Join(repo, "AGENTS.md"))
 	if strings.Count(text, beginMarker) != 1 || strings.Count(text, endMarker) != 1 {
 		t.Fatalf("want exactly one block:\n%s", text)
 	}
-	for _, want := range []string{"Keep this line.", "Confirm intended behavior with the developer", "skills/references/behavior.md", o.gapCheck, "`go vet ./...`", "`*_oracle_test.go`", "go list -m -f '{{.Dir}}' " + module} {
+	for _, want := range []string{"Keep this line.", "Confirm intended behavior with the developer", "skills/references/behavior.md", o.gapCheck, "`go vet ./...`", "`a_oracle_test.go`", "go list -mod=readonly -m -f '{{.Dir}}' " + module} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("AGENTS.md lacks %q:\n%s", want, text)
 		}
 	}
+	if strings.Count(text, "\n") != strings.Count(text, "\r\n") {
+		t.Fatalf("mixed line ends:\n%q", text)
+	}
 	if strings.Contains(text, "[[") {
 		t.Fatalf("unrendered template field:\n%s", text)
-	}
-	if out := run(t, o); strings.Contains(out, "wrote") {
-		t.Fatalf("a second identical run changed files:\n%s", out)
 	}
 }
 

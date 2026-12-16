@@ -21,7 +21,7 @@ IMPORTS = .:std,gen,route,internal/* probe:context,internal/probehook route: \
 	internal/probehook:context gen:std,internal/data internal/data:std internal/protocol:std \
 	site:std,internal/meter internal/meter:std,internal/protocol \
 	internal/evidence:std,internal/data,internal/protocol,route \
-	declarations:std,internal/ownership internal/ownership:std \
+	declarations:std,internal/ownership internal/ownership:std,internal/tool internal/tool:std \
 	internal/oraclelint:std,internal/ownership,internal/protocol
 DEPS_PACKAGES = $(foreach rule,$(IMPORTS),./$(firstword $(subst :, ,$(rule))))
 # DEPS_AWK reads go list lines that hold a package and its imports, and
