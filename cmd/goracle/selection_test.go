@@ -109,32 +109,6 @@ func TestDiffBase(t *testing.T) {
 	}
 }
 
-// A run that names its mutants runs only their owner tests in the baseline
-// (check.mjs:3024-3045).
-func TestOnlyNarrowsBaseline(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "out")
-	var output bytes.Buffer
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--only", "meter.go:16:8", "--out", dir}, &output, &output); code != 0 {
-		t.Fatalf("exit %d\n%s", code, output.String())
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rep report
-	if err := json.Unmarshal(b, &rep); err != nil {
-		t.Fatal(err)
-	}
-	if len(rep.Results) != 1 || rep.Results[0].Outcome != "killed" || len(rep.Baseline) == 0 {
-		t.Fatalf("%+v\n%s", rep.Results, output.String())
-	}
-	for _, rec := range rep.Baseline {
-		if !strings.HasPrefix(rec.Test, "TestProgress/") {
-			t.Fatalf("%s ran\n%s", rec.Test, output.String())
-		}
-	}
-}
-
 // Every declaration is checked before any mutant is selected, and so is
 // every entry a test registers, and a run in which no test owns a
 // declaration of a selected source is refused, as upstream's analysis

@@ -11,11 +11,11 @@ import (
 // TestStep read it.
 var primed bool
 
-func property(id string, driver func(context.Context, int, goracle.Observe) error) goracle.Property[int, goracle.Trace] {
+func property(id, owns string, driver func(context.Context, int, goracle.Observe) error) goracle.Property[int, goracle.Trace] {
 	return goracle.Property[int, goracle.Trace]{
 		ID:        id,
 		Law:       goracle.Law{Statement: "The tests run in order.", Authority: "state fixture", Limits: "Zero only."},
-		Owns:      []string{"state.go#Allowed"},
+		Owns:      []string{owns},
 		Histories: goracle.Enumerated[int]{Cases: []int{0}},
 		Label:     func(int) string { return "zero" },
 		Model:     func(int, goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "primed", Value: true}} },
@@ -24,10 +24,10 @@ func property(id string, driver func(context.Context, int, goracle.Observe) erro
 	}
 }
 
-// TestPrime owns Allowed and never calls it, so it reaches no mutant.
+// TestPrime owns Prime alone, so no mutant of Allowed selects it.
 func TestPrime(t *testing.T) {
-	primed = true
-	goracle.Run(t, property("prime", func(_ context.Context, _ int, observe goracle.Observe) error {
+	goracle.Run(t, property("prime", "prime.go#Prime", func(_ context.Context, _ int, observe goracle.Observe) error {
+		primed = Prime()
 		observe("primed", primed)
 		return nil
 	}))
@@ -36,7 +36,7 @@ func TestPrime(t *testing.T) {
 // TestAllowed reads primed only when Allowed(0) is true, as it is with a
 // mutant alone. No mutant fails it when TestPrime ran first.
 func TestAllowed(t *testing.T) {
-	goracle.Run(t, property("allowed", func(_ context.Context, n int, observe goracle.Observe) error {
+	goracle.Run(t, property("allowed", "state.go#Allowed", func(_ context.Context, n int, observe goracle.Observe) error {
 		observe("primed", !Allowed(n) || primed)
 		return nil
 	}))

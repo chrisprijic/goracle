@@ -48,15 +48,17 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	}
 	filter := "^Test"
 	if len(r.only) > 0 || r.gapsOf != "" {
-		// A run that names its mutants runs only their owner tests, and the
-		// ordinary tests with --ordinary (check.mjs lines 3024 to 3045). When
-		// no test owns them, nothing runs, and they are unowned.
-		decl = maps.Clone(decl)
+		// A run that names its mutants runs only the test files of their
+		// owners, and the ordinary tests with --ordinary (check.mjs lines 3024
+		// to 3045). When no test owns them, nothing runs, and they are unowned.
+		files := map[string]bool{}
 		for root, entries := range decl {
-			if !slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
-				delete(decl, root)
+			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
+				files[g.TestFile(root)] = true
 			}
 		}
+		decl = maps.Clone(decl)
+		maps.DeleteFunc(decl, func(root string, _ []string) bool { return !files[g.TestFile(root)] })
 		if len(decl) == 0 {
 			return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
 		}
@@ -161,6 +163,15 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		}
 		if !failing(b.excluded[name]) {
 			b.excluded[name] = "nondeterministic"
+		}
+	}
+	// The plain run comes first, and upstream keeps the failure of a first
+	// run whatever the next one gave. The failure stands with what the
+	// instrumented run reached, which the plain one does not record.
+	for name, clean := range all.Records {
+		if got := b.rows[name]; clean.Kind != "" && !failing(b.excluded[name]) {
+			clean.Work, clean.Hits, clean.Infected, clean.Operands = got.Work, got.Hits, got.Infected, got.Operands
+			b.rows[name], b.excluded[name] = clean, "failing "+clean.Kind
 		}
 	}
 	// A record made here for a test that wrote none names the file that

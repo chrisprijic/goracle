@@ -118,9 +118,10 @@ func TestFlakyBaseline(t *testing.T) {
 		t.Errorf("TestAllowed killed nothing: %s", output)
 	}
 	// A test that fails is listed as failing under its file, whatever it
-	// observed and even when it registered no unit.
-	for fail, want := range map[string]string{"before": "1 of 4", "law": "2 of 6", "outside": "3 of 6"} {
-		code, output := cli(t, []string{"FLAKY_FAIL=" + fail}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out"), "--fail-on-gaps")
+	// observed, even when it registered no unit and when only the plain run,
+	// which comes first, failed.
+	for fail, want := range map[string]string{"before": "1 of 4", "law": "2 of 6", "outside": "3 of 6", "first": "2 of 6"} {
+		code, output := cli(t, []string{"FLAKY_FAIL=" + fail, "FLAKY_FIRST=" + filepath.Join(t.TempDir(), "first")}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out"), "--fail-on-gaps")
 		if code != 1 || !strings.Contains(output, "baseline fail testdata/flaky/flaky_test.go: "+want+" tests failed") {
 			t.Errorf("%s: %d: %s", fail, code, output)
 		}

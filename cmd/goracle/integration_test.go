@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -344,24 +345,40 @@ func TestCustomCredit(t *testing.T) {
 // A mutant's run runs every test of its owners' files when those alone
 // reproduce the baseline, and every test otherwise. TestAllowed and TestStep
 // read state that TestPrime sets, and a run without it made mutants look
-// killed.
+// killed. A check that names its mutants runs every test of their owners'
+// files, and no other file's.
 func TestMutantRunKeepsTheBaseline(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "out")
-	var output strings.Builder
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/state", "--source", "state.go,step.go,twice.go", "--out", dir}, &output, &output); code != 0 {
-		t.Fatalf("%d: %s", code, output.String())
+	var dir string
+	check := func(flags ...string) report {
+		t.Helper()
+		dir = filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps(append([]string{"--no-store", "--package", "../../testdata/state", "--out", dir}, flags...), &output, &output); code != 0 {
+			t.Fatalf("%d: %s", code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Results) == 0 {
+			t.Fatalf("no mutants: %s", output.String())
+		}
+		return r
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
-	if err != nil {
-		t.Fatal(err)
+	r := check("--source", "state.go", "--only", "state.go:3:37")
+	ran := map[string]bool{}
+	for _, rec := range r.Baseline {
+		root, _, _ := strings.Cut(rec.Test, "/")
+		ran[root] = true
 	}
-	var r report
-	if err := json.Unmarshal(b, &r); err != nil {
-		t.Fatal(err)
+	if len(r.Results) != 1 || r.Results[0].Outcome != "survived" || !maps.Equal(ran, map[string]bool{"TestAllowed": true, "TestPrime": true}) {
+		t.Errorf("alone: ran %v: %+v", ran, r.Results)
 	}
-	if len(r.Results) == 0 {
-		t.Fatalf("no mutants: %s", output.String())
-	}
+	r = check("--source", "state.go,step.go,twice.go")
 	log, err := os.ReadFile(filepath.Join(dir, "test-output.log"))
 	if err != nil {
 		t.Fatal(err)

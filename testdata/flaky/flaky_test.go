@@ -37,7 +37,8 @@ func TestAllowed(t *testing.T) {
 // run to run, and with FLAKY_LINE set it observes Line instead. It
 // calls Allowed once more for each shell level, which the store's
 // fingerprint leaves out. FLAKY_FAIL makes it fail before its units, in
-// them, or outside them.
+// them, outside them, or in them in the first process alone, which makes
+// the directory FLAKY_FIRST.
 func TestFlaky(t *testing.T) {
 	at, line := time.Now().UnixNano(), 0
 	if os.Getenv("FLAKY_LINE") != "" {
@@ -45,6 +46,9 @@ func TestFlaky(t *testing.T) {
 	}
 	calls, _ := strconv.Atoi(os.Getenv("SHLVL"))
 	fail := os.Getenv("FLAKY_FAIL")
+	if fail == "first" && os.Mkdir(os.Getenv("FLAKY_FIRST"), 0o700) == nil {
+		fail = "law"
+	}
 	if fail == "before" {
 		t.Fatal("no fixture")
 	}
