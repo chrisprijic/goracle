@@ -83,6 +83,8 @@ func TestAllowed(t *testing.T) {
 		t.Error("fails outside its units")
 	case "setup":
 		t.Run("setup", func(t *testing.T) { t.Error("setup failed") })
+		runElsewhere(t, p)
+		return
 	case "crash":
 		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
 			if Allowed(n) {

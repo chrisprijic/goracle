@@ -1,10 +1,10 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"os/exec"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -163,7 +163,8 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	}
 	// A test that failed while none of its subtests did failed on its own.
 	// The units under it, as under a t.Error beside goracle.Run, judge
-	// nothing, as upstream's tests under a failed hook judge nothing. One
+	// nothing, as upstream's tests under a failed hook judge nothing, and a
+	// nondeterministic one is failing (classify.mjs lines 333 to 341). One
 	// that holds no unit, such as a setup subtest, is a failing test beside
 	// the units of its top-level test, which still judge, as upstream's
 	// passing tests beside a failing one do (classify.mjs lines 280 to 316).
@@ -178,14 +179,19 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 				switch {
 				case strings.HasPrefix(name, test+"/"):
 					held = true
-					b.excluded[name] = cmp.Or(b.excluded[name], test+" failed outside its units")
+					if !failing(b.excluded[name]) {
+						b.excluded[name] = test + " failed outside its units"
+					}
 				case beside == "" && strings.HasPrefix(name, root+"/"):
 					beside = name
 				}
 			}
 			if !held && beside != "" {
+				// The file that declares the test reruns it. The unit's is
+				// the one that calls Run.
 				rec := b.rows[beside]
-				b.rows[test] = evidence.Record{Key: evidence.Key{File: rec.File, Test: test}, Prefix: rec.Prefix, Detail: x.Printed[test]}
+				file := path.Join(path.Dir(rec.File), g.TestFile(root))
+				b.rows[test] = evidence.Record{Key: evidence.Key{File: file, Test: test}, Prefix: rec.Prefix, Detail: x.Printed[test]}
 				b.excluded[test] = "failed outside every unit"
 			}
 		}

@@ -84,7 +84,7 @@ func Analyze(ctx context.Context, dir string) (*Graph, error) {
 	for _, name := range target.IgnoredGoFiles {
 		g.absent[name] = name + " is excluded from this build by its name or build constraints"
 	}
-	g.declared, g.problems = ld.readTests(prod, files)
+	g.tests, g.declared, g.problems = ld.readTests(prod, files)
 	return g, nil
 }
 

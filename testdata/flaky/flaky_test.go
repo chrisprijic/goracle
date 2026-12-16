@@ -34,9 +34,9 @@ func TestAllowed(t *testing.T) {
 }
 
 // TestFlaky observes the time its process started it, which differs from
-// run to run, and with FLAKY_LINE set it observes Line instead. It calls
-// Allowed once more for each shell level, which the store's fingerprint
-// leaves out.
+// run to run, and with FLAKY_LINE set it observes Line instead. With
+// FLAKY_OUTSIDE set it also fails outside its units. It calls Allowed once
+// more for each shell level, which the store's fingerprint leaves out.
 func TestFlaky(t *testing.T) {
 	at, line := time.Now().UnixNano(), 0
 	if os.Getenv("FLAKY_LINE") != "" {
@@ -51,4 +51,7 @@ func TestFlaky(t *testing.T) {
 		observe("line", line)
 		return nil
 	}))
+	if os.Getenv("FLAKY_OUTSIDE") != "" {
+		t.Error("fails outside its units")
+	}
 }

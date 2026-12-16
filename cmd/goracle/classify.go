@@ -96,13 +96,20 @@ type ownershipGraph interface {
 // reached its site, which plan its run and are compared in it. An authored
 // mutant records no reach, so every owner reached it. A mutant that no
 // owner reached, or that no owner judges, is decided without a run. While
-// no reaching owner judges, the failing owners that reached it, and those
-// that wrote no record, block it (classify.mjs lines 628 to 654).
+// no reaching owner judges, the failing owners that reached it block it, and
+// so do those of a test file with no passing test, whose reach says nothing
+// of what the file would judge (classify.mjs lines 628 to 654).
 func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []string) {
 	row.mutation = m
 	if m.authored() && m.patch == nil {
 		row.Outcome = "does-not-apply"
 		return
+	}
+	passing := map[string]bool{}
+	for name, r := range b.rows {
+		if !failing(b.excluded[name]) {
+			passing[r.File] = true
+		}
 	}
 	judges, compared, unstable := false, false, false
 	for _, name := range names(b.rows) {
@@ -113,19 +120,18 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 		row.Owners = append(row.Owners, name)
 		why := b.excluded[name]
 		judges = judges || why == ""
-		switch {
-		case r.Kind == "broken":
-		case m.authored() || r.Hits[m.ID]:
+		reaches := r.Kind != "broken" && (m.authored() || r.Hits[m.ID])
+		if reaches {
 			reached = append(reached, name)
-		default:
-			continue
 		}
 		switch {
-		case why == "":
-			compared = true
 		case failing(why):
-			row.BlockedBy = append(row.BlockedBy, name)
-		default:
+			if reaches || !passing[r.File] {
+				row.BlockedBy = append(row.BlockedBy, name)
+			}
+		case reaches && why == "":
+			compared = true
+		case reaches:
 			unstable = true
 		}
 	}

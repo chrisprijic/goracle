@@ -50,6 +50,23 @@ func TestJudgingEligibility(t *testing.T) {
 	}
 }
 
+// A mutant that no owner reached waits for the failing owners of a test file
+// where every test failed, since that file judged nothing. With a passing
+// test in the file it is unreached (classify.mjs lines 646 to 654).
+func TestFileWithNoPassingTest(t *testing.T) {
+	a, f := checkRecord("A", route.Case), checkRecord("F", route.Case)
+	a.File, f.File, a.Hits, f.Hits = "a_test.go", "f_test.go", nil, nil
+	b := baseline{rows: records{"A": a, "F": f}, excluded: map[string]string{"F": "failing violation"}}
+	if row, _ := b.targets(owned(true), mutation{ID: "m"}); row.Outcome != "blocked" || !slices.Equal(row.BlockedBy, []string{"F"}) {
+		t.Errorf("no test of the file passed: %+v", row)
+	}
+	a.File = f.File
+	b.rows["A"] = a
+	if row, _ := b.targets(owned(true), mutation{ID: "m"}); row.Outcome != "unreached" {
+		t.Errorf("another test of the file passed: %+v", row)
+	}
+}
+
 // Every owner that judges, whether or not it reached the mutant, judges its
 // run by its failures, as every test of upstream's owner files does: a test
 // can read what a reaching one saved (classify.mjs lines 507 to 536). An

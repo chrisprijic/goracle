@@ -117,6 +117,10 @@ func TestFlakyBaseline(t *testing.T) {
 	if killed == 0 {
 		t.Errorf("TestAllowed killed nothing: %s", output)
 	}
+	// A failure outside its units is a failure, whatever they observed.
+	if code, output := cli(t, []string{"FLAKY_OUTSIDE=1"}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out"), "--fail-on-gaps"); code != 1 || !strings.Contains(output, "baseline fail testdata/flaky/flaky_test.go") {
+		t.Errorf("%d: %s", code, output)
+	}
 	if code, output := cli(t, []string{"FLAKY_LINE=1"}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out")); code != 2 || !strings.Contains(output, "instrumentation changed the baseline for TestFlaky/flaky/0") {
 		t.Errorf("%d: %s", code, output)
 	}

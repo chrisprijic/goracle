@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 func TestCompiledCommand(t *testing.T) {
@@ -78,6 +80,13 @@ func TestCompiledCommand(t *testing.T) {
 			}
 			if (mode == "sibling" || mode == "broken" || mode == "label" || mode == "outside" || mode == "setup") != got.Provisional || mode == "setup" && got.Excluded["TestAllowed/setup"] == "" {
 				t.Errorf("provisional=%t, excluded %v", got.Provisional, got.Excluded)
+			}
+			// Its replay line names the file that declares the test, not the
+			// one that calls Run.
+			if mode == "setup" && !slices.ContainsFunc(got.Baseline, func(rec evidence.Record) bool {
+				return rec.Test == "TestAllowed/setup" && rec.File == "testdata/threshold/threshold_test.go"
+			}) {
+				t.Errorf("baseline %+v", got.Baseline)
 			}
 			if want == "killed" && found[0].Law != "strict" {
 				t.Fatalf("wrong law: %s", data)
