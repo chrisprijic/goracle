@@ -85,7 +85,7 @@ func TestCompiledCommand(t *testing.T) {
 			// The report shows the failure with what replays it. The labels
 			// differ on Windows, the variables do not.
 			summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
-			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}}[want]
+			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}, "not-judged": {"\nChanged observations in TestAllowed/"}}[want]
 			for _, line := range lines {
 				if !strings.Contains(string(summary), line) {
 					t.Errorf("the report lacks %q: %v\n%s", line, err, summary)

@@ -301,6 +301,9 @@ func (r report) write(dir string) error {
 		if m.Law != "" {
 			fmt.Fprintf(&md, "\nTest `%s`, law `%s`.\n", m.Test, m.Law)
 		}
+		if len(m.Changed) > 0 {
+			fmt.Fprintf(&md, "\nChanged observations in %s.\n", strings.Join(m.Changed[:min(len(m.Changed), 3)], ", "))
+		}
 		if len(m.BlockedBy) > 0 {
 			fmt.Fprintf(&md, "\nWaiting for %s.\n", strings.Join(m.BlockedBy, ", "))
 		}
