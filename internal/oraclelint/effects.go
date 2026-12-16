@@ -142,7 +142,7 @@ func (l *loader) computeSummary(fn *fn) summary {
 			}
 		case callJudge:
 			switch {
-			case !own:
+			case !own || assigned(stack):
 			case setupGuard(stack, ce):
 				s.guard = true
 			default:
@@ -202,6 +202,16 @@ func passesParam(c *ast.CallExpr, fn *fn) bool {
 		if paramOf(arg, fn) {
 			return true
 		}
+	}
+	return false
+}
+
+// assigned reports whether a call's result is kept, as a fixture's is in
+// `logger := zaptest.NewLogger(t)`. An assertion's result is not.
+func assigned(stack []ast.Node) bool {
+	switch stack[len(stack)-1].(type) {
+	case *ast.AssignStmt, *ast.ValueSpec:
+		return true
 	}
 	return false
 }

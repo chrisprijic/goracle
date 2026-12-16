@@ -14,7 +14,7 @@ import (
 //
 //   - unitTest: a test or subtest that judges by itself: t.Error, t.Fatal
 //     and the other failing methods, a call the rule cannot read that gets
-//     the test's value, such as an assertion package, or a helper that does
+//     the test's value and whose result is not kept, such as an assertion, or a helper that does
 //     one of these. A t.Fatal or t.Fatalf alone under `if err != nil` is a
 //     setup guard when a registration follows it. Also a Benchmark, an
 //     Example with an output comment, a subtest whose body comes from its

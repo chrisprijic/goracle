@@ -105,7 +105,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 
 A `Test` or `Fuzz` function in an oracle file registers properties with `goracle.Run(t, p)`, `Config.Run` or `p.Fuzz(f)`, directly, in subtests, or through helpers. Such a call is a registration whatever its arguments are: a range variable, a map index, a slice spread, a parameter or a factory. Setup may surround it, such as `t.Cleanup`, `t.Setenv`, `t.TempDir`, `defer`, assignments, and calls that build fixtures. A `t.Fatal` or `t.Fatalf` alone under `if err != nil` is setup when a registration follows it. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
 
-- `unitTest` reports a test or subtest that judges by itself: it calls `Error`, `Errorf`, `Fail`, `FailNow`, `Fatal`, `Fatalf` or `Fuzz` on its test value, gives that value to a function the linter cannot read, such as `assert.Equal(t, 1, n)`, or calls a helper that does. It also reports a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
+- `unitTest` reports a test or subtest that judges by itself: it calls `Error`, `Errorf`, `Fail`, `FailNow`, `Fatal`, `Fatalf` or `Fuzz` on its test value, gives that value to a function the linter cannot read and keeps no result, as `assert.Equal(t, 1, n)` does, or calls a helper that does. It also reports a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
 - `emptyTest` reports a test or subtest that registers nothing.
 - `importedRegistration` reports a call to a helper in another file or a module package that registers a property declared there.
 - `incompleteProperty` reports a registration of a property literal that lacks `Model`, `Driver` or `Check`. A `Run` call with several properties is reported once.
@@ -158,7 +158,7 @@ The linter reads syntax, so it misses what only types or execution show.
 
 - Method calls are not followed. A pure part that calls a method that reads the clock is not reported, and a registration through a method of a wrapper type is not seen as one.
 - A property reached through a range variable, a map, a parameter, or a function result is not seen as a property literal, so `incompleteProperty` cannot check it. `Run` refuses it if it is incomplete.
-- A function the linter cannot read that gets a test's value counts as an assertion, even one that only sets up. Write `if err != nil { t.Fatal(err) }` instead of `require.NoError(t, err)`.
+- A function the linter cannot read that gets a test's value counts as an assertion when its result is not assigned, even one that only sets up. Write `if err != nil { t.Fatal(err) }` instead of `require.NoError(t, err)`.
 - Packages outside the module are not read, so a helper in another module that reads the clock or registers tests is invisible.
 - Map iteration order and goroutine scheduling in a pure part are not detected.
 - A file name suffix such as `_linux.go` is not reported as a build constraint. `owns` refuses an entry that names a file the active build excludes, so its result can differ by platform and tags, as the gap check's does. When `go list` fails, `owns` skips that check.

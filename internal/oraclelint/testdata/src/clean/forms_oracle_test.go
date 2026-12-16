@@ -8,6 +8,7 @@ import (
 
 	"github.com/chrisprijic/goracle"
 	"go.uber.org/goleak"
+	"go.uber.org/zap/zaptest"
 )
 
 // A registration counts whatever its arguments are, so these name
@@ -44,6 +45,8 @@ func TestSetup(t *testing.T) {
 	defer cancel()
 	t.Cleanup(func() { <-ctx.Done() })
 	t.Setenv("TZ", "UTC")
+	logger := zaptest.NewLogger(t)
+	logger.Info("started")
 	path := fixture(t)
 	if err := os.WriteFile(path, []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
