@@ -203,9 +203,9 @@ type encodedEntry[K comparable, V any] struct {
 }
 
 // encoded returns the entries of m sorted by the encoding of their keys,
-// which must differ. When keys fail to encode, the error does not follow Go's map order: a
-// codec limit comes before a key that is not data, and otherwise the error
-// with the first text.
+// which must differ. When keys fail to encode, the error does not follow
+// Go's map order: a codec limit comes before a key that is not data, and
+// otherwise the error with the first text.
 func encoded[K comparable, V any](m map[K]V) ([]encodedEntry[K, V], error) {
 	es := make([]encodedEntry[K, V], 0, len(m))
 	var bad error

@@ -2,7 +2,7 @@
 
 Read when choosing a `gen` grammar for something fast-check offers, when an oracle needs a generator `gen` lacks, or when a new fast-check release comes out.
 
-Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzzz/fast-check) 4.10.2, the generator library upstream oracles use. It does not cover all of it yet. The goal is eventual equivalence with fast-check: every runtime export that makes sense in Go gets a `gen` form or a reason it needs none. Gaps wait until after the rewrite, and each gap row says what to use until then.
+Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzzz/fast-check) 4.10.2, the generator library upstream oracles use. It does not cover all of it yet. The goal is eventual equivalence with fast-check: every runtime export that makes sense in Go gets a `gen` form or a reason it needs none. The gaps are still to be built, and each gap row says what to use until then.
 
 | Status | Exports |
 | --- | --- |
@@ -150,7 +150,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 
 ## Settings not covered yet
 
-Some covered exports take settings that `gen` lacks. They are gaps too, and they wait for after the rewrite.
+Some covered exports take settings that `gen` lacks. They are gaps too.
 
 | Setting | Use until then |
 | --- | --- |
