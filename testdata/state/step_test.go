@@ -16,3 +16,7 @@ func TestStep(t *testing.T) {
 		return nil
 	}))
 }
+
+// register runs d for a test of another file, so the unit's record names
+// this file and not the one that declares the test.
+func register(t *testing.T, d goracle.Declaration) { goracle.Run(t, d) }

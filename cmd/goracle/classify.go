@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/ownership"
 	"github.com/chrisprijic/goracle/route"
 )
 
@@ -154,22 +155,23 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 }
 
 // selection is the top-level tests a mutant's run needs, or nil when it
-// needs the baseline's whole schedule: those with a unit in an owner's test
-// file. Upstream starts each file at its first test that reached the mutant
-// (check.mjs lines 3120 to 3146), and a mutant can then fail a test only
-// because an earlier one did not set the state it reads. An authored mutant
-// and a site that startup reached can change any test, so they need all.
-func (b baseline) selection(row result) []string {
+// needs the baseline's whole schedule: those with a unit that the test file
+// of an owner declares. Upstream starts each file at its first test that
+// reached the mutant (check.mjs lines 3120 to 3146), and a mutant can then
+// fail a test only because an earlier one did not set the state it reads. An
+// authored mutant and a site that startup reached can change any test, so
+// they need all.
+func (b baseline) selection(g *ownership.Graph, row result) []string {
 	if row.authored() || b.first.Startup[row.ID] {
 		return nil
 	}
 	files, kept := map[string]bool{}, map[string]bool{}
 	for _, name := range row.Owners {
-		files[b.first.Records[name].File] = true
+		root, _, _ := strings.Cut(name, "/")
+		files[g.TestFile(root)] = true
 	}
-	for name, u := range b.first.Records {
-		if files[u.File] {
-			root, _, _ := strings.Cut(name, "/")
+	for name := range b.first.Records {
+		if root, _, _ := strings.Cut(name, "/"); files[g.TestFile(root)] {
 			kept[root] = true
 		}
 	}

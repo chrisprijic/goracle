@@ -57,7 +57,6 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 				files[g.TestFile(root)] = true
 			}
 		}
-		decl = maps.Clone(decl)
 		maps.DeleteFunc(decl, func(root string, _ []string) bool { return !files[g.TestFile(root)] })
 		if len(decl) == 0 {
 			return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
@@ -105,7 +104,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// and 2919 to 2923). Go runs a package in one process, so the time is the
 	// package's.
 	r.backstop = r.hang + time.Duration(300*max(seconds[0], seconds[1])*float64(time.Second))
-	for _, pass := range passes {
+	for _, pass := range []execution{all, passes[0], passes[1]} {
 		if pass.Status != "" && len(pass.Failed) == 0 {
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
 		}

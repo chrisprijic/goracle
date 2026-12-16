@@ -31,7 +31,7 @@ A unit is a top-level declaration: a function, a method, or a package-level vari
 
 A unit entry owns the unit's text, every function literal inside that text, and every unit that the text reaches through references, transitively. The tree stops at the package boundary. A whole-file entry is not followed. It owns the sites of its file only.
 
-The unit's text is a function's body or a variable's initializer. A unit's references are:
+The unit's text is a function's body or a variable's initializer. When several names share one value, as in `var low, high = split(3)`, each of them owns that value, and a report files its sites under the first name that is not blank. A unit's references are:
 
 - Every package function, method, variable, or constant that an identifier in the text uses. The use can be a call, a read, a write, a method value, a method expression, or a function passed as a value. Generic instantiations, promoted methods of embedded types, and type aliases resolve to the declared unit.
 - For a method call or method value through an interface or a type parameter's constraint, the method of that name on every package-level type whose pointer method set implements the interface. A generic type is a candidate whenever its method set has the name.

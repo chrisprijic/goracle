@@ -103,7 +103,8 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 const authoredFix = "Give each authored mutant a unique id, source, find, replace, intent and author, " + help + "."
 
 // symbolAt names the function or the package-level variable or constant
-// that the byte at offset is in, or "" for none.
+// that the byte at offset is in or right after, or "" for none. Text
+// inserted at the end of a declaration changes that declaration.
 func symbolAt(name string, src []byte, offset int) string {
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, name, src, parser.SkipObjectResolution)
@@ -112,7 +113,7 @@ func symbolAt(name string, src []byte, offset int) string {
 	}
 	pos := fs.File(file.Pos()).Pos(offset)
 	for _, d := range file.Decls {
-		if pos < d.Pos() || pos >= d.End() {
+		if pos < d.Pos() || pos > d.End() {
 			continue
 		}
 		if f, ok := d.(*ast.FuncDecl); ok {
@@ -124,15 +125,15 @@ func symbolAt(name string, src []byte, offset int) string {
 		if gd, ok := d.(*ast.GenDecl); ok {
 			for _, spec := range gd.Specs {
 				v, ok := spec.(*ast.ValueSpec)
-				if !ok || pos >= v.End() || pos < v.Pos() && gd.Lparen.IsValid() {
+				if !ok || pos > v.End() || pos < v.Pos() && gd.Lparen.IsValid() {
 					continue
 				}
 				for i, value := range v.Values {
-					if len(v.Values) == len(v.Names) && pos >= value.Pos() && pos < value.End() {
-						return v.Names[i].Name
+					if pos >= value.Pos() && pos <= value.End() {
+						return ownership.Initialized(v, i)
 					}
 				}
-				return v.Names[0].Name
+				return ownership.Initialized(v, 0)
 			}
 		}
 	}

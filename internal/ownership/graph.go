@@ -89,6 +89,9 @@ func (g *Graph) tree(root *unit) map[string]bool {
 		}
 		seen[u] = true
 		tree[u.file+"#"+u.name] = true
+		if u.shared != "" {
+			tree[u.file+"#"+u.shared] = true
+		}
 		for _, next := range u.edges {
 			walk(next)
 		}

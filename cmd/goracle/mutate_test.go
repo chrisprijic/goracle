@@ -34,7 +34,7 @@ func (*List[T]) Accept(a, b int) bool {
 // An authored edit belongs to the declaration its first changed byte is in,
 // wherever its find text starts.
 func TestAuthoredDeclaration(t *testing.T) {
-	const src = "package p\n\nvar Max = 5\n\nvar Low, High = 0, 7\n\n// Allowed is a limit.\nfunc Allowed() int { return 1 }\n\nconst (\n\tA = 2\n\tB = 3\n)\n"
+	const src = "package p\n\nvar Max = 5\n\nvar Low, High = 0, 7\n\n// Allowed is a limit.\nfunc Allowed() int { return 1 }\n\nconst (\n\tA = 2\n\tB = 3\n)\n\nvar _, Both = pair(1)\n"
 	for _, c := range []struct{ find, replace, want string }{
 		{"var Max = 5", "var Max = 6", "Max"},
 		{"var Max", "const Max", "Max"},
@@ -43,6 +43,8 @@ func TestAuthoredDeclaration(t *testing.T) {
 		{"// Allowed is a limit.\nfunc Allowed() int { return 1", "// Allowed is a limit.\nfunc Allowed() int { return 2", "Allowed"},
 		{"A = 2\n\tB = 3", "A = 2\n\tB = 4", "B"},
 		{"return 1", "return 10", "Allowed"},
+		{"Max = 5\n", "Max = 50\n", "Max"},
+		{"pair(1)", "pair(2)", "Both"},
 	} {
 		dir := t.TempDir()
 		b, _ := json.Marshal(map[string]string{"id": "a", "source": "p.go", "find": c.find, "replace": c.replace, "intent": "i", "author": "review"})

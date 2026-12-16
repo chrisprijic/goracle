@@ -36,7 +36,7 @@ func TestPrime(t *testing.T) {
 // TestAllowed reads primed only when Allowed(0) is true, as it is with a
 // mutant alone. No mutant fails it when TestPrime ran first.
 func TestAllowed(t *testing.T) {
-	goracle.Run(t, property("allowed", "state.go#Allowed", func(_ context.Context, n int, observe goracle.Observe) error {
+	register(t, property("allowed", "state.go#Allowed", func(_ context.Context, n int, observe goracle.Observe) error {
 		observe("primed", !Allowed(n) || primed)
 		return nil
 	}))

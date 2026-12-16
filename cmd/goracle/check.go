@@ -166,7 +166,7 @@ func (r *runner) check() (report, error) {
 			continue
 		}
 		j.schedule = schedules[b.schedule]
-		if kept := b.selection(j.row); kept != nil {
+		if kept := b.selection(g, j.row); kept != nil {
 			filter := rootsOf(kept)
 			if schedules[filter] == nil {
 				schedules[filter] = sync.OnceValues(func() (string, error) {

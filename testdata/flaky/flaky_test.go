@@ -23,6 +23,16 @@ func property(id string, model func(int, goracle.Trace) goracle.Trace, driver fu
 	}
 }
 
+// TestMain exits 1 after the tests of the first process pass, when
+// FLAKY_FAIL is teardown.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if os.Getenv("FLAKY_FAIL") == "teardown" && os.Mkdir(os.Getenv("FLAKY_FIRST"), 0o700) == nil {
+		code = 1
+	}
+	os.Exit(code)
+}
+
 // TestAllowed judges Allowed.
 func TestAllowed(t *testing.T) {
 	goracle.Run(t, property("allowed", func(n int, _ goracle.Trace) goracle.Trace {
