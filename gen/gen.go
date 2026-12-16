@@ -1,8 +1,10 @@
 // Package gen is goracle's history grammar: the arbitraries that draw,
 // shrink and take back histories. It plays the part fast-check plays
-// upstream and is the only generator system in goracle. It imports the
-// standard library and goracle's internal data codec, whose equality decides
-// membership.
+// upstream and is the only generator system in goracle. It does not cover
+// all of fast-check yet: the module's docs/fast-check.md lists every
+// fast-check export with its gen form or the gap that remains, on the way
+// to eventual equivalence. It imports the standard library and goracle's
+// internal data codec, whose equality decides membership.
 //
 // A drawn value carries what it needs to shrink: Draw returns a Tree, the
 // value with a lazy tree of smaller values built at draw time. Every
