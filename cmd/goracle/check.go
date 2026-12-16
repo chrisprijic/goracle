@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/ownership"
@@ -197,7 +198,7 @@ func (r *runner) check() (report, error) {
 	r.ctx = ctx
 	var mu sync.Mutex
 	var failure error
-	judged, gaps := 0, 0
+	judged, gaps, began := 0, 0, time.Now()
 	var wg sync.WaitGroup
 	pending := make(chan *job)
 	for range min(len(jobs), r.contexts) {
@@ -257,11 +258,15 @@ func (r *runner) check() (report, error) {
 	if err := cmp.Or(outer.Err(), failure); err != nil {
 		return out, err
 	}
+	r.say("progress", "mutant phase: %s in %.1fs", counted(len(jobs), "mutant"), time.Since(began).Seconds())
 	if store != nil {
 		now, err := reuse.Fingerprint(r.ctx, r.pkg, r.inputs)
 		if err != nil || now != fp {
 			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}
+	}
+	if r.audit > 0 {
+		out.Evidence.Audit = &Audit{Differed: []differed{}}
 	}
 	for _, j := range jobs {
 		v := j.row

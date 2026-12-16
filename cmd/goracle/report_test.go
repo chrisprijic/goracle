@@ -14,10 +14,15 @@ import (
 // 3794). Two runs of the same inputs have the same run id.
 func TestReportFiles(t *testing.T) {
 	var ids []string
-	for _, name := range []string{"a", "b"} {
-		dir := filepath.Join(t.TempDir(), name)
+	// An audit that judges nothing still says so, and changes no id.
+	for _, audit := range []string{"0", "1"} {
+		dir := filepath.Join(t.TempDir(), "out")
 		var output bytes.Buffer
-		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--only", "meter.go:16:8", "--out", dir}, &output, &output); code != 0 {
+		args := []string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--only", "meter.go:16:8", "--out", dir}
+		if audit == "1" {
+			args = append(args, "--audit-reuse", audit)
+		}
+		if code := runGaps(args, &output, &output); code != 0 {
 			t.Fatalf("exit %d\n%s", code, output.String())
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
@@ -39,6 +44,10 @@ func TestReportFiles(t *testing.T) {
 		var top map[string]any
 		if err := json.Unmarshal(b, &top); err != nil {
 			t.Fatal(err)
+		}
+		evidence, _ := json.Marshal(top["evidence"])
+		if want := map[string]string{"0": `{"computed":1,"reused":0}`, "1": `{"audited":0,"computed":1,"differed":[],"reused":0}`}[audit]; string(evidence) != want {
+			t.Errorf("--audit-reuse %s: evidence %s", audit, evidence)
 		}
 		if len(rep.Results) != 1 || rep.Results[0]["original"] == nil || rep.Results[0]["replacement"] == nil || rep.Results[0]["status"] != nil || top["package"] != nil || top["seed"] != nil {
 			t.Fatalf("results.json %s", b)

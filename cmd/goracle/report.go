@@ -152,13 +152,19 @@ func (r report) tally() (killed, gaps, unowned int) {
 }
 
 // totals counts how the results were produced: mutants judged from stored
-// runs and from runs of this check, and under --audit-reuse the stored ones
-// judged again from fresh runs, with each whose class or outcome differed.
+// runs and from runs of this check, and the audit when --audit-reuse ran
+// one. Upstream counts units where these count mutants.
 type totals struct {
-	Reused   int        `json:"reused"`
-	Computed int        `json:"computed"`
-	Audited  int        `json:"audited,omitempty"`
-	Differed []differed `json:"differed,omitempty"`
+	Reused   int `json:"reused"`
+	Computed int `json:"computed"`
+	*Audit
+}
+
+// Audit counts the stored mutants that --audit-reuse judged again from fresh
+// runs, with each whose class or outcome differed.
+type Audit struct {
+	Audited  int        `json:"audited"`
+	Differed []differed `json:"differed"`
 }
 
 // differed is a mutant whose stored runs gave another class or outcome than
