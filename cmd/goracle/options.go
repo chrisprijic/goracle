@@ -66,7 +66,13 @@ func parse(args []string, w io.Writer) (options, error) {
 	flags.BoolVar(&o.noStore, "no-store", false, "disable persistent evidence")
 	flags.BoolVar(&o.ordinary, "ordinary", false, "check whether ordinary tests catch surviving faults")
 	flags.BoolVar(&o.failOnGaps, "fail-on-gaps", false, "exit 1 on gaps or a provisional result")
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+	err := flags.Parse(args)
+	for _, path := range []*string{&o.out, &o.gapsOf, &o.mutants} {
+		if abs, err := filepath.Abs(*path); *path != "" && err == nil {
+			*path = abs
+		}
+	}
+	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(w, "Usage: goracle gaps --package DIR --source NAME.go[,OTHER.go] [options]")
 		fmt.Fprintln(w, "Each --mutants JSON file contains one object or an array of objects.")
 		fmt.Fprintln(w, `Example: {"id":"tie","source":"limit.go","find":"n > 0","replace":"n >= 0","author":"team","intent":"accept zero"}`)
@@ -82,7 +88,6 @@ func parse(args []string, w io.Writer) (options, error) {
 	specified := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { specified[f.Name] = true })
 	named := o.pkg
-	var err error
 	if o.pkg, err = filepath.Abs(o.pkg); err == nil {
 		o.pkg, err = filepath.EvalSymlinks(o.pkg)
 	}
@@ -94,13 +99,6 @@ func parse(args []string, w io.Writer) (options, error) {
 	}
 	if o.daemon && o.noStore {
 		return o, refuse("Drop --no-store, or drop --daemon.", "--no-store with --daemon: the daemon keeps the evidence store it reads and writes")
-	}
-	for _, path := range []*string{&o.out, &o.gapsOf, &o.mutants} {
-		if *path != "" {
-			if *path, err = filepath.Abs(*path); err != nil {
-				return o, err
-			}
-		}
 	}
 	if o.config != "" {
 		cfg, err := o.readConfig()

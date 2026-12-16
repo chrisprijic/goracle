@@ -48,7 +48,7 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, refuse("Pass --mutants the directory that holds the authored mutants' JSON files.", "--mutants %s is not a directory", dir)
 	}
 	var changes []mutation
 	ids := map[string]bool{}

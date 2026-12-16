@@ -29,7 +29,16 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		return end(stdout, stderr, "", err)
+		// A refusal of the arguments goes to the --out they name, unless
+		// another run holds it (args.mjs lines 126 to 135).
+		out := ""
+		if o.out != "" {
+			if release, err := claim(o.out); err == nil {
+				defer release()
+				out = o.out
+			}
+		}
+		return end(stdout, stderr, out, err)
 	}
 	if o.stop {
 		if err := reuse.Stop(o.pkg, stderr); err != nil {
@@ -177,6 +186,9 @@ func claim(out string) (func(), error) {
 	for attempt := 1; ; attempt++ {
 		err := os.Link(tmp, pidfile)
 		if err == nil {
+			// Each ending replaces an earlier run's, whose error log goes
+			// here (check.mjs lines 2245 to 2249).
+			os.Remove(filepath.Join(out, "error.log"))
 			return func() {
 				if b, err := os.ReadFile(pidfile); err == nil && strings.TrimSpace(string(b)) == mine {
 					os.Remove(pidfile)

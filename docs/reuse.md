@@ -25,7 +25,7 @@ A key is any string. The caller builds it from the fingerprint and everything el
 3. `serveGaps` parses its flags with its own `flag.FlagSet`, runs the check in the directory the client claimed, writes its summary to the stdout writer and its stream to the stderr writer it gets, and returns the exit code. It must not call `os.Exit`, since the daemon calls it again for the next request. When its `ctx` ends it writes nothing more.
 4. The check calls `Fingerprint` once, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` judges a share of the stored mutants again from fresh runs. A fresh result replaces the stored one, and one that cannot be stored, such as from a run that read an untracked file, deletes it.
 
-`Stop` returns an error only for a stop that did not complete. The command then refuses with exit code 2.
+`Stop` returns an error only for a stop that did not complete. The command then ends with an internal error, exit code 3, as upstream's does.
 
 ## What a fingerprint covers
 
