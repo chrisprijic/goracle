@@ -7,8 +7,8 @@ import (
 	"github.com/chrisprijic/goracle"
 )
 
-// primed is state the tests share: TestPrime sets it, and TestAllowed
-// observes it.
+// primed is state the tests share: TestPrime sets it, and TestAllowed and
+// TestStep read it.
 var primed bool
 
 func property(id string, driver func(context.Context, int, goracle.Observe) error) goracle.Property[int, goracle.Trace] {
@@ -33,12 +33,11 @@ func TestPrime(t *testing.T) {
 	}))
 }
 
-// TestAllowed calls Allowed and observes only that TestPrime ran first,
-// so no mutant of Allowed fails it.
+// TestAllowed reads primed only when Allowed(0) is true, as it is with a
+// mutant alone. No mutant fails it when TestPrime ran first.
 func TestAllowed(t *testing.T) {
 	goracle.Run(t, property("allowed", func(_ context.Context, n int, observe goracle.Observe) error {
-		Allowed(n)
-		observe("primed", primed)
+		observe("primed", !Allowed(n) || primed)
 		return nil
 	}))
 }

@@ -341,14 +341,14 @@ func TestCustomCredit(t *testing.T) {
 	}
 }
 
-// A mutant's run runs the tests of its owners' files from the first that
-// reached it, when that selection reproduces the baseline alone, and every
-// test otherwise. TestAllowed alone does not see the state TestPrime sets,
-// and run so it made every mutant of Allowed look killed.
+// A mutant's run runs every test of its owners' files when those alone
+// reproduce the baseline, and every test otherwise. TestAllowed and TestStep
+// read state that TestPrime sets, and a run without it made mutants look
+// killed.
 func TestMutantRunKeepsTheBaseline(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	var output strings.Builder
-	if code := runGaps([]string{"--no-store", "--package", "../../testdata/state", "--source", "state.go,twice.go", "--out", dir}, &output, &output); code != 0 {
+	if code := runGaps([]string{"--no-store", "--package", "../../testdata/state", "--source", "state.go,step.go,twice.go", "--out", dir}, &output, &output); code != 0 {
 		t.Fatalf("%d: %s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "results.json"))
@@ -367,11 +367,8 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range r.Results {
-		killed, schedule := v.File == "twice.go", "^(TestAllowed|TestPrime|TestTwice)$"
-		if killed {
-			schedule = "^(TestTwice)$"
-		}
-		if (v.Outcome == "killed") != killed {
+		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
+		if (v.Outcome == "killed") != (v.File == "twice.go") {
 			t.Errorf("%s %s is %s by %s: %s", v.ID, v.Replacement, v.Outcome, v.Test, v.Detail)
 		}
 		if run := "=== " + v.ID + " " + schedule + "\n"; !strings.Contains(string(log), run) {
