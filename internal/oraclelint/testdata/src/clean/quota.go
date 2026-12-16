@@ -4,7 +4,7 @@ package quota
 import (
 	"context"
 
-	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/probe"
 )
 
 // Quota holds the units left to spend.
@@ -21,7 +21,7 @@ func (q *Quota) Spend(ctx context.Context, amount int) bool {
 		return false
 	}
 	q.Remaining -= amount
-	goracle.Probe(ctx, "quota#empty", q.Remaining == 0)
+	probe.Report(ctx, "quota#empty", q.Remaining == 0)
 	return true
 }
 

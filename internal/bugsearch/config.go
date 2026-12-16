@@ -1,6 +1,9 @@
 package bugsearch
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -8,7 +11,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -68,44 +73,29 @@ func home(env Env) string {
 	return h
 }
 
-func firstSet(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // CacheDir is --cache, else BUG_SEARCH_CACHE, else $XDG_CACHE_HOME/bug-search, else ~/.cache/bug-search.
 func CacheDir(explicit string, env Env) (string, error) {
 	fallback := filepath.Join(home(env), ".cache", "bug-search")
 	if x := env("XDG_CACHE_HOME"); x != "" {
 		fallback = filepath.Join(x, "bug-search")
 	}
-	return filepath.Abs(firstSet(explicit, env("BUG_SEARCH_CACHE"), fallback))
+	return filepath.Abs(cmp.Or(explicit, env("BUG_SEARCH_CACHE"), fallback))
 }
 
 // KeysDir is --keys, else BUG_SEARCH_KEYS, else ~/.local/share/bug-search/keys.
 func KeysDir(explicit string, env Env) (string, error) {
-	return filepath.Abs(firstSet(explicit, env("BUG_SEARCH_KEYS"), filepath.Join(home(env), ".local", "share", "bug-search", "keys")))
-}
-
-// BenchDir is --bench, else ./bench.
-func BenchDir(explicit string) (string, error) {
-	return filepath.Abs(firstSet(explicit, "bench"))
+	return filepath.Abs(cmp.Or(explicit, env("BUG_SEARCH_KEYS"), filepath.Join(home(env), ".local", "share", "bug-search", "keys")))
 }
 
 // FrameworkDir is the goracle module that oracle files load:
 // BUG_SEARCH_FRAMEWORK, else the module this binary was built from.
-func FrameworkDir(env Env) (string, error) {
+func FrameworkDir(ctx context.Context, env Env) (string, error) {
 	dir := env("BUG_SEARCH_FRAMEWORK")
 	if dir == "" {
-		_, file, _, ok := runtime.Caller(0)
-		if !ok || !filepath.IsAbs(file) {
-			return "", errors.New("cannot locate the goracle module (built with -trimpath?); set BUG_SEARCH_FRAMEWORK")
+		var err error
+		if dir, err = moduleDir(ctx); err != nil {
+			return "", err
 		}
-		dir = filepath.Join(filepath.Dir(file), "..", "..")
 	}
 	abs, err := filepath.Abs(dir)
 	if err == nil {
@@ -115,4 +105,40 @@ func FrameworkDir(env Env) (string, error) {
 		return "", fmt.Errorf("BUG_SEARCH_FRAMEWORK: %s has no go.mod", abs)
 	}
 	return dir, nil
+}
+
+// moduleDir is the goracle module this binary was built from.
+func moduleDir(ctx context.Context) (string, error) {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "", errors.New("cannot locate the goracle module: the binary records no build information; set BUG_SEARCH_FRAMEWORK")
+	}
+	_, file, _, _ := runtime.Caller(0)
+	return locateModule(ctx, filepath.Join(filepath.Dir(file), "..", ".."), info.Main.Path, info.Main.Version)
+}
+
+// locateModule is source when it holds the module at path, else that
+// module's release version in the module cache, downloaded when missing.
+// A build with -trimpath records no source folder, and the folder of an
+// installed binary may since have been removed.
+func locateModule(ctx context.Context, source, path, version string) (string, error) {
+	if filepath.IsAbs(source) {
+		if m, err := readMod(ctx, filepath.Join(source, "go.mod")); err == nil && m.Path == path {
+			return source, nil
+		}
+	}
+	if version == "" || version == "(devel)" {
+		return "", fmt.Errorf("cannot locate the goracle module: the binary's source folder is gone and it names no release of %s; set BUG_SEARCH_FRAMEWORK", path)
+	}
+	r, err := runCapture(ctx, "go", []string{"mod", "download", "-json", path + "@" + version},
+		RunOptions{Dir: os.TempDir(), Env: environ(nil, "GOWORK=off")})
+	if err != nil {
+		return "", err
+	}
+	var got struct{ Dir, Error string }
+	if json.Unmarshal([]byte(r.Stdout), &got) != nil || got.Dir == "" {
+		return "", fmt.Errorf("cannot locate the goracle module: go mod download %s@%s failed: %s; set BUG_SEARCH_FRAMEWORK",
+			path, version, cmp.Or(got.Error, strings.TrimSpace(r.Stderr)))
+	}
+	return got.Dir, nil
 }

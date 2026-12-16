@@ -5,8 +5,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 type runner struct {
@@ -28,14 +32,18 @@ type runner struct {
 	mu           sync.Mutex
 	backstop     time.Duration
 	omitted      []string
+	judgedOnly   string // the --diff-base note, which summary.md repeats
 }
 
 func (r *runner) say(kind, format string, args ...any) {
+	r.print(streamLine(kind, fmt.Sprintf(format, args...)))
+}
+
+// print writes a whole line of the stream, which no other line splits.
+func (r *runner) print(line string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	msg := fmt.Sprintf(format, args...)
-	msg = strings.ReplaceAll(strings.ReplaceAll(msg, "\n", "\\n"), "\r", "\\r")
-	fmt.Fprintf(r.output, "goracle gaps: %s %s\n", kind, msg)
+	fmt.Fprintln(r.output, line)
 }
 
 func (r *runner) compile(changed map[string][]byte) (string, error) {
@@ -70,10 +78,9 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 		}
 		args = append(args, "-overlay", path)
 	}
-	cmd := exec.CommandContext(r.ctx, "go", append(args, ".")...)
-	cmd.Dir = r.pkg
+	cmd := tool.Command(r.ctx, r.pkg, "go", append(args, ".")...)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("compile: %w\n%s", err, out)
+		return "", fmt.Errorf("go test -c: %w\n%s", err, out)
 	}
 	if _, err := os.Stat(binary); err != nil {
 		return "", fmt.Errorf("package has no test binary: %w", err)
@@ -81,16 +88,28 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 	return binary, nil
 }
 
+// replayName is the replay variable for k under prefix.
+func replayName(prefix string, k protocol.Key) string { return prefix + "_" + string(k) }
+
 func (r *runner) env(dir, mutant string, limit uint64) []string {
 	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
-		case r.prefix + "_PATH", r.prefix + "_PROPERTY", r.prefix + "_UNIT", r.prefix + "_CALIBRATION", r.prefix + "_REPLAY_WITNESS", "GORACLE_TARGET_FILE":
+		case replayName(r.prefix, protocol.Path), replayName(r.prefix, protocol.Property), replayName(r.prefix, protocol.Unit),
+			replayName(r.prefix, protocol.Calibration), replayName(r.prefix, protocol.ReplayWitness), string(protocol.TargetFile):
 			return true
 		}
 		return false
 	})
-	return append(env, "GORACLE_DRAWN_SEED="+strconv.FormatBool(!r.explicitSeed), evidence.Dir+"="+dir, "GORACLE_MANIFEST=", evidence.Replay+"=", "GORACLE_RUNNING_PREFIX="+r.prefix, r.prefix+"_SEED="+strconv.FormatUint(r.seed, 10), "GORACLE_MUTANT="+mutant, "GORACLE_WORK_LIMIT="+strconv.FormatUint(limit, 10))
+	return append(env,
+		string(protocol.DrawnSeed)+"="+strconv.FormatBool(!r.explicitSeed),
+		string(protocol.EvidenceDir)+"="+dir,
+		string(protocol.Manifest)+"=",
+		string(protocol.Replay)+"=",
+		string(protocol.RunningPrefix)+"="+r.prefix,
+		replayName(r.prefix, protocol.Seed)+"="+strconv.FormatUint(r.seed, 10),
+		string(protocol.Mutant)+"="+mutant,
+		string(protocol.WorkLimit)+"="+strconv.FormatUint(limit, 10))
 }
 
 func rootsOf(tests []string) string {
@@ -102,36 +121,53 @@ func rootsOf(tests []string) string {
 	return "^(" + strings.Join(names(roots), "|") + ")$"
 }
 
-var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
+// testEvent matches the start or the end of a test, and names the test and
+// whether it started. Under -test.v=test2json the test binary marks its own
+// events with \x16, so a test's output cannot pass for one. An event follows
+// output that ends in no newline on the same line.
+var testEvent = regexp.MustCompile(`\x16(?:(=== (?:RUN|CONT))|--- (?:PASS|FAIL|SKIP):) +(\S+)`)
+var testFailed = regexp.MustCompile(`\x16--- FAIL: ([^ ]+) `)
+
+// testStart matches a line that names the test whose output follows.
+var testStart = regexp.MustCompile(`^\x16=== (?:RUN|CONT|NAME) +(\S*)`)
+
+// markers removes the bytes that -test.v=test2json adds around its own
+// lines and a test's errors.
+var markers = strings.NewReplacer("\x16", "", "\x0e", "", "\x0f", "")
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
-func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible ...string) (execution, error) {
+func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution, error) {
 	dir, err := os.MkdirTemp(r.work, "run-")
 	if err != nil {
 		return execution{}, err
 	}
 	defer os.RemoveAll(dir)
-	backstop := r.backstop
-	if backstop == 0 {
-		backstop = r.hang + r.timeout
-	}
-	ctx, cancel := context.WithTimeout(r.ctx, min(backstop, r.timeout))
+	// Every run has the per-test limit, which a watch of the test events
+	// starts when the first test starts and restarts each time a test starts
+	// or ends, as Vitest's limit holds for each test (args.mjs lines 56 to
+	// 60). Until then the hang limit bounds the launch, which a new binary
+	// can take most of a second of, and a package initializer that hangs. A
+	// mutant's run also has the backstop, which the baseline's time sets, so
+	// the baseline has none.
+	ctx, cancel := context.WithCancel(r.ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.run="+filter)
+	if r.backstop > 0 {
+		ctx, cancel = context.WithTimeout(ctx, r.backstop)
+		defer cancel()
+	}
+	// As under go test, an os.Exit(0) in a test panics, so a process that
+	// exits 0 ended every unit it started.
+	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v=test2json", "-test.timeout=0", "-test.paniconexit0", "-test.run="+filter)
 	actions := filepath.Join(dir, "inputs")
 	if !r.noStore {
 		cmd.Args = append(cmd.Args, "-test.testlogfile="+actions)
 	}
 	cmd.Dir = r.pkg
 	cmd.Env = r.env(dir, mutant, limit)
-	if len(eligible) > 0 {
-		buf, _ := json.Marshal(eligible)
-		if err := os.WriteFile(filepath.Join(dir, "selected"), buf, 0600); err != nil {
-			return execution{}, err
-		}
-	}
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
+	w := &watch{limit: time.AfterFunc(r.hang, cancel), every: r.timeout}
+	cmd.Stdout, cmd.Stderr = w, w
 	start := time.Now()
 	done := make(chan struct{})
 	go func() {
@@ -142,146 +178,127 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64, eligible .
 			case <-done:
 				return
 			case <-tick.C:
-				r.say("busy", "%s for %ds", mutant, int(time.Since(start).Seconds()))
+				w.mu.Lock()
+				where := cmp.Or(w.test, "before its first test")
+				w.mu.Unlock()
+				r.say("busy", "%s in %s for %ds", cmp.Or(mutant, "unmutated"), where, int(time.Since(start).Seconds()))
 			}
 		}
 	}()
-	out, runErr := cmd.CombinedOutput()
+	runErr := cmd.Run()
+	reap(cmd)
+	w.limit.Stop()
 	close(done)
+	// The test process exited 0, and a process it started kept its output
+	// open past the wait delay. reap has ended that process.
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr = nil
+	}
+	out := []byte(markers.Replace(w.out.String()))
 	r.mu.Lock()
 	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
 	r.mu.Unlock()
 	if r.ctx.Err() != nil {
 		return execution{}, r.ctx.Err()
 	}
-	records, err := evidence.Read(dir)
+	units, startup, err := evidence.Read(dir)
 	if err != nil {
 		return execution{}, err
 	}
-	x := execution{Records: records, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	x := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Startup: startup.Hits, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	// A process that dies inside a unit leaves the unit's active record. It
+	// stands in for the final record that the unit did not write.
+	var active *evidence.Record
+	for _, u := range units {
+		x.Verdicts[u.Test] = u.Verdicts
+		rec := u.Record
+		if rec.Phase == evidence.Active {
+			active = &rec
+			continue
+		}
+		// Code that runs outside every unit, such as a package's
+		// initializers, reaches every unit of the process, as upstream's
+		// file background does (oracle-gaps/capture-setup.mjs lines 647 to
+		// 650).
+		maps.Copy(rec.Hits, startup.Hits)
+		maps.Copy(rec.Infected, startup.Infected)
+		x.Records[rec.Test] = rec
+	}
 	if runErr == nil {
 		return x, nil
 	}
-	if _, ok := runErr.(*exec.ExitError); !ok {
+	exit, ok := runErr.(*exec.ExitError)
+	if !ok {
 		return x, runErr
 	}
-	for _, match := range testFailed.FindAllSubmatch(out, -1) {
+	for _, match := range testFailed.FindAllSubmatch(w.out.Bytes(), -1) {
 		x.Failed = append(x.Failed, string(match[1]))
 	}
 	x.Log = string(out[:min(len(out), 16384)])
-	// A process that dies inside a unit leaves the unit's active record. It
-	// stands in for the record that the unit did not write.
-	var active evidence.Record
-	b, err := os.ReadFile(filepath.Join(dir, "active"))
-	inUnit := err == nil && json.Unmarshal(b, &active) == nil && active.Test != ""
-	switch {
-	case ctx.Err() != nil || bytes.Contains(out, []byte("panic: test timed out after")):
+	x.Printed = map[string]string{}
+	test := ""
+	for line := range strings.Lines(w.out.String()) {
+		if m := testStart.FindStringSubmatch(line); m != nil {
+			test = m[1]
+		} else if !strings.HasPrefix(line, "\x16") && x.Printed[test] == "" {
+			x.Printed[test] = strings.TrimSpace(markers.Replace(line))
+		}
+	}
+	// A cut that the active record saved stands even when the backstop
+	// ends the process after it, as upstream reads a spin row from a copy
+	// that never returned (oracle-gaps/check.mjs lines 1411 to 1413).
+	if ctx.Err() != nil {
 		x.Status = "timeout"
+		if active == nil || active.Kind == "" {
+			return x, nil
+		}
+	}
+	switch {
+	case active == nil:
+		// A test binary whose tests ran to their end and failed exits 1.
+		if exit.ExitCode() != 1 || len(x.Failed) == 0 {
+			x.Status = "crashed"
+		}
 		return x, nil
-	case !inUnit:
-		x.Status = "crashed"
-		return x, nil
-	case active.Kind == "violation":
+	case active.Kind != "":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
 		active.Kind, active.Law, active.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
+		active.Difference = active.Detail
 	default:
 		x.Status = "crashed"
-		active.Detail = cmp.Or(string(fatal.Find(out)), x.Log)
+		active.Kind, active.Detail = "crash", cmp.Or(string(fatal.Find(out)), x.Log)
 	}
-	x.Records[active.Test] = active
+	x.Records[active.Test] = *active
 	return x, nil
 }
 
-func (r *runner) baseline(plain, instrumented string, graph interface{ Declarations() map[string][]string }) (baseline, []string, error) {
-	decl := graph.Declarations()
-	all, err := r.execute(plain, "", "^Test", 0)
-	if err != nil {
-		return baseline{}, nil, err
-	}
-	tests := map[string]bool{}
-	for name := range all.Records {
-		root, _, _ := strings.Cut(name, "/")
-		tests[root] = true
-	}
-	for root := range decl {
-		tests[root] = true
-	}
-	if len(tests) == 0 {
-		return baseline{}, nil, fmt.Errorf("no owning Go tests registered")
-	}
-	var ordinary []string
-	if r.ordinary {
-		cmd := exec.CommandContext(r.ctx, plain, "-test.list", "^Test")
-		cmd.Dir = r.pkg
-		list, err := cmd.Output()
-		if err != nil {
-			return baseline{}, nil, err
+// A watch holds a test binary's output. Each line that starts or ends a
+// test restarts the per-test limit.
+type watch struct {
+	mu    sync.Mutex
+	out   bytes.Buffer
+	next  int // where the line after the last whole one starts
+	limit *time.Timer
+	every time.Duration
+	test  string // the test that started last, which a busy line names
+}
+
+func (w *watch) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.out.Write(p)
+	for {
+		rest := w.out.Bytes()[w.next:]
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			return len(p), nil
 		}
-		for _, name := range strings.Fields(string(list)) {
-			if strings.HasPrefix(name, "Test") && !tests[name] && !slices.Contains(all.Failed, name) {
-				ordinary = append(ordinary, name)
+		if m := testEvent.FindSubmatch(rest[:i]); m != nil {
+			w.limit.Reset(w.every)
+			if len(m[1]) > 0 {
+				w.test = "test " + string(m[2])
 			}
 		}
+		w.next += i + 1
 	}
-	var passes [2]execution
-	start := time.Now()
-	for i := range passes {
-		x, err := r.execute(instrumented, "", rootsOf(names(tests)), 0)
-		if err != nil {
-			return baseline{}, nil, err
-		}
-		passes[i] = x
-	}
-	r.backstop = r.hang + 150*time.Since(start)
-	for _, pass := range passes {
-		if pass.Status == "timeout" || pass.Status != "" && len(pass.Failed) == 0 {
-			return baseline{}, nil, fmt.Errorf("incomplete baseline (%s): %s", pass.Status, pass.Log)
-		}
-	}
-	b, err := compareRuns(passes[0], passes[1])
-	if err != nil {
-		return b, nil, err
-	}
-	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
-	for name := range b.rows {
-		if _, ok := all.Records[name]; !ok {
-			b.excluded[name] = "missing from plain baseline"
-		}
-	}
-	b.findings = []evidence.Record{}
-	for _, name := range names(all.Records) {
-		clean := all.Records[name]
-		if clean.Kind == "violation" && clean.Route != evidence.Calibration && clean.Law != "reach agreement" {
-			b.findings = append(b.findings, clean)
-		}
-		got, ok := b.rows[name]
-		if !ok {
-			b.rows[name] = clean
-			b.excluded[name] = "broken instrumented test"
-			continue
-		}
-		if (b.excluded[name] == "" || got.Kind != "" && passes[1].Records[name].Kind == got.Kind) && (clean.Digest != got.Digest || clean.Kind != got.Kind) {
-			return b, nil, fmt.Errorf("instrumentation changed the baseline for %s", name)
-		}
-	}
-	for root, entries := range decl {
-		if len(entries) == 0 {
-			continue
-		}
-		reached := false
-		for name := range b.rows {
-			if name == root || strings.HasPrefix(name, root+"/") {
-				reached = true
-				break
-			}
-		}
-		if !reached {
-			b.rows[root] = evidence.Record{Test: root, Kind: "broken", Owns: entries, Detail: passes[0].Log}
-			b.excluded[root] = "broken test"
-		}
-	}
-	if len(b.rows) == 0 {
-		return b, nil, fmt.Errorf("no completed property: %s", passes[0].Log)
-	}
-	return b, ordinary, nil
 }

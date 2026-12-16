@@ -1,0 +1,165 @@
+[
+  {
+    "Args": ["-run", "^TestEvidence$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Startup": {"Phase": "startup", "Hits": {"startup": true}},
+    "Records": {
+      "TestEvidence/cases/pass": {"Phase": "final", "Seq": 1, "Route": "case", "Kind": "", "File": "testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "pass", "Seed": 0, "Path": "", "Histories": 1, "Work": 1, "Clocked": false, "Hits": {"hit": true}, "Owns": ["x.go"], "Ratio": 150, "Comparison": "contract", "Authority": "a", "Statement": "s", "Limits": "l", "Digest": "54f4b47fcf08737b271c869ce77ce31abfd300e9d6f9c02a8aaf871a14bbbbed"},
+      "TestEvidence/cases/violate": {"Route": "case", "Kind": "violation", "Law": "out", "Checkpoint": "out", "History": "\"violate\"", "Difference": "observation 0 differs from the owed observation\nActual: {\"Checkpoint\":\"out\",\"Value\":\"wrong\"}\nExpected: {\"Checkpoint\":\"out\",\"Value\":\"violate\"}", "Histories": 1, "Digest": "09b4c2e1ca3eac926c482ac6b188579e5be261bd45be6c2fd5cc24e948b8ac91"},
+      "TestEvidence/cases/crash": {"Route": "case", "Kind": "crash", "Histories": 1, "Digest": "44bd7ae60f478fae1061e11a7739f4b94d1daf917982d33b6fc8a01a63f89c21"},
+      "TestEvidence/cases/slow": {"Route": "case", "Kind": "timeout", "Histories": 1},
+      "TestEvidence/cases/work": {"Route": "case", "Kind": "violation", "Histories": 1, "Digest": "44bd7ae60f478fae1061e11a7739f4b94d1daf917982d33b6fc8a01a63f89c21", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Difference": "work exceeded 100 operations", "Work": 101},
+      "TestEvidence/cases/determinism": {"Route": "calibration", "Kind": "crash"},
+      "TestEvidence/drawn/fixed_seed_3:_generated": {"Route": "fixed seed", "Kind": "", "Property": "drawn", "Unit": "fixed seed 3: generated", "Seed": 3, "Histories": 3},
+      "TestEvidence/drawn/random_seed:_generated": {"Route": "random seed", "Kind": "", "Histories": 3},
+      "TestEvidence/drawn/fixed_history:_pass": {"Route": "fixed history", "Kind": "", "Histories": 1},
+      "TestEvidence/drawn/fixed_history:_violate": {"Route": "fixed history", "Kind": "violation", "Law": "out"},
+      "TestEvidence/drawn/fixed_history:_crash": {"Route": "fixed history", "Kind": "crash"},
+      "TestEvidence/drawn/fixed_history:_slow": {"Route": "fixed history", "Kind": "timeout"},
+      "TestEvidence/drawn/fixed_history:_work": {"Route": "fixed history", "Kind": "violation", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
+      "TestEvidence/drawn/determinism:_fixed_history:_pass": {"Route": "calibration", "Kind": ""},
+      "TestEvidence/drawn/determinism:_fixed_history:_violate": {"Route": "calibration", "Kind": ""},
+      "TestEvidence/drawn/determinism:_fixed_history:_crash": {"Route": "calibration", "Kind": "crash"},
+      "TestEvidence/drawn/determinism:_fixed_history:_slow": {"Route": "calibration", "Kind": "timeout"},
+      "TestEvidence/drawn/determinism:_fixed_history:_work": {"Route": "calibration", "Kind": "violation", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
+      "TestEvidence/drawn/determinism:_generated_0": {"Route": "calibration", "Kind": ""},
+      "TestEvidence/drawn/determinism:_generated_1": {"Route": "calibration", "Kind": ""},
+      "TestEvidence/drawn/determinism:_generated_2": {"Seq": 21, "Route": "calibration", "Kind": ""}
+    }
+  },
+  {
+    "Args": ["-run", "^TestLeftBehind$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {},
+    "Active": {"Phase": "active", "Seq": 1, "Route": "case", "Kind": "violation", "Test": "TestLeftBehind/left/pass", "Unit": "pass", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
+    "Output": ["panic: work exceeded 100 operations"]
+  },
+  {
+    "Args": ["-run", "^TestCutHistory$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {
+      "TestCutHistory/spins/fixed_seed_3:_generated": {"Law": "bounded work", "Replay": {"Test": "TestCutHistory/spins/random_seed:_generated", "Unit": "random seed: generated", "Path": "0", "Seed": 3}},
+      "TestCutHistory/spins/random_seed:_generated": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_0": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_1": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_2": {"Law": "bounded work"}
+    },
+    "Output": ["Counterexample: \"work\"", "Counterexample: \"work\""],
+    "Absent": ["Counterexample: \"pass\""]
+  },
+  {
+    "Args": ["-run", "^TestEnds$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {
+      "TestEnds/ends/clock": {"Kind": "violation", "Law": "bounded work", "Work": 101},
+      "TestEnds/ends/late_clock": {"Kind": "timeout", "Law": "", "Work": 101},
+      "TestEnds/ends/late": {"Kind": "timeout", "Law": "", "Work": 101},
+      "TestEnds/ends/cut": {"Kind": "violation", "Law": "bounded work", "Work": 101},
+      "TestEnds/ends/deadlock": {"Kind": "violation", "Law": "no progress"},
+      "TestEnds/ends/blocked": {"Kind": "violation", "Law": "no progress"},
+      "TestEnds/ends/late_write": {"Kind": "violation", "Law": "bounded clock"},
+      "TestEnds/ends/violate": {"Kind": "violation", "Law": "out"},
+      "TestEnds/ends/model": {"Kind": "crash", "Law": ""},
+      "TestEnds/ends/determinism": {"Route": "calibration"}
+    }
+  },
+  {
+    "Args": ["-run", "^TestDeadlockHistory$"],
+    "Records": {
+      "TestDeadlockHistory/stuck/random_seed:_generated": {"Kind": "violation", "Law": "no progress"},
+      "TestDeadlockHistory/stuck/determinism:_generated_0": {"Route": "calibration"},
+      "TestDeadlockHistory/stuck/determinism:_generated_1": {"Route": "calibration"},
+      "TestDeadlockHistory/stuck/determinism:_generated_2": {"Route": "calibration"}
+    },
+    "Output": ["Counterexample: \"work\""],
+    "Absent": ["Counterexample: \"pass\""]
+  },
+  {
+    "Args": ["-run", "^TestConcurrent$"],
+    "Records": {
+      "TestConcurrent/first/pass": {"Kind": ""},
+      "TestConcurrent/first/determinism": {"Kind": ""},
+      "TestConcurrent/second/pass": {"Kind": ""},
+      "TestConcurrent/second/determinism": {"Kind": ""}
+    }
+  },
+  {
+    "Args": ["-run", "^TestNested$"],
+    "Records": {
+      "TestNested/outer/violate": {"Route": "case", "Kind": "crash", "Law": "", "Checkpoint": ""},
+      "TestNested/outer/determinism": {"Route": "calibration", "Kind": "crash"},
+      "TestNested/custom/nested": {"Kind": "crash", "Law": ""},
+      "TestNested/custom/clock": {"Kind": "violation", "Law": "no progress", "Route": "fixed seed"},
+      "TestNested/custom/around": {"Kind": "violation", "Law": "no progress"},
+      "TestNested/custom/cleanup": {"Kind": "crash", "Law": ""}
+    }
+  },
+  {
+    "Args": ["-run", "^TestRoutes$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {
+      "TestRoutes/routes/fixed_seed": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/random_seed": {"Route": "random seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/describe": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/sibling": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"},
+      "TestRoutes/routes/between": {"Route": "fixed seed", "Kind": "violation", "Law": "bounded work"}
+    }
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=1", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
+    "Records": {
+      "TestWitness/both/random_seed:_generated": {"Route": "fixed history", "Seed": 1, "Path": "1", "Histories": 1, "Kind": ""}
+    },
+    "Witnesses": [
+      {"property": "both", "seed": 1, "path": "1", "numRuns": 1, "failed": false, "file": "testdata/evidence/evidence_test.go", "test": "TestWitness/both/random_seed:_generated", "unit": "random seed: generated"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=0", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
+    "Records": {
+      "TestWitness/both/random_seed:_generated": {"Route": "fixed history", "Kind": "violation", "Law": "out", "Checkpoint": "out"}
+    },
+    "Witnesses": [
+      {"property": "both", "seed": 1, "path": "0", "numRuns": 1, "failed": true, "file": "testdata/evidence/evidence_test.go", "test": "TestWitness/both/random_seed:_generated", "unit": "random seed: generated"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Token": {"Version": 2, "Test": "TestWitness", "File": "testdata/evidence/evidence_test.go", "Property": "both", "Unit": "fixed history: violate", "History": "violate", "Enters": [], "Origin": "fixed violate"},
+    "Records": {
+      "TestWitness/both/fixed_history:_violate": {"Route": "fixed history", "Seed": 0, "Path": "", "Histories": 1, "Kind": "violation", "Law": "out"}
+    },
+    "Witnesses": [
+      {"property": "both", "seed": null, "path": null, "numRuns": 1, "failed": true, "file": "testdata/evidence/evidence_test.go", "test": "TestWitness/both/fixed_history:_violate", "unit": "fixed history: violate"}
+    ]
+  },
+  {
+    "Args": ["-run", "^TestEvidence$"],
+    "Token": {"Version": 2, "Test": "TestEvidence", "File": "testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "violate", "History": "violate", "Enters": [], "Origin": "case violate"},
+    "Records": {
+      "TestEvidence/cases/violate": {"Route": "case", "Histories": 1, "Kind": "violation", "Law": "out"}
+    }
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1", "GORACLE_PATH=1:0", "GORACLE_PROPERTY=both", "GORACLE_UNIT=random seed: generated"],
+    "Witnesses": [],
+    "Output": ["path 1:0: the history at step 1 has no shrink child 0"]
+  },
+  {
+    "Args": ["-run", "^TestWitness$"],
+    "Env": ["GORACLE_SEED=1"],
+    "Witnesses": [],
+    "Records": {
+      "TestWitness/both/random_seed:_generated": {"Kind": "violation", "Replay": {"Test": "TestWitness/both/random_seed:_generated", "Unit": "random seed: generated", "Seed": 1, "Path": "0"}},
+      "TestWitness/both/fixed_seed_2:_generated": {"Kind": "violation", "Law": "out", "Checkpoint": "out", "Replay": {"Test": "TestWitness/both/random_seed:_generated", "Unit": "random seed: generated", "Seed": 2, "Path": "0"}},
+      "TestWitness/both/fixed_history:_violate": {"Kind": "violation", "Replay": null},
+      "TestWitness/both/determinism:_fixed_history:_violate": {"Kind": ""},
+      "TestWitness/both/determinism:_generated_0": {"Kind": ""},
+      "TestWitness/both/determinism:_generated_1": {"Kind": ""},
+      "TestWitness/both/determinism:_generated_2": {"Kind": ""}
+    }
+  }
+]

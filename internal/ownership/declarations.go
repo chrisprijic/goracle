@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-// declare reads the Owns declarations of each top-level Test function in
-// the test universe u.
+// declare reads the files and the Owns declarations of each top-level Test
+// function in the test universe u.
 //
 // A test declares what its static reference tree in the test files writes
 // to a struct field named Owns of a string-slice type, in a composite
@@ -19,14 +19,14 @@ import (
 // struct do. Values are read flow-insensitively over that tree: a variable
 // or parameter holds every value the tree assigns or passes to it, and a
 // field read holds every value the tree writes to a field of that name.
-func declare(fset *token.FileSet, u *universe) (map[string][]string, []Problem) {
-	declared := map[string][]string{}
-	var problems []Problem
+func declare(fset *token.FileSet, u *universe) (tests, declared map[string][]string, problems []Problem) {
+	tests, declared = map[string][]string{}, map[string][]string{}
 	seen := map[Problem]bool{}
 	for _, x := range u.units {
 		if !isTest(x) {
 			continue
 		}
+		tests[x.name] = append(tests[x.name], x.file)
 		r := &reader{fset: fset, u: u, test: x.name, vars: map[types.Object][]source{}, fields: map[string][]source{}, busy: map[visit]bool{}}
 		r.collect(x)
 		if len(r.owns) == 0 {
@@ -45,7 +45,7 @@ func declare(fset *token.FileSet, u *universe) (map[string][]string, []Problem) 
 			}
 		}
 	}
-	return declared, problems
+	return tests, declared, problems
 }
 
 // isTest reports whether x is a function that `go test` runs as a top-level
@@ -64,8 +64,13 @@ func isTest(x *unit) bool {
 	if !ok {
 		return false
 	}
-	sel, ok := star.X.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "T"
+	switch t := star.X.(type) {
+	case *ast.SelectorExpr:
+		return t.Sel.Name == "T"
+	case *ast.Ident: // testing.T through a dot import
+		return t.Name == "T"
+	}
+	return false
 }
 
 // A source is one value that a variable, parameter, or field receives.
@@ -171,6 +176,9 @@ func (r *reader) assign(lhs ast.Expr, src source) {
 		if obj := object(src.info, x); obj != nil {
 			r.vars[obj] = append(r.vars[obj], src)
 		}
+	case *ast.IndexExpr:
+		// The list that x.X holds then holds src too.
+		r.assign(x.X, source{expr: &ast.CompositeLit{Elts: []ast.Expr{src.expr}}, info: src.info})
 	case *ast.SelectorExpr:
 		if sel := src.info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
 			r.field(x.Sel.Name, sel.Obj().Type(), src)

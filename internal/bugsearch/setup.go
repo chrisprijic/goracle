@@ -1,12 +1,11 @@
 package bugsearch
 
 import (
+	"context"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -21,14 +20,7 @@ func setupTimeoutSec(repo *Repo, env Env) (float64, error) {
 		return repo.SetupTimeoutSec, nil
 	}
 	v := env("BUG_SEARCH_SETUP_TIMEOUT_SEC")
-	if v == "" {
-		return DefaultSetupTimeoutSec, nil
-	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || n <= 0 || math.IsInf(n, 0) || math.IsNaN(n) {
-		return 0, fmt.Errorf("BUG_SEARCH_SETUP_TIMEOUT_SEC must be a positive number, got %s", v)
-	}
-	return n, nil
+	return parsePositive(v, v != "", "BUG_SEARCH_SETUP_TIMEOUT_SEC", DefaultSetupTimeoutSec)
 }
 
 var (
@@ -82,18 +74,25 @@ func mtime(path string) *time.Time {
 	return &t
 }
 
-func runSetupCommand(command, dir string, timeoutSec float64, env []string) SetupResult {
+func runSetupCommand(ctx context.Context, command, dir string, timeoutSec float64, env []string) (SetupResult, error) {
 	marker := filepath.Join(dir, "node_modules", ".modules.yaml")
 	before, start := mtime(marker), time.Now()
-	r := runCapture("sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: seconds(timeoutSec)})
-	if r.TimedOut && isPnpmInstall(command) && markerWritten(before, mtime(marker), start) {
+	r, err := runCapture(ctx, "sh", []string{"-c", command}, RunOptions{Dir: dir, Env: env, Timeout: limitOf(timeoutSec)})
+	if err != nil {
+		return SetupResult{}, err
+	}
+	return setupResult(command, r, markerWritten(before, mtime(marker), start)), nil
+}
+
+// setupResult is how a setup command ended. A lone pnpm install that ran
+// past its limit after it wrote its marker counts as done.
+func setupResult(command string, r RunResult, wroteMarker bool) SetupResult {
+	if r.TimedOut && wroteMarker && isPnpmInstall(command) {
 		return SetupResult{PnpmHang: true}
 	}
 	out := []rune(r.Stdout + r.Stderr)
 	return SetupResult{Code: r.Code, Output: string(out[max(0, len(out)-4000):]), TimedOut: r.TimedOut}
 }
-
-func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
 
 func pnpmHangWarning(where, command string, timeoutSec float64) string {
 	return fmt.Sprintf("%s: warning: pnpm did not exit within %gs but node_modules/.modules.yaml was written after it started; counting the install as done (process group killed): %s", where, timeoutSec, command)
@@ -107,9 +106,12 @@ func setupFailure(where, command string, r SetupResult, timeoutSec float64, at s
 }
 
 // runSetup runs commands in order in dir, stopping at the first failure.
-func runSetup(commands []string, dir, where, at string, timeoutSec float64, env []string, log func(string)) error {
+func runSetup(ctx context.Context, commands []string, dir, where, at string, timeoutSec float64, env []string, log func(string)) error {
 	for _, cmd := range commands {
-		r := runSetupCommand(cmd, dir, timeoutSec, env)
+		r, err := runSetupCommand(ctx, cmd, dir, timeoutSec, env)
+		if err != nil {
+			return err
+		}
 		if r.PnpmHang {
 			log(pnpmHangWarning(where+at, cmd, timeoutSec))
 		} else if r.failed() {

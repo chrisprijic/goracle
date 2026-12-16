@@ -10,39 +10,40 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/route"
 )
 
 const pinned = 7
 
 var fixed = []uint64{1, 2, pinned}
 
-var clocked = goracle.Property[int, int]{
-	ID: "clocked", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
-	Histories: goracle.GeneratedHistories[int]{
+var clocked = goracle.Property[int, goracle.Trace]{
+	ID: "clocked", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive, Check: goracle.Exact[int],
+	Histories: goracle.Generated[int]{
 		Arbitrary: generate, Runs: 10,
 		FixedSeeds: []uint64{42, uint64(time.Now().UnixNano())},
 	},
 }
 
-var helped = goracle.Property[int, int]{
-	ID: "helped", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
-	Histories: goracle.GeneratedHistories[int]{
+var helped = goracle.Property[int, goracle.Trace]{
+	ID: "helped", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive, Check: goracle.Exact[int],
+	Histories: goracle.Generated[int]{
 		Arbitrary: generate, Runs: 10,
 		FixedSeeds: seeds(),
 	},
 }
 
-var pinnedSeeds = goracle.Property[int, int]{
-	ID: "pinned", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive,
-	Histories: goracle.GeneratedHistories[int]{
+var pinnedSeeds = goracle.Property[int, goracle.Trace]{
+	ID: "pinned", Law: law, Owns: []string{"quota.go#Do"}, Model: model, Driver: drive, Check: goracle.Exact[int],
+	Histories: goracle.Generated[int]{
 		Arbitrary: generate, Runs: 10,
 		FixedSeeds: append(fixed, 9),
 	},
 }
 
 var (
-	drawn  = goracle.FixedSeed(rand.Uint64())
-	steady = goracle.FixedSeed(pinned)
+	drawn  = route.Parameters{}.DeclareFixedSeed(rand.Uint64())
+	steady = route.Parameters{}.DeclareFixedSeed(pinned)
 )
 
 func TestSharedEnvironment(t *testing.T) {
@@ -50,5 +51,5 @@ func TestSharedEnvironment(t *testing.T) {
 	os.Setenv("GORACLE_RUNS_MULTIPLIER", "1")
 	os.Unsetenv("GORACLE_REPLAY")
 	t.Setenv("OTHER", "1")
-	helped.Run(t)
+	goracle.Run(t, helped)
 }

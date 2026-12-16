@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/route"
 )
 
 const referenceCommit = "ef99779e3cee77c93fa87e4792f38e0084d294ac"
@@ -63,7 +64,7 @@ console.log(JSON.stringify(result))
 
 func TestUpstreamVerdicts(t *testing.T) {
 	var events []evidence.Record
-	for _, route := range []evidence.Route{evidence.Case, evidence.FixedHistory, evidence.FixedSeed, evidence.RandomSeed, evidence.Calibration, ""} {
+	for _, route := range []route.Route{route.Case, route.FixedHistory, route.FixedSeed, route.RandomSeed, route.Calibration, ""} {
 		for _, kind := range []string{"", "driver", "timeout", "violation", "agreement"} {
 			ev := checkRecord("", route)
 			ev.Kind = kind
@@ -76,7 +77,7 @@ func TestUpstreamVerdicts(t *testing.T) {
 			events = append(events, ev)
 		}
 	}
-	events = append(events, evidence.Record{Route: evidence.Case, Kind: "violation", Law: "limit"}, evidence.Record{Route: evidence.FixedSeed, Kind: "excluded", Law: "ignored"})
+	events = append(events, evidence.Record{Route: route.Case, Kind: "violation", Law: "limit"}, evidence.Record{Route: route.FixedSeed, Kind: "excluded", Law: "ignored"})
 	var expected []string
 	if root := os.Getenv("ORACLES_REFERENCE"); root != "" {
 		expected = upstream(t, root, events)
@@ -88,18 +89,19 @@ func TestUpstreamVerdicts(t *testing.T) {
 	for _, a := range events {
 		for _, b := range events {
 			for _, c := range events {
-				base := baseline{rows: records{}}
+				base := baseline{rows: records{}, excluded: map[string]string{}}
 				run := execution{Records: records{}}
-				var eligible []string
+				owners := []string{"0", "1", "2"}
 				for i, row := range []evidence.Record{a, b, c} {
-					name := []string{"0", "1", "2"}[i]
+					name := owners[i]
 					base.rows[name] = checkRecord(name, row.Route)
-					if row.Kind != "excluded" {
-						eligible = append(eligible, name)
+					if row.Kind == "excluded" {
+						base.excluded[name] = "nondeterministic"
 					}
+					row.Key = base.rows[name].Key
 					run.Records[name] = row
 				}
-				v := base.classify(result{}, eligible, run)
+				v := base.classify(result{Owners: owners}, owners, run)
 				answer := strings.Join(append([]string{v.Outcome}, v.Laws...), "/")
 				if expected != nil && expected[len(actual)] != answer {
 					t.Fatalf("%v: got %s, upstream %s", run.Records, answer, expected[len(actual)])

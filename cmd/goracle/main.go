@@ -13,7 +13,7 @@ import (
 const usage = `Usage: goracle <command> [options]
 
   gaps        Measure which changes the tests catch
-  replay      Run one saved history or seeded case
+  replay      Rerun or replay the line a failure printed
   lint        Check oracle tests and production probes
   bug-search  Test an oracle against known historical bugs
   init        Install agent skills and project instructions
@@ -21,7 +21,7 @@ const usage = `Usage: goracle <command> [options]
 Run goracle <command> -h for command options.`
 
 func main() {
-	if reuse.ServeIfRequested(runGaps) {
+	if reuse.ServeIfRequested(serveGaps) {
 		return
 	}
 	os.Exit(dispatch(os.Args[1:]))
@@ -40,11 +40,11 @@ func dispatch(args []string) int {
 		fmt.Println(usage)
 		return 0
 	case "gaps":
-		return runGaps(args[1:], os.Stdout)
+		return runGaps(args[1:], os.Stdout, os.Stderr)
 	case "lint":
 		return runLint(args[1:], os.Stdout, os.Stderr)
 	case "replay":
-		return runReplay(args[1:])
+		return runReplay(args[1:], os.Stdout, os.Stderr)
 	case "bug-search":
 		return bugsearch.Main(args[1:], os.Stdout, os.Stderr, bugsearch.OSEnv)
 	case "init":

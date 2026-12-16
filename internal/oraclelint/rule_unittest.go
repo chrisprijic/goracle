@@ -3,25 +3,28 @@ package oraclelint
 import (
 	"go/ast"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // noUnitTestRule: an oracle file registers its tests only through
-// goracle.Property. A Test or Fuzz function there may only register
-// properties (p.Run(t), p.Fuzz(f)), declare them, call t.Parallel or
-// t.Helper, run a subtest that does the same, or call a helper that does
-// the same, in any file of the package or in a module package. It
-// reports:
+// goracle.Property. A Test or Fuzz function there registers properties
+// (goracle.Run(t, p), Config.Run, p.Fuzz(f)), directly, in subtests, or
+// through helpers, and may set them up around that. It reports:
 //
-//   - unitTest: a Test or Fuzz function that does anything else, a
-//     Benchmark, an Example with an output comment, a subtest whose body
-//     does anything else or comes from its caller, and a call to a helper
-//     in another file that registers the body its caller passes.
+//   - unitTest: a test or subtest that judges by itself: t.Error, t.Fatal
+//     and the other failing methods, a call the rule cannot read that gets
+//     the test's value and whose result is not kept, such as an assertion, or a helper that does
+//     one of these. A t.Fatal or t.Fatalf alone under `if err != nil` is a
+//     setup guard when a registration follows it. Also a Benchmark, an
+//     Example with an output comment, a subtest whose body comes from its
+//     caller, and a call to a helper in another file that registers the
+//     body its caller passes.
 //   - emptyTest: a test or subtest that registers nothing.
 //   - importedRegistration: a call to a helper in another file or package
 //     that registers subtests of its own.
-//   - incompleteProperty: a registration of a property whose literal the
-//     rule cannot see, or whose literal has no complete execution plan.
+//   - incompleteProperty: a registration of a property literal that has
+//     no complete execution plan.
 //
 // A registration inside a helper of the oracle file is reported once,
 // where it is written, not at each call.
@@ -32,7 +35,7 @@ var noUnitTestRule = &rule{
 		"unitTest":             "An oracle file registers its tests only through goracle.Property. Put a finite list of inputs in Enumerated, a regression for a generated property in Fixed, a calibration in Calibrations, and a reach check in States. Move any other test to an ordinary test file.",
 		"emptyTest":            "This test registers nothing, so it checks nothing. Remove it.",
 		"importedRegistration": "This oracle file calls `%s`, which registers tests of its own. An oracle file registers only oracle properties, so register those tests from an ordinary test file.",
-		"incompleteProperty":   "Declare the property as a visible composite literal with Resolve or pair Driver with Model, ModelWithTrace or Relation.",
+		"incompleteProperty":   "This property lacks Model, Driver or Check. Set all three.",
 	},
 	check: checkNoUnitTest,
 }
@@ -66,62 +69,34 @@ func checkNoUnitTest(p *pass) {
 		case callSubtest:
 			p.subtest(ce)
 		case callProperty:
-			lit := c.prop.lit
-			if !completePlan(lit) {
+			if slices.ContainsFunc(c.props, incomplete) {
 				p.report(ce.Pos(), "incompleteProperty")
+			}
+		case callHelper:
+			if c.helper.file == f {
+				break
+			}
+			switch p.summarize(c.helper).shape {
+			case shapeOwn:
+				p.report(ce.Pos(), "importedRegistration", c.helper.name)
+			case shapeParameter:
+				p.report(ce.Pos(), "unitTest")
 			}
 		}
 		return true
 	})
 }
 
-func completePlan(lit *ast.CompositeLit) bool {
-	if lit == nil {
-		return false
-	}
-	if keyed(lit, "Resolve") != nil {
-		return true
-	}
-	return keyed(lit, "Driver") != nil && (keyed(lit, "Model") != nil ||
-		keyed(lit, "ModelWithTrace") != nil || keyed(lit, "Relation") != nil)
+func incomplete(lit *ast.CompositeLit) bool {
+	return keyed(lit, "Model") == nil || keyed(lit, "Driver") == nil || keyed(lit, "Check") == nil
 }
 
-// entry judges a top-level Test or Fuzz function. Statements that another
-// report covers where they are written do not make it a unit test.
+// entry judges a top-level Test or Fuzz function.
 func (p *pass) entry(d *ast.FuncDecl) {
-	f := p.file
-	unit := false
-	for _, stmt := range d.Body.List {
-		if p.cleanStmt(f, stmt) {
-			continue
-		}
-		es, ok := stmt.(*ast.ExprStmt)
-		if !ok {
-			unit = true
-			continue
-		}
-		ce, ok := es.X.(*ast.CallExpr)
-		if !ok {
-			unit = true
-			continue
-		}
-		switch c := p.classify(f, ce); {
-		case c.kind == callSubtest:
-		case c.kind != callHelper:
-			unit = true
-		case p.summarize(c.helper).shape == shapeNone:
-			unit = true
-		case c.helper.file == f:
-		case p.summarize(c.helper).shape == shapeOwn:
-			p.report(ce.Pos(), "importedRegistration", c.helper.name)
-		default:
-			p.report(ce.Pos(), "unitTest")
-		}
-	}
-	switch {
-	case unit:
+	switch s := p.summarize(&fn{name: d.Name.Name, file: p.file, typ: d.Type, body: d.Body}); {
+	case s.unit():
 		p.report(d.Name.Pos(), "unitTest")
-	case !p.summarize(&fn{name: d.Name.Name, file: f, typ: d.Type, body: d.Body}).registers:
+	case !s.registers:
 		p.report(d.Name.Pos(), "emptyTest")
 	}
 }
@@ -136,7 +111,7 @@ func (p *pass) subtest(ce *ast.CallExpr) {
 		return
 	}
 	switch s := p.summarize(body); {
-	case !s.clean:
+	case s.unit():
 		p.report(ce.Pos(), "unitTest")
 	case !s.registers:
 		p.report(ce.Pos(), "emptyTest")

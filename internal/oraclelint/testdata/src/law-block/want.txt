@@ -3,7 +3,7 @@ directive_oracle_test.go:1:1 missingLawBlock
 # The contract block calls test helpers instead of public calls.
 helpers_oracle_test.go:5:1 contractNotPublic `assert`
 helpers_oracle_test.go:6:1 contractNotPublic `t.Errorf`
-helpers_oracle_test.go:7:1 contractNotPublic `Observe`
+helpers_oracle_test.go:7:1 contractNotPublic `observe`
 helpers_oracle_test.go:8:1 contractNotPublic `goracle.Exact`
 missing_oracle_test.go:1:1 missingLawBlock
 nocontract_oracle_test.go:1:1 missingContract

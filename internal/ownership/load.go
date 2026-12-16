@@ -2,14 +2,16 @@ package ownership
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
 // listed is the part of a `go list -json` record that the analysis reads.
@@ -37,12 +39,12 @@ type listing struct {
 // refuses a package whose production code uses cgo, does not parse, or does
 // not type-check. Test files that do not parse or type-check never refuse:
 // Declarations reads them as far as it can and Problems says what it could
-// not read.
-func Analyze(dir string) (*Graph, error) {
+// not read. The go commands it runs end when ctx does.
+func Analyze(ctx context.Context, dir string) (*Graph, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("ownership: %q is not an absolute package directory", dir)
 	}
-	l, err := list(dir)
+	l, err := list(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("ownership: %w", err)
 	}
@@ -53,7 +55,7 @@ func Analyze(dir string) (*Graph, error) {
 	if target.Error != nil {
 		return nil, fmt.Errorf("ownership: go list in %s: %s", dir, target.Error.Err)
 	}
-	ld := newLoader(l)
+	ld := newLoader(ctx, l)
 	files := make([]*ast.File, len(target.GoFiles))
 	for i, name := range target.GoFiles {
 		if files[i], err = parse(ld.fset, target.Dir, name); err != nil {
@@ -66,7 +68,7 @@ func Analyze(dir string) (*Graph, error) {
 		return nil, fmt.Errorf("ownership: the production code of %s does not type-check: %w", target.ImportPath, errs[0])
 	}
 	u := newUniverse()
-	g := &Graph{syntax: map[string]Source{}, files: map[string][]*unit{}, absent: map[string]string{}, trees: map[*unit]map[string]bool{}}
+	g := &Graph{syntax: map[string]Source{}, files: map[string][]*unit{}, absent: map[string]string{}, ld: ld, trees: map[*unit]map[string]bool{}}
 	for i, name := range target.GoFiles {
 		g.syntax[name] = Source{files[i], ld.fset, prod.info, prod.pkg}
 		g.files[name] = nil
@@ -82,15 +84,14 @@ func Analyze(dir string) (*Graph, error) {
 	for _, name := range target.IgnoredGoFiles {
 		g.absent[name] = name + " is excluded from this build by its name or build constraints"
 	}
-	g.declared, g.problems = ld.readTests(prod, files)
+	g.tests, g.declared, g.problems = ld.readTests(prod, files)
 	return g, nil
 }
 
 // list runs `go list` in dir.
-func list(dir string) (*listing, error) {
-	cmd := exec.Command("go", "list", "-e", "-export", "-deps", "-test",
+func list(ctx context.Context, dir string) (*listing, error) {
+	cmd := tool.Command(ctx, dir, "go", "list", "-e", "-export", "-deps", "-test",
 		"-json=ImportPath,Dir,Export,ForTest,DepOnly,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,ImportMap,Error", ".")
-	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

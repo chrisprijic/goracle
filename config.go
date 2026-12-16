@@ -1,198 +1,327 @@
 package goracle
 
 import (
+	crand "crypto/rand"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
+	"testing"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
-// Config sets the process-wide replay vocabulary before any property runs.
-// A nil Registry allows every property. An empty non-nil one allows none.
+// Config is a project's oracle configuration, passed as a value. It installs
+// nothing process-wide. The zero Config accepts every ID under the prefix the
+// goracle command announces, or GORACLE without one. Keep a package-level
+// Config value and call its Run in each test.
+//
+// Each Run reads the environment into its own immutable snapshot, so two
+// Configs with different prefixes select independently. Under the goracle
+// command every Config must use the command's prefix.
 type Config struct {
-	EnvPrefix                  string
-	Registry, RetiredVariables []string
+	// EnvPrefix prefixes every replay variable: <prefix>_SEED, _PATH,
+	// _PROPERTY, _UNIT, _RUNS_MULTIPLIER, _CALIBRATION, _REPLAY_WITNESS and
+	// _REPLAY_WITNESS_MODE. It is an upper-case letter followed by
+	// upper-case letters, digits and underscores, and no <prefix>_<name> may
+	// equal a goracle tool variable (GORACLE_DRAWN fails: GORACLE_DRAWN_SEED
+	// is the tool's). Empty adopts the goracle command's prefix, or GORACLE.
+	// A nonempty prefix that differs from the command's fails.
+	EnvPrefix string
+	// Registry lists the IDs the project's oracles may name. Nil accepts
+	// every ID, a non-nil empty list accepts none, and a duplicate fails.
+	Registry []string
+	// RetiredVariables are names an earlier version read. Their presence in
+	// the environment fails the run, because a command that still sets one
+	// would run every campaign and appear to pass.
+	RetiredVariables []string
 }
 
-// RunConfig is a snapshot of the active replay and campaign settings.
+// RunConfig is a validated, immutable snapshot of one configuration and
+// environment. Obtain it from Config.Read or Config.Parse.
 type RunConfig struct {
-	fixed                                                   *uint64
-	Seed                                                    *uint64
-	Path, Property, Unit, Calibration, Witness, WitnessMode string
-	Multiplier                                              int
+	prefix protocol.Prefix
+	// registry is nil when every ID is accepted.
+	registry   map[string]bool
+	multiplier int
+	replay     Replay
+	// saved is the token GORACLE_REPLAY holds, if it holds one.
+	saved *evidence.Token
+	// manifest is the file a collect-only run appends each declaration to,
+	// target the one test file whose Run calls register anything, and
+	// evidence the directory each unit writes its record to. Each is empty
+	// when unset.
+	manifest, target, evidence string
+	// workLimit cuts a unit that keeps evidence once its work passes it.
+	// Zero is none.
+	workLimit uint64
+	// fixedSeed says the selected seed was chosen, not drawn by the goracle
+	// command, so a random unit that runs it is on the fixed seed route.
+	fixedSeed bool
+	// witness is the file a replayed unit appends its witness to, empty
+	// for none.
+	witness string
 }
 
-func (r RunConfig) Skips(properties ...string) bool {
-	return r.Path != "" && !slices.Contains(properties, r.Property)
+// Replay is a replay selection: upstream's OracleReplayConfig plus the
+// requested calibration.
+type Replay struct {
+	// Seed is the selected campaign seed. A pointer, because zero is a valid
+	// seed and nil means draw a fresh one.
+	Seed *uint64
+	// Path is a colon-separated list of decimal indices, each fitting an
+	// int: the draw, then the shrink child taken at each step. Empty
+	// selects no path replay. A path comes with a seed and a property.
+	Path string
+	// Property is the ID a path replay selects.
+	Property string
+	// Unit is the raw name of the random unit a generated path replays,
+	// such as "random seed: generated", compared with each unit's raw name
+	// as is. Nil when the variable is absent, which differs from present
+	// and empty. Only a generated property reads it.
+	Unit *string
+	// Calibration names the fault a custom witness unit replays.
+	Calibration string
+	// env says Read took this selection from the process environment, so
+	// a campaign plan built from it follows the environment while Seed
+	// still holds the environment's seed.
+	env bool
 }
 
+// Read validates the configuration and reads the process environment into an
+// immutable snapshot, in this order: the prefix and registry, retired
+// variables, the runs multiplier, GORACLE_DRAWN_SEED, then the goracle
+// command's tool variables and the GORACLE_REPLAY token, then seed, path,
+// property and unit presence, the seed, the path, the property and its
+// registration. A replay variable that is set but empty counts as set, and
+// an empty tool variable counts as unset. The seed it reads is declared
+// fixed unless GORACLE_DRAWN_SEED is true, and Parse declares none.
+func (c Config) Read() (RunConfig, error) {
+	r, err := c.read(os.LookupEnv)
+	// Only the process environment declares its seed fixed, as upstream's
+	// readOracleRunConfig does.
+	r.fixedSeed = r.replay.Seed != nil && os.Getenv(string(protocol.DrawnSeed)) != "true"
+	r.replay.env = true
+	return r, err
+}
+
+// Parse validates the configuration and reads env instead of the process
+// environment, under the same rules. Parse(nil) only validates the
+// configuration and its registry.
+func (c Config) Parse(env map[string]string) (RunConfig, error) {
+	return c.read(func(name string) (string, bool) {
+		v, ok := env[name]
+		return v, ok
+	})
+}
+
+// maxMultiplier is upstream's Number.isSafeInteger limit, or the largest
+// int where that is smaller.
+const maxMultiplier = min(1<<53-1, math.MaxInt)
+
+// read is upstream's readRunConfig: the first failure wins.
+func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
+	prefix, err := protocol.Resolve(c.EnvPrefix, lookup)
+	if err != nil {
+		return RunConfig{}, fmt.Errorf("goracle: %w", err)
+	}
+	r := RunConfig{prefix: prefix, multiplier: 1}
+	if c.Registry != nil {
+		r.registry = make(map[string]bool, len(c.Registry))
+		for _, id := range c.Registry {
+			if r.registry[id] {
+				return RunConfig{}, fmt.Errorf("goracle: duplicate oracle property: %s", id)
+			}
+			r.registry[id] = true
+		}
+	}
+	name := prefix.Name
+	var retired []string
+	for _, v := range c.RetiredVariables {
+		if _, ok := lookup(v); ok {
+			retired = append(retired, v)
+		}
+	}
+	if len(retired) > 0 {
+		//lint:ignore ST1005 upstream's exact text, which people search for
+		return RunConfig{}, fmt.Errorf("Retired oracle replay variables are set: %s. Use %s, %s, %s, and %s to select a replay, and %s to scale run counts.",
+			strings.Join(retired, ", "), name(protocol.Seed), name(protocol.Path), name(protocol.Property), name(protocol.Unit), name(protocol.RunsMultiplier))
+	}
+	if v, ok := lookup(name(protocol.RunsMultiplier)); ok {
+		m, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil || m < 1 || m > maxMultiplier {
+			return RunConfig{}, fmt.Errorf("%s must be a positive integer", name(protocol.RunsMultiplier))
+		}
+		r.multiplier = int(m)
+	}
+	if v, _ := lookup(string(protocol.DrawnSeed)); v != "" && v != "true" && v != "false" {
+		return RunConfig{}, fmt.Errorf(`%s must be "true" or "false"`, protocol.DrawnSeed)
+	}
+	r.manifest, _ = lookup(string(protocol.Manifest))
+	r.target, _ = lookup(string(protocol.TargetFile))
+	r.evidence, _ = lookup(string(protocol.EvidenceDir))
+	if v, _ := lookup(string(protocol.WorkLimit)); v != "" {
+		if r.workLimit, err = strconv.ParseUint(v, 10, 64); err != nil {
+			return RunConfig{}, fmt.Errorf("%s must be a whole number of operations", protocol.WorkLimit)
+		}
+	}
+	if v, _ := lookup(string(protocol.Replay)); v != "" {
+		tok, err := evidence.ParseToken(v)
+		if err != nil {
+			return RunConfig{}, fmt.Errorf("%s: %w", protocol.Replay, err)
+		}
+		r.saved = &tok
+	}
+	r.replay.Calibration, _ = lookup(name(protocol.Calibration))
+	r.witness, _ = lookup(name(protocol.ReplayWitness))
+	seed, hasSeed := lookup(name(protocol.Seed))
+	path, hasPath := lookup(name(protocol.Path))
+	property, hasProperty := lookup(name(protocol.Property))
+	unit, hasUnit := lookup(name(protocol.Unit))
+	requires := func(a, b protocol.Key) error { return fmt.Errorf("%s requires %s", name(a), name(b)) }
+	if !hasSeed {
+		switch {
+		case hasPath:
+			return RunConfig{}, requires(protocol.Path, protocol.Seed)
+		case hasProperty:
+			return RunConfig{}, requires(protocol.Property, protocol.Path)
+		case hasUnit:
+			return RunConfig{}, requires(protocol.Unit, protocol.Property)
+		}
+		return r, nil
+	}
+	n, err := parseSeed(seed)
+	if err != nil {
+		return RunConfig{}, fmt.Errorf("%s must be an integer", name(protocol.Seed))
+	}
+	r.replay.Seed = &n
+	if !hasPath {
+		switch {
+		case hasProperty:
+			return RunConfig{}, requires(protocol.Property, protocol.Path)
+		case hasUnit:
+			return RunConfig{}, requires(protocol.Unit, protocol.Property)
+		}
+		return r, nil
+	}
+	if strings.TrimSpace(path) == "" {
+		return RunConfig{}, fmt.Errorf("%s must be non-empty", name(protocol.Path))
+	}
+	if _, err := parsePath(path); err != nil {
+		return RunConfig{}, fmt.Errorf("%s must contain colon-separated nonnegative integers", name(protocol.Path))
+	}
+	if strings.TrimSpace(property) == "" {
+		return RunConfig{}, requires(protocol.Path, protocol.Property)
+	}
+	if err := r.CheckRegistered(property); err != nil {
+		return RunConfig{}, err
+	}
+	if r.saved != nil {
+		return RunConfig{}, errors.New("goracle: a saved replay and a path replay cannot run together")
+	}
+	r.replay.Path, r.replay.Property = path, property
+	if hasUnit {
+		r.replay.Unit = &unit
+	}
+	return r, nil
+}
+
+// parseSeed reads trimmed decimal with an optional sign, from -2^63 to
+// 2^64-1. A negative seed maps to the uint64 of the same bits.
+func parseSeed(s string) (uint64, error) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "-") {
+		n, err := strconv.ParseInt(s, 10, 64)
+		return uint64(n), err
+	}
+	return strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
+}
+
+// selectSeed returns seed, or a fresh one when seed is nil, and logs the
+// selection's GORACLE_SEED line for id to t, as upstream's
+// oracleCampaignSeed prints it.
+func selectSeed(t *testing.T, id string, seed *uint64) uint64 {
+	var n uint64
+	if seed != nil {
+		n = *seed
+	} else {
+		var b [8]byte
+		crand.Read(b[:])
+		n = binary.LittleEndian.Uint64(b[:])
+	}
+	line, _ := json.Marshal(struct {
+		Property string `json:"property"`
+		Seed     uint64 `json:"seed"`
+	}{id, n})
+	fmt.Fprintf(t.Output(), "%s %s\n", protocol.SeedTag, line)
+	return n
+}
+
+// parsePath reads a path's segments, each a decimal without a sign that
+// fits an int.
+func parsePath(path string) ([]int, error) {
+	var steps []int
+	for s := range strings.SplitSeq(path, ":") {
+		n, err := strconv.ParseUint(s, 10, strconv.IntSize-1)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, int(n))
+	}
+	return steps, nil
+}
+
+// Replay returns the selection, with its own copies of the seed and unit.
+// A selection that Read took from the environment follows it in
+// Campaign.RandomParameters while Seed still holds the environment's seed,
+// drawn or not.
+func (r RunConfig) Replay() Replay {
+	c := r.replay
+	if c.Seed != nil {
+		seed := *c.Seed
+		c.Seed = &seed
+	}
+	if c.Unit != nil {
+		unit := *c.Unit
+		c.Unit = &unit
+	}
+	return c
+}
+
+// SkipsReplay is upstream's oracleReplaySkips and oracleReplayTest for a
+// test outside Run. It checks every ID against the registry, then reports
+// whether a path replay is active and selects none of ids; with no ids, any
+// path replay. A caller skips with t.Skip when it returns true.
+func (r RunConfig) SkipsReplay(ids ...string) (bool, error) {
+	for _, id := range ids {
+		if err := r.CheckRegistered(id); err != nil {
+			return false, err
+		}
+	}
+	return r.replay.Path != "" && !slices.Contains(ids, r.replay.Property), nil
+}
+
+// Runs scales base by the runs multiplier, failing on overflow. Runs(1) is
+// the multiplier itself.
 func (r RunConfig) Runs(base int) (int, error) {
-	if base < 0 || r.Multiplier < 1 || base > int(^uint(0)>>1)/r.Multiplier {
-		return 0, fmt.Errorf("invalid campaign size %d x %d", base, r.Multiplier)
+	n := base * r.multiplier
+	if base != 0 && n/base != r.multiplier {
+		return 0, fmt.Errorf("%d runs times %s %d does not fit in an int", base, r.prefix.Name(protocol.RunsMultiplier), r.multiplier)
 	}
-	if r.Path != "" {
-		return 1, nil
-	}
-	return base * r.Multiplier, nil
+	return n, nil
 }
 
-var prefixPattern = regexp.MustCompile("^[A-Z][A-Z0-9_]*$")
-var pathPattern = regexp.MustCompile("^[0-9]+(:[0-9]+)*$")
-
-func (c Config) prefix() string {
-	if c.EnvPrefix == "" {
-		return "GORACLE"
-	}
-	return c.EnvPrefix
-}
-
-func (c Config) registered(id string) error {
-	if c.Registry != nil && !slices.Contains(c.Registry, id) {
+// CheckRegistered fails for an ID outside a configured registry, upstream's
+// assertRegisteredOracleProperty.
+func (r RunConfig) CheckRegistered(id string) error {
+	if r.registry != nil && !r.registry[id] {
 		return fmt.Errorf("unknown oracle property: %s", id)
 	}
 	return nil
 }
-
-// Parse validates a supplied environment without changing any process settings.
-func (c Config) Parse(env map[string]string) (RunConfig, error) {
-	prefix := c.prefix()
-	var r RunConfig
-	if !prefixPattern.MatchString(prefix) {
-		return r, fmt.Errorf("invalid environment prefix %q", prefix)
-	}
-	seen := map[string]bool{}
-	for _, id := range c.Registry {
-		if id == "" || seen[id] {
-			return r, fmt.Errorf("empty or duplicate oracle property: %q", id)
-		}
-		seen[id] = true
-	}
-	for _, key := range c.RetiredVariables {
-		if _, exists := env[key]; exists {
-			return r, fmt.Errorf("retired replay variable %s is set", key)
-		}
-	}
-	prefix += "_"
-	r.Multiplier = 1
-	if v, ok := env[prefix+"RUNS_MULTIPLIER"]; ok {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			return r, fmt.Errorf("%sRUNS_MULTIPLIER must be a positive integer", prefix)
-		}
-		r.Multiplier = n
-	}
-	r.Calibration = env[prefix+"CALIBRATION"]
-	r.Witness = env[prefix+"REPLAY_WITNESS"]
-	r.WitnessMode = env[prefix+"REPLAY_WITNESS_MODE"]
-	if s, ok := env[prefix+"SEED"]; ok {
-		n, err := strconv.ParseUint(s, 10, 64)
-		if strings.HasPrefix(s, "-") {
-			var signed int64
-			signed, err = strconv.ParseInt(s, 10, 64)
-			n = uint64(signed)
-		}
-		if err != nil {
-			return r, fmt.Errorf("%sSEED must be an integer", prefix)
-		}
-		r.Seed = &n
-	}
-	path, hasPath := env[prefix+"PATH"]
-	prop, hasProp := env[prefix+"PROPERTY"]
-	unit, hasUnit := env[prefix+"UNIT"]
-	switch {
-	case hasPath && r.Seed == nil:
-		return r, fmt.Errorf("%sPATH requires %sSEED", prefix, prefix)
-	case hasPath && !pathPattern.MatchString(path):
-		return r, fmt.Errorf("%sPATH needs colon-separated nonnegative integers", prefix)
-	case hasPath && strings.TrimSpace(prop) == "":
-		return r, fmt.Errorf("%sPATH requires %sPROPERTY", prefix, prefix)
-	case hasProp && !hasPath:
-		return r, fmt.Errorf("%sPROPERTY requires %sPATH", prefix, prefix)
-	case hasUnit && (!hasProp || unit == ""):
-		return r, fmt.Errorf("%sUNIT requires a unit name and %sPROPERTY", prefix, prefix)
-	}
-	if hasPath {
-		for _, n := range strings.Split(path, ":") {
-			if _, err := strconv.ParseUint(n, 10, 31); err != nil {
-				return r, fmt.Errorf("%sPATH segment out of range", prefix)
-			}
-		}
-	}
-	if hasProp {
-		if err := c.registered(prop); err != nil {
-			return r, err
-		}
-		r.Path, r.Property, r.Unit = path, prop, unit
-	}
-	return r, nil
-}
-
-var settings struct {
-	sync.Mutex
-	config Config
-	run    *RunConfig
-	read   bool
-}
-
-func currentEnvironment() map[string]string {
-	env := map[string]string{}
-	for _, entry := range os.Environ() {
-		k, v, _ := strings.Cut(entry, "=")
-		env[k] = v
-	}
-	return env
-}
-
-// Configure validates the entire selection before installing it. A new
-// selection cannot strand tests that already acted on the previous one.
-func Configure(c Config) error {
-	r, err := c.Parse(currentEnvironment())
-	if err != nil {
-		return err
-	}
-	settings.Lock()
-	defer settings.Unlock()
-	if settings.read {
-		prev := settings.run
-		if settings.config.prefix() != c.prefix() || !slices.Equal(settings.config.Registry, c.Registry) || (settings.config.Registry == nil) != (c.Registry == nil) ||
-			prev.Path != r.Path || prev.Unit != r.Unit || prev.Property != r.Property || prev.Calibration != r.Calibration ||
-			(prev.Seed == nil) != (r.Seed == nil) || prev.Seed != nil && *prev.Seed != *r.Seed {
-			return fmt.Errorf("Configure would change a selection already read")
-		}
-	}
-	c.Registry = slices.Clone(c.Registry)
-	c.RetiredVariables = slices.Clone(c.RetiredVariables)
-	settings.config, settings.run = c, &r
-	return nil
-}
-
-func configFor(id string) (RunConfig, error) {
-	settings.Lock()
-	defer settings.Unlock()
-	if settings.run == nil {
-		settings.config.EnvPrefix = os.Getenv("GORACLE_RUNNING_PREFIX")
-		r, err := settings.config.Parse(currentEnvironment())
-		if err != nil {
-			return r, err
-		}
-		settings.run = &r
-	}
-	settings.read = true
-	r := *settings.run
-	if r.Seed != nil {
-		if os.Getenv("GORACLE_DRAWN_SEED") != "true" {
-			r.fixed = r.Seed
-		}
-		seed := *r.Seed
-		r.Seed = &seed
-	}
-	if id != "" {
-		return r, settings.config.registered(id)
-	}
-	return r, nil
-}
-
-func ReadRunConfig() (RunConfig, error) { return configFor("") }

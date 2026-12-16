@@ -9,11 +9,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 func openStore(t *testing.T) (*Store, string) {
 	t.Helper()
-	t.Setenv(CacheEnv, t.TempDir())
+	t.Setenv(string(protocol.GapsCache), t.TempDir())
 	pkg := t.TempDir()
 	s, err := Open(pkg)
 	if err != nil {
@@ -161,7 +163,7 @@ func TestOpenPrunesUnusedEntriesOncePerDay(t *testing.T) {
 	if _, ok := s.Get("read"); !ok {
 		t.Fatal("read entry missing")
 	}
-	age(filepath.Join(os.Getenv(CacheEnv), "pruned"), 25*time.Hour)
+	age(filepath.Join(os.Getenv(string(protocol.GapsCache)), "pruned"), 25*time.Hour)
 	if _, err := Open(pkg); err != nil {
 		t.Fatal(err)
 	}

@@ -2,8 +2,10 @@ package data
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"slices"
@@ -28,15 +30,24 @@ type encoder struct {
 	buf   []byte
 	open  map[ref]bool
 	depth int
+	// names maps each type name the value's tags wrote to its type, so one
+	// value cannot hold two function-local types of one name.
+	names map[string]reflect.Type
 }
 
 // value appends the encoding of v. It reads v only through reflection, so it
 // works on values reached through unexported fields and runs no methods.
 func (e *encoder) value(v reflect.Value, quoted bool) error {
+	// An interface adds no level: it always holds a concrete value, and
+	// counting it would make a value copied through any deeper than Encode
+	// counts the same value.
+	if v.Kind() == reflect.Interface {
+		return e.iface(v)
+	}
 	e.depth++
 	defer func() { e.depth-- }()
 	if e.depth > maxDepth {
-		return fail("data nested deeper than " + strconv.Itoa(maxDepth) + " levels is not supported")
+		return errTooDeep
 	}
 	if !v.IsValid() {
 		e.buf = append(e.buf, "null"...)
@@ -53,12 +64,13 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 			e.buf = append(e.buf, "null"...)
 			return nil
 		}
-		if _, ok := stdErrors[v.Type()]; ok {
+		if stdErrors[v.Type()] {
 			return e.opaque(v.Elem())
 		}
+		if encodesNull(v.Elem()) {
+			return fail("a non-nil pointer to a nil value is not data: its encoding cannot tell it from a nil pointer")
+		}
 		return e.enter(ref{v.Pointer(), v.Type(), 0}, func() error { return e.value(v.Elem(), quoted) })
-	case reflect.Interface:
-		return e.iface(v)
 	case reflect.Slice:
 		if v.IsNil() {
 			e.buf = append(e.buf, "null"...)
@@ -94,6 +106,15 @@ func (e *encoder) value(v reflect.Value, quoted bool) error {
 	default:
 		return fail("an unsafe.Pointer is not data")
 	}
+}
+
+// encodesNull reports whether v encodes as null.
+func encodesNull(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map:
+		return v.IsNil()
+	}
+	return false
 }
 
 // enter runs body with r marked open, so that meeting r again inside body is
@@ -191,8 +212,16 @@ func (e *encoder) iface(v reflect.Value) error {
 	if v.NumMethod() == 0 && natural(inner) {
 		return e.value(inner, false)
 	}
+	name := typeName(inner.Type())
+	if t, ok := e.names[name]; ok && t != inner.Type() {
+		return fail("two types share the name " + name + ", which reflection cannot tell apart")
+	}
+	if e.names == nil {
+		e.names = make(map[string]reflect.Type)
+	}
+	e.names[name] = inner.Type()
 	e.buf = append(e.buf, `{"$type":`...)
-	e.buf = appendString(e.buf, typeName(inner.Type()))
+	e.buf = appendString(e.buf, name)
 	e.buf = append(e.buf, `,"$value":`...)
 	if err := e.value(inner, false); err != nil {
 		return err
@@ -228,37 +257,53 @@ func natural(v reflect.Value) bool {
 }
 
 type entry struct {
-	key  string // the object key, in object form
-	k, v []byte
+	key    string // the object key, in object form
+	k, v   []byte
+	kv, vv reflect.Value
 }
 
 // mapValue writes an object when encoding/json could, with keys sorted as
 // encoding/json sorts them, and otherwise an array of [key, value] pairs
-// sorted by their encodings.
+// sorted by their encodings. It encodes every key and sorts the entries
+// before it encodes a value, so the error it returns does not follow Go's
+// random map order: among keys that are not data, a limit comes first and
+// then the error text decides, and otherwise the value of the first key in
+// order decides.
 func (e *encoder) mapValue(v reflect.Value) error {
 	object := objectKeys(v)
 	entries := make([]entry, 0, v.Len())
+	var keyErrs []error
 	for it := v.MapRange(); it.Next(); {
-		var en entry
-		k, val := it.Key(), it.Value()
+		en := entry{kv: it.Key(), vv: it.Value()}
 		if object {
-			en.key = objectKey(k)
+			en.key = objectKey(en.kv)
+		} else if b, err := e.sub(en.kv); err != nil {
+			keyErrs = append(keyErrs, within(err, "[<map key>]"))
 		} else {
-			b, err := e.sub(k)
-			if err != nil {
-				return within(err, "[<map key>]")
-			}
 			en.k = b
 		}
-		b, err := e.sub(val)
-		if err != nil {
-			return within(err, "["+keyText(k)+"]")
-		}
-		en.v = b
 		entries = append(entries, en)
 	}
+	if len(keyErrs) > 0 {
+		for _, err := range keyErrs {
+			if errors.Is(err, ErrLimit) {
+				return err
+			}
+		}
+		return slices.MinFunc(keyErrs, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+	}
+	order := func(a, b entry) int {
+		return cmp.Or(strings.Compare(a.key, b.key), bytes.Compare(a.k, b.k), bytes.Compare(a.v, b.v))
+	}
+	slices.SortFunc(entries, order)
+	for i, en := range entries {
+		b, err := e.sub(en.vv)
+		if err != nil {
+			return within(err, "["+keyText(en.kv)+"]")
+		}
+		entries[i].v = b
+	}
 	if object {
-		slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.key, b.key) })
 		e.buf = append(e.buf, '{')
 		for i, en := range entries {
 			if i > 0 {
@@ -271,12 +316,9 @@ func (e *encoder) mapValue(v reflect.Value) error {
 		e.buf = append(e.buf, '}')
 		return nil
 	}
-	slices.SortFunc(entries, func(a, b entry) int {
-		if c := bytes.Compare(a.k, b.k); c != 0 {
-			return c
-		}
-		return bytes.Compare(a.v, b.v)
-	})
+	// Keys with one encoding, such as two pointers to equal values, sort
+	// by their values.
+	slices.SortFunc(entries, order)
 	e.buf = append(e.buf, '[')
 	for i, en := range entries {
 		if i > 0 {
@@ -337,24 +379,30 @@ func keyText(k reflect.Value) string {
 	return "<map key>"
 }
 
+// timeAdvice is the reason a nonzero time.Time is not data, alone or
+// embedded.
+const timeAdvice = "time.Time is not data; record UnixNano() or a duration instead"
+
 func (e *encoder) structValue(v reflect.Value) error {
 	f := formOf(v.Type())
 	for _, h := range f.hidden {
-		if hv, ok := fieldAt(v, h.index); ok && !isZero(hv) {
+		if hv, ok := fieldAt(v, h.index); ok && !IsZero(hv) {
+			if v.Type() == timeType {
+				return fail(timeAdvice)
+			}
 			return &Error{Path: fieldPath(v.Type(), h.index), Reason: h.reason}
 		}
 	}
 	e.buf = append(e.buf, '{')
-	first := true
+	start := len(e.buf)
 	for _, fl := range f.fields {
 		fv, ok := fieldAt(v, fl.index)
 		if !ok || fl.omits(fv) {
 			continue
 		}
-		if !first {
+		if len(e.buf) > start {
 			e.buf = append(e.buf, ',')
 		}
-		first = false
 		e.buf = appendString(e.buf, fl.name)
 		e.buf = append(e.buf, ':')
 		if err := e.value(fv, fl.quoted); err != nil {
@@ -362,6 +410,13 @@ func (e *encoder) structValue(v reflect.Value) error {
 		}
 	}
 	e.buf = append(e.buf, '}')
+	// Decode allocates an embedded pointer only for a field written through
+	// it, so a non-nil one that contributed nothing would come back nil.
+	for _, p := range f.embeds {
+		if ptr, ok := fieldAt(v, p); ok && !ptr.IsNil() && !f.writesThrough(v, p) {
+			return &Error{Path: fieldPath(v.Type(), p), Reason: "a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil"}
+		}
+	}
 	return nil
 }
 
@@ -384,22 +439,22 @@ func (e *encoder) opaque(v reflect.Value) error {
 	return nil
 }
 
-// isZero is reflect.Value.IsZero, except that -0 is not zero, because it
+// IsZero is reflect.Value.IsZero, except that -0 is not zero, because it
 // encodes differently from 0.
-func isZero(v reflect.Value) bool {
+func IsZero(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Float32, reflect.Float64:
 		return math.Float64bits(v.Float()) == 0
 	case reflect.Array:
 		for i := range v.Len() {
-			if !isZero(v.Index(i)) {
+			if !IsZero(v.Index(i)) {
 				return false
 			}
 		}
 		return true
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if !isZero(v.Field(i)) {
+			if !IsZero(v.Field(i)) {
 				return false
 			}
 		}

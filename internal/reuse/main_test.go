@@ -1,15 +1,19 @@
 package reuse
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
 // TestMain lets the test binary act as a CLI built on this package, the way
@@ -29,13 +33,13 @@ func TestMain(m *testing.M) {
 		}
 	}
 	if code := os.Getenv("REUSE_TEST_CODE"); code != "" {
-		codeIdentity = func() (string, error) { return code, nil }
+		CodeIdentity = func() (string, error) { return code, nil }
 	}
 	if os.Getenv(daemonEnv) != "" && os.Getenv("REUSE_TEST_SLOW_START") == "1" {
 		fmt.Fprintln(os.Stderr, "starting test daemon")
 		time.Sleep(100 * time.Millisecond)
 	}
-	if ServeIfRequested(demoRun) {
+	if ServeIfRequested(func(ctx context.Context, args []string, stdout, _ io.Writer) int { return demoRun(ctx, args, stdout) }) {
 		os.Exit(0)
 	}
 	if os.Getenv("REUSE_TEST_CLI") == "1" {
@@ -48,19 +52,23 @@ func TestMain(m *testing.M) {
 // directory, and the run's flags.
 func demoMain(args []string) int {
 	mode, pkg, rest := args[0], args[1], args[2:]
-	if mode == "cold" {
-		return demoRun(rest, os.Stdout)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	switch mode {
+	case "cold":
+		return demoRun(ctx, rest, os.Stdout)
+	case "stop":
+		if err := Stop(pkg, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "demo: refused:", err)
+			return 2
+		}
+		return 0
 	}
-	code, err := Dispatch(pkg, rest, mode == "stop", demoRun)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "demo: refused:", err)
-		return 2
-	}
-	return code
+	return Dispatch(ctx, pkg, rest, os.Stdout, os.Stderr, func() int { return demoRun(ctx, rest, os.Stdout) })
 }
 
 // demoRun is the check a demo CLI runs: each flag observes or does one thing.
-func demoRun(args []string, w io.Writer) int {
+func demoRun(ctx context.Context, args []string, w io.Writer) int {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	setenv := fs.String("setenv", "", "set NAME=value in the process environment")
 	env := fs.String("env", "", "print NAME=value for each comma-separated variable")
@@ -70,7 +78,8 @@ func demoRun(args []string, w io.Writer) int {
 	direct := fs.String("direct", "", "print through os.Stdout")
 	stderr := fs.String("stderr", "", "print to os.Stderr")
 	logFile := fs.String("log", "", "append start and end lines to this file")
-	sleep := fs.Duration("sleep", 0, "sleep between start and end")
+	sleep := fs.Duration("sleep", 0, "sleep between start and end, or until the client leaves")
+	linger := fs.Duration("linger", 0, "sleep this long after the client leaves")
 	store := fs.String("store", "", "open this package's store")
 	put := fs.String("put", "", "store key=value")
 	get := fs.String("get", "", "print the stored value of a key")
@@ -121,7 +130,13 @@ func demoRun(args []string, w io.Writer) int {
 		}
 	}
 	mark("start")
-	time.Sleep(*sleep)
+	select {
+	case <-time.After(*sleep):
+	case <-ctx.Done():
+		time.Sleep(*linger)
+		mark("dropped")
+		return 0
+	}
 	mark("end")
 	if *store != "" {
 		s, err := Open(*store)
@@ -177,10 +192,10 @@ func newCLI(t *testing.T, env ...string) *cli {
 	t.Helper()
 	c := &cli{t: t, pkg: t.TempDir(), cache: t.TempDir()}
 	// A race-enabled binary otherwise sleeps a second as it exits.
-	c.env = append(os.Environ(), "REUSE_TEST_CLI=1", CacheEnv+"="+c.cache,
+	c.env = append(os.Environ(), "REUSE_TEST_CLI=1", string(protocol.GapsCache)+"="+c.cache,
 		"REUSE_TEST_BEAT=50ms", "REUSE_TEST_START=5s", "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	c.env = append(c.env, env...)
-	t.Setenv(CacheEnv, c.cache)
+	t.Setenv(string(protocol.GapsCache), c.cache)
 	t.Cleanup(c.cleanup)
 	return c
 }
@@ -283,7 +298,9 @@ func mustWrite(t *testing.T, name, text string) {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+	// The mode os.CopyFS restores a file with, so a restored fixture has
+	// the fingerprint it had.
+	if err := os.WriteFile(name, []byte(text), 0o666); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,136 +1,48 @@
 // Package site is the runtime for goracle gaps build overlays.
-// Its functions are called by generated Go expressions.
+// Its functions are called by generated Go expressions. Each records its
+// evaluation in the process's work meter and applies the process's
+// mutation when it names the site.
 package site
 
 import (
 	"cmp"
+	"crypto/sha1"
 	"fmt"
-	"maps"
-	"os"
 	"reflect"
-	"runtime"
-	"slices"
-	"sync"
+
+	"github.com/chrisprijic/goracle/internal/meter"
 )
 
-type Stats struct {
-	Work           uint64
-	Clocked        bool
-	Hits, Infected map[string]bool
-	Branches       map[string]uint8
-	Operands       map[string][]string
-}
-
-type BudgetExceeded struct{ Limit uint64 }
-
-func (e BudgetExceeded) Error() string { return fmt.Sprintf("work exceeded %d operations", e.Limit) }
-
-var startup = Stats{Hits: map[string]bool{}, Infected: map[string]bool{}, Branches: map[string]uint8{}, Operands: map[string][]string{}}
-
-var active = os.Getenv("GORACLE_MUTANT")
-var window struct {
-	sync.Mutex
-	stats    *Stats
-	limit    uint64
-	cut      func(Stats)
-	routines int
-	started  bool
-}
-
-func Begin(limit uint64) {
-	window.Lock()
-	defer window.Unlock()
-	if window.stats != nil {
-		panic("overlapping goracle gaps units")
-	}
-	window.limit = limit
-	window.cut = nil
-	window.routines = runtime.NumGoroutine()
-	window.started = true
-	window.stats = &Stats{Hits: maps.Clone(startup.Hits), Infected: maps.Clone(startup.Infected), Branches: maps.Clone(startup.Branches), Operands: maps.Clone(startup.Operands)}
-	for id, o := range window.stats.Operands {
-		window.stats.Operands[id] = slices.Clone(o)
-	}
-}
-
-func End() Stats {
-	window.Lock()
-	defer window.Unlock()
-	s := window.stats
-	window.stats = nil
-	if runtime.NumGoroutine() > window.routines {
-		s.Clocked = true
-	}
-	return *s
-}
-
-// BeforeCut registers f to run once, before the panic that cuts the open unit
-// at its work limit. On a goroutine with no recover that panic ends the
-// process, so f is the last chance to save the verdict.
-func BeforeCut(f func(Stats)) {
-	window.Lock()
-	defer window.Unlock()
-	window.cut = f
-}
-
 // Tick counts a function entry or loop pass. An opaque operation disqualifies
-// this unit from deterministic work comparisons.
-func Tick(opaque bool) {
-	window.Lock()
-	defer window.Unlock()
-	s := window.stats
-	if s == nil {
-		return
-	}
-	s.Clocked = s.Clocked || opaque
-	s.Work++
-	if window.limit != 0 && s.Work > window.limit {
-		if cut := window.cut; cut != nil {
-			window.cut = nil
-			cut(*s)
-		}
-		panic(BudgetExceeded{window.limit})
-	}
-}
+// this unit from deterministic work comparisons. Past the unit's work limit
+// it panics, which cuts the unit.
+func Tick(opaque bool) { meter.Tick(opaque) }
 
-func hit(id string, infected bool, branch uint8, operands string) bool {
-	window.Lock()
-	defer window.Unlock()
-	s := window.stats
-	if !window.started {
-		s = &startup
-	}
-	if s != nil {
-		s.Hits[id] = true
-		if infected {
-			s.Infected[id] = true
-		}
-		if branch != 0 {
-			s.Branches[id] |= branch
-		}
-		if operands != "" && len(s.Operands[id]) < 3 && !slices.Contains(s.Operands[id], operands) {
-			s.Operands[id] = append(s.Operands[id], operands)
-		}
-	}
-	return active == id
-}
+// Active records that site id was reached and reports whether it is the
+// active mutant.
+func Active(id string) bool { return meter.Hit(id, false, 0, nil) }
 
-func Active(id string) bool { return hit(id, false, 0, "") }
+// Infect is Active for a mutant that changes a value wherever it is reached,
+// so that reaching it records an infection.
+func Infect(id string) bool { return meter.Hit(id, true, 0, nil) }
 
+// Flip negates v when id is the active mutant. Reaching it infects.
 func Flip[B ~bool](id string, v B) B {
-	if hit(id, true, 0, "") {
+	if meter.Hit(id, true, 0, nil) {
 		return !v
 	}
 	return v
 }
 
+// Branch records an if's outcome, and forces it true when yes is the active
+// mutant and false when no is.
 func Branch[B ~bool](yes, no string, v B) B {
 	branch := uint8(1)
 	if v {
 		branch = 2
 	}
-	force := hit(yes, !bool(v), branch, "")
-	if hit(no, bool(v), branch, "") {
+	force := meter.Hit(yes, !bool(v), branch, nil)
+	if meter.Hit(no, bool(v), branch, nil) {
 		return false
 	}
 	if force {
@@ -141,11 +53,7 @@ func Branch[B ~bool](yes, no string, v B) B {
 
 // Order compares once in the original type. Ties distinguish the two operators.
 func Order[T cmp.Ordered](id, op string, x, y T) bool {
-	var pair string
-	if active == "" {
-		pair = scalar(x) + ", " + scalar(y)
-	}
-	swapped := hit(id, x == y, 0, pair)
+	swapped := meter.Hit(id, x == y, 0, func() string { return scalar(x) + ", " + scalar(y) })
 	switch op {
 	case "<":
 		if swapped {
@@ -170,14 +78,18 @@ func Order[T cmp.Ordered](id, op string, x, y T) bool {
 	}
 }
 
-// scalar avoids invoking String or Format methods on production values.
+// scalar avoids invoking String or Format methods on production values. A
+// string past 40 characters shows its first 37 and a digest of the whole,
+// so two different strings never show alike, and the cut never splits a
+// character (capture-setup.mjs lines 732 to 749).
 func scalar(x any) string {
 	v := reflect.ValueOf(x)
 	switch v.Kind() {
 	case reflect.String:
 		s := v.String()
-		if len(s) > 80 {
-			s = s[:80] + "…"
+		if r := []rune(s); len(r) > 40 {
+			sum := sha1.Sum([]byte(s))
+			return fmt.Sprintf("%q#%x", string(r[:37])+"...", sum[:4])
 		}
 		return fmt.Sprintf("%q", s)
 	case reflect.Float32, reflect.Float64:
@@ -189,6 +101,7 @@ func scalar(x any) string {
 	}
 }
 
+// Logic evaluates x && y or x || y, swapped when id is the active mutant.
 func Logic[B ~bool](id string, and bool, x B, y func() B) B {
 	if Active(id) {
 		and = !and
@@ -199,6 +112,7 @@ func Logic[B ~bool](id string, and bool, x B, y func() B) B {
 	return x || y()
 }
 
+// Value evaluates eval, or gives the zero value when id is the active mutant.
 func Value[T any](id string, eval func() T) (z T) {
 	if Active(id) {
 		return z
@@ -206,6 +120,7 @@ func Value[T any](id string, eval func() T) (z T) {
 	return eval()
 }
 
+// Return gives v, or the zero value when id is the active mutant.
 func Return[T any](id string, v T) (z T) {
 	if Active(id) {
 		return z
@@ -217,8 +132,10 @@ type number interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr | ~float32 | ~float64 | ~complex64 | ~complex128
 }
 
+// Arithmetic computes x + y or x - y, swapped when id is the active mutant.
+// It infects where the swap changes the value.
 func Arithmetic[T number](id string, add bool, x, y T) T {
-	if Active(id) {
+	if meter.Hit(id, x+y != x-y, 0, nil) {
 		add = !add
 	}
 	if add {
@@ -227,8 +144,10 @@ func Arithmetic[T number](id string, add bool, x, y T) T {
 	return x - y
 }
 
+// Step increments or decrements *p, the other way when id is the active
+// mutant. Reaching it infects.
 func Step[T number](id string, increase bool, p *T) {
-	if Active(id) {
+	if Infect(id) {
 		increase = !increase
 	}
 	if increase {

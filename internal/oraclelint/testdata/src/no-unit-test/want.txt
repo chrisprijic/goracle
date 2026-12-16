@@ -1,23 +1,30 @@
-quota_oracle_test.go:28:6 unitTest
-quota_oracle_test.go:34:6 emptyTest
-quota_oracle_test.go:36:6 emptyTest
-quota_oracle_test.go:39:2 unitTest
-quota_oracle_test.go:47:2 emptyTest
+quota_oracle_test.go:29:6 unitTest
+quota_oracle_test.go:35:6 emptyTest
+quota_oracle_test.go:37:6 emptyTest
+quota_oracle_test.go:40:2 unitTest
+quota_oracle_test.go:48:2 emptyTest
 # Helpers in helpers_test.go: one asserts, one registers its own property,
 # one runs a test function it is given.
-quota_oracle_test.go:56:6 unitTest
-quota_oracle_test.go:58:36 importedRegistration `checkCases`
-quota_oracle_test.go:61:2 unitTest
+quota_oracle_test.go:57:6 unitTest
+quota_oracle_test.go:59:36 importedRegistration `checkCases`
+quota_oracle_test.go:62:2 unitTest
 # A helper in fixture/oracletest registers a property of that package.
-quota_oracle_test.go:64:36 importedRegistration `RegisterOwn`
-# local is in this file, so its subtest is reported where it is.
-quota_oracle_test.go:71:2 unitTest
-quota_oracle_test.go:75:2 incompleteProperty
-quota_oracle_test.go:76:2 incompleteProperty
-quota_oracle_test.go:84:6 emptyTest
-quota_oracle_test.go:88:6 unitTest
-quota_oracle_test.go:92:6 unitTest
-quota_oracle_test.go:98:6 unitTest
-quota_oracle_test.go:112:6 unitTest
+quota_oracle_test.go:65:36 importedRegistration `RegisterOwn`
+# local is in this file, so its subtest, which only logs, is reported where it is.
+quota_oracle_test.go:72:2 emptyTest
+# build() hides its literal, so only noModel is incomplete.
+quota_oracle_test.go:77:2 incompleteProperty
+quota_oracle_test.go:85:6 emptyTest
+quota_oracle_test.go:89:6 unitTest
+quota_oracle_test.go:93:6 unitTest
+quota_oracle_test.go:99:6 unitTest
+quota_oracle_test.go:113:6 emptyTest
 # oracle_test.go is an oracle file by name; oracles_test.go is not.
-oracle_test.go:5:6 unitTest
+oracle_test.go:5:6 emptyTest
+# Each registers a property and also judges by itself, or runs a suite.
+judges_oracle_test.go:15:6 unitTest
+judges_oracle_test.go:22:6 unitTest
+judges_oracle_test.go:27:6 unitTest
+judges_oracle_test.go:34:6 unitTest
+judges_oracle_test.go:42:6 unitTest
+judges_oracle_test.go:46:6 unitTest

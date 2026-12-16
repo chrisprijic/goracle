@@ -26,7 +26,7 @@ func docs(t *testing.T) []string {
 	var paths []string
 	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
-			paths = append(paths, path)
+			paths = append(paths, filepath.ToSlash(path))
 		}
 		return err
 	})
@@ -208,8 +208,9 @@ func TestCommandsExist(t *testing.T) {
 	}
 }
 
-// TestGoBlocks type-checks every Go block, then runs the worked oracle file
-// and its gap check in a scratch module that requires this one.
+// TestGoBlocks type-checks every Go block, runs the allowed-outcome check
+// on a trace with no notices, then runs the worked oracle file and its gap
+// check in a scratch module that requires this one.
 func TestGoBlocks(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -253,13 +254,16 @@ func TestGoBlocks(t *testing.T) {
 		src.WriteString(")\n\nvar _, _, _, _, _, _, _ = errors.New, fmt.Sprint, math.Abs, reflect.DeepEqual, strings.Cut, time.Now, goracle.Exact[int]\nvar _, _ = maps.Clone(map[int]int{}), slices.Clone([]int{})\n\n")
 		src.WriteString(snippets.String())
 		write(fmt.Sprintf("snippets/doc%d/snippets.go", i), src.String())
+		if path == "goracle-design/references/model-styles.md" {
+			write(fmt.Sprintf("snippets/doc%d/snippets_test.go", i), "package snippets\n\nimport \"testing\"\n\nfunc TestNoNotices(t *testing.T) {\n\tif noticesCheck(struct{}{}, nil, struct{}{}) == nil {\n\t\tt.Error(\"noticesCheck passed a trace with no notices\")\n\t}\n}\n")
+		}
 	}
 	goCmd(t, dir, "mod", "tidy")
 	if !t.Run("vet", func(t *testing.T) { goCmd(t, dir, "vet", "./...") }) {
 		return
 	}
 	goCmd(t, dir, "run", module+"/cmd/goracle", "lint", ".")
-	goCmd(t, dir, "test", "-count=1", ".")
+	goCmd(t, dir, "test", "-count=1", "./...")
 	goCmd(t, dir, "run", module+"/cmd/goracle", "gaps", "--source", "ring.go", "--fail-on-gaps")
 }
 

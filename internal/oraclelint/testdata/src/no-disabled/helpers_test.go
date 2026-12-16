@@ -3,6 +3,8 @@ package quota_test
 import (
 	"os"
 	"testing"
+
+	"github.com/chrisprijic/goracle"
 )
 
 func skipUnlessLong(t *testing.T) {
@@ -16,7 +18,7 @@ func runWhenEnabled(t *testing.T) {
 	if os.Getenv("ENABLE") == "" {
 		return
 	}
-	p.Run(t)
+	goracle.Run(t, p)
 }
 
-func registerAll(t *testing.T) { p.Run(t) }
+func registerAll(t *testing.T) { goracle.Run(t, p) }

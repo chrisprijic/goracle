@@ -36,7 +36,7 @@ func TestFrozenDaemonIsKilledAndTheCheckRunsCold(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := c.wait(s)
-	if o.code != 4 || o.stdout != fmt.Sprintf("pid %d\npid %d\n", pid, o.pid) || !strings.Contains(o.stderr, "sent nothing for 1s, so it was killed") {
+	if o.code != 4 || o.stdout != fmt.Sprintf("pid %d\npid %d\n", pid, o.pid) || !strings.Contains(o.stderr, "goracle gaps: note the package's daemon sent nothing for 1 s; this check runs cold\n") {
 		t.Fatalf("want a cold run after a silent daemon: %+v", o)
 	}
 	eventually(t, "the frozen daemon is gone", func() bool { return !alive(pid) })
@@ -44,6 +44,43 @@ func TestFrozenDaemonIsKilledAndTheCheckRunsCold(t *testing.T) {
 	b, _ := os.ReadFile(log)
 	if strings.Contains(string(b), fmt.Sprintf("end %d ", pid)) {
 		t.Fatalf("the killed daemon finished its run: %s", b)
+	}
+}
+
+// A check whose client left is dropped, so it writes nothing more
+// (daemon.mjs lines 24 to 28).
+func TestDaemonDropsACheckWhoseClientLeft(t *testing.T) {
+	c := newCLI(t)
+	log := filepath.Join(t.TempDir(), "log")
+	s := c.start("daemon", nil, "--log", log, "--sleep", "3s")
+	pid := startedBy(t, log)
+	if err := s.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	c.wait(s)
+	time.Sleep(4 * time.Second)
+	b, _ := os.ReadFile(log)
+	if strings.Contains(string(b), fmt.Sprintf("end %d ", pid)) {
+		t.Fatalf("the daemon finished a check whose client left: %s", b)
+	}
+	if !alive(pid) {
+		t.Fatal("the daemon died with its client")
+	}
+}
+
+// A stopped client keeps its claim on the run's directory until the
+// daemon has dropped its check, which could write there until then.
+func TestStoppedClientWaitsForTheDroppedCheck(t *testing.T) {
+	c := newCLI(t)
+	log := filepath.Join(t.TempDir(), "log")
+	s := c.start("daemon", nil, "--log", log, "--sleep", "1m", "--linger", "1s")
+	pid := startedBy(t, log)
+	if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	c.wait(s)
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), fmt.Sprintf("dropped %d ", pid)) {
+		t.Fatalf("the client ended before the daemon dropped its check: %s", b)
 	}
 }
 

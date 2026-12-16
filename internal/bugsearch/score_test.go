@@ -96,6 +96,27 @@ func TestJudgeSeesFiveFlipsOnePropertyAtATime(t *testing.T) {
 	}
 }
 
+// Failure keys sort as upstream's sort does, by UTF-16 code units
+// (score.ts:150). There 😀 (U+1F600) comes before Ａ (U+FF21), though its
+// UTF-8 bytes sort after, and only the five flips asked about can be confirmed.
+func TestJudgeTakesFlipsInJavaScriptOrder(t *testing.T) {
+	var fs []Failure
+	var snap, fix []rr
+	for _, h := range []string{"Ａ", "😀", "d", "c", "b", "a"} {
+		f := fail("p", h)
+		fs = append(fs, f)
+		snap, fix = append(snap, rr{f, failed}), append(fix, rr{f, passed})
+	}
+	bug := BugRuns{ID: "B1", Fixes: []FixRuns{{Explore: Exploration{Failures: fs}, Snapshot: replaysOn(snap...), Fix: replaysOn(fix...)}}}
+	var got []string
+	for _, a := range judgeRequests([]BugRuns{bug}) {
+		got = append(got, a.Failure.History)
+	}
+	if strings.Join(got, " ") != "a b c d 😀" {
+		t.Fatalf("asked %v", got)
+	}
+}
+
 func TestFlipEvidenceIsIndependentOfFixOrder(t *testing.T) {
 	x, y := fail("p", "[1]"), fail("p", "[1]")
 	y.Difference = "another value"
@@ -128,17 +149,12 @@ func TestPlaceboCountsEachPairKind(t *testing.T) {
 	}
 }
 
-func TestPlanReplaysOnlyFailuresWithAWitness(t *testing.T) {
+func TestPlanReplaysEveryFailure(t *testing.T) {
 	a, b := fail("p", "[1]"), fail("p", "[2]")
-	b.Replay.Lacks = []string{"GORACLE_REPLAY"}
 	classes := []KeyClass{{ID: "B1", Pairs: []KeyPair{{SHA: "s1", Before: "/t/before", After: "/t/after"}}}}
 	jobs := replays(classes, RealSide, map[fixRef]Exploration{{"B1", "s1"}: {Failures: []Failure{a, b}}}, "/snap", func(k KeyPair) string { return k.After })
-	if len(jobs) != 2 || jobs[0].Tree != "/snap" || jobs[1].Tree != "/t/after" || jobs[0].Failure.History != "[1]" {
+	if len(jobs) != 4 || jobs[0].Tree != "/snap" || jobs[1].Tree != "/t/after" || jobs[0].Failure.History != "[1]" || jobs[2].Failure.History != "[2]" {
 		t.Fatalf("%+v", jobs)
-	}
-	bug := BugRuns{ID: "B1", Fixes: []FixRuns{{Explore: Exploration{Failures: []Failure{b}}}}}
-	if s := score([]BugRuns{bug}, nil); !s.Bugs[0].CouldNotRun {
-		t.Fatal("a failure without a witness did not count as couldn't run")
 	}
 	if placebo(placeboInput{ParentSHA: "k"}, map[SHA]bool{"k": true}) != Confounded ||
 		placebo(placeboInput{ParentSHA: "p"}, nil) != NoGrandparent ||

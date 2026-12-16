@@ -3,18 +3,21 @@
 package bugsearch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+	"syscall"
 )
 
 // Help is the usage text.
@@ -29,7 +32,7 @@ commands
                       which of NAME's known bugs the Go oracle files (*_oracle_test.go) under DIR catch
 
 options
-  --bench DIR   manifests (default: ./bench)
+  --bench DIR   manifests, such as packages/bug-search/bench in a TanStack/oracles checkout
   --cache DIR   runtime state (also BUG_SEARCH_CACHE; default $XDG_CACHE_HOME/bug-search or ~/.cache/bug-search)
   --keys DIR    the private answer keys (also BUG_SEARCH_KEYS; default ~/.local/share/bug-search/keys)
 `
@@ -53,12 +56,8 @@ var commands = map[string]map[string]flagKind{
 }
 
 func with(a, b map[string]flagKind) map[string]flagKind {
-	out := map[string]flagKind{}
-	for _, m := range []map[string]flagKind{a, b} {
-		for k, v := range m {
-			out[k] = v
-		}
-	}
+	out := maps.Clone(a)
+	maps.Copy(out, b)
 	return out
 }
 
@@ -174,11 +173,38 @@ func filesIn(root string) ([]string, error) {
 	return out, err
 }
 
+// interrupted is the cause of a run a signal stopped: the exit code a shell
+// gives for that signal.
+type interrupted struct{ code int }
+
+func (i interrupted) Error() string { return fmt.Sprintf("interrupted (exit %d)", i.code) }
+
+// onSignal ends ctx at the first SIGINT or SIGTERM, with an interrupted
+// cause. A second signal is not caught, so it ends the runner at once.
+func onSignal(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case sig := <-ch:
+			signal.Stop(ch)
+			if sig == os.Interrupt {
+				cancel(interrupted{130})
+			} else {
+				cancel(interrupted{143})
+			}
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { signal.Stop(ch); cancel(nil) }
+}
+
 // Main runs one command line and returns its exit code: 0, 1 when a command
-// fails or verify finds a failing bug, 2 for no or an unknown command.
+// fails or verify finds a failing bug, 2 for no or an unknown command, and
+// 130 or 143 when SIGINT or SIGTERM stopped it. A stop kills every command it
+// runs and removes its locks and scratch folders first.
 func Main(argv []string, stdout, stderr io.Writer, env Env) int {
-	say := func(s string) { fmt.Fprintln(stdout, s) }
-	log := func(s string) { fmt.Fprintln(stderr, s) }
 	if len(argv) == 0 || argv[0] == "help" || argv[0] == "--help" || argv[0] == "-h" {
 		fmt.Fprint(stdout, Help)
 		if len(argv) == 0 {
@@ -187,10 +213,25 @@ func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 		return 0
 	}
 	if _, ok := commands[argv[0]]; !ok {
-		log(fmt.Sprintf("unknown command %q\n\n%s", argv[0], Help))
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s\n", argv[0], Help)
 		return 2
 	}
-	code, err := run(argv[0], argv[1:], stdout, say, log, env)
+	ctx, stop := onSignal(context.Background())
+	defer stop()
+	// A stopped run prints nothing more, as upstream exits from its signal
+	// handler (proc.ts:85-89), so no success line follows a stop.
+	printer := func(w io.Writer) func(string) {
+		return func(s string) {
+			if ctx.Err() == nil {
+				fmt.Fprintln(w, s)
+			}
+		}
+	}
+	say, log := printer(stdout), printer(stderr)
+	code, err := run(ctx, argv[0], argv[1:], stdout, say, log, env)
+	if sig, ok := errors.AsType[interrupted](context.Cause(ctx)); ok {
+		return sig.code
+	}
 	if err != nil {
 		log("bug-search: " + err.Error())
 		return 1
@@ -198,7 +239,7 @@ func Main(argv []string, stdout, stderr io.Writer, env Env) int {
 	return code
 }
 
-func run(cmd string, args []string, stdout io.Writer, say, log func(string), env Env) (int, error) {
+func run(ctx context.Context, cmd string, args []string, stdout io.Writer, say, log func(string), env Env) (int, error) {
 	p, err := parseArgs(cmd, args)
 	if err != nil {
 		return 1, err
@@ -206,6 +247,9 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 	if p.set["help"] {
 		fmt.Fprint(stdout, Help)
 		return 0, nil
+	}
+	if errPlatform != nil {
+		return 1, errPlatform
 	}
 	if len(p.positional) == 0 {
 		return 1, fmt.Errorf("%s takes repo names", cmd)
@@ -218,7 +262,10 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 	if err != nil {
 		return 1, err
 	}
-	benchDir, err := BenchDir(p.values["bench"])
+	if p.values["bench"] == "" {
+		return 1, errors.New("no bench folder: pass --bench DIR, such as packages/bug-search/bench in a checkout of https://github.com/TanStack/oracles")
+	}
+	benchDir, err := filepath.Abs(p.values["bench"])
 	if err != nil {
 		return 1, err
 	}
@@ -235,7 +282,7 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 	switch cmd {
 	case "snapshot":
 		for _, r := range repos {
-			status, err := Snapshot(r, SnapshotOptions{Cache: cache, Force: p.set["force"], Env: env, Log: log})
+			status, err := Snapshot(ctx, r, SnapshotOptions{Cache: cache, Force: p.set["force"], Env: env, Log: log})
 			if err != nil {
 				return 1, err
 			}
@@ -243,12 +290,12 @@ func run(cmd string, args []string, stdout io.Writer, say, log func(string), env
 		}
 		return 0, nil
 	case "verify":
-		return verifyCommand(repos, cache, trees, say, log, env)
+		return verifyCommand(ctx, repos, cache, trees, say, log, env)
 	}
-	return prefixCommand(p, repos, cache, trees, say, log, env)
+	return prefixCommand(ctx, p, repos, cache, trees, say, log, env)
 }
 
-func verifyCommand(repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
+func verifyCommand(ctx context.Context, repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
 	knobs, err := KnobsFromEnv(env)
 	if err != nil {
 		return 1, err
@@ -262,7 +309,7 @@ func verifyCommand(repos []*Repo, cache string, trees *TreeCache, say, log func(
 		if len(repos) > 1 {
 			say("# " + r.Name)
 		}
-		rep, err := Verify(r, VerifyOptions{Trees: trees, RunRepro: runner, Parallel: knobs.ReproProcs, Warn: log})
+		rep, err := Verify(ctx, r, VerifyOptions{Trees: trees, RunRepro: runner, Parallel: knobs.ReproProcs, Warn: log})
 		if err != nil {
 			return 1, err
 		}
@@ -278,7 +325,7 @@ func verifyCommand(repos []*Repo, cache string, trees *TreeCache, say, log func(
 }
 
 // prefixCommand refuses every bad input before any tree, oracle run or judge call.
-func prefixCommand(p parsedArgs, repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
+func prefixCommand(ctx context.Context, p parsedArgs, repos []*Repo, cache string, trees *TreeCache, say, log func(string), env Env) (int, error) {
 	oracle, hasOracle := p.values["oracle"]
 	if len(repos) != 1 || !hasOracle || oracle == "" {
 		return 1, errors.New("prefix takes one repo name and --oracle DIR")
@@ -306,7 +353,7 @@ func prefixCommand(p parsedArgs, repos []*Repo, cache string, trees *TreeCache, 
 	if err != nil {
 		return 1, err
 	}
-	framework, err := FrameworkDir(env)
+	framework, err := FrameworkDir(ctx, env)
 	if err != nil {
 		return 1, err
 	}
@@ -326,10 +373,10 @@ func prefixCommand(p parsedArgs, repos []*Repo, cache string, trees *TreeCache, 
 		}
 		return 1, errors.New(msg)
 	}
-	res, err := Prefix(PrefixOptions{
+	res, err := Prefix(ctx, PrefixOptions{
 		Repo: repo, OracleRoot: root, OracleFiles: oracleFiles, StagedFiles: staged, Trees: trees,
 		Judge: judge, JudgeOptions: JudgeOptions{BatchSize: JudgeBatch, Parallel: knobs.JudgeParallel, Attempts: JudgeAttempts},
-		Placebo: p.set["placebo"], Seed: seed, TestLimit: time.Duration(limit * float64(time.Second)),
+		Placebo: p.set["placebo"], Seed: seed, TestLimit: limitOf(limit),
 		CacheRoot: filepath.Join(cache, "prefix"), Framework: framework, Warn: log,
 	})
 	if err != nil {

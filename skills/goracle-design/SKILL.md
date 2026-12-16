@@ -74,8 +74,7 @@ approval with the laws.
 
 **Name the oracle file `<subject>_oracle_test.go`**, in the package it tests
 or its `_test` package. It holds only properties: each `TestXxx` calls
-`p.Run(t)` and each `FuzzXxx` calls `p.Fuzz(f)`. Ordinary tests live in
-other files (ORC-016).
+`goracle.Run(t, p)`. Ordinary tests live in other files (ORC-016).
 
 **Write the law block** as the file's opening `//` comment, above the
 `package` clause. The file is a literate program (ORC-003). Its reader is a
@@ -199,8 +198,8 @@ the law, and mix styles when one law has parts of different shapes.
 | --- | --- |
 | B1: expected values captured from production | golden files written by the code under test, an `-update` flag |
 | B2: a raw campaign in an oracle file | `testing/quick`, a property library, a loop over random inputs, a fuzz target with its own assertions |
-| B3: rejecting generated histories after the fact | a driver or model that returns early or calls `t.Skip` on an input. Define legal inputs in `GeneratedHistories.Arbitrary`. |
-| B4: a judgment that calls production | any production function or method in `Model`, `Check` or `Relation` |
+| B3: rejecting generated histories after the fact | a driver or model that returns early or calls `t.Skip` on an input. Define legal inputs in `Generated.Arbitrary`. |
+| B4: a judgment that calls production | any production function or method in `Resolve`, `Model` or `Check` |
 | B6: a check that only proves "no error" or "not nil" | unless the adopted law is "returns without error on valid input", with its own calibration |
 | B7: the same expression on both sides of a comparison | |
 | B8: a model that branches on a case or construction name | |
@@ -227,14 +226,19 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
 
 ## 5. Build histories that reach the law
 
-- **Grammar.** `GeneratedHistories.Arbitrary` draws from a `*goracle.Tape` and returns only
+- **Grammar.** `Generated.Arbitrary` is a `gen` grammar that draws only
   legal histories. Choose the action kind first, then an argument it applies
-  to. Bound every loop with a draw (`t.Intn(13)`), never with "until a draw
-  says stop": a fuzz input reads zeros past its end.
-- **Changing `GeneratedHistories.Arbitrary` or a construction's domain is a contract change.**
+  to (`gen.Chain`). Bound every list with the maximum length of `gen.Slice`.
+  Draw numbers with `gen.Integer` and `gen.Float`. `gen.Float` draws every
+  power of two in its range about as often as any other, so bound it to the
+  magnitudes the law needs. Draw distinct IDs or keys with `gen.UniqueSlice`
+  and maps with `gen.MapOf`, a set as a map to `struct{}`.
+  `gen.Chain` cannot take a history back (`TakeBack`), so `Run` refuses a
+  `Fixed` history with it: use a reversible grammar or `gen.Custom` there.
+- **Changing `Generated.Arbitrary` or a construction's domain is a contract change.**
   Say which previously legal histories it removes and why (ORC-004).
-- **Reach.** Declare each state a law needs in `States`, record it with
-  `r.Reach` from a predicate over the history, and give each one a
+- **Reach.** Declare each state a law needs in `States`, name it in
+  `Reached` from a predicate over the plan, and give each one a
   `ConstructedHistory` whose `Build` enters it on every base (ORC-015). Count
   incidental states in `Measured`. A `FixedHistory` covers a regression. Keep
   each `Build` result inside the generator's domain, deriving values from the
@@ -249,16 +253,18 @@ helpers still counts. **Laws stay simple; generators may be elaborate.**
   [Problems](../goracle-explore/references/problems.md#data) lists the
   common failures.
 - **Cover the law's whole domain, and the type's.** A mutant shows only what
-  the histories vary. When `GeneratedHistories.Arbitrary` covers part of the stated domain, say
+  the histories vary. When `Generated.Arbitrary` covers part of the stated domain, say
   so in `Law.Limits`, or better, widen it. Validity follows the Go types: a
   domain narrower than the type, stated only in prose ("positive counts"),
   does not make a mutant invalid. An `int` includes negatives and a
   `float64` includes `-0` and NaN: cover them, decide them as open
-  questions, or narrow the type.
+  questions, or narrow the type. `gen.Float` draws `-0` when its range
+  reaches below zero, and
+  `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))` adds NaN.
 - **State probes.** Where production decides to enter a state, report it
-  with `goracle.Probe(ctx, "pkg#name", entered)` in production and pass
-  `r.Context()` into the call. Bind and predict probes with the fields
-  `go doc` lists for them.
+  with `probe.Report(ctx, "pkg#name", entered)` in production and pass the
+  driver's `ctx` into the call. Bind the state with `State.Probe` and
+  predict it with `Predict`.
 - **ORC-004 controls.** For a claim of generated coverage, account for
   reconstruction, ablation, range, and exclusion.
 
@@ -268,15 +274,15 @@ do not reach them.
 - For generated histories, cover every required state by construction.
   Never raise `Runs` to reach a state. With `Enumerated`, the runner checks
   that the inputs collectively reach every required state.
-- Give at least one fixed seed in `GeneratedHistories.FixedSeeds`. A kill that only the fresh seed
+- Give at least one fixed seed in `Generated.FixedSeeds`. A kill that only the fresh seed
   finds is a gap until its history is kept in `Fixed` or `Constructed`.
 - Start `Runs` at 100 for a fast synchronous driver, 25 to 50 for one that
   drives a clock or goroutines. Each oracle test should finish in a few
   seconds: the gap check runs it once per mutant.
 - Read the reach counts the run logs. Fix a rare measured state with a
   construction, not more runs.
-- Run longer sweeps with the fuzz target (`go test -run '^$' -fuzz
-  '^FuzzName$' -fuzztime 1m`), not by raising `Runs` in the file.
+- Run longer sweeps with `GORACLE_RUNS_MULTIPLIER`, not by raising `Runs`
+  in the file.
 - Lowering `Runs`, removing a seed, or removing a construction is a
   weakening. State its reason.
 
@@ -285,7 +291,7 @@ Techniques: [histories](references/techniques.md#histories).
 ## 6. Write the driver and the check
 
 - **The driver** calls the real production entry point and records public
-  observations with `r.Observe(checkpoint, value)`.
+  observations with `observe(checkpoint, value)`.
   - It records production errors and panics as observations: convert an
     `error` to data (a sentinel name from `errors.Is`, a code, a message) and
     `recover` a panic into a field, so the check can reject it. A mutant that
@@ -294,9 +300,9 @@ Techniques: [histories](references/techniques.md#histories).
   - It records only data, in order, from one goroutine. It joins every
     goroutine it starts (`sync.WaitGroup`, closed channels) before it
     returns.
-  - It controls time and order: the history's `r.Clock()` instead of
-    `time.Sleep` or `time.Now`, and `goracle.ScheduleFrom` for orders stored
-    in the history. It waits on events, never the wall clock.
+  - It controls time and order: it runs production inside
+    `goracle.UseClock`, where `time.Sleep` and `time.Now` are virtual, and
+    uses `goracle.ScheduleFrom` for orders stored in the history. It waits on events, never the wall clock.
   - It bounds its own work, and releases what it created with `defer`.
   - It identifies error kinds with `errors.Is` and `errors.As`, never by
     comparing message text the contract does not promise.

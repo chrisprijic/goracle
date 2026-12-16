@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -21,11 +22,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-// CacheEnv names the directory that holds every package's state. Unset, the
-// root is oracle-gaps under os.UserCacheDir.
-const CacheEnv = "GORACLE_GAPS_CACHE"
+	"github.com/chrisprijic/goracle/internal/protocol"
+)
 
 const (
 	// keepUnused is how long an entry no check has read or written survives.
@@ -62,12 +61,12 @@ func stateOf(pkg string) (state, error) {
 }
 
 func cacheRoot() (string, error) {
-	if dir := os.Getenv(CacheEnv); dir != "" {
+	if dir := os.Getenv(string(protocol.GapsCache)); dir != "" {
 		return filepath.Abs(dir)
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("no cache directory for the evidence store (set %s): %w", CacheEnv, err)
+		return "", fmt.Errorf("no cache directory for the evidence store (set %s): %w", protocol.GapsCache, err)
 	}
 	return filepath.Join(dir, "oracle-gaps"), nil
 }
@@ -135,7 +134,9 @@ func (s *Store) Get(key string) ([]byte, bool) {
 }
 
 // Put stores data under key, replacing any entry the key had. A reader sees
-// the old entry or the new one, never part of either.
+// the old entry or the new one, never part of either. On Windows, where
+// another process reading or replacing the entry at that moment blocks the
+// replacement, the entry in place stays.
 func (s *Store) Put(key string, data []byte) error {
 	sum := digest(key)
 	name := s.file(sum)
@@ -143,6 +144,14 @@ func (s *Store) Put(key string, data []byte) error {
 		return err
 	}
 	return writeAtomic(name, encodeEntry(sum, data))
+}
+
+// Delete removes the entry under key, if there is one.
+func (s *Store) Delete(key string) error {
+	if err := os.Remove(s.file(digest(key))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func encodeEntry(keySum string, data []byte) []byte {
@@ -176,6 +185,12 @@ func decodeEntry(b []byte, keySum string) ([]byte, bool) {
 
 // writeAtomic writes a file whole: a temporary file in the same directory,
 // renamed over the name.
+//
+// Windows refuses a rename over a file that another process has open, or
+// is renaming over at the same moment. Each file written here is named for
+// what it holds: an entry for its key, the package file for its package,
+// the address for the package's socket. So a file already in place serves
+// as well as this one, and the write gives way to it.
 func writeAtomic(name string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(name), ".tmp-*")
 	if err != nil {
@@ -186,11 +201,14 @@ func writeAtomic(name string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), name)
+		if err = os.Rename(f.Name(), name); err == nil {
+			return nil
+		}
+		if _, serr := os.Stat(name); serr == nil {
+			err = nil
+		}
 	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
+	os.Remove(f.Name())
 	return err
 }
 

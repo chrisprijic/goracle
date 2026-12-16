@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Property mirrors the goracle package's generic Property, so the fixture
-// builds on its own.
+// Property has the ID and Owns fields of the goracle package's Property, so
+// the fixture builds on its own.
 type Property[H, V any] struct {
 	ID   string
 	Owns []string
@@ -28,6 +28,13 @@ func TestPackageVar(t *testing.T) { packaged.Run(t) }
 func TestInline(t *testing.T) {
 	p := property{ID: "inline", Owns: []string{"declare.go#A"}}
 	p.Owns = append(p.Owns, "declare.go#B")
+	p.Run(t)
+}
+
+// An entry replaced by index.
+func TestElement(t *testing.T) {
+	p := property{ID: "element", Owns: []string{"declare.go#A"}}
+	p.Owns[0] = file + "#D"
 	p.Run(t)
 }
 

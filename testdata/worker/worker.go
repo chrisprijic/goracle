@@ -20,11 +20,3 @@ func Spawn(n int) int {
 	go func() { done <- Drain(n) }()
 	return <-done
 }
-
-func Last(xs []int) int {
-	i := 0
-	for i < len(xs)-1 {
-		i++
-	}
-	return xs[i]
-}

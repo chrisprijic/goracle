@@ -1,0 +1,34 @@
+//go:build !goracle_noprobe
+
+// Package probe is the only goracle package production code imports. A
+// state probe marks where production decides whether it enters a declared
+// state (upstream: globalThis.__oracleProbe?.(name, condition)):
+//
+//	present := low < len(values) && values[low] == x
+//	probe.Report(ctx, "search#found", present)
+//
+// Outside an oracle history Report does nothing and costs one context
+// lookup. Building with -tags goracle_noprobe replaces it with an empty
+// function the compiler inlines away. Unlike upstream's guard, Go still
+// evaluates the arguments, so they must be pure. A test that relies on
+// probes fails its probe controls under the tag. The package imports
+// context and goracle/internal/probehook, which imports only context.
+package probe
+
+import (
+	"context"
+
+	"github.com/chrisprijic/goracle/internal/probehook"
+)
+
+// Report records that production reached the probe name, written
+// "package#name", and whether it entered the probe's state. The runner
+// collects a history's calls and never shows them to the model or the check.
+// Report is safe for concurrent use. A call after its history's driver
+// returned panics where it happens, because every call must belong to one
+// history, unless the unit timed out; then it is ignored.
+func Report(ctx context.Context, name string, entered bool) {
+	if record := probehook.From(ctx); record != nil {
+		record(name, entered)
+	}
+}

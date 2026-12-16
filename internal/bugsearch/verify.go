@@ -1,6 +1,7 @@
 package bugsearch
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -82,8 +83,9 @@ func verifyReport(order []BugID, runs []ClassRun, unusable []Unusable, lookalike
 // namedTrees answers a tree request with the revision itself, building nothing.
 type namedTrees struct{ TreeSource }
 
-func (n namedTrees) Tree(repo *Repo, rev string) (string, bool, error) {
-	return rev, n.Has(repo, rev), nil
+func (n namedTrees) Tree(ctx context.Context, repo *Repo, rev string) (string, bool, error) {
+	ok, err := n.Has(ctx, repo, rev)
+	return rev, ok, err
 }
 
 // VerifyOptions are verify's collaborators.
@@ -96,15 +98,15 @@ type VerifyOptions struct {
 }
 
 // Verify checks repo's key and returns its report.
-func Verify(repo *Repo, o VerifyOptions) (VerifyReport, error) {
-	if _, err := assertSnapshotIntact(repo); err != nil {
+func Verify(ctx context.Context, repo *Repo, o VerifyOptions) (VerifyReport, error) {
+	if _, err := assertSnapshotIntact(ctx, repo); err != nil {
 		return VerifyReport{}, err
 	}
 	key, err := ReadKey(repo.Key)
 	if err != nil {
 		return VerifyReport{}, err
 	}
-	order, err := keyCommits(repo.Full, key, o.Warn)
+	order, err := keyCommits(ctx, repo.Full, key, o.Warn)
 	if err != nil {
 		return VerifyReport{}, err
 	}
@@ -117,11 +119,11 @@ func Verify(repo *Repo, o VerifyOptions) (VerifyReport, error) {
 			without = append(without, b)
 		}
 	}
-	ran, err := keyClasses(repo, order, o.Trees, with, key.Lines)
+	ran, err := keyClasses(ctx, repo, order, o.Trees, with, key.Lines)
 	if err != nil {
 		return VerifyReport{}, err
 	}
-	named, err := keyClasses(repo, order, namedTrees{o.Trees}, without, key.Lines)
+	named, err := keyClasses(ctx, repo, order, namedTrees{o.Trees}, without, key.Lines)
 	if err != nil {
 		return VerifyReport{}, err
 	}
@@ -130,19 +132,19 @@ func Verify(repo *Repo, o VerifyOptions) (VerifyReport, error) {
 		missing = append(missing, ClassRun{ID: c.ID, Missing: missingRepro(repo.KeyReproDir, c.ID)})
 	}
 	// A class runs its repros one after another, so the lanes bound the repros in flight.
-	runs, err := mapPool(ran.Classes, o.Parallel, func(c KeyClass) (ClassRun, error) {
+	runs, err := mapPool(ctx, ran.Classes, o.Parallel, func(ctx context.Context, c KeyClass) (ClassRun, error) {
 		repro := reproFile(repo.KeyReproDir, c.ID)
 		run := ClassRun{ID: c.ID}
 		var err error
-		if run.Snap, err = o.RunRepro(repo, repro, repo.Snap); err != nil {
+		if run.Snap, err = o.RunRepro(ctx, repo, repro, repo.Snap); err != nil {
 			return run, err
 		}
 		for _, p := range c.Pairs {
 			var pair ExitPair
-			if pair.Before, err = o.RunRepro(repo, repro, p.Before); err != nil {
+			if pair.Before, err = o.RunRepro(ctx, repo, repro, p.Before); err != nil {
 				return run, err
 			}
-			if pair.After, err = o.RunRepro(repo, repro, p.After); err != nil {
+			if pair.After, err = o.RunRepro(ctx, repo, repro, p.After); err != nil {
 				return run, err
 			}
 			run.Pairs = append(run.Pairs, pair)

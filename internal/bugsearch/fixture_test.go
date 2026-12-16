@@ -58,13 +58,18 @@ func (f *fixture) git(args ...string) string {
 
 func (f *fixture) write(dir string, files map[string]string) {
 	f.t.Helper()
+	writeFiles(f.t, dir, files)
+}
+
+// writeFiles writes each named file under dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
 	for name, text := range files {
-		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			f.t.Fatal(err)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-			f.t.Fatal(err)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -210,33 +215,44 @@ func main() {
 const quotaOracle = `package quota
 
 import (
+	"context"
 	"testing"
 
+	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle"
 )
 
-var allowed = goracle.Property[int, bool]{
+var counts = gen.Integer(-20, 20)
+
+var allowed = goracle.Property[int, goracle.Trace]{
 	ID:        "allowed",
-	Law:       goracle.Law{Name: "admission", Statement: "Only positive counts are allowed."},
-	Histories: goracle.GeneratedHistories[int]{Arbitrary: func(t *goracle.Tape) int { return t.Intn(41) - 20 }, Runs: 40},
+	Law:       goracle.Law{Statement: "Only positive counts are allowed.", Authority: "Allowed documentation", Limits: "Counts from -20 to 20."},
 	Owns:      []string{"quota.go#Allowed"},
-	Model:     func(n int) goracle.Trace[bool] { return goracle.Trace[bool]{{Checkpoint: "allowed", Value: n > 0}} },
-	Driver:    func(n int, r *goracle.Recorder[bool]) error { r.Observe("allowed", Allowed(n)); return nil },
+	Histories: goracle.Generated[int]{Arbitrary: counts, Runs: 40},
+	Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "allowed", Value: n > 0}} },
+	Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+		observe("allowed", Allowed(n))
+		return nil
+	},
+	Check: goracle.Exact[int],
 }
 
-var clamp = goracle.Property[int, int]{
+var clamp = goracle.Property[int, goracle.Trace]{
 	ID:        "clamp",
-	Law:       goracle.Law{Name: "cap", Statement: "Clamp never exceeds ten."},
-	Histories: goracle.GeneratedHistories[int]{Arbitrary: func(t *goracle.Tape) int { return t.Intn(41) - 20 }, Runs: 40},
+	Law:       goracle.Law{Statement: "Clamp never exceeds ten.", Authority: "Clamp documentation", Limits: "Counts from -20 to 20."},
 	Owns:      []string{"quota.go#Clamp"},
-	Model:     func(n int) goracle.Trace[int] { return goracle.Trace[int]{{Checkpoint: "clamped", Value: min(n, 10)}} },
-	Driver:    func(n int, r *goracle.Recorder[int]) error { r.Observe("clamped", Clamp(n)); return nil },
+	Histories: goracle.Generated[int]{Arbitrary: counts, Runs: 40},
+	Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "clamped", Value: min(n, 10)}} },
+	Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+		observe("clamped", Clamp(n))
+		return nil
+	},
+	Check: goracle.Exact[int],
 }
 
 func TestQuota(t *testing.T) {
 	logRun(t)
-	allowed.Run(t)
-	clamp.Run(t)
+	goracle.Run(t, allowed, clamp)
 }
 `
 

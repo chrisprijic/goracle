@@ -10,10 +10,19 @@ import (
 	"testing"
 )
 
-// TestMain doubles as a fake `claude` for the judge, so no test calls a model.
+// TestMain doubles as a fake claude, so no test calls a model, and as the
+// runner itself for tests that need a process of their own. Every command
+// refuses on a system without flock, so no test runs there.
 func TestMain(m *testing.M) {
 	if os.Getenv("BUGSEARCH_FAKE_CLAUDE") != "" {
 		os.Exit(fakeClaude(os.Args[1:]))
+	}
+	if os.Getenv("BUGSEARCH_MAIN") != "" {
+		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
+	}
+	if errPlatform != nil {
+		fmt.Println("skipping every test:", errPlatform)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }

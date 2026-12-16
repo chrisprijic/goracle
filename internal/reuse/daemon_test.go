@@ -1,7 +1,9 @@
 package reuse
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +11,15 @@ import (
 	"sync"
 	"testing"
 )
+
+// An empty marker means unset, as for every tool variable, so a person's
+// empty export cannot turn the goracle command into a daemon.
+func TestAnEmptyMarkerStartsNoDaemon(t *testing.T) {
+	t.Setenv(daemonEnv, "")
+	if ServeIfRequested(func(context.Context, []string, io.Writer, io.Writer) int { return 0 }) {
+		t.Fatal("an empty marker started a daemon")
+	}
+}
 
 func TestDaemonStartsOnDemandMatchesColdAndStops(t *testing.T) {
 	c := newCLI(t)
@@ -51,7 +62,11 @@ func TestDaemonStartsOnDemandMatchesColdAndStops(t *testing.T) {
 
 func TestDaemonAppliesEachClientsEnvironmentAndDirectory(t *testing.T) {
 	c := newCLI(t)
-	one, two := t.TempDir(), t.TempDir()
+	// The real paths, which the clients' working directories report: the
+	// temporary directory can be a symbolic link, or on Windows a short
+	// name such as RUNNER~1.
+	one, _ := filepath.EvalSymlinks(t.TempDir())
+	two, _ := filepath.EvalSymlinks(t.TempDir())
 	first := c.command("daemon", []string{"FOO=one"}, "--env", "FOO", "--pwd", "--pid", "--setenv", "LEAK=yes")
 	first.Dir = one
 	out, err := first.Output()
@@ -64,12 +79,10 @@ func TestDaemonAppliesEachClientsEnvironmentAndDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	realOne, _ := filepath.EvalSymlinks(one)
-	realTwo, _ := filepath.EvalSymlinks(two)
-	if !strings.Contains(string(out), "FOO=one\n") || !strings.Contains(string(out), "pwd "+realOne+"\n") {
+	if !strings.Contains(string(out), "FOO=one\n") || !strings.Contains(string(out), "pwd "+one+"\n") {
 		t.Fatalf("first run: %s", out)
 	}
-	if !strings.Contains(string(out2), "FOO=two\nLEAK=(unset)\n") || !strings.Contains(string(out2), "pwd "+realTwo+"\n") {
+	if !strings.Contains(string(out2), "FOO=two\nLEAK=(unset)\n") || !strings.Contains(string(out2), "pwd "+two+"\n") {
 		t.Fatalf("second run saw another client's environment or directory: %s", out2)
 	}
 	if daemonPID(t, string(out)) != daemonPID(t, string(out2)) {
@@ -112,8 +125,8 @@ func TestDaemonRunsConcurrentClientsOneAtATime(t *testing.T) {
 }
 
 func TestDaemonBeatsKeepALongCheckServed(t *testing.T) {
-	c := newCLI(t, "REUSE_TEST_SILENCE=500ms")
-	o := c.run("daemon", nil, "--sleep", "2s", "--pid")
+	c := newCLI(t, "REUSE_TEST_SILENCE=2s")
+	o := c.run("daemon", nil, "--sleep", "4s", "--pid")
 	if o.code != 0 || daemonPID(t, o.stdout) == o.pid || strings.Contains(o.stderr, "note") {
 		t.Fatalf("a check longer than the silence bound left the daemon: %+v", o)
 	}

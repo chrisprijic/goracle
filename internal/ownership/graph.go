@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -28,12 +30,14 @@ import (
 // concurrent use.
 type Graph struct {
 	syntax   map[string]Source
-	files    map[string][]*unit // production file base name to its units
-	absent   map[string]string  // other .go files of the directory, by why an entry cannot name them
+	files    map[string][]*unit  // production file base name to its units
+	absent   map[string]string   // other .go files of the directory, by why an entry cannot name them
+	tests    map[string][]string // top-level test to the base names of the test files that declare it
 	declared map[string][]string
 	problems []Problem
 
 	mu    sync.Mutex
+	ld    *loader                   // the loader that checked the package, which Patched reuses
 	trees map[*unit]map[string]bool // memoized reference trees, by "file#name"
 }
 
@@ -63,6 +67,12 @@ func (g *Graph) Owns(entries []string, file, symbol string) bool {
 	return false
 }
 
+// OwnsAny reports whether any entry owns file or one of its units, as
+// upstream asks of a source's declarations (owners.mjs lines 485 to 487).
+func (g *Graph) OwnsAny(entries []string, file string) bool {
+	return g.Owns(entries, file, "") || slices.ContainsFunc(g.files[file], func(u *unit) bool { return g.Owns(entries, file, u.name) })
+}
+
 // tree returns the units that root reaches, itself included.
 func (g *Graph) tree(root *unit) map[string]bool {
 	g.mu.Lock()
@@ -79,6 +89,7 @@ func (g *Graph) tree(root *unit) map[string]bool {
 		}
 		seen[u] = true
 		tree[u.file+"#"+u.name] = true
+		tree[u.file+"#"+u.site] = true
 		for _, next := range u.edges {
 			walk(next)
 		}
@@ -130,6 +141,23 @@ func (g *Graph) Declarations() map[string][]string {
 	return declared
 }
 
+// TestFile returns the base name of the test file that declares the
+// top-level test, or "" when no test file that parses does.
+func (g *Graph) TestFile(test string) string {
+	if files := g.tests[test]; len(files) > 0 {
+		return files[0]
+	}
+	return ""
+}
+
+// SharesFile reports whether one test file may declare both top-level tests.
+// The package and its external test package can each declare a test of the
+// same name, and a test that no file seems to declare may be in any.
+func (g *Graph) SharesFile(a, b string) bool {
+	x, y := g.tests[a], g.tests[b]
+	return len(x) == 0 || len(y) == 0 || slices.ContainsFunc(x, func(file string) bool { return slices.Contains(y, file) })
+}
+
 // Problems lists what Declarations could not read: test files that do not
 // parse or type-check, and Owns values outside the supported forms.
 func (g *Graph) Problems() []Problem { return slices.Clone(g.problems) }
@@ -159,3 +187,38 @@ type Source struct {
 }
 
 func SourceOf(g *Graph, file string) Source { return g.syntax[file] }
+
+// Patched returns a graph whose production file name holds src, checked with
+// the package's other production files, so that an authored mutant's copy
+// can be instrumented. Only the syntax and types differ: ownership,
+// declarations and problems stay those of the analyzed code. It refuses a
+// src that does not parse or type-check.
+func (g *Graph) Patched(name string, src []byte) (*Graph, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if _, ok := g.syntax[name]; !ok {
+		return nil, fmt.Errorf("ownership: %s is not a production file of the package", name)
+	}
+	target := g.ld.target
+	files := make([]*ast.File, len(target.GoFiles))
+	for i, file := range target.GoFiles {
+		files[i] = g.syntax[file].File
+		if file == name {
+			f, err := parser.ParseFile(g.ld.fset, filepath.Join(target.Dir, name), src, parser.SkipObjectResolution)
+			if err != nil {
+				return nil, fmt.Errorf("ownership: %w", err)
+			}
+			files[i] = f
+		}
+	}
+	var errs []error
+	c := g.ld.check(target, target.ImportPath, files, func(err error) { errs = append(errs, err) })
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("ownership: %s does not type-check: %w", name, errs[0])
+	}
+	p := &Graph{syntax: map[string]Source{}, files: g.files, absent: g.absent, tests: g.tests, declared: g.declared, problems: g.problems, ld: g.ld, trees: map[*unit]map[string]bool{}}
+	for i, file := range target.GoFiles {
+		p.syntax[file] = Source{files[i], g.ld.fset, c.info, c.pkg}
+	}
+	return p, nil
+}
