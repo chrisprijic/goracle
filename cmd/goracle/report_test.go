@@ -43,7 +43,7 @@ func TestReportFiles(t *testing.T) {
 		if len(rep.Results) != 1 || rep.Results[0]["original"] == nil || rep.Results[0]["replacement"] == nil || rep.Results[0]["status"] != nil || top["package"] != nil || top["seed"] != nil {
 			t.Fatalf("results.json %s", b)
 		}
-		if filepath.Base(rep.Options.Pkg) != "meter" || rep.Options.Seed != 1 || len(rep.Options.Only) != 1 || !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(rep.Run.ID) || rep.Run.Inputs != "1 source files, 1 oracle files, 0 ordinary test files, 0 authored mutants, seed 1, pool threads; a partial run (--only, --sample, or --diff-base)" {
+		if filepath.Base(rep.Options.Pkg) != "meter" || rep.Options.Seed != 1 || len(rep.Options.Only) != 1 || !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(rep.Run.ID) || rep.Run.Inputs != "1 source files, 1 oracle files, 0 ordinary test files, 0 authored mutants, seed 1 (drawn), pool threads; a partial run (--only, --sample, or --diff-base)" {
 			t.Fatalf("results.json %s", b)
 		}
 		partial, err := os.ReadFile(filepath.Join(dir, "results.jsonl"))
@@ -58,5 +58,32 @@ func TestReportFiles(t *testing.T) {
 	}
 	if ids[0] != ids[1] {
 		t.Fatalf("run ids %v", ids)
+	}
+}
+
+// Runs that can judge differently never share an identity: one whose seed
+// the check drew and one whose --seed set it, and two whose --diff-base
+// named one branch at two commits.
+func TestIdentity(t *testing.T) {
+	pkg, err := filepath.Abs("../../testdata/threshold")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range []options{
+		{seed: 1},
+		{seed: 1, explicitSeed: true},
+		{seed: 1, diffBase: "main", diffCommit: "1111111"},
+		{seed: 1, diffBase: "main", diffCommit: "2222222"},
+	} {
+		o.pkg, o.sources = pkg, []string{"threshold.go"}
+		id, err := (&runner{options: o}).identity(nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[id.ID] = true
+	}
+	if len(ids) != 4 {
+		t.Fatalf("%d identities for 4 runs", len(ids))
 	}
 }

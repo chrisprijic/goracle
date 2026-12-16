@@ -267,9 +267,10 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 		if err != nil {
 			return nil, refuse("Pass --diff-base a commit, branch, or tag of the package's git repository, such as HEAD.", "--diff-base %q names no commit of the git repository that holds the package", r.diffBase)
 		}
+		r.diffCommit = strings.TrimSpace(string(b))
 		diff := map[string]map[int]bool{}
 		for _, name := range r.sources {
-			if diff[name], err = changedLines(r.ctx, r.pkg, strings.TrimSpace(string(b)), name); err != nil {
+			if diff[name], err = changedLines(r.ctx, r.pkg, r.diffCommit, name); err != nil {
 				return nil, err
 			}
 		}

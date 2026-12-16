@@ -29,9 +29,10 @@ var sourceExt = []string{
 	".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso",
 }
 
-// codeIdentity is the SHA-256 of this process's executable, so evidence and a
-// daemon are tied to the code that made them. Tests replace it.
-var codeIdentity = sync.OnceValues(func() (string, error) {
+// CodeIdentity is the SHA-256 of this process's executable, so evidence, a
+// daemon and a report's identity are tied to the code that made them. Tests
+// replace it.
+var CodeIdentity = sync.OnceValues(func() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -73,7 +74,7 @@ func Fingerprint(ctx context.Context, pkg string, extra []string) (string, error
 	if err != nil {
 		return "", err
 	}
-	code, err := codeIdentity()
+	code, err := CodeIdentity()
 	if err != nil {
 		return "", err
 	}

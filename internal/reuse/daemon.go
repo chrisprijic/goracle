@@ -58,7 +58,7 @@ const (
 
 // request is what a client asks of a package's daemon.
 type request struct {
-	Code    string // the client's codeIdentity
+	Code    string // the client's CodeIdentity
 	Package string
 	Stop    bool
 	Args    []string
@@ -131,7 +131,7 @@ func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer)
 	if err != nil {
 		return err
 	}
-	code, err := codeIdentity()
+	code, err := CodeIdentity()
 	if err != nil {
 		return err
 	}

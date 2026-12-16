@@ -19,13 +19,13 @@ import (
 )
 
 type options struct {
-	pkg, out, mutants, gapsOf, diffBase, prefix, pool, config          string
-	sources, only, inputs                                              []string
-	seed                                                               uint64
-	timeout, hang                                                      time.Duration
-	sample, contexts                                                   int
-	audit                                                              float64
-	explicitSeed, noStore, ordinary, daemon, stop, failOnGaps, retired bool
+	pkg, out, mutants, gapsOf, diffBase, diffCommit, prefix, pool, config string
+	sources, only, inputs                                                 []string
+	seed                                                                  uint64
+	timeout, hang                                                         time.Duration
+	sample, contexts                                                      int
+	audit                                                                 float64
+	explicitSeed, noStore, ordinary, daemon, stop, failOnGaps, retired    bool
 }
 
 const help = "as goracle gaps -h shows"

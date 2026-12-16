@@ -66,7 +66,7 @@ func Stop(pkg string, w io.Writer) error {
 // dispatch asks the daemon to run the check, starting a fresh daemon in place
 // of one that closes or runs other code.
 func (st state) dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) outcome {
-	code, err := codeIdentity()
+	code, err := CodeIdentity()
 	if err != nil {
 		return outcome{kind: unserved, why: err.Error()}
 	}
