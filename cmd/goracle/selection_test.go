@@ -135,9 +135,10 @@ func TestOnlyNarrowsBaseline(t *testing.T) {
 	}
 }
 
-// Every declaration is checked before any mutant is selected, and a run
-// in which no test owns a selected source is refused, as upstream's
-// analysis refuses both (analysis.mjs lines 282 to 371).
+// Every declaration is checked before any mutant is selected, and so is
+// every entry a test registers, and a run in which no test owns a
+// declaration of a selected source is refused, as upstream's analysis
+// refuses both (analysis.mjs lines 282 to 371).
 func TestDeclarationsRefuse(t *testing.T) {
 	property := func(owns string) string {
 		return `package owners
@@ -172,20 +173,31 @@ func TestAllowed(t *testing.T) {
 	// TestBad declares an entry that names nothing, and owns no mutant
 	// that --only names.
 	bad := "package owners\n\nimport \"testing\"\n\nfunc TestBad(t *testing.T) { _ = struct{ Owns []string }{Owns: []string{\"owners.go#Bad\"}} }\n"
-	for _, tc := range []struct{ owns, bad, source, want string }{
-		{`[]string{"owners.go#Allowed"}`, "", "other.go", "no test owns any selected source"},
-		{`[]string{"owners.go#Allowed"}`, bad, "owners.go", `TestBad: owns entry "owners.go#Bad": owners.go declares no function`},
-		{`strings.Fields("owners.go#Allowed")`, "", "owners.go", "calls a function outside the package's test files"},
+	// An entry changed before registration names nothing.
+	changed := "package owners\n\nvar owns = []string{\"owners.go#Allowed\"}\n\nfunc init() { owns[0] = \"owners.go#Bad\" }\n"
+	// A declared function with no site owns a source whose other function
+	// has one, so the check runs.
+	bare := "package owners\n\nfunc Allowed(n int) (ok bool) { return }\n"
+	for _, tc := range []struct{ owns, bad, allowed, source, want string }{
+		{`[]string{"owners.go#Allowed"}`, "", "", "other.go", "no test owns any selected source"},
+		{`[]string{"owners.go#Allowed"}`, bad, "", "owners.go", `TestBad: owns entry "owners.go#Bad": owners.go declares no function`},
+		{`strings.Fields("owners.go#Allowed")`, "", "", "owners.go", "calls a function outside the package's test files"},
+		{"owns", changed, "", "owners.go", `TestAllowed/allowed/determinism: owns entry "owners.go#Bad": owners.go declares no function`},
+		{`[]string{"owners.go#Allowed"}`, "", bare, "owners.go,other.go", ""},
 	} {
 		dir := module(t, map[string]string{
-			"owners.go":      "package owners\n\nfunc Allowed(n int) bool { return n > 0 }\n",
+			"owners.go":      cmp.Or(tc.allowed, "package owners\n\nfunc Allowed(n int) bool { return n > 0 }\n"),
 			"other.go":       "package owners\n\nfunc Other(n int) bool { return n > 0 }\n",
 			"owners_test.go": property(tc.owns),
 			"bad_test.go":    cmp.Or(tc.bad, "package owners\n"),
 		})
 		var output bytes.Buffer
 		code := runGaps([]string{"--no-store", "--package", dir, "--source", tc.source, "--only", "owners.go:3:37", "--out", filepath.Join(dir, "out")}, &output, &output)
-		if code != 2 || !strings.Contains(output.String(), "\nrefused: ") || !strings.Contains(output.String(), tc.want) {
+		want := 0
+		if tc.want != "" {
+			want = 2
+		}
+		if code != want || strings.Contains(output.String(), "\nrefused: ") != (want == 2) || !strings.Contains(output.String(), tc.want) {
 			t.Errorf("%s: exit %d\n%s", tc.owns, code, output.String())
 		}
 	}

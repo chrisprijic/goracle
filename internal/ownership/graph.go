@@ -66,6 +66,12 @@ func (g *Graph) Owns(entries []string, file, symbol string) bool {
 	return false
 }
 
+// OwnsAny reports whether any entry owns file or one of its units, as
+// upstream asks of a source's declarations (owners.mjs lines 485 to 487).
+func (g *Graph) OwnsAny(entries []string, file string) bool {
+	return g.Owns(entries, file, "") || slices.ContainsFunc(g.files[file], func(u *unit) bool { return g.Owns(entries, file, u.name) })
+}
+
 // tree returns the units that root reaches, itself included.
 func (g *Graph) tree(root *unit) map[string]bool {
 	g.mu.Lock()

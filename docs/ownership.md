@@ -39,7 +39,7 @@ The unit's text is a function's body or a variable's initializer. A unit's refer
 
 A package variable whose initializer is a table of functions owns what the table holds. So does any function that reads the variable. For example, `var ops = map[string]func(int) int{"inc": Inc}` brings `Inc` into the tree of any function that reads `ops`.
 
-`Owns(entries, file, symbol)` answers for one site. `file` is the site's base name. `symbol` is the unit that holds the site, named as above. A site outside any unit has the empty symbol, and only a whole-file entry owns it.
+`Owns(entries, file, symbol)` answers for one site. `file` is the site's base name. `symbol` is the unit that holds the site, named as above. A site outside any unit has the empty symbol, and only a whole-file entry owns it. `OwnsAny(entries, file)` answers whether the entries own the file or any unit in it, whether or not the unit holds a site.
 
 ## Declarations from tests
 

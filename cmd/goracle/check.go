@@ -110,6 +110,11 @@ func (r *runner) check() (report, error) {
 	out.Omitted = r.omitted
 	for _, name := range names(b.rows) {
 		rec := b.rows[name]
+		// A test can change its entries before it registers them, past what
+		// the declarations show, so each registered entry is checked too.
+		if err := g.Validate(rec.Owns); err != nil {
+			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", name, err)
+		}
 		out.Baseline = append(out.Baseline, rec)
 		if rec.Clocked {
 			store = nil
