@@ -118,7 +118,7 @@ func TestUncompiledTests(t *testing.T) {
 	for name, text := range map[string]string{
 		"go.mod":    "module example.org/typo\n\ngo 1.26.0\n",
 		"a.go":      "package typo\n\nfunc Allowed(n int) bool { return n > 0 }\n",
-		"a_test.go": "package typo\n\nimport \"testing\"\n\nfunc TestAllowed(t *testing.T) { allowed(1) }\n",
+		"a_test.go": "package typo\n\nimport \"testing\"\n\ntype property struct{ Owns []string }\n\nfunc TestAllowed(t *testing.T) {\n\t_ = property{Owns: []string{\"a.go#Allowed\"}}\n\tallowed(1)\n}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
