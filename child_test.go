@@ -48,14 +48,12 @@ type childRun struct {
 	Manifest []json.RawMessage
 	// Records, when set, are the final evidence records the run must write
 	// to the GORACLE_EVIDENCE_DIR it gets, by test name. Each record must
-	// hold the fields given, and no other test may have one. Selected,
-	// when set, is the list of tests the run finds there, Active the
+	// hold the fields given, and no other test may have one. Active is the
 	// record the run leaves there when its process dies inside a unit, and
 	// Startup the fields its startup record must hold.
-	Records  map[string]json.RawMessage
-	Selected []string
-	Active   json.RawMessage
-	Startup  json.RawMessage
+	Records map[string]json.RawMessage
+	Active  json.RawMessage
+	Startup json.RawMessage
 	// Witnesses, when set, are the lines the run must append to the
 	// GORACLE_REPLAY_WITNESS file it gets, in order, each compared as JSON.
 	Witnesses []json.RawMessage
@@ -119,12 +117,6 @@ func TestChildFixtures(t *testing.T) {
 				witness := filepath.Join(dir, "witness")
 				if run.Witnesses != nil {
 					cmd.Env = append(cmd.Env, "GORACLE_REPLAY_WITNESS="+witness)
-				}
-				if run.Selected != nil {
-					b, _ := json.Marshal(run.Selected)
-					if err := os.WriteFile(filepath.Join(dir, "selected"), b, 0o600); err != nil {
-						t.Fatal(err)
-					}
 				}
 				out, _ := cmd.CombinedOutput()
 				tests, outputs := readChild(out)

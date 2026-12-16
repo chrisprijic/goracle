@@ -1,10 +1,11 @@
 // Package declarations reads, from source alone, which production code each
-// test of a Go package declares that it owns. It is the Go form of
-// upstream's readDeclarations (oracle-gaps/declarations.mjs line 302), for
-// tools that list or check a package's owners without running its tests.
+// test of a Go package declares that it owns, and what one test file
+// declares. It is the Go form of upstream's readDeclarations, for tools
+// that list or check owners without running the tests.
 package declarations
 
 import (
+	"context"
 	"path/filepath"
 
 	"github.com/chrisprijic/goracle/internal/ownership"
@@ -47,7 +48,7 @@ func Read(dir string) (Declarations, error) {
 	if err != nil {
 		return Declarations{}, err
 	}
-	g, err := ownership.Analyze(real)
+	g, err := ownership.Analyze(context.Background(), real)
 	if err != nil {
 		return Declarations{}, err
 	}

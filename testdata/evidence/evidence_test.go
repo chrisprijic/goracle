@@ -95,15 +95,30 @@ func TestLeftBehind(t *testing.T) {
 	goracle.Run(t, p)
 }
 
+// The draw passes the work limit, and its shrink would not. Every tick
+// after a cut is cut too, so the unit keeps the history that passed the
+// limit, and its Replay line selects that history.
+func TestCutHistory(t *testing.T) {
+	spins := gen.Custom(func(*rand.Rand) string { return "work" },
+		func(h string) iter.Seq[string] { return slices.Values(map[string][]string{"work": {"pass"}}[h]) },
+		func(h string) bool { return slices.Contains(outcomes, h) })
+	p := property("spins", goracle.Generated[string]{Arbitrary: spins, Runs: 1, FixedSeeds: []uint64{3}})
+	p.Driver = func(ctx context.Context, h string, observe goracle.Observe) error {
+		site.Tick(false)
+		return driver(ctx, h, observe)
+	}
+	goracle.Run(t, p)
+}
+
 // A cut after the unit's deadline is its timeout, and a cut in time stays
 // a cut when the unit then runs past its deadline. A cut on a controlled
 // clock goes by the wall clock too, whatever virtual time says, and the
 // units after it still run. A controlled clock that deadlocks, as one does
-// when its callback leaves a goroutine blocked, is no progress, also
+// when its callback blocks or leaves a goroutine blocked, is no progress, also
 // behind the driver's own error, unless the driver recorded a broken law
 // first or the model panics on the trace the deadlock cut short.
 func TestEnds(t *testing.T) {
-	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "violate", "model"}})
+	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "blocked", "violate", "model"}})
 	p.Timeout = 50 * time.Millisecond
 	p.Model = func(h string, _ goracle.Trace) goracle.Trace {
 		if h == "model" {
@@ -137,6 +152,11 @@ func TestEnds(t *testing.T) {
 				}
 			}()
 			<-ctx.Done()
+		case "blocked":
+			return goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+				<-make(chan struct{})
+				return nil
+			})
 		case "deadlock", "violate", "model":
 			if h == "violate" {
 				observe("out", "wrong")

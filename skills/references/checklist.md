@@ -43,8 +43,8 @@ Score the stated obligation, not the presence of a heading or comment.
   changed expectations before adoption. Follow
   [confirm intended behavior](behavior.md) for ambiguous or conflicting
   sources and for findings from injected changes.
-- **Framework:** Lint requires `Law.Statement`, `Law.Authority`, and
-  `Law.Limits`. Review checks what they say.
+- **Framework:** None. Review checks that `Law.Statement`, `Law.Authority`,
+  and `Law.Limits` are set, and what they say.
 - **Acceptance evidence:** A reviewer can trace the expected result to an API
   doc, contract section, or a decision with who made it (name and GitHub
   login) and its date, and can say what the oracle does not establish.
@@ -133,8 +133,8 @@ Score the stated obligation, not the presence of a heading or comment.
 - **Obligation:** The same property, generator, driver, check, and budget
   MUST run with fixed seeds and a fresh seed, and a failure MUST be
   replayable directly.
-- **Framework:** Enforced. `Run` runs each seed in `Generated.FixedSeeds` and a fresh seed,
-  shrinks a failure, and prints a `goracle replay` command.
+- **Framework:** Partly enforced. `Run` runs each seed in `Generated.FixedSeeds` and a fresh seed,
+  shrinks a failure, and prints a `goracle replay` command. Review checks that `FixedSeeds` is set.
 - **Author:** Do not work around this with `testing/quick`, a third-party
   property library, a hand-written loop over random inputs, or a fuzz target
   with its own assertions in an oracle file. Use `goracle.Run`.
@@ -163,8 +163,8 @@ Score the stated obligation, not the presence of a heading or comment.
 - **Obligation:** The harness MUST preserve the original violated law and
   checkpoint, keep cleanup diagnostics distinguishable, and release its
   resources.
-- **Framework:** Enforced for shrinking: only failures of the same law at the
-  same checkpoint replace the original.
+- **Framework:** Enforced for shrinking: a property keeps failures of the
+  same law, and a custom runner's `AtCheckpoint` also of the same checkpoint.
 - **Author:** The driver releases what it created on every path (`defer`),
   joins its goroutines, and keeps cleanup errors apart from the primary one
   (`errors.Join` keeps both).

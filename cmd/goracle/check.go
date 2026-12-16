@@ -13,18 +13,21 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/ownership"
 	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
 type job struct {
-	row      result
-	eligible []string
+	row     result
+	reached []string
+	// schedule gives the tests the mutant's run runs.
+	schedule func() (string, error)
 	key      string
 	cached   *result
 	audit    bool
-	err      error
 }
 
 func digest(parts ...any) string {
@@ -45,26 +48,38 @@ func (r *runner) check() (report, error) {
 	var fp string
 	var err error
 	if !r.noStore {
-		if fp, err = reuse.Fingerprint(r.pkg, r.inputs); err == nil {
+		if fp, err = reuse.Fingerprint(r.ctx, r.pkg, r.inputs); err == nil {
 			store, err = reuse.Open(r.pkg)
 		}
 		if err != nil {
 			r.say("note", "reuse disabled: %v", err)
 		}
 	}
-	g, err := ownership.Analyze(r.pkg)
+	g, err := ownership.Analyze(r.ctx, r.pkg)
 	if err != nil {
 		return out, refuse("Make the package's production code build and type-check without cgo, then check again.", "%v", err)
 	}
-	overlay, mutations, err := r.load(g)
+	// Every declaration is checked before any selection, as upstream's
+	// analysis refuses an entry it cannot read or that names nothing
+	// (analysis.mjs lines 282 to 344): either would hide gaps.
+	decl := g.Declarations()
+	for _, test := range names(decl) {
+		if err := g.Validate(decl[test]); err != nil {
+			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", test, err)
+		}
+	}
+	for _, problem := range g.Problems() {
+		if problem.Test != "" {
+			return out, refuse("Write the Owns list in the test files, as docs/ownership.md describes, such as Owns: []string{\"quota.go#Spend\"}.", "%v", problem)
+		}
+		r.say("note", "%s", problem.Error())
+	}
+	overlay, mutations, err := r.load(g, decl)
 	if err != nil {
 		return out, err
 	}
 	// The options after the selection, whose only holds the --gaps-of keys.
 	out.Options, out.judgedOnly = r.settings(), r.judgedOnly
-	for _, problem := range g.Problems() {
-		r.say("note", "%s", problem.Error())
-	}
 	plain, err := r.compile(nil)
 	if err != nil {
 		for _, problem := range g.Problems() {
@@ -77,8 +92,8 @@ func (r *runner) check() (report, error) {
 			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 		out.loadError, _, _ = strings.Cut(err.Error(), "\n")
-		plain, err = r.compile(nil)
-		if err != nil {
+		var again error
+		if plain, again = r.compile(nil); again != nil {
 			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 	}
@@ -86,7 +101,7 @@ func (r *runner) check() (report, error) {
 	if err != nil {
 		return out, err
 	}
-	b, ordinary, err := r.baseline(plain, compiled, g, mutations)
+	b, ordinary, err := r.baseline(plain, compiled, g, decl, mutations)
 	if err != nil {
 		return out, err
 	}
@@ -95,6 +110,8 @@ func (r *runner) check() (report, error) {
 	out.Omitted = r.omitted
 	for _, name := range names(b.rows) {
 		rec := b.rows[name]
+		// A test can change its entries before it registers them, past what
+		// the declarations show, so each registered entry is checked too.
 		if err := g.Validate(rec.Owns); err != nil {
 			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", name, err)
 		}
@@ -103,7 +120,17 @@ func (r *runner) check() (report, error) {
 			store = nil
 		}
 	}
-	out.Provisional = len(b.excluded)+len(r.omitted) > 0
+	// A failing test makes the report provisional. A nondeterministic one
+	// is left out, named in the report, and blocks nothing, as upstream's.
+	out.Provisional = len(r.omitted) > 0
+	unstable := 0
+	for _, why := range b.excluded {
+		if failing(why) {
+			out.Provisional = true
+		} else {
+			unstable++
+		}
+	}
 	oracleFiles := map[string]bool{}
 	for _, rec := range out.Baseline {
 		if len(rec.Owns) > 0 && rec.File != "" {
@@ -116,12 +143,6 @@ func (r *runner) check() (report, error) {
 	for _, line := range baselineLines(out) {
 		r.print(line)
 	}
-	unstable := 0
-	for _, why := range b.excluded {
-		if why == "nondeterministic" {
-			unstable++
-		}
-	}
 	r.say("progress", "unmutated: %s in %.1fs and %.1fs; nondeterministic: %d", counted(len(out.Baseline), "test"), b.seconds[0], b.seconds[1], unstable)
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
@@ -130,15 +151,38 @@ func (r *runner) check() (report, error) {
 	if out.Provisional {
 		store = nil
 	}
-	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, out.Baseline, b.work)
+	// The key holds the left out tests by name only, since a
+	// nondeterministic test's records differ from run to run. Their work
+	// still sets the most work of their files, which sets each unit's work
+	// limit and each mutant's budget.
+	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
+	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
+	// The whole schedule needs no check that it reproduces the baseline.
+	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
-		j.row, j.eligible = b.targets(g, m)
-		if store == nil || len(j.eligible) == 0 {
+		if j.row, j.reached = b.targets(g, m); len(j.reached) == 0 {
 			continue
 		}
-		j.key = digest(baseKey, m, m.patch, j.eligible)
+		j.schedule = schedules[b.schedule]
+		if kept := b.selection(g, j.row); kept != nil {
+			filter := rootsOf(kept)
+			if schedules[filter] == nil {
+				schedules[filter] = sync.OnceValues(func() (string, error) {
+					x, err := r.execute(compiled, "", filter, 0)
+					if err != nil || !b.reproduces(kept, x) {
+						return b.schedule, err
+					}
+					return filter, nil
+				})
+			}
+			j.schedule = schedules[filter]
+		}
+		if store == nil || m.foreign {
+			continue
+		}
+		j.key = digest(baseKey, m, m.patch, j.reached)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
@@ -162,7 +206,7 @@ func (r *runner) check() (report, error) {
 	r.ctx = ctx
 	var mu sync.Mutex
 	var failure error
-	judged, gaps := 0, 0
+	judged, gaps, began := 0, 0, time.Now()
 	var wg sync.WaitGroup
 	pending := make(chan *job)
 	for range min(len(jobs), r.contexts) {
@@ -170,22 +214,29 @@ func (r *runner) check() (report, error) {
 		go func() {
 			defer wg.Done()
 			for j := range pending {
+				var err error
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
-				} else if len(j.eligible) > 0 {
-					j.row, j.err = r.judge(compiled, b, j.row, j.eligible, ordinary)
+				} else if len(j.reached) > 0 {
+					j.row, err = r.judge(compiled, b, j.row, j.reached, j.schedule, ordinary)
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
-					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
+					j.row, err = r.ordinaryResults(compiled, j.row, ordinary)
 				}
 				mu.Lock()
-				if j.err == nil {
+				// A job that the first error or a stop cut short reports
+				// nothing, though its compile failed as a setup error.
+				if err == nil && ctx.Err() != nil {
+					mu.Unlock()
+					continue
+				}
+				if err == nil {
 					var line []byte
-					if line, j.err = json.Marshal(j.row); j.err == nil {
-						_, j.err = partial.Write(append(line, '\n'))
+					if line, err = json.Marshal(j.row); err == nil {
+						_, err = partial.Write(append(line, '\n'))
 					}
 				}
-				if j.err != nil {
-					failure = cmp.Or(failure, j.err)
+				if err != nil {
+					failure = cmp.Or(failure, err)
 					cancel()
 					mu.Unlock()
 					continue
@@ -216,17 +267,21 @@ func (r *runner) check() (report, error) {
 	if err := cmp.Or(outer.Err(), failure); err != nil {
 		return out, err
 	}
+	r.say("progress", "mutant phase: %s in %.1fs", counted(len(jobs), "mutant"), time.Since(began).Seconds())
 	if store != nil {
-		now, err := reuse.Fingerprint(r.pkg, r.inputs)
+		now, err := reuse.Fingerprint(r.ctx, r.pkg, r.inputs)
 		if err != nil || now != fp {
 			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}
+	}
+	if r.audit > 0 {
+		out.Evidence.Audit = &Audit{Differed: []differed{}}
 	}
 	for _, j := range jobs {
 		v := j.row
 		if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
-		} else if len(j.eligible) > 0 {
+		} else if len(j.reached) > 0 {
 			out.Evidence.Computed++
 			if j.audit {
 				out.Evidence.Audited++
@@ -234,12 +289,20 @@ func (r *runner) check() (report, error) {
 					out.Evidence.Differed = append(out.Evidence.Differed, differed{v.ID, stored, computed})
 				}
 			}
-			if store != nil && !v.untracked && (cacheable(v) || j.audit) {
+			switch {
+			case j.key != "" && !v.untracked && (cacheable(v) || j.audit):
 				buf, err := json.Marshal(v)
 				if err != nil {
 					return out, err
 				}
 				if err := store.Put(j.key, buf); err != nil {
+					r.say("note", "cache write failed: %v", err)
+				}
+			case j.audit:
+				// The fresh result cannot replace the stored one it judged
+				// again, so the stored one goes, and the next check runs
+				// fresh.
+				if err := store.Delete(j.key); err != nil {
 					r.say("note", "cache write failed: %v", err)
 				}
 			}
@@ -280,12 +343,16 @@ func cacheable(row result) bool {
 	return (row.Outcome == "killed" || row.Outcome == "survived" && row.Class != "indeterminate") && len(row.Ordinary) == 0
 }
 
-func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary []string) (result, error) {
-	id := row.ID
-	limit := uint64(100000)
-	for _, name := range eligible {
-		limit = max(limit, b.rows[name].Work*10)
+func (r *runner) judge(binary string, b baseline, row result, reached []string, schedule func() (string, error), ordinary []string) (result, error) {
+	// Each unit's work limit is 100 times the most work of any unit of the
+	// package, as upstream's call budget is 100 times the most calls of any
+	// test of the file (check.mjs line 2833). One process runs the package.
+	limit := uint64(workFloor)
+	for _, most := range b.most {
+		limit = max(limit, 100*most)
 	}
+	// An authored mutant's copy holds its edit, and its name, which the
+	// busy line and the test log show, matches no site of the copy.
 	if row.authored() {
 		var err error
 		binary, err = r.compile(row.overlay)
@@ -293,24 +360,27 @@ func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary
 			row.Outcome, row.Detail = "setup-error", err.Error()
 			return row, nil
 		}
-		id = ""
+	}
+	filter, err := schedule()
+	if err != nil {
+		return row, err
 	}
 	// One run decides, as upstream's does: the two baseline passes already
 	// set aside the tests whose results vary.
-	x, err := r.execute(binary, id, rootsOf(eligible), limit, eligible...)
+	x, err := r.execute(binary, row.ID, filter, limit)
 	if err != nil {
 		return row, err
 	}
 	row.untracked = x.Untracked
-	row = b.classify(row, eligible, x)
+	row = b.classify(row, reached, x)
 	if row.Outcome == "survived" && len(ordinary) > 0 {
-		return r.ordinaryResults(binary, id, row, ordinary)
+		return r.ordinaryResults(binary, row, ordinary)
 	}
 	return row, nil
 }
 
-func (r *runner) ordinaryResults(binary, id string, row result, ordinary []string) (result, error) {
-	x, err := r.execute(binary, id, rootsOf(ordinary), 0)
+func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (result, error) {
+	x, err := r.execute(binary, row.ID, rootsOf(ordinary), 0)
 	if err != nil {
 		return row, err
 	}

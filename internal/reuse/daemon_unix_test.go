@@ -68,6 +68,22 @@ func TestDaemonDropsACheckWhoseClientLeft(t *testing.T) {
 	}
 }
 
+// A stopped client keeps its claim on the run's directory until the
+// daemon has dropped its check, which could write there until then.
+func TestStoppedClientWaitsForTheDroppedCheck(t *testing.T) {
+	c := newCLI(t)
+	log := filepath.Join(t.TempDir(), "log")
+	s := c.start("daemon", nil, "--log", log, "--sleep", "1m", "--linger", "1s")
+	pid := startedBy(t, log)
+	if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	c.wait(s)
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), fmt.Sprintf("dropped %d ", pid)) {
+		t.Fatalf("the client ended before the daemon dropped its check: %s", b)
+	}
+}
+
 func TestDaemonDeathDuringACheckFallsBackCold(t *testing.T) {
 	c := newCLI(t)
 	log := filepath.Join(t.TempDir(), "log")

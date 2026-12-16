@@ -5,17 +5,16 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 
 	"github.com/chrisprijic/goracle/internal/instrument"
 	"github.com/chrisprijic/goracle/internal/ownership"
+	"github.com/chrisprijic/goracle/internal/tool"
 )
 
-func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, error) {
-	cmd := exec.Command("go", "list", "-json", ".")
-	cmd.Dir = r.pkg
+func (r *runner) load(graph *ownership.Graph, decl map[string][]string) (map[string][]byte, []mutation, error) {
+	cmd := tool.Command(r.ctx, r.pkg, "go", "list", "-json", ".")
 	b, err := cmd.Output()
 	if err != nil {
 		return nil, nil, refuse("Pass --package a directory where go list finds one Go package.", "go list in %s failed: %v", r.pkg, stderrOf(err))
@@ -47,9 +46,25 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	for _, s := range sites {
 		all = append(all, mutation{ID: s.ID, Key: s.Key, File: s.File, Function: s.Function, Line: s.Line, EndLine: s.EndLine, Column: s.Column, Operator: s.Operator, Original: s.Original, Replacement: s.Replacement, Evidence: s.Evidence, Outside: s.Outside})
 	}
-	selected, err := r.selectMutations(append(all, authored...))
+	all = append(all, authored...)
+	// A run that owns no declaration of a selected source would read every
+	// mutant as unowned (analysis.mjs lines 364 to 371).
+	var entries []string
+	for _, owns := range decl {
+		entries = append(entries, owns...)
+	}
+	if !slices.ContainsFunc(r.sources, func(file string) bool { return graph.OwnsAny(entries, file) }) {
+		return nil, nil, refuse("Add an Owns entry for a function of a --source file to the property that judges it.", "no test owns any selected source: no function of a --source file has an owner")
+	}
+	selected, err := r.selectMutations(all)
 	if err != nil {
 		return nil, nil, err
+	}
+	// The packages the package imports, whose files the store's fingerprint
+	// covers.
+	imported := map[string]bool{}
+	for _, p := range ownership.SourceOf(graph, r.sources[0]).Package.Imports() {
+		imported[p.Path()] = true
 	}
 	// An authored mutant's copy is instrumented with no site active, so that
 	// it counts work and a spin past the work limit is cut, as an operator
@@ -65,6 +80,9 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 			selected[i].overlay = maps.Clone(overlay)
 			selected[i].overlay[m.File] = m.patch
 			continue
+		}
+		for _, p := range ownership.SourceOf(patched, m.File).Package.Imports() {
+			selected[i].foreign = selected[i].foreign || !imported[p.Path()]
 		}
 		sources := maps.Clone(files)
 		sources[m.File] = m.patch

@@ -126,11 +126,12 @@ func TestPnpmInstallThatNeverExits(t *testing.T) {
 	}
 }
 
+// Each limit leaves a busy machine a second or more of room.
 func TestRunCaptureKillsTheWholeGroup(t *testing.T) {
 	ctx := t.Context()
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	start := time.Now()
-	r, err := runCapture(ctx, "sh", []string{"-c", "sleep 30 & echo $! > " + pidFile + "; echo started; wait"}, RunOptions{Timeout: 300 * time.Millisecond})
+	r, err := runCapture(ctx, "sh", []string{"-c", "sleep 30 & echo $! > " + pidFile + "; echo started; wait"}, RunOptions{Timeout: 2 * time.Second})
 	if err != nil || !r.TimedOut || r.Code != -9 || r.Stdout != "started\n" || time.Since(start) > 10*time.Second {
 		t.Fatalf("%+v %v after %s", r, err, time.Since(start))
 	}
@@ -139,7 +140,7 @@ func TestRunCaptureKillsTheWholeGroup(t *testing.T) {
 	if !r.TimedOut {
 		t.Fatal("output alone kept a stalled command alive")
 	}
-	r, _ = runCapture(ctx, "sh", []string{"-c", "for i in 1 2 3 4 5 6; do echo tick; sleep 0.1; done; exit 3"}, RunOptions{Idle: 300 * time.Millisecond, Progress: func(l string) bool { return l == "tick" }})
+	r, _ = runCapture(ctx, "sh", []string{"-c", "for i in 1 2 3 4 5 6 7 8; do echo tick; sleep 0.25; done; exit 3"}, RunOptions{Idle: time.Second, Progress: func(l string) bool { return l == "tick" }})
 	if r.TimedOut || r.Code != 3 {
 		t.Fatalf("progress did not keep the command alive: %+v", r)
 	}

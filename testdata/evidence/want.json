@@ -4,7 +4,7 @@
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Startup": {"Phase": "startup", "Hits": {"startup": true}},
     "Records": {
-      "TestEvidence/cases/pass": {"Phase": "final", "Seq": 1, "Route": "case", "Kind": "", "File": "testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "pass", "Seed": 0, "Path": "", "Histories": 1, "Work": 0, "Clocked": false, "Hits": {"hit": true}, "Owns": ["x.go"], "Ratio": 150, "Comparison": "contract", "Authority": "a", "Statement": "s", "Limits": "l", "Digest": "54f4b47fcf08737b271c869ce77ce31abfd300e9d6f9c02a8aaf871a14bbbbed"},
+      "TestEvidence/cases/pass": {"Phase": "final", "Seq": 1, "Route": "case", "Kind": "", "File": "testdata/evidence/evidence_test.go", "Property": "cases", "Unit": "pass", "Seed": 0, "Path": "", "Histories": 1, "Work": 1, "Clocked": false, "Hits": {"hit": true}, "Owns": ["x.go"], "Ratio": 150, "Comparison": "contract", "Authority": "a", "Statement": "s", "Limits": "l", "Digest": "54f4b47fcf08737b271c869ce77ce31abfd300e9d6f9c02a8aaf871a14bbbbed"},
       "TestEvidence/cases/violate": {"Route": "case", "Kind": "violation", "Law": "out", "Checkpoint": "out", "History": "\"violate\"", "Difference": "observation 0 differs from the owed observation\nActual: {\"Checkpoint\":\"out\",\"Value\":\"wrong\"}\nExpected: {\"Checkpoint\":\"out\",\"Value\":\"violate\"}", "Histories": 1, "Digest": "09b4c2e1ca3eac926c482ac6b188579e5be261bd45be6c2fd5cc24e948b8ac91"},
       "TestEvidence/cases/crash": {"Route": "case", "Kind": "crash", "Histories": 1, "Digest": "44bd7ae60f478fae1061e11a7739f4b94d1daf917982d33b6fc8a01a63f89c21"},
       "TestEvidence/cases/slow": {"Route": "case", "Kind": "timeout", "Histories": 1},
@@ -28,19 +28,24 @@
     }
   },
   {
-    "Args": ["-run", "^TestEvidence$"],
-    "Selected": ["TestEvidence/cases/pass", "TestEvidence/drawn/fixed_history:_pass"],
-    "Records": {
-      "TestEvidence/cases/pass": {"Route": "case", "Kind": ""},
-      "TestEvidence/drawn/fixed_history:_pass": {"Route": "fixed history", "Kind": ""}
-    }
-  },
-  {
     "Args": ["-run", "^TestLeftBehind$"],
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Records": {},
     "Active": {"Phase": "active", "Seq": 1, "Route": "case", "Kind": "violation", "Test": "TestLeftBehind/left/pass", "Unit": "pass", "Law": "bounded work", "Checkpoint": "work", "Detail": "work exceeded 100 operations", "Work": 101},
     "Output": ["panic: work exceeded 100 operations"]
+  },
+  {
+    "Args": ["-run", "^TestCutHistory$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {
+      "TestCutHistory/spins/fixed_seed_3:_generated": {"Law": "bounded work", "Replay": {"Test": "TestCutHistory/spins/random_seed:_generated", "Unit": "random seed: generated", "Path": "0", "Seed": 3}},
+      "TestCutHistory/spins/random_seed:_generated": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_0": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_1": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_2": {"Law": "bounded work"}
+    },
+    "Output": ["Counterexample: \"work\"", "Counterexample: \"work\""],
+    "Absent": ["Counterexample: \"pass\""]
   },
   {
     "Args": ["-run", "^TestEnds$"],
@@ -51,6 +56,7 @@
       "TestEnds/ends/late": {"Kind": "timeout", "Law": "", "Work": 101},
       "TestEnds/ends/cut": {"Kind": "violation", "Law": "bounded work", "Work": 101},
       "TestEnds/ends/deadlock": {"Kind": "violation", "Law": "no progress"},
+      "TestEnds/ends/blocked": {"Kind": "violation", "Law": "no progress"},
       "TestEnds/ends/violate": {"Kind": "violation", "Law": "out"},
       "TestEnds/ends/model": {"Kind": "crash", "Law": ""},
       "TestEnds/ends/determinism": {"Route": "calibration"}

@@ -16,6 +16,11 @@ import (
 	"time"
 )
 
+// Stopped is the code of a check that a stop ended before it began its
+// ending, so that it wrote nothing more. The daemon sends no code for such a
+// check.
+const Stopped = -1
+
 // Dispatch runs a check through the daemon of the package in directory pkg
 // (absolute), starting one when none runs, and returns the check's exit code.
 // args are the CLI's arguments, with --out naming the run's directory, so the
@@ -25,8 +30,9 @@ import (
 // When no daemon can take the check (none starts, or it refuses, or it dies,
 // or it sends nothing for the silence bound, in which case it is killed so it
 // writes nothing more), Dispatch notes why on stderr and returns cold(), the
-// check without the daemon. When ctx ends first, Dispatch closes its
-// connection, the daemon drops the check, and Dispatch returns 0.
+// check without the daemon. When ctx ends first, the daemon drops the check,
+// and Dispatch returns Stopped once that check has ended, unless the check
+// had begun its ending, whose code stands.
 func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.Writer, cold func() int) int {
 	st, err := stateOf(pkg)
 	o := outcome{kind: unserved, why: "this platform has no daemon support"}
@@ -35,11 +41,11 @@ func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.
 	} else if daemonSupported {
 		o = st.dispatch(ctx, args, stdout, stderr)
 	}
-	if ctx.Err() != nil {
-		return 0
-	}
 	if o.kind == served {
 		return o.code
+	}
+	if ctx.Err() != nil {
+		return Stopped
 	}
 	note(stderr, "%s; this check runs cold", o.why)
 	return cold()
@@ -60,7 +66,7 @@ func Stop(pkg string, w io.Writer) error {
 // dispatch asks the daemon to run the check, starting a fresh daemon in place
 // of one that closes or runs other code.
 func (st state) dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) outcome {
-	code, err := codeIdentity()
+	code, err := CodeIdentity()
 	if err != nil {
 		return outcome{kind: unserved, why: err.Error()}
 	}
@@ -93,15 +99,19 @@ type outcome struct {
 	why  string
 }
 
-// ask sends one request and relays the daemon's frames until the run ends,
-// or until ctx ends, which closes the connection.
+// ask sends one request and relays the daemon's frames until the run ends.
+// When ctx ends, it closes its side of the connection for writing, which
+// tells the daemon to drop the check, and relays on until the daemon's check
+// has ended. So the caller keeps its claim on the run's directory while the
+// check could still write there, as upstream's client waits for its stop
+// (index.mjs lines 609 to 638).
 func (st state) ask(ctx context.Context, req request, stdout, stderr io.Writer) outcome {
 	c, err := st.connect(true)
 	if err != nil {
 		return outcome{kind: unserved, why: err.Error()}
 	}
 	defer c.Close()
-	defer context.AfterFunc(ctx, func() { c.Close() })()
+	defer context.AfterFunc(ctx, func() { c.(*net.UnixConn).CloseWrite() })()
 	body, err := json.Marshal(req)
 	if err == nil {
 		err = writeFrame(c, kindRequest, body)

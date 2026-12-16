@@ -3,6 +3,7 @@ package threshold
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 
@@ -77,6 +78,13 @@ func TestAllowed(t *testing.T) {
 			label = "zero one"
 		}
 		p.Label = func(int) string { return label }
+	case "outside":
+		defer fmt.Print("output with no newline")
+		t.Error("fails outside its units")
+	case "setup":
+		t.Run("setup", func(t *testing.T) { t.Error("setup failed") })
+		runElsewhere(t, p)
+		return
 	case "crash":
 		p.Driver = func(_ context.Context, n int, observe goracle.Observe) error {
 			if Allowed(n) {

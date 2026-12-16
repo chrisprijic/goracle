@@ -83,6 +83,16 @@ func Clone[T any](v T) (T, error) {
 	return *out.Interface().(*T), nil
 }
 
+// Shares reports whether v, which must be data, reaches one pointer or map
+// twice. Clone keeps that and an encoding does not, so a decoded v can
+// behave otherwise than v although the two are equal.
+func Shares[T any](v T) bool {
+	src := reflect.ValueOf(&v).Elem()
+	c := cloner{seen: make(map[ref]reflect.Value)}
+	c.copyValidated(reflect.New(src.Type()).Elem(), src)
+	return c.shared
+}
+
 // EqualChecked reports whether a and b have the same dynamic type and the
 // same canonical encoding. NaN equals NaN, -0 differs from 0, a nil slice
 // differs from an empty one, a nil pointer differs from a pointer to a zero
@@ -198,6 +208,8 @@ type ref struct {
 // checks of its own.
 type cloner struct {
 	seen map[ref]reflect.Value
+	// shared says the copy met a value in seen again.
+	shared bool
 }
 
 func (c *cloner) copyValidated(dst, src reflect.Value) {
@@ -208,6 +220,7 @@ func (c *cloner) copyValidated(dst, src reflect.Value) {
 		}
 		r := ref{src.Pointer(), src.Type(), 0}
 		if p, ok := c.seen[r]; ok {
+			c.shared = true
 			dst.Set(p)
 			return
 		}
@@ -221,6 +234,7 @@ func (c *cloner) copyValidated(dst, src reflect.Value) {
 		}
 		r := ref{src.Pointer(), src.Type(), 0}
 		if m, ok := c.seen[r]; ok {
+			c.shared = true
 			dst.Set(m)
 			return
 		}

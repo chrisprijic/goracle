@@ -29,7 +29,16 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		return end(stdout, stderr, "", err)
+		// A refusal of the arguments goes to the --out they name, unless
+		// another run holds it (args.mjs lines 126 to 135).
+		out := ""
+		if o.out != "" {
+			if release, err := claim(o.out); err == nil {
+				defer release()
+				out = o.out
+			}
+		}
+		return end(stdout, stderr, out, err)
 	}
 	if o.stop {
 		if err := reuse.Stop(o.pkg, stderr); err != nil {
@@ -72,10 +81,9 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 	defer log.Close()
 	stream := io.MultiWriter(stderr, log)
 	fmt.Fprintf(io.MultiWriter(stdout, stream), "goracle gaps: note log %s\n", oneLine(log.Name()))
-	var code int
+	code := reuse.Stopped // a stop before the note: nothing ran
 	switch {
 	case ctx.Err() != nil:
-		// Stopped before the note: nothing ran.
 	case o.daemon:
 		// The daemon writes into the directory this run claimed (index.mjs
 		// lines 708 to 724).
@@ -83,17 +91,17 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 	default:
 		code = o.check(ctx, stdout, stream)
 	}
-	select {
-	case sig := <-stopped:
-		name, code := "SIGTERM", 143
-		if sig == os.Interrupt {
-			name, code = "SIGINT", 130
-		}
-		fmt.Fprintf(io.MultiWriter(stdout, stream), "goracle gaps: done stopped (%s)\n", name)
-		return code
-	default:
+	// A check that began its ending ends so, whatever stop comes after, as
+	// upstream's ending stands (index.mjs lines 504 to 508).
+	if code != reuse.Stopped {
 		return code
 	}
+	sig, code := "SIGTERM", 143
+	if <-stopped == os.Interrupt {
+		sig, code = "SIGINT", 130
+	}
+	fmt.Fprintf(io.MultiWriter(stdout, stream), "goracle gaps: done stopped (%s)\n", sig)
+	return code
 }
 
 // serveGaps is the check that the package's daemon runs for a client, in the
@@ -107,8 +115,8 @@ func serveGaps(ctx context.Context, args []string, stdout, stderr io.Writer) int
 }
 
 // check runs the check, writing its stream to stream, and its summary or
-// ending to stdout. When ctx ends, it returns at once and writes nothing
-// more: the caller writes the stop.
+// ending to stdout. When ctx ends before its ending, it returns
+// reuse.Stopped at once and writes nothing more: the caller writes the stop.
 func (o options) check(ctx context.Context, stdout, stream io.Writer) int {
 	work, err := os.MkdirTemp("", "goracle-work-")
 	if err != nil {
@@ -127,7 +135,7 @@ func (o options) check(ctx context.Context, stdout, stream io.Writer) int {
 	}
 	report, err := r.check()
 	if ctx.Err() != nil {
-		return 0
+		return reuse.Stopped
 	}
 	if err == nil {
 		err = report.write(o.out)
@@ -178,6 +186,9 @@ func claim(out string) (func(), error) {
 	for attempt := 1; ; attempt++ {
 		err := os.Link(tmp, pidfile)
 		if err == nil {
+			// Each ending replaces an earlier run's, whose error log goes
+			// here (check.mjs lines 2245 to 2249).
+			os.Remove(filepath.Join(out, "error.log"))
 			return func() {
 				if b, err := os.ReadFile(pidfile); err == nil && strings.TrimSpace(string(b)) == mine {
 					os.Remove(pidfile)

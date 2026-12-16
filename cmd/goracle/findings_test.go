@@ -26,6 +26,7 @@ func shell(line string) *exec.Cmd {
 }
 
 func TestUnchangedCodeFindings(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -57,10 +58,7 @@ func TestUnchangedCodeFindings(t *testing.T) {
 	if out, err := exec.Command("go", "-C", dir, "mod", "tidy").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	bin := filepath.Join(dir, "goracle")
-	if out, err := exec.Command("go", "build", "-o", dir, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	bin := command(t)
 	src := read("queryids.go")
 	for _, tc := range []struct{ scenario, source, comparison string }{
 		{"clean", src, ""},
@@ -124,19 +122,19 @@ func TestUnchangedCodeFindings(t *testing.T) {
 // under another one. A rerun line sets the seed under the prefix its
 // Config reads, GORACLE for a zero Config, and no other, which TestD's
 // Config retires. Each law line holds the difference and both values.
+// TestE's Config reads the other prefix, so it fails before its units, and
+// its failing line holds the error it reported.
 func TestBaselineReplayLines(t *testing.T) {
 	seeded := "GORACLE_SEED=1 goracle replay "
 	if runtime.GOOS == "windows" {
 		seeded = "$env:GORACLE_SEED='1'; goracle replay "
 	}
+	t.Parallel()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, bin := t.TempDir(), t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	dir, bin := t.TempDir(), filepath.Dir(command(t))
 	oracle := func(test, run, histories string) string {
 		return "package spend\n\nimport (\n\t\"testing\"\n\n\t\"github.com/chrisprijic/goracle\"\n)\n\nfunc " + test + "(t *testing.T) { " + run + "(t, admits(" + histories + ")) }\n"
 	}
@@ -188,12 +186,18 @@ func admits(id string, histories goracle.Histories[int]) goracle.Property[int, g
 		if err := os.WriteFile(filepath.Join(dir, "d_test.go"), []byte(oracle("TestD", config, `"d", goracle.Enumerated[int]{Cases: []int{1, 0}}`)), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(dir, "e_test.go"), []byte(oracle("TestE", "goracle.Config{EnvPrefix: "+strconv.Quote(other)+"}.Run", `"e", goracle.Enumerated[int]{Cases: []int{1}}`)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		gaps := exec.Command(filepath.Join(bin, "goracle"), "gaps", "--package", dir, "--source", "spend.go", "--no-store", "--env-prefix", prefix, "--out", filepath.Join(dir, prefix))
 		gaps.Env = env
 		log, _ := gaps.Output()
 		lines := replayLine.FindAllSubmatch(log, -1)
 		if len(lines) != 4 || !strings.Contains(string(lines[0][1]), seeded) || len(regexp.MustCompile(`(?m)^  law: .*: \x60 observation 0 differs from the owed observation\\nActual: `).FindAll(log, -1)) != 4 {
 			t.Fatalf("%s: want four replay and law lines\n%s", prefix, log)
+		}
+		if !regexp.MustCompile(`\n  failing: \x60 TestE \x60: \x60 e_test.go:\d+: goracle: the configured prefix ` + other + ` differs`).Match(log) {
+			t.Errorf("%s: TestE's failing line lacks its error\n%s", prefix, log)
 		}
 		for i, want := range []string{"failed: 1 of 1 test in a_test.go: TestA/a/0", "property failed: b in b_test.go, seed 1, path ", "property failed: c in c_test.go, seed ", "failed: 1 of 1 test in d_test.go: TestD/d/0"} {
 			sh := shell(string(lines[i][1]))

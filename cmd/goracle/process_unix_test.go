@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 // not end the check, and the process does not outlive the run that started
 // it (index.mjs lines 120 to 125: no process outlives the CLI).
 func TestLeftoverProcess(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -70,15 +70,15 @@ func TestDouble(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("GOWORK", "off")
-	if out, err := exec.Command("go", "-C", dir, "mod", "tidy").CombinedOutput(); err != nil {
+	pids := filepath.Join(dir, "pids")
+	env := []string{"GOWORK=off", "LEFTOVER_PIDS=" + pids}
+	tidy := exec.Command("go", "-C", dir, "mod", "tidy")
+	tidy.Env = append(os.Environ(), env...)
+	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	pids := filepath.Join(dir, "pids")
-	t.Setenv("LEFTOVER_PIDS", pids)
-	var output bytes.Buffer
-	if code := runGaps([]string{"--no-store", "--package", dir, "--source", "left.go", "--out", filepath.Join(dir, "out")}, &output, &output); code != 0 || !strings.Contains(output.String(), "goracle gaps: done completed, 0 gaps") {
-		t.Fatalf("exit %d\n%s", code, output.String())
+	if code, output := cli(t, env, "gaps", "--no-store", "--package", dir, "--source", "left.go", "--out", filepath.Join(dir, "out")); code != 0 || !strings.Contains(output, "goracle gaps: done completed, 0 gaps") {
+		t.Fatalf("exit %d\n%s", code, output)
 	}
 	b, err := os.ReadFile(pids)
 	if err != nil {
@@ -94,5 +94,54 @@ func TestDouble(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
+	}
+}
+
+// A stop while a go command runs ends the check within the wait a test
+// run has, though a child of the command holds its output open.
+func TestStopDuringGo(t *testing.T) {
+	t.Parallel()
+	real, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *\"$HANG\"*) : > \"$MARKER\"; sleep 30 & wait;; esac\nexec " + strconv.Quote(real) + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{"env -json", "list -deps -test -json", "list -e", "list -json .", "test -c"} {
+		t.Run(args, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			marker := filepath.Join(dir, "marker")
+			cmd := exec.Command(command(t), "gaps", "--package", "../../testdata/threshold", "--source", "threshold.go", "--out", filepath.Join(dir, "out"))
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HANG="+args, "MARKER="+marker, "GORACLE_GAPS_CACHE="+filepath.Join(dir, "cache"))
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+				if _, err := os.Stat(marker); err == nil {
+					break
+				}
+				select {
+				case err := <-done:
+					t.Fatalf("the check ended before go %s ran: %v", args, err)
+				default:
+				}
+				if time.Now().After(deadline) {
+					cmd.Process.Kill()
+					t.Fatalf("go %s never ran", args)
+				}
+			}
+			start := time.Now()
+			cmd.Process.Signal(os.Interrupt)
+			<-done
+			if took := time.Since(start); took > 10*time.Second {
+				t.Errorf("a stop during go %s took %s", args, took)
+			}
+		})
 	}
 }

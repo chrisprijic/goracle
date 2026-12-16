@@ -9,7 +9,8 @@ import (
 
 // The cut runs the BeforeCut function once, outside the lock so that it
 // may record a hit, which deadlocked before. A driver that recovers the
-// cut panics again at its next tick, which the window still counts.
+// cut panics again at its next tick, which the window still counts, as it
+// counts the hit.
 func TestCutIsLatched(t *testing.T) {
 	cuts, ended := make(chan Stats, 2), make(chan Stats)
 	go func() {
@@ -33,11 +34,44 @@ func TestCutIsLatched(t *testing.T) {
 		if c := <-cuts; c.Work != 2 || len(cuts) != 0 {
 			t.Errorf("BeforeCut saw %+v, and ran %d more times", c, len(cuts))
 		}
-		if s.Work != 3 {
+		if s.Work != 4 {
 			t.Errorf("the window ended with %+v", s)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the cut deadlocked")
+	}
+}
+
+// A site evaluation is work, so hits can pass the limit between ticks. A
+// window that ends with no tick after them was never cut, and the next
+// tick cuts once.
+func TestHitsAreWork(t *testing.T) {
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for ticks := range 2 {
+			cuts, cut := 0, false
+			Begin(2, func(Stats) { cuts++ })
+			for range 3 {
+				Hit("x", false, 0, nil)
+			}
+			if ticks == 1 {
+				func() {
+					defer func() { _, cut = recover().(BudgetExceeded) }()
+					Tick(false)
+				}()
+			}
+			s := End()
+			Release()
+			if cut != (ticks == 1) || cuts != ticks || s.Work != uint64(3+ticks) {
+				t.Errorf("%d ticks: cut %v, %d cuts, %+v", ticks, cut, cuts, s)
+			}
+		}
+	}()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("hits past the limit deadlocked the window")
 	}
 }
 

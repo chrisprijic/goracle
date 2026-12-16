@@ -23,9 +23,9 @@ A key is any string. The caller builds it from the fingerprint and everything el
 1. `main` calls `ServeIfRequested(serveGaps)` before it parses flags, and returns when it reports true.
 2. `runGaps` claims the run's `--out` directory with `run.pid` and opens its `stream.log`. For `--daemon` it calls `Dispatch` with its own arguments and `--out <dir>`, so the daemon writes where a cold run would, and with the cold check as `cold`. For `--stop-daemon` it calls `Stop`.
 3. `serveGaps` parses its flags with its own `flag.FlagSet`, runs the check in the directory the client claimed, writes its summary to the stdout writer and its stream to the stderr writer it gets, and returns the exit code. It must not call `os.Exit`, since the daemon calls it again for the next request. When its `ctx` ends it writes nothing more.
-4. The check calls `Fingerprint` once, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` judges a share of the stored mutants again from fresh runs.
+4. The check calls `Fingerprint` once, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` judges a share of the stored mutants again from fresh runs. A fresh result replaces the stored one, and one that cannot be stored, such as from a run that read an untracked file, deletes it.
 
-`Stop` returns an error only for a stop that did not complete. The command then refuses with exit code 2.
+`Stop` returns an error only for a stop that did not complete. The command then ends with an internal error, exit code 3, as upstream's does.
 
 ## What a fingerprint covers
 
@@ -40,7 +40,7 @@ A fingerprint changes when any of these inputs changes:
 - `go.mod`, `go.sum`, and `vendor/modules.txt` of each local module, and `go.work` and `go.work.sum`.
 - Each `extra` path.
 
-A missing file is an input, so creating `go.sum` or a declared file changes the fingerprint. A symbolic link counts by its target text and by what it reaches. Files count by their bytes, never by their times, so `touch` or a checkout that rewrites the same text keeps the fingerprint.
+A missing file is an input, so creating `go.sum` or a declared file changes the fingerprint. A symbolic link counts by its target text and by what it reaches. Files count by their mode and bytes, never by their times, so `touch` or a checkout that rewrites the same text keeps the fingerprint, and `chmod` changes it, as upstream's stat inputs do (oracle-gaps/inputs.mjs lines 170 to 201).
 
 `Fingerprint` reads every file each time and keeps no memo. On `net/http` from GOROOT it took about 120 ms on a darwin/arm64 machine, most of it in `go list` and `go env`.
 
@@ -94,7 +94,9 @@ The daemon sends a beat every second to each client that waits, whether its requ
 - No daemon answers within 10 seconds.
 - The daemon refuses the request, for example when it cannot enter the working directory.
 - The daemon dies during the check. Output it sent before it died stays, and the cold run's output follows.
-- The daemon sends nothing for 60 seconds. The note reads `the package's daemon sent nothing for 60 s; this check runs cold`, as upstream's does. Upstream leaves such a daemon to drop the check once it runs again. The Go client kills the daemon and its process group first, since the frozen check would otherwise write into the directory that the cold run now writes.
+- The daemon sends nothing for 60 seconds. The note reads `the package's daemon sent nothing for 60 s; this check runs cold`, as upstream's does. Upstream leaves such a daemon to drop the check once it runs again. The Go client kills the daemon and its process group first, since the frozen check would otherwise write into the directory that the cold run now writes. Each test process runs in a process group of its own, so that the daemon can end it with the processes it started. Such a kill misses them, and a test process that never ends runs on until you end it.
+
+When the client is stopped, as by SIGINT, it closes its side of the connection for writing. The daemon then drops the check, unless the check began its ending, whose exit code it still sends. The client waits until that check has ended before it releases `run.pid`, as upstream's client waits for its stop (index.mjs lines 609 to 638).
 
 A daemon whose code differs from the client's answers "other code" and closes. A daemon that is closing answers "closing". In both cases the client waits for the daemon to release its lock, starts a new one, and asks again, at most three times in all.
 

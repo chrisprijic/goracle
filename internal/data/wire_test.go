@@ -3,8 +3,6 @@ package data_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"math"
 	"os"
@@ -124,8 +122,6 @@ type special struct {
 	ByPair  map[[2]int]string
 	ByAny   map[any]int
 	Values  []any
-	Err     error
-	Errs    []error
 	Op      any
 	Kept    []int   `json:",omitempty"`
 	Neg     float64 `json:",omitempty"`
@@ -145,14 +141,6 @@ func specialValue() special {
 			1, int8(-2), uint(3), float32(4), "s", []int{1}, map[string]int{"a": 1},
 			nil, []any(nil), map[string]any{"$type": "fake", "$value": 1},
 			math.NaN(), math.Copysign(0, -1), "\xff", nilPtr, [2]bool{true}, []byte("raw"),
-		},
-		Err: fmt.Errorf("spend 5: %w", errOver),
-		Errs: []error{
-			errors.New("plain"),
-			fmt.Errorf("%w and %w", io.EOF, io.ErrUnexpectedEOF),
-			fmt.Errorf("%[1]w, again %[1]w", io.EOF),
-			errors.Join(errors.New("a"), fmt.Errorf("b: %w", io.EOF)),
-			nil,
 		},
 		Op:   map[string]any{"nested": []any{int64(9)}},
 		Kept: []int{},
@@ -191,9 +179,6 @@ func TestSpecialDataRoundTrips(t *testing.T) {
 	}
 	if _, ok := got.Values[2].(uint); !ok {
 		t.Fatalf("Values[2] has type %T, want uint", got.Values[2])
-	}
-	if got.Err.Error() != "spend 5: over budget" || errors.Unwrap(got.Err).Error() != "over budget" {
-		t.Fatalf("Err = %v", got.Err)
 	}
 }
 
@@ -271,6 +256,7 @@ func TestDecodeRejects(t *testing.T) {
 		{"trailing data", `1 2`, new(int), ""},
 		{"overflow", `{"Amount":300}`, new(struct{ Amount int8 }), "Amount"},
 		{"wrong interface", `{"Err":{"$type":"int","$value":1}}`, new(withErr), "Err"},
+		{"a sentinel error", string(mustEncode(t, withErr{Err: io.EOF})), new(withErr), "Err"},
 		{"untagged error", `{"Err":"boom"}`, new(withErr), "Err"},
 		{"bad tag", `[{"$type":"int"}]`, new([]any), "[0]"},
 		{"wrong array length", `[1]`, new([2]int), ""},
@@ -347,22 +333,4 @@ func FuzzRoundTrip(f *testing.F) {
 			}
 		}
 	})
-}
-
-type replayTransfer struct{ Amount int }
-
-func TestRegisteredVariant(t *testing.T) {
-	data.Register[replayTransfer]()
-	var input any = []*replayTransfer{{Amount: 23}}
-	b, err := data.Encode(&input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output any
-	if err := data.Decode(b, &output); err != nil {
-		t.Fatal(err)
-	}
-	if output.([]*replayTransfer)[0].Amount != 23 {
-		t.Fatal(output)
-	}
 }

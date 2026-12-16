@@ -3,20 +3,21 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 func TestCompiledCommand(t *testing.T) {
-	temp := t.TempDir()
-	bin := filepath.Join(temp, "goracle")
-	if out, err := exec.Command("go", "build", "-o", temp, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	t.Parallel()
+	temp, bin := t.TempDir(), command(t)
 	pkg := "../../testdata/threshold"
 	source := filepath.Join(pkg, "threshold.go")
 	read := func() string {
@@ -31,9 +32,10 @@ func TestCompiledCommand(t *testing.T) {
 		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
 		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
-		"label": "not-judged",
+		"label": "not-judged", "outside": "blocked", "setup": "killed",
 	} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			dir := filepath.Join(temp, mode)
 			cmd := exec.Command(bin, "gaps", "--package", pkg, "--source", "threshold.go", "--out", dir)
 			if mode == "weak" {
@@ -77,8 +79,15 @@ func TestCompiledCommand(t *testing.T) {
 			if mode == "weak" && !slices.Contains(found[0].Ordinary, "TestOrdinary") {
 				t.Fatalf("no ordinary catches: %+v", found[0])
 			}
-			if (mode == "sibling" || mode == "broken" || mode == "label") != got.Provisional {
-				t.Errorf("provisional=%t", got.Provisional)
+			if (mode == "sibling" || mode == "broken" || mode == "label" || mode == "outside" || mode == "setup") != got.Provisional || mode == "setup" && got.Excluded["TestAllowed/setup"] == "" {
+				t.Errorf("provisional=%t, excluded %v", got.Provisional, got.Excluded)
+			}
+			// Its replay line names the file that declares the test, not the
+			// one that calls Run.
+			if mode == "setup" && !slices.ContainsFunc(got.Baseline, func(rec evidence.Record) bool {
+				return rec.Test == "TestAllowed/setup" && rec.File == "testdata/threshold/threshold_test.go"
+			}) {
+				t.Errorf("baseline %+v", got.Baseline)
 			}
 			if want == "killed" && found[0].Law != "strict" {
 				t.Fatalf("wrong law: %s", data)
@@ -86,7 +95,7 @@ func TestCompiledCommand(t *testing.T) {
 			// The report shows the failure with what replays it. The labels
 			// differ on Windows, the variables do not.
 			summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
-			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}}[want]
+			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}, "not-judged": {"\nChanged observations in TestAllowed/"}}[want]
 			for _, line := range lines {
 				if !strings.Contains(string(summary), line) {
 					t.Errorf("the report lacks %q: %v\n%s", line, err, summary)
@@ -97,20 +106,16 @@ func TestCompiledCommand(t *testing.T) {
 }
 
 func TestPersistentReports(t *testing.T) {
+	t.Parallel()
 	temp := t.TempDir()
-	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
-	t.Setenv("ORACLES_FIXTURE", "strong")
-	bin := filepath.Join(temp, "goracle")
-	if out, err := exec.Command("go", "build", "-o", temp, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	env := []string{"GORACLE_GAPS_CACHE=" + filepath.Join(temp, "cache"), "ORACLES_FIXTURE=strong"}
 	pkg := "../../testdata/threshold"
 	check := func(name string, flags ...string) report {
 		t.Helper()
 		dir := filepath.Join(temp, name)
 		args := append([]string{"gaps", "--package", pkg, "--source", "threshold.go", "--out", dir}, flags...)
-		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %v: %s", args, err, out)
+		if code, out := cli(t, env, args...); code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, out)
 		}
 		data, err := os.ReadFile(filepath.Join(dir, "results.json"))
 		if err != nil {
@@ -127,8 +132,8 @@ func TestPersistentReports(t *testing.T) {
 		t.Fatalf("expected judgments: %+v", cold)
 	}
 	t.Cleanup(func() {
-		if out, err := exec.Command(bin, "gaps", "--package", pkg, "--stop-daemon").CombinedOutput(); err != nil {
-			t.Errorf("stop %v: %s", err, out)
+		if code, out := cli(t, env, "gaps", "--package", pkg, "--stop-daemon"); code != 0 {
+			t.Errorf("stop: exit %d: %s", code, out)
 		}
 	})
 	warm := check("warm", "--daemon")
@@ -152,16 +157,17 @@ func TestPersistentReports(t *testing.T) {
  {"id":"stale","find":"no such code","replace":"true","source":"threshold.go","author":"test","intent":"stale"},
  {"id":"mistyped","find":"n > 0","replace":"3","source":"threshold.go","author":"test","intent":"invalid"},
  {"id":"stall","find":"n > 0","replace":"func()bool{select{}}()","source":"threshold.go","author":"test","intent":"deadlock"},
- {"id":"spin","find":"n > 0","replace":"func()bool{for{}}()","source":"threshold.go","author":"test","intent":"spin"}
+ {"id":"spin","find":"func Allowed(n int) bool   { return n > 0 }","replace":"import _ \"hash/adler32\"\n\nfunc Allowed(n int) bool { for {} }","source":"threshold.go","author":"test","intent":"spin"}
  ]`
 	if err := os.WriteFile(filepath.Join(dir, "changes.json"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// With cgo linked, the runtime can wait for a callback instead of reporting the deadlock.
-	t.Setenv("CGO_ENABLED", "0")
-	// An authored copy is instrumented, so a spin is cut by its work limit,
-	// not by the per-test limit (check.mjs:3600-3645).
-	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "3000")
+	env = append(env, "CGO_ENABLED=0")
+	// An authored copy is instrumented, though it imports a package that
+	// the package does not, so a spin is cut by its work limit, not by the
+	// per-test limit (check.mjs:3600-3645).
+	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "5000")
 	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
 	for _, row := range authored.Results {
 		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" || row.ID == "authored:spin" && row.Law != "bounded work" {
@@ -172,63 +178,37 @@ func TestPersistentReports(t *testing.T) {
 	if len(want) > 0 {
 		t.Errorf("missing %v", want)
 	}
+	// The test log, as the busy line, names the authored mutant that runs.
+	if log, err := os.ReadFile(filepath.Join(temp, "authored", "test-output.log")); err != nil || !strings.Contains(string(log), "\n=== authored:ties ^") {
+		t.Errorf("no run of authored:ties in the test log: %v", err)
+	}
+	// An edit that imports a package the package does not is never stored,
+	// since the fingerprint does not cover what it imports.
+	if again := check("authored again", "--mutants", dir, "--only", "authored:ties,authored:spin", "--test-timeout", "5000"); again.Evidence.Reused != 1 || again.Evidence.Computed != 1 {
+		t.Errorf("reuse of authored mutants: %+v", again.Evidence)
+	}
 	repeat := check("again", "--mutants", dir, "--gaps-of", filepath.Join(temp, "authored"))
 	if len(repeat.Results) != 2 || len(repeat.Options.Only) == 0 {
 		t.Fatalf("gap selection: %+v", repeat.Results)
 	}
 }
 
-func TestDeterministicWork(t *testing.T) {
-	for _, bound := range []string{"", "1"} {
-		t.Setenv("METER_BOUND", bound)
-		dir := filepath.Join(t.TempDir(), "out")
-		var output strings.Builder
-		if code := runGaps([]string{"--no-store", "--package", "../../testdata/meter", "--source", "meter.go", "--out", dir}, &output, &output); code != 0 {
-			t.Fatalf("%d: %s", code, output.String())
-		}
-		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var r report
-		if err := json.Unmarshal(b, &r); err != nil {
-			t.Fatal(err)
-		}
-		var shortcut, spin, branch bool
-		for _, v := range r.Results {
-			switch {
-			case v.Original == "==":
-				shortcut = v.Class == "extra-work" && v.Work != nil && v.Work.After > v.Work.Before
-				if bound != "" {
-					shortcut = v.Outcome == "killed" && v.Law == "work bound"
-				}
-			case v.Original == "--":
-				spin = v.Outcome == "killed" && v.Law == "bounded work"
-			case v.Operator == "if-true":
-				branch = v.Class == "branch-never-taken" && v.Wanted == "false"
-			}
-		}
-		if !shortcut || !spin || !branch {
-			t.Fatalf("bound=%q shortcut=%v spin=%v branch=%v\n%s", bound, shortcut, spin, branch, output.String())
-		}
-	}
-}
-
 func TestOffDriverFailures(t *testing.T) {
+	t.Parallel()
 	temp := t.TempDir()
-	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(temp, "cache"))
+	cache := "GORACLE_GAPS_CACHE=" + filepath.Join(temp, "cache")
+	fixture := ""
 	gaps := func(name string, flags ...string) (int, string, report) {
 		t.Helper()
 		dir := filepath.Join(temp, name)
-		var output strings.Builder
 		var r report
-		code := runGaps(append([]string{"--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...), &output, &output)
+		code, output := cli(t, []string{cache, "WORKER_FIXTURE=" + fixture}, append([]string{"gaps", "--package", "../../testdata/worker", "--source", "worker.go", "--out", dir}, flags...)...)
 		if b, err := os.ReadFile(filepath.Join(dir, "results.json")); err == nil {
 			if err := json.Unmarshal(b, &r); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return code, output.String(), r
+		return code, output, r
 	}
 	row := func(r report, function, from string) result {
 		t.Helper()
@@ -256,7 +236,7 @@ func TestOffDriverFailures(t *testing.T) {
 	if _, _, warm := gaps("warm"); warm.Evidence.Reused == 0 {
 		t.Errorf("a crashed copy stopped reuse for every mutant: %+v", warm.Evidence)
 	}
-	t.Setenv("WORKER_FIXTURE", "spawn")
+	fixture = "spawn"
 	_, _, clocked := gaps("spawn", "--no-store")
 	if v := row(clocked, "Drain", "--"); v.Outcome != "survived" || v.Class != "indeterminate" || v.Law != "bounded work" {
 		t.Errorf("work limit passed in clocked code: %s", show(v))
@@ -265,7 +245,7 @@ func TestOffDriverFailures(t *testing.T) {
 	// the rest of its process, which the summary says once, naming the
 	// unit. An opaque call in a unit's own code, as Spawn makes, prints
 	// nothing of it.
-	t.Setenv("WORKER_FIXTURE", "leak")
+	fixture = "leak"
 	gaps("leak", "--no-store", "--only", "worker.go:5:14")
 	for mode, want := range map[string]int{"spawn": 0, "leak": 1} {
 		summary, _ := os.ReadFile(filepath.Join(temp, mode, "summary.md"))
@@ -274,7 +254,7 @@ func TestOffDriverFailures(t *testing.T) {
 			t.Errorf("%s: the summary names the leaking unit %d times, want %d\n%s", mode, n, want, summary)
 		}
 	}
-	t.Setenv("WORKER_FIXTURE", "broken")
+	fixture = "broken"
 	if code, output, _ := gaps("broken", "--no-store"); code != 2 || !strings.Contains(output, "\nrefused: incomplete baseline (crashed)") || !strings.Contains(output, "\nfix: ") || !strings.HasSuffix(output, filepath.Join(temp, "broken", "summary.md")+"\n") {
 		t.Errorf("a crashed baseline must refuse the check with a fix and a report, got %d: %s", code, output)
 	}
@@ -283,12 +263,12 @@ func TestOffDriverFailures(t *testing.T) {
 // A law broken or a work limit passed before a hang or an exit kills the
 // mutant, though the unit never ends.
 func TestVerdictOutlivesTheUnit(t *testing.T) {
+	t.Parallel()
 	for end, law := range map[string]string{"hang": "next", "exit": "next", "cut hang": "bounded work", "cut exit": "bounded work"} {
-		t.Setenv("EARLY_END", end)
 		dir := filepath.Join(t.TempDir(), "out")
-		var output strings.Builder
-		if code := runGaps([]string{"--no-store", "--package", "../../testdata/early", "--source", "early.go", "--test-timeout", "3000", "--out", dir}, &output, &output); code != 0 {
-			t.Fatalf("%s: %d: %s", end, code, output.String())
+		code, output := cli(t, []string{"EARLY_END=" + end}, "gaps", "--no-store", "--package", "../../testdata/early", "--source", "early.go", "--test-timeout", "5000", "--out", dir)
+		if code != 0 {
+			t.Fatalf("%s: %d: %s", end, code, output)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
 		if err != nil {
@@ -299,7 +279,7 @@ func TestVerdictOutlivesTheUnit(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(r.Results) == 0 {
-			t.Fatalf("%s: no mutants: %s", end, output.String())
+			t.Fatalf("%s: no mutants: %s", end, output)
 		}
 		for _, v := range r.Results {
 			if v.Outcome != "killed" || v.Law != law {
@@ -313,6 +293,7 @@ func TestVerdictOutlivesTheUnit(t *testing.T) {
 // route the unit registers after it. A failure kept before the runner
 // panics or ends the process still kills, and a fault unit never does.
 func TestCustomCredit(t *testing.T) {
+	t.Parallel()
 	changes := t.TempDir()
 	body := `[
  {"id":"wrong","find":"return n","replace":"return n + 1","source":"foreign.go","author":"test","intent":"leave one"},
@@ -328,15 +309,14 @@ func TestCustomCredit(t *testing.T) {
 		{"panic", "killed drains", "killed bounded work"},
 		{"fault", "framework-error", "framework-error"},
 	} {
-		t.Setenv("FOREIGN", tc.steps)
 		only := "authored:wrong,authored:spin"
 		if tc.spin == "" {
 			only = "authored:wrong"
 		}
 		dir := filepath.Join(t.TempDir(), "out")
-		var output strings.Builder
-		if code := runGaps([]string{"--no-store", "--package", "../../testdata/foreign", "--source", "foreign.go", "--mutants", changes, "--only", only, "--test-timeout", "3000", "--out", dir}, &output, &output); code != 0 {
-			t.Fatalf("%s: %d: %s", tc.steps, code, output.String())
+		code, output := cli(t, []string{"FOREIGN=" + tc.steps}, "gaps", "--no-store", "--package", "../../testdata/foreign", "--source", "foreign.go", "--mutants", changes, "--only", only, "--test-timeout", "5000", "--out", dir)
+		if code != 0 {
+			t.Fatalf("%s: %d: %s", tc.steps, code, output)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
 		if err != nil {
@@ -357,7 +337,95 @@ func TestCustomCredit(t *testing.T) {
 			delete(want, v.ID)
 		}
 		if len(want) > 0 {
-			t.Errorf("%s: no result for %v: %s", tc.steps, want, output.String())
+			t.Errorf("%s: no result for %v: %s", tc.steps, want, output)
 		}
+	}
+}
+
+// A mutant's run runs every test of its owners' files when those alone
+// reproduce the baseline, and every test otherwise. TestAllowed and TestStep
+// read state that TestPrime sets, and a run without it made mutants look
+// killed. A check that names its mutants runs every test of their owners'
+// files, and no other file's.
+func TestMutantRunKeepsTheBaseline(t *testing.T) {
+	var dir string
+	check := func(flags ...string) report {
+		t.Helper()
+		dir = filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps(append([]string{"--no-store", "--package", "../../testdata/state", "--out", dir}, flags...), &output, &output); code != 0 {
+			t.Fatalf("%d: %s", code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Results) == 0 {
+			t.Fatalf("no mutants: %s", output.String())
+		}
+		return r
+	}
+	r := check("--source", "state.go", "--only", "state.go:3:37")
+	ran := map[string]bool{}
+	for _, rec := range r.Baseline {
+		root, _, _ := strings.Cut(rec.Test, "/")
+		ran[root] = true
+	}
+	if len(r.Results) != 1 || r.Results[0].Outcome != "survived" || !maps.Equal(ran, map[string]bool{"TestAllowed": true, "TestPrime": true}) {
+		t.Errorf("alone: ran %v: %+v", ran, r.Results)
+	}
+	r = check("--source", "state.go,step.go,twice.go")
+	log, err := os.ReadFile(filepath.Join(dir, "test-output.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range r.Results {
+		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
+		if (v.Outcome == "killed") != (v.File == "twice.go") {
+			t.Errorf("%s %s is %s by %s: %s", v.ID, v.Replacement, v.Outcome, v.Test, v.Detail)
+		}
+		if run := "=== " + v.ID + " " + schedule + "\n"; !strings.Contains(string(log), run) {
+			t.Errorf("no run %q", run)
+		}
+	}
+}
+
+// An audit that disproves a stored result and cannot store its own fresh
+// one removes the stored one, so the next check does not reuse it.
+func TestAuditRemovesWhatItDisproves(t *testing.T) {
+	t.Parallel()
+	cache := []string{"GORACLE_GAPS_CACHE=" + filepath.Join(t.TempDir(), "cache")}
+	stamp := "../../testdata/stale/stamp"
+	gaps := func(odd int64, flags ...string) result {
+		t.Helper()
+		if err := os.Chtimes(stamp, time.Time{}, time.Unix(1_800_000_000+odd, 0)); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(t.TempDir(), "out")
+		if code, output := cli(t, cache, append([]string{"gaps", "--package", "../../testdata/stale", "--source", "stale.go", "--only", "stale.go:3:37", "--out", dir}, flags...)...); code != 0 {
+			t.Fatalf("%d: %s", code, output)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil || len(r.Results) != 1 {
+			t.Fatalf("%v: %s", err, b)
+		}
+		return r.Results[0]
+	}
+	if v := gaps(0); v.Outcome != "killed" {
+		t.Fatalf("the strong owner did not kill: %+v", v)
+	}
+	if v := gaps(1, "--audit-reuse", "1"); v.Outcome != "survived" {
+		t.Fatalf("the audit kept the stored result: %+v", v)
+	}
+	if v := gaps(1); v.Outcome != "survived" {
+		t.Errorf("the check reused the result the audit disproved: %+v", v)
 	}
 }

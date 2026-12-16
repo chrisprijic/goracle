@@ -1,6 +1,7 @@
 package install
 
 import (
+	"cmp"
 	_ "embed"
 	"errors"
 	"flag"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"text/template"
@@ -39,9 +41,9 @@ func Run(args []string, out, stderr io.Writer) int {
 	flags.StringVar(&o.repo, "repo", ".", "directory of the Go module that requires "+o.module)
 	flags.StringVar(&o.into, "into", ".claude/skills,.agents/skills", "comma-separated skills directories, relative to -repo or absolute; empty writes no pointers")
 	flags.StringVar(&o.instructions, "instructions", "", "instruction file relative to -repo (default AGENTS.md, or CLAUDE.md when only it exists); \"none\" skips the block")
-	flags.StringVar(&o.oracleFiles, "oracle-files", "*_oracle_test.go", "oracle file glob for the instruction block")
-	flags.StringVar(&o.gapCheck, "gap-check", "", "gap check command for the instruction block")
-	flags.StringVar(&o.lint, "lint", "", "lint command for the instruction block")
+	flags.StringVar(&o.oracleFiles, "oracle-files", "", "oracle file glob for the instruction block (default the block's value, or *_oracle_test.go)")
+	flags.StringVar(&o.gapCheck, "gap-check", "", "gap check command for the instruction block (default the block's value)")
+	flags.StringVar(&o.lint, "lint", "", "lint command for the instruction block (default the block's value)")
 	flags.BoolVar(&o.dryRun, "dry-run", false, "print the planned writes and change nothing")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -105,7 +107,7 @@ func install(o options, out io.Writer) error {
 			return err
 		}
 		writes = append(writes, w)
-		for _, p := range []string{"<lint command>", "<gap check command>", "<oracle file glob>"} {
+		for _, p := range []string{"<lint command>", "<gap check command>"} {
 			if strings.Contains(w.content, p) {
 				fmt.Fprintf(out, "placeholder %s left in %s\n", p, w.path)
 			}
@@ -124,8 +126,10 @@ func install(o options, out io.Writer) error {
 	return nil
 }
 
+// moduleDir finds the module in the module cache. -mod=readonly keeps a
+// vendored module from answering with no directory.
 func moduleDir(repo, module string) (string, error) {
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", module)
+	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", module)
 	cmd.Dir = repo
 	b, err := cmd.CombinedOutput()
 	dir := strings.TrimSpace(string(b))
@@ -194,7 +198,7 @@ description: %s
 Read the installed copy of this skill in full, and follow it. From the Go
 module you are working in, find the goracle module:
 
-`+"```sh\ngo list -m -f '{{.Dir}}' %s\n```"+`
+`+"```sh\ngo list -mod=readonly -m -f '{{.Dir}}' %s\n```"+`
 
 The skill is `+"`<that directory>/skills/%s/SKILL.md`"+`. If the command prints
 nothing, run `+"`go mod download %s`"+` and look again. If it fails because the
@@ -211,46 +215,57 @@ func instructionWrite(o options) (write, error) {
 		}
 	}
 	path := filepath.Join(o.repo, name)
-	block, err := renderBlock(o)
-	if err != nil {
-		return write{}, err
-	}
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return write{}, err
 	}
-	text := string(old)
+	// The block is matched and written with LF, and a file that git checked
+	// out with CRLF keeps it.
+	text := strings.ReplaceAll(string(old), "\r\n", "\n")
+	crlf := len(text) < len(old)
 	start := strings.Index(text, beginMarker)
 	end := strings.Index(text, endMarker)
-	switch {
-	case start < 0 && end < 0:
-		if text != "" {
-			text = strings.TrimRight(text, "\n") + "\n\n"
-		}
-		return write{path, text + block}, nil
-	case start < 0 || end < start:
+	if (start < 0) != (end < 0) || end < start {
 		return write{}, fmt.Errorf("%s has an unmatched goracle marker; fix it by hand", path)
 	}
-	return write{path, text[:start] + strings.TrimSuffix(block, "\n") + text[end+len(endMarker):]}, nil
+	if start >= 0 {
+		for _, m := range heldValues.FindAllStringSubmatch(text[start:end], -1) {
+			o.lint, o.oracleFiles, o.gapCheck = cmp.Or(o.lint, m[1]), cmp.Or(o.oracleFiles, m[2]), cmp.Or(o.gapCheck, m[3])
+		}
+	}
+	block, err := renderBlock(o)
+	if err != nil {
+		return write{}, err
+	}
+	switch {
+	case start >= 0:
+		text = text[:start] + strings.TrimSuffix(block, "\n") + text[end+len(endMarker):]
+	case text != "":
+		text = strings.TrimRight(text, "\n") + "\n\n" + block
+	default:
+		text = block
+	}
+	if crlf {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	return write{path, text}, nil
 }
+
+// heldValues matches the lines of a block that hold the flag values, so a
+// run without a flag keeps what an earlier run wrote.
+var heldValues = regexp.MustCompile("(?m)^it: `(.*)`\\. Fix every report\\.|^Oracle files: `(.*)`\\. Gap check: `(.*)`\\.$")
 
 func renderBlock(o options) (string, error) {
 	t, err := template.New("block").Delims("[[", "]]").Parse(blockTemplate)
 	if err != nil {
 		return "", err
 	}
-	or := func(v, placeholder string) string {
-		if v == "" {
-			return placeholder
-		}
-		return v
-	}
 	var b strings.Builder
 	err = t.Execute(&b, map[string]string{
 		"Module":      o.module,
-		"OracleFiles": or(o.oracleFiles, "<oracle file glob>"),
-		"GapCheck":    or(o.gapCheck, "<gap check command>"),
-		"Lint":        or(o.lint, "<lint command>"),
+		"OracleFiles": cmp.Or(o.oracleFiles, "*_oracle_test.go"),
+		"GapCheck":    cmp.Or(o.gapCheck, "<gap check command>"),
+		"Lint":        cmp.Or(o.lint, "<lint command>"),
 	})
 	return b.String(), err
 }

@@ -45,7 +45,9 @@ A non-nil embedded pointer must write at least one promoted field. `Decode` allo
 Quiet: a non-nil embedded pointer whose fields are all omitted is not data: its encoding cannot tell it from nil
 ```
 
-These rules, with the one type per name below and the exact rebuild of standard library errors, make the encoding exact. Two data values of one type with the same encoding decode to values that encode the same, and a decoded value encodes to the bytes it came from, so a saved replay token replays the history that failed, when it decodes at all (see the limits below and named types in interfaces).
+These rules, with the one type per name below make the encoding exact. Two data values of one type with the same encoding decode to values that encode the same, and a decoded value encodes to the bytes it came from, so a saved replay token holds the history that failed, when it decodes at all (see the limits below and named types in interfaces).
+
+An encoding does not keep identity. A history that reaches one pointer or map twice would decode to two copies, and a rebuilt `io.EOF` would no longer match the sentinel, so production code could take another branch on the decoded history. Neither kind of history gets a saved token. `data.Shares(v)` reports the first kind, and `Decode` refuses the second.
 
 A value that refers to itself through a pointer, map, or slice is a cycle and is not data. Data nested more than 10,000 levels deep fails with an error that wraps `data.ErrLimit`, because a Go stack overflow cannot be recovered. An interface adds no level, because it always holds a concrete value, so `Clone[any](v)`, `Encode(v)` and `EncodeTyped` count the same depth for the same value. `Decode` reports JSON nested more than 10,000 arrays and objects deep the same way. The two limits count different things. A map in the array-of-pairs form takes two JSON levels for one Go level, so a deep value can encode and then fail to decode with `ErrLimit`. A replay token is saved only after its bytes decode and encode again to the same bytes, so such a history gets no token. A limit error is not a `*data.Error`: the value may be data that the codec cannot handle, so callers report it as a framework limit.
 
@@ -83,7 +85,7 @@ Two values that each hold one of them are data, and `EqualChecked` finds them di
 
 ### Errors
 
-The standard library builds `errors.New`, `fmt.Errorf` with `%w`, and `errors.Join` errors from unexported fields. `internal/data` reads those fields without calling `Error`, encodes them by field name, and sets them again when it decodes. It calls no constructor, because `fmt.Errorf` formats the errors it wraps, which runs their `Error` or `Format` methods and can change the message. So every such error decodes to its own type and message, including a repeated cause such as `fmt.Errorf("%[1]w %[1]w", io.EOF)`.
+The standard library builds `errors.New`, `fmt.Errorf` with `%w`, and `errors.Join` errors from unexported fields. `internal/data` reads those fields without calling `Error`, and encodes them by field name. `Decode` builds none of them, because code tells such errors apart by identity with `errors.Is`, which a copy loses.
 
 ```text
 {"$type":"*fmt.wrapError","$value":{"msg":"spend 5: over budget","err":{"$type":"*errors.errorString","$value":{"s":"over budget"}}}}
@@ -109,13 +111,13 @@ Two errors are equal when their types and data match. The type plays the part of
 - An untagged value where an interface with methods is expected.
 - A tag that names a type this process cannot build.
 
-Go cannot look up a type by name at run time. `Decode` builds the predeclared boolean, string, integer, and float types, `error`, the three standard library error constructors above, and pointers, slices, arrays, and maps of those types. A named type in an interface, such as `Spend` in a `[]Op` history, cannot be built in another process and produces this diagnostic.
+Go cannot look up a type by name at run time. `Decode` builds the predeclared boolean, string, integer, and float types, `error`, and pointers, slices, arrays, and maps of those types. A named type in an interface, such as `Spend` in a `[]Op` history, cannot be built in another process and produces this diagnostic.
 
 ```text
 [0]: type example.com/quota.Spend cannot be built from its name in this process
 ```
 
-Concrete histories decode as they are. A failing history that holds a named type behind an interface prints no saved token, and its Replay line replays it by seed and path instead.
+Concrete histories decode as they are. A failing history that holds a named type or an error behind an interface prints no saved token. Its Replay line replays it by seed and path instead, or its Rerun line when it is a case or a fixed history.
 
 ## Limits
 
