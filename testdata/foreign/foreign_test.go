@@ -34,10 +34,10 @@ func TestDrain(t *testing.T) {
 			first, then = then, first
 		}
 		c.RegisterRoute(first)
-		err := c.Run(3, nil, drains)
+		failed := c.Run(3, nil, drains)
 		c.RegisterRoute(then)
 		switch {
-		case err == nil:
+		case !failed:
 		case steps == "reduce":
 			c.Run(3, nil, drains)
 			os.Exit(3)

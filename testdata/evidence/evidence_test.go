@@ -177,7 +177,8 @@ func TestNested(t *testing.T) {
 			c.RegisterRoute(route.FixedSeed)
 			c.Run("violate", nil, body)
 			c.RegisterRoute(route.RandomSeed)
-			return c.Run("pass", nil, func() error { return nil })
+			c.Run("pass", nil, func() error { return nil })
+			return nil
 		}
 	}
 	clock := func() error { return goracle.ClockTest(t, goracle.ClockOptions{}, stall) }
@@ -186,7 +187,8 @@ func TestNested(t *testing.T) {
 		{Name: "clock", Run: campaign(clock)},
 		{Name: "around", Run: func(_ context.Context, c *goracle.Campaign) error {
 			return goracle.ClockTest(t, goracle.ClockOptions{}, func(ctx context.Context) error {
-				return c.Run("violate", nil, func() error { return stall(ctx) })
+				c.Run("violate", nil, func() error { return stall(ctx) })
+				return nil
 			})
 		}},
 		{Name: "cleanup", Run: campaign(func() error {
@@ -210,10 +212,11 @@ func TestRoutes(t *testing.T) {
 	spins := func(first, then route.Route) goracle.CustomUnit {
 		return goracle.CustomUnit{Name: string(first), Run: func(_ context.Context, c *goracle.Campaign) error {
 			c.RegisterRoute(first)
-			return c.Run(1, nil, func() error {
+			c.Run(1, nil, func() error {
 				c.RegisterRoute(then)
 				return spin()
 			})
+			return nil
 		}}
 	}
 	goracle.Run(t, goracle.Custom{ID: "routes", Owns: []string{"x.go"}, Units: []goracle.CustomUnit{
@@ -221,17 +224,19 @@ func TestRoutes(t *testing.T) {
 		spins(route.RandomSeed, route.FixedSeed),
 		{Name: "describe", Run: func(_ context.Context, c *goracle.Campaign) error {
 			c.RegisterRoute(route.FixedSeed)
-			return c.Run(1, func(any) string { c.RegisterRoute(route.RandomSeed); return "1" }, spin)
+			c.Run(1, func(any) string { c.RegisterRoute(route.RandomSeed); return "1" }, spin)
+			return nil
 		}},
 		{Name: "sibling", Run: func(_ context.Context, c *goracle.Campaign) error {
 			c.RegisterRoute(route.FixedSeed)
-			return c.Run(1, nil, func() error {
-				done := make(chan error)
+			c.Run(1, nil, func() error {
+				done := make(chan bool)
 				go func() { done <- c.Run(2, nil, pass) }()
 				<-done
 				c.RegisterRoute(route.RandomSeed)
 				return spin()
 			})
+			return nil
 		}},
 		{Name: "between", Run: func(_ context.Context, c *goracle.Campaign) error {
 			c.RegisterRoute(route.RandomSeed)

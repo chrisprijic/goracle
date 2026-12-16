@@ -66,8 +66,7 @@ type CustomUnit struct {
 	// ends, the runner finalizes from its own record of the campaign: a
 	// failure that Campaign.Run kept fails the unit even when Run returns
 	// nil, which is stronger than upstream's assert, and prints after
-	// Run's error, as upstream prints its aggregate. Only an error whose
-	// text equals the final report's is not repeated.
+	// Run's error, as upstream prints its aggregate.
 	Run func(ctx context.Context, c *Campaign) error
 }
 
@@ -111,13 +110,11 @@ type campaign struct {
 	// ran says a body returned, so the campaign judged a history.
 	ran bool
 	// original and reduced are the first failure and its last
-	// reproduction, and rejected every failure with another fingerprint.
-	original, reduced *FailureEvidence
-	rejected          []FailureEvidence
+	// reproduction, the same one until a later attempt reproduces it, and
+	// rejected holds the fingerprint of every failure with another one.
+	original, reduced *failureEvidence
+	rejected          []string
 }
-
-// errEnded is what Campaign.Run returns once its unit has ended.
-var errEnded = errors.New("goracle: campaign used after its unit ended")
 
 // Config returns the snapshot the collecting Run read.
 func (c *Campaign) Config() RunConfig { return c.state.col.config }
@@ -270,42 +267,47 @@ func WithFixedHistories[H any](p route.Parameters, examples []H) (route.Paramete
 	return p, nil
 }
 
-// Run runs one history's body and keeps the campaign's first failure while
-// the foreign runner shrinks it, as upstream's createOracleFailureFidelity
-// does (oracle-failure-fidelity.ts lines 88 to 115). Each call is one
-// attempt, numbered from 1, and counts one attempted history in the unit's
+// Run runs one history's body and reports whether it reproduces the
+// campaign's failure, as upstream's createOracleFailureFidelity does
+// (oracle-failure-fidelity.ts lines 88 to 115). The first failure fixes
+// the fingerprint, so it reproduces itself, and each later failure with
+// that fingerprint becomes the reduced failure. A pass, a failure with
+// another fingerprint, which the campaign keeps as a non-reproducing
+// reduction, a history past the unit's deadline and a call after the unit
+// ended reproduce nothing. The runner keeps the report and fails the unit
+// with it once CustomUnit.Run returns, so a runner that wants an error
+// writes its own:
+//
+//	if c.Run(h, nil, body) {
+//		return fmt.Errorf("history %v fails", h)
+//	}
+//
+// Each call is one attempt and counts one attempted history in the unit's
 // evidence. describe renders the history before body runs. Nil renders its
-// data encoding, or, for a history that is not data, a rendering that reads
-// fields by reflection and calls no method. A panic in describe is returned
-// as a *PanicError and records nothing, as upstream's description throws
-// before its try. A panic in body is recovered with its stack.
+// data encoding, or, for a history that is not data, a rendering that
+// reads fields by reflection and calls no method. A panic in describe
+// reaches the caller before body runs, as upstream's description throws
+// before its try. A panic in body is recovered with its stack and fails
+// the history. Past the unit's deadline Run starts no body.
 //
 // A failure's primary error is the first member of a join, again and
 // again, also below a wrapper, as upstream takes an aggregate's first
 // error. The failure is fingerprinted by law and checkpoint when a
 // *CheckpointError is on the primary error's branch, which follows
 // Unwrap() error and the first of Unwrap() []error, and otherwise by the
-// primary error's type and message, without any captured stack. The verdict and the printed failure come
-// from the primary error too, so a secondary error, such as one cleanup
-// adds, changes none of them. Run returns nil
-// for a pass, which records nothing, and for a failure with another
-// fingerprint than the first, which it keeps, with every other such
-// failure, as a non-reproducing reduction. It returns a *FailureReport for
-// the first failure and for each reproduction, which becomes Reduced. The
-// report is a snapshot, so changing it changes nothing the runner keeps.
-// Past the unit's deadline Run starts no body and keeps no failure, and
-// returns context.DeadlineExceeded. After the unit ends it records nothing
-// and returns an error.
-func (c *Campaign) Run(history any, describe func(any) string, body func() error) error {
+// primary error's type and message, without any captured stack. The
+// verdict and the printed failure come from the primary error too, so a
+// secondary error, such as one cleanup adds, changes none of them.
+func (c *Campaign) Run(history any, describe func(any) string, body func() error) (reproduces bool) {
 	s := c.state
 	s.mu.Lock()
 	if s.ended {
 		s.mu.Unlock()
-		return errEnded
+		return false
 	}
 	s.attempts++
 	s.live++
-	n, on, rerun := s.attempts, s.route, s.rerun
+	on, rerun := s.route, s.rerun
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -316,56 +318,60 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	if describe == nil {
 		describe = text
 	}
-	trace, err := guard("describe", func() string { return describe(history) })
-	if err != nil {
-		return err
-	}
+	trace := describe(history)
 	if !s.u.begin(func() string { return trace }) {
-		return context.DeadlineExceeded
+		return false
 	}
 	failure, panicked := guard("custom", body)
 	s.u.end()
 	if panicked != nil {
 		failure = panicked
 	}
-	var f FailureEvidence
+	var f *failureEvidence
+	var mark *CheckpointError
 	if failure != nil {
-		f = FailureEvidence{Trace: trace, Err: failure, attempt: n, route: on, rerun: rerun}
-		f.mark, f.primary = primary(failure)
-		f.Fingerprint = fingerprint(f.mark, f.primary)
+		var p error
+		mark, p = primary(failure)
+		f = &failureEvidence{fingerprint: fingerprint(mark, p), trace: trace, err: failure, route: on, rerun: rerun}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ran = true
 	switch {
-	case failure == nil:
-		return nil
-	case s.ended:
-		return errEnded
-	case s.u.expired():
-		return context.DeadlineExceeded
+	case f == nil, s.ended, s.u.expired():
+		return false
 	case s.original == nil:
-		s.original = &f
-	case f.Fingerprint != s.original.Fingerprint:
-		s.rejected = append(s.rejected, f)
-		return nil
+		s.original = f
+	case f.fingerprint != s.original.fingerprint:
+		s.rejected = append(s.rejected, f.fingerprint)
+		return false
 	}
-	s.reduced = &f
+	s.reduced = f
 	// A route earns its own verdict, so a failure kept on one route is
 	// never credited to another.
-	if f.mark != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
+	if mark != nil && s.u.early != nil && !slices.Contains(s.verdicts, on) {
 		s.verdicts = append(s.verdicts, on)
-		s.u.early(&Violation{Law: f.mark.Law, Checkpoint: f.mark.Checkpoint}, on)
+		s.u.early(&Violation{Law: mark.Law, Checkpoint: mark.Checkpoint}, on)
 	}
-	report := s.report()
-	s.u.find(report.Error() + "\n" + f.rerun)
-	return report
+	s.u.find(s.report() + "\n" + f.rerun)
+	return true
 }
 
-// report is the campaign's report, detached from its state. Call it with
-// mu held and a failure kept.
-func (s *campaign) report() *FailureReport {
-	return &FailureReport{Original: *s.original, Reduced: *s.reduced, NonReproducing: slices.Clone(s.rejected)}
+// report is upstream's OracleFailureReport message for the kept failure
+// (oracle-failure-fidelity.ts lines 71 to 77): the original fingerprint,
+// the original and reduced traces, and the fingerprints of the rejected
+// reductions. When no later attempt reproduced the failure, it says so and
+// prints the original trace only. Call it with mu held and a failure kept.
+func (s *campaign) report() string {
+	o, r := s.original, s.reduced
+	text := fmt.Sprintf("Oracle reduction reproduced the original failure %s\nOriginal trace: %s\nReduced trace: %s", o.fingerprint, o.trace, r.trace)
+	if r == o {
+		text = fmt.Sprintf("No oracle reduction reproduced the original failure %s\nOriginal trace: %s", o.fingerprint, o.trace)
+	}
+	if len(s.rejected) > 0 {
+		text += "\nNon-reproducing reductions: " + strings.Join(s.rejected, "; ")
+	}
+	return text
 }
 
 // text renders a history as Campaign.Run does when describe is nil.
@@ -381,16 +387,14 @@ func text(history any) string {
 // primaryFingerprint does (oracle-failure-fidelity.ts lines 38 to 50): at
 // a join its first member, again and again. A Go join often sits below a
 // %w wrapper, whose text holds every member's, so a wrapper does not stop
-// the search. mark is a copy of the *CheckpointError on that error's
-// branch, which follows Unwrap() error and the first of Unwrap() []error,
-// or nil.
+// the search. mark is the *CheckpointError on that error's branch, which
+// follows Unwrap() error and the first of Unwrap() []error, or nil.
 func primary(err error) (mark *CheckpointError, p error) {
 	p = err
 	for {
 		switch e := err.(type) {
 		case *CheckpointError:
-			m := *e
-			return &m, p
+			return e, p
 		case interface{ Unwrap() []error }:
 			errs := e.Unwrap()
 			if len(errs) == 0 {
@@ -522,29 +526,27 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	s.mu.Lock()
 	s.ended = true
 	u.histories, u.route = s.attempts, s.route
-	rerun := s.rerun
-	var report *FailureReport
-	if s.reduced != nil {
-		report = s.report()
-		rerun = report.Reduced.rerun
+	rerun, reduced, label := s.rerun, s.reduced, "Reduced"
+	var report string
+	if reduced != nil {
+		report, rerun = s.report(), reduced.rerun
+		if reduced == s.original {
+			label = "Original"
+		}
 	}
 	s.mu.Unlock()
 	mark, cause := primary(err)
-	if report != nil {
-		reduced := report.Reduced
-		mark, cause, u.route = reduced.mark, reduced.primary, reduced.route
+	if reduced != nil {
+		mark, cause = primary(reduced.err)
+		u.route = reduced.route
 		if mark != nil {
-			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.Trace,
+			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.trace,
 				Violation: Violation{Law: mark.Law, Checkpoint: mark.Checkpoint, Difference: fmt.Sprint(mark.Cause)}}
 		}
-		if err == nil || err.Error() == report.Error() {
-			err = report
+		if err == nil {
+			err = errors.New(report)
 		} else {
-			err = fmt.Errorf("%w\n%w", err, report)
-		}
-		label := "Reduced"
-		if reduced.attempt == report.Original.attempt {
-			label = "Original"
+			err = fmt.Errorf("%w\n%s", err, report)
 		}
 		err = fmt.Errorf("%w\n%s failure: %v", err, label, cause)
 		if u.verdict != nil {
