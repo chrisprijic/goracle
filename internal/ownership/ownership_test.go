@@ -62,6 +62,7 @@ func TestOwnsCallTree(t *testing.T) {
 			{"leaf.go#limit", "leaf.go", "base", true},
 			{"leaf.go#limit", "leaf.go", "Leaf", false},
 			{"leaf.go#high", "leaf.go", "low", true},
+			{"leaf.go#second", "leaf.go", "first", true},
 		})
 	})
 	t.Run("methods", func(t *testing.T) {

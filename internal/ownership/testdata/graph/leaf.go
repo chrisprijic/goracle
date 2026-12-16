@@ -14,4 +14,10 @@ var registry = map[string]func(int) int{}
 // The sites of the shared value are filed under low.
 var low, high = split(3)
 
+// second repeats the value above it, so its sites are filed under first.
+const (
+	first = iota + 1
+	second
+)
+
 func split(n int) (int, int) { return 0, n }

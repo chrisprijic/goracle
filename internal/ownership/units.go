@@ -10,14 +10,14 @@ import (
 // A unit is a top-level declaration that an owns entry can name.
 type unit struct {
 	file, name string
-	// shared names the declaration that the sites of text are filed under
-	// when several names share one initializer.
-	shared string
-	obj    types.Object
-	decl   ast.Node // *ast.FuncDecl or *ast.ValueSpec
-	text   ast.Node // the body or initializer whose references the unit owns; nil for none
-	typed  *checked
-	edges  []*unit
+	// site names the declaration that the sites of text are filed under.
+	// It is another name when several names share one initializer.
+	site  string
+	obj   types.Object
+	decl  ast.Node // *ast.FuncDecl or *ast.ValueSpec
+	text  ast.Node // the body or initializer whose references the unit owns; nil for none
+	typed *checked
+	edges []*unit
 }
 
 // checked is one type-checked package.
@@ -38,8 +38,8 @@ func newUniverse() *universe { return &universe{byPos: map[token.Pos]*unit{}} }
 
 // add indexes the units of one file of c.
 func (u *universe) add(c *checked, name string, file *ast.File) {
-	put := func(id *ast.Ident, symbol string, decl, text ast.Node) {
-		x := &unit{file: name, name: symbol, obj: c.info.Defs[id], decl: decl, text: text, typed: c}
+	put := func(id *ast.Ident, symbol, site string, decl, text ast.Node) {
+		x := &unit{file: name, name: symbol, site: site, obj: c.info.Defs[id], decl: decl, text: text, typed: c}
 		u.units = append(u.units, x)
 		u.byPos[id.Pos()] = x
 	}
@@ -54,17 +54,19 @@ func (u *universe) add(c *checked, name string, file *ast.File) {
 			if d.Body != nil {
 				text = d.Body
 			}
-			put(d.Name, symbol, d, text)
+			put(d.Name, symbol, symbol, d, text)
 		case *ast.GenDecl:
+			var from *ast.ValueSpec // the spec that gives s its values
 			for _, spec := range d.Specs {
 				switch s := spec.(type) {
 				case *ast.ValueSpec:
+					// A constant without a value repeats the values above it.
+					if d.Tok == token.VAR || s.Values != nil || from == nil || len(s.Names) != len(from.Names) {
+						from = s
+					}
 					for i, id := range s.Names {
 						if id.Name != "_" {
-							put(id, id.Name, s, initializer(s, i))
-							if len(s.Values) == 1 && len(s.Names) > 1 {
-								u.units[len(u.units)-1].shared = Initialized(s, 0)
-							}
+							put(id, id.Name, Initialized(from, i), s, initializer(from, i))
 						}
 					}
 				case *ast.TypeSpec:
@@ -95,7 +97,7 @@ func initializer(s *ast.ValueSpec, i int) ast.Node {
 // filed under: the value's own name, or the first name that is not blank
 // when all names share one value.
 func Initialized(s *ast.ValueSpec, i int) string {
-	if len(s.Values) != len(s.Names) {
+	if len(s.Values) == 1 {
 		i = max(0, slices.IndexFunc(s.Names, func(id *ast.Ident) bool { return id.Name != "_" }))
 	}
 	return s.Names[i].Name

@@ -126,8 +126,10 @@ func TestFlakyBaseline(t *testing.T) {
 			t.Errorf("%s: %d: %s", fail, code, output)
 		}
 	}
-	if code, output := cli(t, []string{"FLAKY_FAIL=teardown", "FLAKY_FIRST=" + filepath.Join(t.TempDir(), "first")}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out"), "--fail-on-gaps"); code != 2 || !strings.Contains(output, "incomplete baseline (crashed)") {
-		t.Errorf("teardown: %d: %s", code, output)
+	for _, fail := range []string{"teardown", "panic"} {
+		if code, output := cli(t, []string{"FLAKY_FAIL=" + fail, "FLAKY_FIRST=" + filepath.Join(t.TempDir(), "first")}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out"), "--fail-on-gaps"); code != 2 || !strings.Contains(output, "incomplete baseline (crashed)") {
+			t.Errorf("%s: %d: %s", fail, code, output)
+		}
 	}
 	if code, output := cli(t, []string{"FLAKY_LINE=1"}, "gaps", "--no-store", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", filepath.Join(t.TempDir(), "out")); code != 2 || !strings.Contains(output, "instrumentation changed the baseline for TestFlaky/flaky/0") {
 		t.Errorf("%d: %s", code, output)
