@@ -245,6 +245,24 @@ func TestClockRefusesANestedScope(t *testing.T) {
 	}
 }
 
+// A wait on the driver's context inside the clock stops virtual time, so
+// the clock never reaches its budget and the unit times out. The failure
+// says that a clock was running then.
+func TestClockAtTheTimeoutIsNamed(t *testing.T) {
+	p := prop()
+	p.Timeout = 100 * time.Millisecond
+	p.Driver = func(ctx context.Context, _ int, _ goracle.Observe) error {
+		return goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+			<-ctx.Done()
+			return nil
+		})
+	}
+	p.Check = passing
+	if err := p.RunOne(t, 0); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "A controlled clock was running at the deadline") {
+		t.Fatalf("got %v, want a timeout that names the clock", err)
+	}
+}
+
 // Only the context f receives reaches the bubble. While UseClock runs,
 // Settled and ScheduleFrom refuse the driver's context, which would never
 // settle it, and once it returned ScheduleFrom takes that context as no

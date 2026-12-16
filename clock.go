@@ -161,10 +161,12 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 	if busy {
 		return errors.New("goracle: UseClock was called while another controlled clock of the same history runs. A history runs its scopes one after another")
 	}
+	w.unit.clock(true)
 	defer func() {
 		w.mu.Lock()
 		w.scoped = false
 		w.mu.Unlock()
+		w.unit.clock(false)
 		// synctest.Test panics on this goroutine with an error when the
 		// bubble deadlocks, and with a string when it is misused.
 		if r := recover(); r != nil {
