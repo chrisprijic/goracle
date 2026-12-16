@@ -41,10 +41,13 @@ type task struct {
 }
 
 // ScheduleFrom returns a scheduler that releases tasks by a copy of choices.
-// When ctx belongs to a running scope, each release settles the bubble.
+// When ctx is the context UseClock or ClockTest passed to f, each release
+// settles the bubble. Given the driver's context while UseClock runs, it
+// panics, since that context reaches no bubble. A plain test's own context
+// inside ClockTest carries nothing that tells it from no clock, so a
+// scheduler made from it never settles.
 func ScheduleFrom(ctx context.Context, choices []uint64) *Scheduler {
-	s, _ := ctx.Value(scopeKey{}).(*scope)
-	return &Scheduler{scope: s, choices: slices.Clone(choices)}
+	return &Scheduler{scope: scopeOf(ctx, "ScheduleFrom"), choices: slices.Clone(choices)}
 }
 
 // Schedule holds run until the scheduler releases it. An empty label means

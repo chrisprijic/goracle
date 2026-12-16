@@ -3,6 +3,7 @@ package goracle_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -242,6 +243,43 @@ func TestClockRefusesANestedScope(t *testing.T) {
 	if err := p.RunOne(t, 0); err != nil || nested == nil || !strings.Contains(nested.Error(), "another controlled clock") {
 		t.Fatalf("got %v with the nested scope's %v, want the nested scope refused and the outer one passing", err, nested)
 	}
+}
+
+// Only the context f receives reaches the bubble. While UseClock runs,
+// Settled and ScheduleFrom refuse the driver's context, which would never
+// settle it, and once it returned ScheduleFrom takes that context as no
+// clock. Settled refuses a context on no clock.
+func TestClockRefusesAContextOutsideItsBubble(t *testing.T) {
+	p := prop()
+	var inside []error
+	p.Driver = func(ctx context.Context, _ int, _ goracle.Observe) error {
+		for _, call := range []func(){
+			func() { goracle.ScheduleFrom(ctx, nil) },
+			func() { goracle.Settled(ctx, nil) },
+		} {
+			inside = append(inside, goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+				call()
+				return nil
+			}))
+		}
+		goracle.ScheduleFrom(ctx, nil)
+		return nil
+	}
+	p.Check = passing
+	if err := p.RunOne(t, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range inside {
+		if e, ok := errors.AsType[*goracle.PanicError](err); !ok || !strings.Contains(fmt.Sprint(e.Value), "Pass the context UseClock passed to f") {
+			t.Errorf("got %v, want a panic that names the context to pass", err)
+		}
+	}
+	defer func() {
+		if r := recover(); !strings.Contains(fmt.Sprint(r), "on which no controlled clock runs") {
+			t.Errorf("Settled on no clock panicked with %v", r)
+		}
+	}()
+	goracle.Settled(context.Background(), nil)
 }
 
 // The bubble keeps the driver's values but not its cancellation: a

@@ -270,19 +270,46 @@ func canceled(err error) bool {
 // Settled, Scheduler.WaitOne, Scheduler.WaitIdle and the watchdog share one
 // wait lock per scope, so any number of goroutines in the bubble may call
 // them. Only goroutines in the bubble may. The Go runtime ends the test
-// binary when a goroutine outside the bubble calls one of them. The caller
-// guarantees, unchecked: ctx belongs to a running scope, done is only ever
-// closed (a value sent on it would be consumed), and no goroutine in the
-// bubble waits on a channel made outside it, a mutex or I/O. Such a
-// goroutine is not durably blocked, so Settled waits for it.
+// binary when a goroutine outside the bubble calls one of them. Settled
+// panics with a message that names the context to pass when ctx is the
+// driver's while UseClock runs, or is on no controlled clock, as a plain
+// test's own context is inside ClockTest. The caller guarantees,
+// unchecked: the scope of ctx still runs, done is only ever closed (a
+// value sent on it would be consumed), and no goroutine in the bubble
+// waits on a channel made outside it, a mutex or I/O. Such a goroutine is
+// not durably blocked, so Settled waits for it.
 func Settled(ctx context.Context, done <-chan struct{}) bool {
-	ctx.Value(scopeKey{}).(*scope).settle()
+	s := scopeOf(ctx, "Settled")
+	if s == nil {
+		panic("goracle: Settled was given a context on which no controlled clock runs. Pass the context UseClock or ClockTest passed to f")
+	}
+	s.settle()
 	select {
 	case <-done:
 		return true
 	default:
 		return false
 	}
+}
+
+// scopeOf returns the scope ctx belongs to, or nil when ctx is on no
+// controlled clock. It panics for the driver's context while UseClock
+// runs, since only the context f receives reaches the bubble. A context
+// from outside any driver carries no window, so it cannot be told from
+// one on no clock.
+func scopeOf(ctx context.Context, call string) *scope {
+	if s, ok := ctx.Value(scopeKey{}).(*scope); ok {
+		return s
+	}
+	if w, ok := ctx.Value(windowKey{}).(*window); ok {
+		w.mu.Lock()
+		scoped := w.scoped
+		w.mu.Unlock()
+		if scoped {
+			panic("goracle: " + call + " was given the driver's context while UseClock runs, and that context reaches no controlled clock. Pass the context UseClock passed to f")
+		}
+	}
+	return nil
 }
 
 // settle waits under the wait lock until every other goroutine in the
