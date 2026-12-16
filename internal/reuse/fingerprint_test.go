@@ -53,10 +53,15 @@ func TestFingerprintSeesEveryInput(t *testing.T) {
 		return func(t *testing.T) { mustWrite(t, filepath.Join(f.root, name), text) }
 	}
 	for name, change := range map[string]func(*testing.T){
-		"package source":        edit("pkg/a.go", "package pkg\n\nimport \"example.com/fp/dep\"\n\nfunc A() int { return dep.B() + 1 }\n"),
-		"test source":           edit("pkg/a_test.go", "package pkg\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { t.Log() }\n"),
-		"new file in package":   edit("pkg/b.go", "package pkg\n"),
-		"package data file":     edit("pkg/notes.txt", "read by a test, changed\n"),
+		"package source":      edit("pkg/a.go", "package pkg\n\nimport \"example.com/fp/dep\"\n\nfunc A() int { return dep.B() + 1 }\n"),
+		"test source":         edit("pkg/a_test.go", "package pkg\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { t.Log() }\n"),
+		"new file in package": edit("pkg/b.go", "package pkg\n"),
+		"package data file":   edit("pkg/notes.txt", "read by a test, changed\n"),
+		"package data file mode": func(t *testing.T) {
+			if err := os.Chmod(filepath.Join(f.pkg, "notes.txt"), 0o444); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"testdata file":         edit("pkg/testdata/in", "fixture changed\n"),
 		"new testdata file":     edit("pkg/testdata/deep/new", "x"),
 		"dependency source":     edit("dep/b.go", "package dep\n\nfunc B() int { return 2 }\n"),

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCompiledCommand(t *testing.T) {
@@ -386,5 +387,41 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 		if v.Outcome == "killed" {
 			t.Errorf("%s %s killed by %s: %s", v.ID, v.Replacement, v.Test, v.Detail)
 		}
+	}
+}
+
+// An audit that disproves a stored result and cannot store its own fresh
+// one removes the stored one, so the next check does not reuse it.
+func TestAuditRemovesWhatItDisproves(t *testing.T) {
+	t.Setenv("GORACLE_GAPS_CACHE", filepath.Join(t.TempDir(), "cache"))
+	stamp := "../../testdata/stale/stamp"
+	gaps := func(odd int64, flags ...string) result {
+		t.Helper()
+		if err := os.Chtimes(stamp, time.Time{}, time.Unix(1_800_000_000+odd, 0)); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(t.TempDir(), "out")
+		var output strings.Builder
+		if code := runGaps(append([]string{"--package", "../../testdata/stale", "--source", "stale.go", "--only", "stale.go:3:37", "--out", dir}, flags...), &output, &output); code != 0 {
+			t.Fatalf("%d: %s", code, output.String())
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report
+		if err := json.Unmarshal(b, &r); err != nil || len(r.Results) != 1 {
+			t.Fatalf("%v: %s", err, b)
+		}
+		return r.Results[0]
+	}
+	if v := gaps(0); v.Outcome != "killed" {
+		t.Fatalf("the strong owner did not kill: %+v", v)
+	}
+	if v := gaps(1, "--audit-reuse", "1"); v.Outcome != "survived" {
+		t.Fatalf("the audit kept the stored result: %+v", v)
+	}
+	if v := gaps(1); v.Outcome != "survived" {
+		t.Errorf("the check reused the result the audit disproved: %+v", v)
 	}
 }

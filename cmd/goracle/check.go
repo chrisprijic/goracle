@@ -234,12 +234,20 @@ func (r *runner) check() (report, error) {
 					out.Evidence.Differed = append(out.Evidence.Differed, differed{v.ID, stored, computed})
 				}
 			}
-			if store != nil && !v.untracked && (cacheable(v) || j.audit) {
+			switch {
+			case store != nil && !v.untracked && (cacheable(v) || j.audit):
 				buf, err := json.Marshal(v)
 				if err != nil {
 					return out, err
 				}
 				if err := store.Put(j.key, buf); err != nil {
+					r.say("note", "cache write failed: %v", err)
+				}
+			case j.audit:
+				// The fresh result cannot replace the stored one it judged
+				// again, so the stored one goes, and the next check runs
+				// fresh.
+				if err := store.Delete(j.key); err != nil {
 					r.say("note", "cache write failed: %v", err)
 				}
 			}

@@ -23,7 +23,7 @@ A key is any string. The caller builds it from the fingerprint and everything el
 1. `main` calls `ServeIfRequested(serveGaps)` before it parses flags, and returns when it reports true.
 2. `runGaps` claims the run's `--out` directory with `run.pid` and opens its `stream.log`. For `--daemon` it calls `Dispatch` with its own arguments and `--out <dir>`, so the daemon writes where a cold run would, and with the cold check as `cold`. For `--stop-daemon` it calls `Stop`.
 3. `serveGaps` parses its flags with its own `flag.FlagSet`, runs the check in the directory the client claimed, writes its summary to the stdout writer and its stream to the stderr writer it gets, and returns the exit code. It must not call `os.Exit`, since the daemon calls it again for the next request. When its `ctx` ends it writes nothing more.
-4. The check calls `Fingerprint` once, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` judges a share of the stored mutants again from fresh runs.
+4. The check calls `Fingerprint` once, then `Get` before each mutant run and `Put` after it. `--no-store` skips `Open`, `Get`, and `Put`. `--audit-reuse` judges a share of the stored mutants again from fresh runs. A fresh result replaces the stored one, and one that cannot be stored, such as from a run that read an untracked file, deletes it.
 
 `Stop` returns an error only for a stop that did not complete. The command then refuses with exit code 2.
 
@@ -40,7 +40,7 @@ A fingerprint changes when any of these inputs changes:
 - `go.mod`, `go.sum`, and `vendor/modules.txt` of each local module, and `go.work` and `go.work.sum`.
 - Each `extra` path.
 
-A missing file is an input, so creating `go.sum` or a declared file changes the fingerprint. A symbolic link counts by its target text and by what it reaches. Files count by their bytes, never by their times, so `touch` or a checkout that rewrites the same text keeps the fingerprint.
+A missing file is an input, so creating `go.sum` or a declared file changes the fingerprint. A symbolic link counts by its target text and by what it reaches. Files count by their mode and bytes, never by their times, so `touch` or a checkout that rewrites the same text keeps the fingerprint, and `chmod` changes it, as upstream's stat inputs do (oracle-gaps/inputs.mjs lines 170 to 201).
 
 `Fingerprint` reads every file each time and keeps no memo. On `net/http` from GOROOT it took about 120 ms on a darwin/arm64 machine, most of it in `go list` and `go env`.
 

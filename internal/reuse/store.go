@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -143,6 +144,14 @@ func (s *Store) Put(key string, data []byte) error {
 		return err
 	}
 	return writeAtomic(name, encodeEntry(sum, data))
+}
+
+// Delete removes the entry under key, if there is one.
+func (s *Store) Delete(key string) error {
+	if err := os.Remove(s.file(digest(key))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func encodeEntry(keySum string, data []byte) []byte {
