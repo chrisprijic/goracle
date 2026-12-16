@@ -95,7 +95,7 @@ func Build(graph *ownership.Graph, sources map[string][]byte) (map[string][]byte
 				for _, spec := range n.Specs {
 					v := spec.(*ast.ValueSpec)
 					for i, value := range v.Values {
-						f.owner = ownership.Initialized(v, i)
+						f.owner = ownership.Initialized(n, v, i)
 						f.visit(value)
 					}
 				}

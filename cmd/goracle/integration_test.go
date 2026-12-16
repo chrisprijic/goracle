@@ -378,13 +378,22 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 	if len(r.Results) != 1 || r.Results[0].Outcome != "survived" || !maps.Equal(ran, map[string]bool{"TestAllowed": true, "TestPrime": true}) {
 		t.Errorf("alone: ran %v: %+v", ran, r.Results)
 	}
+	// An authored edit reaches the test binary from a file that holds nothing
+	// to instrument.
+	edits := t.TempDir()
+	if err := os.WriteFile(filepath.Join(edits, "edits.json"), []byte(`{"id":"limit","source":"limit.go","find":"5 // of","replace":"5 * 2 // of","author":"test","intent":"double it"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := check("--source", "limit.go", "--mutants", edits); len(r.Results) != 1 || r.Results[0].Outcome != "killed" {
+		t.Errorf("an edit of a constant: %+v", r.Results)
+	}
 	r = check("--source", "state.go,step.go,twice.go")
 	log, err := os.ReadFile(filepath.Join(dir, "test-output.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range r.Results {
-		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
+		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestLimit|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
 		if (v.Outcome == "killed") != (v.File == "twice.go") {
 			t.Errorf("%s %s is %s by %s: %s", v.ID, v.Replacement, v.Outcome, v.Test, v.Detail)
 		}

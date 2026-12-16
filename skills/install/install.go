@@ -219,10 +219,7 @@ func instructionWrite(o options) (write, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return write{}, err
 	}
-	// The block is matched and written with LF, and a file that git checked
-	// out with CRLF keeps it.
-	text := strings.ReplaceAll(string(old), "\r\n", "\n")
-	crlf := len(text) < len(old)
+	text := string(old)
 	start := strings.Index(text, beginMarker)
 	end := strings.Index(text, endMarker)
 	if (start < 0) != (end < 0) || end < start {
@@ -237,23 +234,25 @@ func instructionWrite(o options) (write, error) {
 	if err != nil {
 		return write{}, err
 	}
-	switch {
-	case start >= 0:
-		text = text[:start] + strings.TrimSuffix(block, "\n") + text[end+len(endMarker):]
-	case text != "":
-		text = strings.TrimRight(text, "\n") + "\n\n" + block
-	default:
-		text = block
+	// The block takes the line end of the place it goes to, since git checks
+	// files out with CRLF on some Windows machines.
+	eol := "\n"
+	if first, _, _ := strings.Cut(text[max(start, 0):], "\n"); strings.HasSuffix(first, "\r") {
+		eol = "\r\n"
+		block = strings.ReplaceAll(block, "\n", eol)
 	}
-	if crlf {
-		text = strings.ReplaceAll(text, "\n", "\r\n")
+	if start >= 0 {
+		return write{path, text[:start] + strings.TrimSuffix(block, eol) + text[end+len(endMarker):]}, nil
 	}
-	return write{path, text}, nil
+	if text != "" {
+		text = strings.TrimRight(text, "\r\n") + eol + eol
+	}
+	return write{path, text + block}, nil
 }
 
 // heldValues matches the lines of a block that hold the flag values, so a
 // run without a flag keeps what an earlier run wrote.
-var heldValues = regexp.MustCompile("(?m)^it: `(.*)`\\. Fix every report\\.|^Oracle files: `(.*)`\\. Gap check: `(.*)`\\.$")
+var heldValues = regexp.MustCompile("(?m)^it: `(.*)`\\. Fix every report\\.|^Oracle files: `(.*)`\\. Gap check: `(.*)`\\.\r?$")
 
 func renderBlock(o options) (string, error) {
 	t, err := template.New("block").Delims("[[", "]]").Parse(blockTemplate)

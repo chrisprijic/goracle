@@ -165,14 +165,17 @@ func (b baseline) selection(g *ownership.Graph, row result) []string {
 	if row.authored() || b.first.Startup[row.ID] {
 		return nil
 	}
-	files, kept := map[string]bool{}, map[string]bool{}
+	owners, kept := map[string]bool{}, map[string]bool{}
 	for _, name := range row.Owners {
 		root, _, _ := strings.Cut(name, "/")
-		files[g.TestFile(root)] = true
+		owners[root] = true
 	}
 	for name := range b.first.Records {
-		if root, _, _ := strings.Cut(name, "/"); files[g.TestFile(root)] {
-			kept[root] = true
+		root, _, _ := strings.Cut(name, "/")
+		for owner := range owners {
+			if g.SharesFile(root, owner) {
+				kept[root] = true
+			}
 		}
 	}
 	if len(kept) == 0 {

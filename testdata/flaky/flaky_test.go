@@ -24,9 +24,12 @@ func property(id string, model func(int, goracle.Trace) goracle.Trace, driver fu
 }
 
 // TestMain exits 1 after the tests of the first process pass, when
-// FLAKY_FAIL is teardown.
+// FLAKY_FAIL is teardown, and panics after a failed test when it is panic.
 func TestMain(m *testing.M) {
 	code := m.Run()
+	if os.Getenv("FLAKY_FAIL") == "panic" {
+		panic("teardown")
+	}
 	if os.Getenv("FLAKY_FAIL") == "teardown" && os.Mkdir(os.Getenv("FLAKY_FIRST"), 0o700) == nil {
 		code = 1
 	}
@@ -75,7 +78,7 @@ func TestFlaky(t *testing.T) {
 		observe("line", line)
 		return nil
 	}))
-	if fail == "outside" {
+	if fail == "outside" || fail == "panic" {
 		t.Error("fails outside its units")
 	}
 }

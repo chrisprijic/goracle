@@ -116,9 +116,10 @@ func TestCutHistory(t *testing.T) {
 // units after it still run. A controlled clock that deadlocks, as one does
 // when its callback blocks or leaves a goroutine blocked, is no progress, also
 // behind the driver's own error, unless the driver recorded a broken law
-// first or the model panics on the trace the deadlock cut short.
+// first or the model panics on the trace the deadlock cut short. One that
+// observes something past its budget first is cut at the budget.
 func TestEnds(t *testing.T) {
-	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "blocked", "violate", "model"}})
+	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "blocked", "late write", "violate", "model"}})
 	p.Timeout = 50 * time.Millisecond
 	p.Model = func(h string, _ goracle.Trace) goracle.Trace {
 		if h == "model" {
@@ -152,8 +153,12 @@ func TestEnds(t *testing.T) {
 				}
 			}()
 			<-ctx.Done()
-		case "blocked":
+		case "blocked", "late write":
 			return goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+				if h == "late write" {
+					time.Sleep(2 * time.Hour)
+					observe("out", "wrong")
+				}
 				<-make(chan struct{})
 				return nil
 			})
@@ -169,6 +174,25 @@ func TestEnds(t *testing.T) {
 		}
 		observe("out", h)
 		return nil
+	}
+	goracle.Run(t, p)
+}
+
+// The draw deadlocks, and its shrink returns an error of another kind, so
+// the unit keeps the deadlock.
+func TestDeadlockHistory(t *testing.T) {
+	stuck := gen.Custom(func(*rand.Rand) string { return "work" },
+		func(h string) iter.Seq[string] { return slices.Values(map[string][]string{"work": {"pass"}}[h]) },
+		func(h string) bool { return slices.Contains(outcomes, h) })
+	p := property("stuck", goracle.Generated[string]{Arbitrary: stuck, Runs: 1})
+	p.Driver = func(ctx context.Context, h string, _ goracle.Observe) error {
+		if h == "pass" {
+			return errors.New("nothing to do")
+		}
+		return goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+			<-make(chan struct{})
+			return nil
+		})
 	}
 	goracle.Run(t, p)
 }

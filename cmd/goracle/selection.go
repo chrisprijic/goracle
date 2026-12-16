@@ -93,6 +93,10 @@ func readAuthored(dir string, files map[string][]byte) ([]mutation, error) {
 					same++
 				}
 				m.Function = symbolAt(d.Source, src, i+same)
+				if m.Function == "" {
+					// An insertion after "5 " in "5 // why" still changes the 5.
+					m.Function = symbolAt(d.Source, src, len(bytes.TrimRight(src[:i+same], " \t")))
+				}
 			}
 			changes = append(changes, m)
 		}
@@ -130,10 +134,10 @@ func symbolAt(name string, src []byte, offset int) string {
 				}
 				for i, value := range v.Values {
 					if pos >= value.Pos() && pos <= value.End() {
-						return ownership.Initialized(v, i)
+						return ownership.Initialized(gd, v, i)
 					}
 				}
-				return ownership.Initialized(v, 0)
+				return ownership.Initialized(gd, v, 0)
 			}
 		}
 	}

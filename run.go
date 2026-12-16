@@ -153,29 +153,40 @@ func named(t *testing.T, raw string) {
 	}
 }
 
-// callerFile is the test file of the Run call, as a printed command names
-// it. When a helper outside a test file called Run, it is the file that
-// declares the test. A build with -trimpath records the file by its import
-// path, so it is found by its base name in the working directory, where go
-// test runs.
+// packageDir is where go test starts the binary. A test may leave it.
+var packageDir, _ = os.Getwd()
+
+// callerFile is the test file nearest the Run call, as a printed command
+// names it. A subtest that a helper outside a test file started has none on
+// its stack, so it is the file that declares the test. A build with
+// -trimpath records a file by its import path, so it is found by its base
+// name in the package's directory.
 func callerFile(t *testing.T) string {
-	_, path, _, ok := runtime.Caller(2)
-	wd, err := os.Getwd()
-	if !ok || err != nil {
-		return path
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
+	f, more := frames.Next()
+	path := f.File
+	for more && !strings.HasSuffix(f.File, "_test.go") {
+		f, more = frames.Next()
 	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(wd, filepath.Base(path))
-	}
-	if !strings.HasSuffix(path, "_test.go") {
+	if strings.HasSuffix(f.File, "_test.go") {
+		path = f.File
+	} else {
 		root, _, _ := strings.Cut(t.Name(), "/")
-		files, _ := filepath.Glob(filepath.Join(wd, "*_test.go"))
+		files, _ := os.ReadDir(packageDir)
 		for _, file := range files {
-			if src, err := os.ReadFile(file); err == nil && bytes.Contains(src, []byte("\nfunc "+root+"(")) {
-				path = file
+			if !strings.HasSuffix(file.Name(), "_test.go") {
+				continue
+			}
+			name := filepath.Join(packageDir, file.Name())
+			if src, err := os.ReadFile(name); err == nil && bytes.Contains(src, []byte("\nfunc "+root+"(")) {
+				path = name
 				break
 			}
 		}
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(packageDir, filepath.Base(path))
 	}
 	return evidence.TestFile(path)
 }

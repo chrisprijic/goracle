@@ -147,14 +147,10 @@ func (u *unitState) clock(on bool) {
 // accept takes err, which failed with kind k, as the unit's failure. A
 // law's failure is the *ViolationError that decide made, and the record
 // takes its law from that, never from an error a driver returned, which
-// may wrap another property's violation. A deadlock counts only in the
-// driver's own failure and only on this unit's clock. A model that panics
-// after it fails as the model, and a property the driver ran with RunOne
-// deadlocked on a unit of its own.
+// may wrap another property's violation.
 func (u *unitState) accept(k kind, err error) {
 	if !strings.HasPrefix(string(k), "law:") {
-		e, ok := errors.AsType[*ClockDeadlockError](err)
-		u.deadlock = ok && k == kindSetup && e.unit == u
+		u.deadlock = k == kindDeadlock
 		return
 	}
 	v := err.(*ViolationError)
@@ -162,6 +158,16 @@ func (u *unitState) accept(k kind, err error) {
 		u.early(&v.Violation, u.route)
 	}
 	u.verdict = v
+}
+
+// driverKind is the kind of a driver's own failure. A deadlock counts only
+// on this unit's clock: a property the driver ran with RunOne deadlocked on
+// a unit of its own.
+func (u *unitState) driverKind(err error) kind {
+	if e, ok := errors.AsType[*ClockDeadlockError](err); ok && e.unit == u {
+		return kindDeadlock
+	}
+	return kindSetup
 }
 
 // find publishes the report of the failure a shrink or a campaign holds.

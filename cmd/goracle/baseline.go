@@ -51,13 +51,15 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		// A run that names its mutants runs only the test files of their
 		// owners, and the ordinary tests with --ordinary (check.mjs lines 3024
 		// to 3045). When no test owns them, nothing runs, and they are unowned.
-		files := map[string]bool{}
+		var owners []string
 		for root, entries := range decl {
 			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
-				files[g.TestFile(root)] = true
+				owners = append(owners, root)
 			}
 		}
-		maps.DeleteFunc(decl, func(root string, _ []string) bool { return !files[g.TestFile(root)] })
+		maps.DeleteFunc(decl, func(root string, _ []string) bool {
+			return !slices.ContainsFunc(owners, func(owner string) bool { return g.SharesFile(root, owner) })
+		})
 		if len(decl) == 0 {
 			return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
 		}
@@ -105,7 +107,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// package's.
 	r.backstop = r.hang + time.Duration(300*max(seconds[0], seconds[1])*float64(time.Second))
 	for _, pass := range []execution{all, passes[0], passes[1]} {
-		if pass.Status != "" && len(pass.Failed) == 0 {
+		if pass.Status != "" {
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
 		}
 	}
