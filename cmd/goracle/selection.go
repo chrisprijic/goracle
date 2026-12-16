@@ -205,34 +205,34 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 		r.only = append([]string{}, only...)
 	}
 	byName := len(only) > 0 || r.gapsOf != ""
-	if byName {
-		known := map[string]bool{}
-		for _, m := range all {
-			known[m.ID], known[m.Key] = true, true
-		}
-		var unknown []string
-		for _, name := range only {
-			if !known[name] && !slices.Contains(unknown, name) {
-				unknown = append(unknown, name)
-			}
-		}
-		if n := len(unknown); n > 0 {
-			more := ""
-			if n > 10 {
-				unknown, more = unknown[:10], fmt.Sprintf(", and %d more", n-10)
-			}
-			r.say("note", "%d of the selected names are no mutant of this run, so it does not judge them: %s%s", n, strings.Join(unknown, ", "), more)
-		}
+	requested, found := map[string]bool{}, map[string]bool{}
+	for _, name := range only {
+		requested[name] = true
 	}
 	var operators, authored []mutation
 	for _, m := range all {
 		switch {
-		case byName && !slices.Contains(only, m.ID) && !slices.Contains(only, m.Key):
+		case byName && !requested[m.ID] && !requested[m.Key]:
+			continue
 		case m.authored():
 			authored = append(authored, m)
 		default:
 			operators = append(operators, m)
 		}
+		found[m.ID], found[m.Key] = true, true
+	}
+	var unknown []string
+	for _, name := range only {
+		if !found[name] && !slices.Contains(unknown, name) {
+			unknown = append(unknown, name)
+		}
+	}
+	if n := len(unknown); n > 0 {
+		more := ""
+		if n > 10 {
+			unknown, more = unknown[:10], fmt.Sprintf(", and %d more", n-10)
+		}
+		r.say("note", "%d of the selected names are no mutant of this run, so it does not judge them: %s%s", n, strings.Join(unknown, ", "), more)
 	}
 	if r.sample > 0 {
 		// A fixed-seed shuffle of each source's mutants, so a survey samples

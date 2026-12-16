@@ -28,7 +28,6 @@ type job struct {
 	key      string
 	cached   *result
 	audit    bool
-	err      error
 }
 
 func digest(parts ...any) string {
@@ -206,28 +205,29 @@ func (r *runner) check() (report, error) {
 		go func() {
 			defer wg.Done()
 			for j := range pending {
+				var err error
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
 				} else if len(j.eligible) > 0 {
-					j.row, j.err = r.judge(compiled, b, j.row, j.eligible, j.schedule, ordinary)
+					j.row, err = r.judge(compiled, b, j.row, j.eligible, j.schedule, ordinary)
 				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
-					j.row, j.err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
+					j.row, err = r.ordinaryResults(compiled, j.row.ID, j.row, ordinary)
 				}
 				mu.Lock()
 				// A job that the first error or a stop cut short reports
 				// nothing, though its compile failed as a setup error.
-				if j.err == nil && ctx.Err() != nil {
+				if err == nil && ctx.Err() != nil {
 					mu.Unlock()
 					continue
 				}
-				if j.err == nil {
+				if err == nil {
 					var line []byte
-					if line, j.err = json.Marshal(j.row); j.err == nil {
-						_, j.err = partial.Write(append(line, '\n'))
+					if line, err = json.Marshal(j.row); err == nil {
+						_, err = partial.Write(append(line, '\n'))
 					}
 				}
-				if j.err != nil {
-					failure = cmp.Or(failure, j.err)
+				if err != nil {
+					failure = cmp.Or(failure, err)
 					cancel()
 					mu.Unlock()
 					continue
