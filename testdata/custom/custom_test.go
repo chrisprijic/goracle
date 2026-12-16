@@ -76,6 +76,11 @@ func TestFidelity(t *testing.T) {
 				c.Run(1, nil, func() error { return errors.New("failed at its own seed") })
 				return nil
 			}},
+			{Name: "plans after it fails", Run: func(_ context.Context, c *goracle.Campaign) error {
+				c.Run(1, nil, func() error { return errors.New("failed before a plan") })
+				_, err := c.Parameters(1)
+				return err
+			}},
 			{Name: "draws two plans", Run: func(_ context.Context, c *goracle.Campaign) error {
 				for range 2 {
 					if _, err := c.Parameters(1); err != nil {

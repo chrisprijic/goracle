@@ -11,6 +11,7 @@
       {"Test": "TestFidelity/fidelity/comparison_panics", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/reuses_its_error", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/chooses_its_seed", "Result": "fail"},
+      {"Test": "TestFidelity/fidelity/plans_after_it_fails", "Result": "fail"},
       {"Test": "TestFidelity/fidelity/draws_two_plans", "Result": "fail"}
     ],
     "Output": [
@@ -37,6 +38,8 @@
       "Original failure: a at x: first\n",
       "Original failure: failed at its own seed\n",
       "GORACLE_SEED may not set every seed",
+      "Original failure: failed before a plan\n",
+      "GORACLE_SEED may not set every seed",
       "Original failure: failed under either\n",
       "GORACLE_SEED may not set every seed",
       "Rerun: GORACLE_SEED="
@@ -50,6 +53,7 @@
       "TestFidelity/fidelity/comparison_panics": {"Kind": "violation", "Law": "a", "Checkpoint": "x"},
       "TestFidelity/fidelity/reuses_its_error": {"Kind": "violation", "Law": "a", "Checkpoint": "x", "History": "1", "Histories": 2},
       "TestFidelity/fidelity/chooses_its_seed": {"Kind": "crash", "Histories": 1},
+      "TestFidelity/fidelity/plans_after_it_fails": {"Kind": "crash", "Histories": 1},
       "TestFidelity/fidelity/draws_two_plans": {"Kind": "crash", "Histories": 1}
     }
   },
