@@ -75,7 +75,7 @@ Work is the number of function entries, loop passes and site evaluations in inst
 | `killed` | A behavioral law rejected the fault on a case, fixed seed or fixed history. One run decides, since the two baseline runs already set aside unstable tests. Read the law and test name. |
 | `unowned` | Check whether the declaration belongs to this suite. The report counts it separately. |
 | `unreached`, `branch-never-taken` | Add a history reaching the site or missing outcome. |
-| `not-infected` | Try values where the expressions differ. Inspect the recorded operands. |
+| `not-infected` | Try values where the expressions differ. Inspect the recorded operands. A string past 40 characters shows its first 37 and a digest of the whole, such as `"abc..."#1a2b3c4d`. |
 | `not-observed` | The fault changed a value, or an authored edit changed the code, and no observation changed. Record a public consequence. |
 | `not-distinguished` | The operator changes a value only on some inputs, and no site measures which: `loop-false`, `value-zero`, `field-drop`, `delete-call`, `return-zero`, and a `&&` or `\|\|` swap. Check whether a public consequence can be observed. |
 | `not-judged` | An observation changed without a violation. Strengthen the check or explain why the difference is allowed. |
