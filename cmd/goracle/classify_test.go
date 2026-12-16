@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
@@ -80,8 +81,8 @@ func TestRouteIsEvidence(t *testing.T) {
 // verdicts each keep theirs (oracle-gaps/classify.mjs lines 135 to 140).
 // A failure found on a fixed seed and reproduced on a random one kills
 // with the counterexample of the final record. A property's units keep
-// their routes, so a record on another route is another unit. Only a unit
-// on a production route counts work.
+// their routes, so a record on another route is another unit. Only a rise
+// in work on a production route judges (classify.mjs lines 520 to 524).
 func TestCustomRoutes(t *testing.T) {
 	base := checkRecord("T", route.RandomSeed)
 	property := baseline{rows: records{"T": base}}
@@ -102,8 +103,11 @@ func TestCustomRoutes(t *testing.T) {
 		t.Errorf("a fixed seed failure reproduced on a random seed: %+v", row)
 	}
 	none := checkRecord("T", "")
-	if base := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}); len(base.work) != 0 {
-		t.Errorf("a unit on no route counts work: %+v", base.work)
+	none.Ratio = 1
+	more := none
+	more.Work = 200
+	if row := compareRuns(execution{Records: records{"T": none}}, execution{Records: records{"T": none}}).classify(result{}, []string{"T"}, execution{Records: records{"T": more}}); row.Outcome != "survived" || row.Work != nil {
+		t.Errorf("a unit on no route judged its work: %+v", row)
 	}
 }
 
@@ -122,7 +126,7 @@ func TestVerdictBeforeCutKills(t *testing.T) {
 			final := a
 			final.Kind, final.Clocked = end, true
 			if end == "violation" {
-				final.Law = "bounded work"
+				final.Law, final.Cut = "bounded work", true
 			}
 			row := b.classify(result{}, []string{"T"}, execution{Records: records{"T": final}, Verdicts: map[string][]evidence.Record{"T": {verdict}}})
 			if row.Outcome != "killed" || row.Law != law || len(row.By) != 1 {
@@ -181,7 +185,9 @@ func TestSurvivorEvidence(t *testing.T) {
 		{"not-distinguished", func(_, _ *evidence.Record, m *mutation) { m.Operator, m.Original = "binary-swap", "&&" }},
 		{"extra-work", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 110 }},
 		{"killed", func(x, y *evidence.Record, _ *mutation) { x.Ratio = 110; y.Work = 111 }},
-		{"indeterminate", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "bounded work", true }},
+		{"indeterminate", func(_, y *evidence.Record, _ *mutation) {
+			y.Kind, y.Law, y.Cut, y.Clocked = "violation", "bounded work", true, true
+		}},
 		// A deadlock is a state, which no clock explains.
 		{"killed", func(_, y *evidence.Record, _ *mutation) { y.Kind, y.Law, y.Clocked = "violation", "no progress", true }},
 		{"dead-code", func(_, _ *evidence.Record, m *mutation) { m.Evidence = "dead code" }},
@@ -198,6 +204,115 @@ func TestSurvivorEvidence(t *testing.T) {
 		}
 		if tc.want == "extra-work" && row.Work.Bound != "1.09" {
 			t.Errorf("ratio suggestion %+v", row.Work)
+		}
+	}
+}
+
+// A cut decides only by a count that no clock could move, and only in a
+// unit that judges. Any other cut is a gap, and the mutant is
+// indeterminate unless a kill decides, as upstream's spin is.
+func TestCutNeedsAStableCount(t *testing.T) {
+	a := checkRecord("A", route.FixedSeed)
+	n := checkRecord("N", route.FixedSeed)
+	cut := func(r evidence.Record, clocked bool) evidence.Record {
+		r.Kind, r.Law, r.Cut, r.Clocked, r.Work = "violation", "bounded work", true, clocked, 1_000_001
+		return r
+	}
+	for _, tc := range []struct {
+		name     string
+		run      records
+		counted  bool
+		want     string
+		decision string
+	}{
+		{"counted and unclocked", records{"A": cut(a, false), "N": n}, true, "killed", "A"},
+		{"clocked", records{"A": cut(a, true), "N": n}, true, "indeterminate", "A"},
+		{"no stable count", records{"A": cut(a, false), "N": n}, false, "indeterminate", "A"},
+		{"a nondeterministic owner", records{"A": a, "N": cut(n, false)}, true, "indeterminate", "N"},
+	} {
+		b := baseline{rows: records{"A": a, "N": n}, excluded: map[string]string{"N": "nondeterministic"}, work: map[string]uint64{}, most: map[string]uint64{"": 100}}
+		if tc.counted {
+			b.work["A"] = 100
+		}
+		row, eligible := b.targets(owned(true), mutation{ID: "m"})
+		row = b.classify(row, eligible, execution{Records: tc.run})
+		if row.category() != tc.want || row.Test != tc.decision {
+			t.Errorf("%s: %+v", tc.name, row)
+		}
+	}
+}
+
+// A mutant's counted units share one budget, 10 times the most work of a
+// unit of each owner's file. The unit whose work passes it fails bounded
+// work, and its own verdicts and every later record are ignored. A clocked
+// unit's work is not charged (check.mjs lines 2866 and 3416 to 3436).
+func TestWorkBudget(t *testing.T) {
+	b := baseline{rows: records{}, work: map[string]uint64{}, most: map[string]uint64{"a_test.go": 40_000}}
+	run := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}}
+	var eligible []string
+	for i, name := range []string{"C", "U1", "U2", "U3", "U4"} {
+		r := checkRecord(name, route.FixedSeed)
+		r.File, r.Seq, r.Work = "a_test.go", uint64(i+1), 40_000
+		b.rows[name], b.work[name] = r, r.Work
+		eligible = append(eligible, name)
+		r.Work = 150_000
+		if name == "C" {
+			r.Work, r.Clocked = 1_000_000, true
+		}
+		run.Records[name] = r
+	}
+	u3, u4 := run.Records["U3"], run.Records["U4"]
+	run.Verdicts["U3"] = []evidence.Record{{Key: u3.Key, Phase: evidence.Verdict, Seq: 4, Route: route.FixedSeed, Kind: "violation", Law: "balance"}}
+	u4.Kind, u4.Law = "violation", "balance"
+	run.Records["U4"] = u4
+	row := b.classify(result{}, eligible, run)
+	if row.Outcome != "killed" || row.Test != "U3" || !slices.Equal(row.Laws, []string{"bounded work"}) || !slices.Equal(row.By, []string{"U3"}) {
+		t.Errorf("the third counted unit passed the budget of 400000: %+v", row)
+	}
+}
+
+// Each outcome outranks every outcome after it, whichever unit shows it.
+func TestPrecedence(t *testing.T) {
+	order := []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error", "setup-error", "survived"}
+	show := func(outcome, name string) (evidence.Record, *evidence.Record) {
+		r := checkRecord(name, route.Case)
+		a := r
+		switch outcome {
+		case "killed":
+			a.Kind, a.Law = "violation", "balance"
+		case "timeout":
+			a.Kind = "timeout"
+		case "agreement-only-kill":
+			a.Kind, a.Law = "violation", "reach agreement"
+		case "random-only-kill":
+			r.Route, a.Route, a.Kind, a.Law = route.RandomSeed, route.RandomSeed, "violation", "balance"
+		case "unregistered-kill":
+			a.Route, a.Kind, a.Law = route.FixedSeed, "violation", "balance"
+		case "crashed":
+			a.Kind = "driver"
+		case "framework-error":
+			r.Route, a.Route, a.Kind, a.Law = route.Calibration, route.Calibration, "violation", "balance"
+		case "setup-error":
+			return r, nil
+		}
+		return r, &a
+	}
+	for i, high := range order {
+		for _, low := range order[i+1:] {
+			for _, names := range [][2]string{{"A", "B"}, {"B", "A"}} {
+				b := baseline{rows: records{}}
+				run := execution{Records: records{}}
+				for j, outcome := range []string{high, low} {
+					r, a := show(outcome, names[j])
+					b.rows[r.Test] = r
+					if a != nil {
+						run.Records[r.Test] = *a
+					}
+				}
+				if row := b.classify(result{}, []string{"A", "B"}, run); row.Outcome != high {
+					t.Errorf("%s in %s and %s in %s: %+v", high, names[0], low, names[1], row)
+				}
+			}
 		}
 	}
 }

@@ -47,14 +47,17 @@ type Record struct {
 	Key
 	Phase Phase
 	// Seq numbers the process's units in the order they started.
-	Seq               uint64
-	Property, Path    string
-	Route             route.Route
-	Seed              uint64
-	Histories         int
-	Checkpoint        string
-	Work, Ratio       uint64
-	Clocked           bool
+	Seq            uint64
+	Property, Path string
+	Route          route.Route
+	Seed           uint64
+	Histories      int
+	Checkpoint     string
+	Work, Ratio    uint64
+	Clocked        bool
+	// Cut says the unit's work passed its limit, which ended the unit
+	// with a violation of bounded work.
+	Cut               bool `json:",omitempty"`
 	Hits, Infected    map[string]bool
 	Branches          map[string]uint8
 	Operands          map[string][]string

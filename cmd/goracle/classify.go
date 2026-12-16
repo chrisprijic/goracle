@@ -1,7 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"math"
 	"math/bits"
 	"slices"
 	"strings"
@@ -28,7 +31,12 @@ type baseline struct {
 	findings []evidence.Record
 	rows     records
 	excluded map[string]string
-	work     map[string]uint64
+	// work is the work of each counted unit: one that ran alike in both
+	// instrumented passes, with no clock.
+	work map[string]uint64
+	// most is the most work any unit of each test file did in either
+	// instrumented pass, clocked or not.
+	most map[string]uint64
 	// schedule selects the tests the instrumented passes ran. A mutant's
 	// run runs them all, so a test that reaches no mutant still sets the
 	// state a later test reads, as it did in the baseline.
@@ -39,9 +47,14 @@ type baseline struct {
 
 // compareRuns sets aside each test that failed in the first instrumented
 // pass or ran differently in the second, and keeps the work of each that
-// ran alike with no clock on a production route.
+// ran alike with no clock (classify.mjs lines 358 to 371).
 func compareRuns(first, second execution) baseline {
-	b := baseline{rows: first.Records, excluded: map[string]string{}, work: map[string]uint64{}}
+	b := baseline{rows: first.Records, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
+	for _, x := range []execution{first, second} {
+		for _, rec := range x.Records {
+			b.most[rec.File] = max(b.most[rec.File], rec.Work)
+		}
+	}
 	for name, a := range first.Records {
 		z, ok := second.Records[name]
 		switch {
@@ -49,7 +62,7 @@ func compareRuns(first, second execution) baseline {
 			b.excluded[name] = "failing " + a.Kind
 		case !ok || z.Key != a.Key || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
 			b.excluded[name] = "nondeterministic"
-		case a.Work == z.Work && !a.Clocked && !z.Clocked && slices.Contains(production, a.Route):
+		case a.Work == z.Work && !a.Clocked && !z.Clocked:
 			b.work[name] = a.Work
 		}
 	}
@@ -62,8 +75,12 @@ func compareRuns(first, second execution) baseline {
 	return b
 }
 
-// production are the routes whose units count work.
+// production are the routes on which a rise in work is a verdict.
 var production = []route.Route{route.Case, route.FixedHistory, route.FixedSeed, route.RandomSeed}
+
+// workFloor is the least work limit and work budget, upstream's WORK_FLOOR
+// (check.mjs line 200).
+const workFloor = 100000
 
 type ownershipGraph interface {
 	Owns([]string, string, string) bool
@@ -143,8 +160,6 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 				outcome = "unregistered-kill"
 			case a.Law == "reach agreement":
 				outcome = "agreement-only-kill"
-			case a.Law == "bounded work" && a.Clocked:
-				outcome = "indeterminate"
 			default:
 				outcome = "killed"
 			}
@@ -152,25 +167,71 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		msg, _, _ := strings.Cut(a.Detail, "\nreplay:")
 		groups[outcome] = append(groups[outcome], verdict{name, a.Law, msg})
 	}
+	// A cut decides only by a count that no clock could move: the unit's
+	// baseline runs agreed with no clock and the mutant's run read none. A
+	// cut or a deadlock that a unit left out of judging made decides nothing
+	// either. Either is a gap that ranks as a timeout, and the mutant is
+	// indeterminate unless a kill decides (check.mjs lines 3265 to 3275 and
+	// classify.mjs lines 66 to 103 and 538 to 553).
+	gap := func(a evidence.Record) {
+		cause := "spin"
+		if !a.Cut {
+			cause = "no progress"
+		}
+		groups["timeout"] = append(groups["timeout"], verdict{a.Test, a.Law, cause})
+	}
+	// The mutant's units share a work budget: 10 times the most work of a
+	// unit of each owner's test file, and at least workFloor. Each counted
+	// unit's work is charged in the order the units ran, unless a clock or
+	// a wall limit could explain it. The unit whose charge passes the budget
+	// fails bounded work, and neither its own records nor any later unit's
+	// count (check.mjs lines 2855 to 2866 and 3416 to 3436).
+	files := map[string]bool{}
+	for _, name := range eligible {
+		files[b.rows[name].File] = true
+	}
+	budget := uint64(0)
+	for file := range files {
+		budget += 10 * b.most[file]
+	}
+	budget = max(budget, workFloor)
+	units := slices.SortedFunc(maps.Values(run.Records), func(x, y evidence.Record) int { return cmp.Compare(x.Seq, y.Seq) })
+	end, spent := uint64(math.MaxUint64), uint64(0)
+	for _, a := range units {
+		if _, counted := b.work[a.Test]; !counted || !files[a.File] || a.Key != b.rows[a.Test].Key || a.Clocked || a.Kind == "timeout" {
+			continue
+		}
+		if spent += a.Work; spent > budget {
+			end = a.Seq
+			a.Kind, a.Law, a.Detail = "violation", "bounded work", fmt.Sprintf("the mutant's units did %d operations, past its budget of %d", spent, budget)
+			fail(a.Test, b.rows[a.Test], a)
+			break
+		}
+	}
+	for _, a := range units {
+		if a.Seq < end && slices.Contains(row.Owners, a.Test) && !slices.Contains(eligible, a.Test) && (a.Cut || a.Kind == "violation" && a.Law == "no progress") {
+			gap(a)
+		}
+	}
 	for _, name := range eligible {
 		// A unit of another file or label can take the baseline unit's test
 		// name in the mutant's run. It is another unit.
 		base := b.rows[name]
 		a, ok := run.Records[name]
+		if ok && a.Seq >= end {
+			continue
+		}
 		// A verdict that a unit wrote as it accepted it counts even when a
 		// cut, a hang or the end of its process came after it, as
 		// upstream's early rows do (oracle-gaps/check.mjs lines 170 to 190).
 		// The unit's final violation of the same law stands for it on the
-		// same route, and lends it the counterexample on another. The unit
-		// accepted that law, so no clock explains the record, even when the
-		// law is named bounded work.
+		// same route, and lends it the counterexample on another.
 		for _, v := range run.Verdicts[name] {
 			if v.Key != base.Key {
 				continue
 			}
-			if a.Key == v.Key && a.Kind == v.Kind && a.Law == v.Law {
+			if !a.Cut && a.Key == v.Key && a.Kind == v.Kind && a.Law == v.Law {
 				if a.Route == v.Route {
-					a.Clocked = false
 					continue
 				}
 				v.Detail = a.Detail
@@ -181,21 +242,23 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 			missing = append(missing, name)
 			continue
 		}
-		if !row.authored() && a.Kind == "" && !a.Clocked {
-			if before, ok := b.work[name]; ok && a.Work > before {
-				if rise == nil {
-					bound := uint64(100)
-					if before > 0 {
-						bound = (100*a.Work - 1) / before
-					}
-					rise = &work{name, before, a.Work, fmt.Sprintf("%d.%02d", bound/100, bound%100)}
+		before, counted := b.work[name]
+		if !row.authored() && a.Kind == "" && !a.Clocked && counted && slices.Contains(production, a.Route) && a.Work > before {
+			if rise == nil {
+				bound := uint64(100)
+				if before > 0 {
+					bound = (100*a.Work - 1) / before
 				}
-				if base.Ratio > 0 && above(a.Work, before, base.Ratio) {
-					a.Kind, a.Law, a.Detail = "violation", "work bound", fmt.Sprintf("%d operations became %d", before, a.Work)
-				}
+				rise = &work{name, before, a.Work, fmt.Sprintf("%d.%02d", bound/100, bound%100)}
+			}
+			if base.Ratio > 0 && above(a.Work, before, base.Ratio) {
+				a.Kind, a.Law, a.Detail = "violation", "work bound", fmt.Sprintf("%d operations became %d", before, a.Work)
 			}
 		}
-		if a.Kind != "" {
+		switch {
+		case a.Cut && (!counted || a.Clocked):
+			gap(a)
+		case a.Kind != "":
 			fail(name, base, a)
 		}
 		if a.Digest != base.Digest {
@@ -212,17 +275,17 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 	}
 	// Both wall limits are the backstop to the report, as upstream's per-test
 	// limit is (classify.mjs:61-86).
-	if run.Status == "timeout" {
+	if run.Status == "timeout" && end == math.MaxUint64 {
 		groups["timeout"] = append(groups["timeout"], verdict{detail: "backstop"})
 	}
-	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "indeterminate", "crashed", "framework-error"} {
+	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error"} {
 		vs := groups[kind]
 		if len(vs) == 0 {
 			continue
 		}
 		row.Outcome = kind
-		if kind == "indeterminate" {
-			row.Outcome, row.Class = "survived", kind
+		if kind == "timeout" && vs[0].detail != "backstop" && vs[0].law != "" {
+			row.Outcome, row.Class = "survived", "indeterminate"
 		}
 		if kind == "killed" {
 			row.RandomAlso = len(groups["random-only-kill"]) > 0
@@ -242,7 +305,7 @@ func (b baseline) classify(row result, eligible []string, run execution) result 
 		row.Outcome, row.Detail = "setup-error", "missing evidence from "+strings.Join(missing, ", ")
 		return row
 	}
-	if run.Status != "" {
+	if run.Status != "" && end == math.MaxUint64 {
 		row.Outcome, row.Detail = "crashed", run.Log
 		return row
 	}

@@ -290,9 +290,12 @@ func cacheable(row result) bool {
 
 func (r *runner) judge(binary string, b baseline, row result, eligible, ordinary []string) (result, error) {
 	id := row.ID
-	limit := uint64(100000)
-	for _, name := range eligible {
-		limit = max(limit, b.rows[name].Work*10)
+	// Each unit's work limit is 100 times the most work of any unit of the
+	// package, as upstream's call budget is 100 times the most calls of any
+	// test of the file (check.mjs line 2833). One process runs the package.
+	limit := uint64(workFloor)
+	for _, most := range b.most {
+		limit = max(limit, 100*most)
 	}
 	if row.authored() {
 		var err error
