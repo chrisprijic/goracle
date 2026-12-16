@@ -168,6 +168,11 @@ func TestPersistentReports(t *testing.T) {
 	if len(want) > 0 {
 		t.Errorf("missing %v", want)
 	}
+	// An edit that imports a package the package does not is never stored,
+	// since the fingerprint does not cover what it imports.
+	if again := check("authored again", "--mutants", dir, "--only", "authored:ties,authored:spin", "--test-timeout", "5000"); again.Evidence.Reused != 1 || again.Evidence.Computed != 1 {
+		t.Errorf("reuse of authored mutants: %+v", again.Evidence)
+	}
 	repeat := check("again", "--mutants", dir, "--gaps-of", filepath.Join(temp, "authored"))
 	if len(repeat.Results) != 2 || len(repeat.Options.Only) == 0 {
 		t.Fatalf("gap selection: %+v", repeat.Results)
@@ -463,13 +468,13 @@ func TestAuditRemovesWhatItDisproves(t *testing.T) {
 // instrumentation makes on every run still refuses the check.
 func TestFlakyBaseline(t *testing.T) {
 	t.Parallel()
-	cache := []string{"GORACLE_GAPS_CACHE=" + filepath.Join(t.TempDir(), "cache")}
+	cache := "GORACLE_GAPS_CACHE=" + filepath.Join(t.TempDir(), "cache")
 	var output string
-	check := func() report {
+	check := func(env ...string) report {
 		t.Helper()
 		dir := filepath.Join(t.TempDir(), "out")
 		var code int
-		if code, output = cli(t, cache, "gaps", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", dir, "--fail-on-gaps"); code != 0 {
+		if code, output = cli(t, append(env, cache), "gaps", "--package", "../../testdata/flaky", "--source", "flaky.go", "--out", dir, "--fail-on-gaps"); code != 0 {
 			t.Fatalf("%d: %s", code, output)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "results.json"))
@@ -489,6 +494,10 @@ func TestFlakyBaseline(t *testing.T) {
 	}
 	if again := check(); again.Evidence.Reused == 0 {
 		t.Errorf("nothing reused: %s", output)
+	}
+	// Its work still sets the work limit and the budget of its file.
+	if more := check("SHLVL=1000"); more.Evidence.Reused != 0 {
+		t.Errorf("reused with a larger work limit: %s", output)
 	}
 	killed := 0
 	for _, v := range r.Results {

@@ -34,14 +34,19 @@ func TestAllowed(t *testing.T) {
 }
 
 // TestFlaky observes the time its process started it, which differs from
-// run to run, and with FLAKY_LINE set it observes Line instead.
+// run to run, and with FLAKY_LINE set it observes Line instead. It calls
+// Allowed once more for each shell level, which the store's fingerprint
+// leaves out.
 func TestFlaky(t *testing.T) {
 	at, line := time.Now().UnixNano(), 0
 	if os.Getenv("FLAKY_LINE") != "" {
 		at, line = 0, Line()
 	}
+	calls, _ := strconv.Atoi(os.Getenv("SHLVL"))
 	goracle.Run(t, property("flaky", func(_ int, trace goracle.Trace) goracle.Trace { return trace }, func(_ context.Context, n int, observe goracle.Observe) error {
-		Allowed(n)
+		for range calls + 1 {
+			Allowed(n)
+		}
 		observe("at", at)
 		observe("line", line)
 		return nil

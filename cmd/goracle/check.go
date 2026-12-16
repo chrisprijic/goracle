@@ -147,9 +147,11 @@ func (r *runner) check() (report, error) {
 		store = nil
 	}
 	// The key holds the left out tests by name only, since a
-	// nondeterministic test's records differ from run to run.
+	// nondeterministic test's records differ from run to run. Their work
+	// still sets the most work of their files, which sets each unit's work
+	// limit and each mutant's budget.
 	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
-	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work)
+	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
 	whole := func() (string, error) { return b.schedule, nil }
 	schedules := map[string]func() (string, error){}
 	jobs := make([]job, len(mutations))
@@ -170,7 +172,7 @@ func (r *runner) check() (report, error) {
 			}
 			j.schedule = schedules[filter]
 		}
-		if store == nil || len(j.reached) == 0 {
+		if store == nil || len(j.reached) == 0 || m.foreign {
 			continue
 		}
 		j.key = digest(baseKey, m, m.patch, j.reached)
@@ -281,7 +283,7 @@ func (r *runner) check() (report, error) {
 				}
 			}
 			switch {
-			case store != nil && !v.untracked && (cacheable(v) || j.audit):
+			case j.key != "" && !v.untracked && (cacheable(v) || j.audit):
 				buf, err := json.Marshal(v)
 				if err != nil {
 					return out, err

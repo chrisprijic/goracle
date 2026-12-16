@@ -61,6 +61,12 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	if err != nil {
 		return nil, nil, err
 	}
+	// The packages the package imports, whose files the store's fingerprint
+	// covers.
+	imported := map[string]bool{}
+	for _, p := range ownership.SourceOf(graph, r.sources[0]).Package.Imports() {
+		imported[p.Path()] = true
+	}
 	// An authored mutant's copy is instrumented with no site active, so that
 	// it counts work and a spin past the work limit is cut, as an operator
 	// mutant's copy is (check.mjs:3600-3645). A patch that does not
@@ -75,6 +81,9 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 			selected[i].overlay = maps.Clone(overlay)
 			selected[i].overlay[m.File] = m.patch
 			continue
+		}
+		for _, p := range ownership.SourceOf(patched, m.File).Package.Imports() {
+			selected[i].foreign = selected[i].foreign || !imported[p.Path()]
 		}
 		sources := maps.Clone(files)
 		sources[m.File] = m.patch

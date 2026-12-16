@@ -38,6 +38,9 @@ type mutation struct {
 	Outside     string            `json:"outside,omitempty"`
 	patch       []byte            // an authored mutant's source file, patched
 	overlay     map[string][]byte // an authored mutant's build overlay
+	// foreign says an authored mutant's edit imports a package that the
+	// package does not, whose files the store's fingerprint may not cover.
+	foreign bool
 }
 
 func (m mutation) authored() bool { return m.Operator == "authored" }
