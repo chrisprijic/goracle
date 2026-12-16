@@ -58,15 +58,27 @@ func (r *runner) check() (report, error) {
 	if err != nil {
 		return out, refuse("Make the package's production code build and type-check without cgo, then check again.", "%v", err)
 	}
+	// Every declaration is checked before any selection, as upstream's
+	// analysis refuses an entry it cannot read or that names nothing
+	// (analysis.mjs lines 282 to 344): either would hide gaps.
+	decl := g.Declarations()
+	for _, test := range names(decl) {
+		if err := g.Validate(decl[test]); err != nil {
+			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", test, err)
+		}
+	}
+	for _, problem := range g.Problems() {
+		if problem.Test != "" {
+			return out, refuse("Write the Owns list in the test files, as docs/ownership.md describes, such as Owns: []string{\"quota.go#Spend\"}.", "%v", problem)
+		}
+		r.say("note", "%s", problem.Error())
+	}
 	overlay, mutations, err := r.load(g)
 	if err != nil {
 		return out, err
 	}
 	// The options after the selection, whose only holds the --gaps-of keys.
 	out.Options, out.judgedOnly = r.settings(), r.judgedOnly
-	for _, problem := range g.Problems() {
-		r.say("note", "%s", problem.Error())
-	}
 	plain, err := r.compile(nil)
 	if err != nil {
 		for _, problem := range g.Problems() {
@@ -97,9 +109,6 @@ func (r *runner) check() (report, error) {
 	out.Omitted = r.omitted
 	for _, name := range names(b.rows) {
 		rec := b.rows[name]
-		if err := g.Validate(rec.Owns); err != nil {
-			return out, refuse("Correct the Owns entry as docs/ownership.md describes.", "%s: %v", name, err)
-		}
 		out.Baseline = append(out.Baseline, rec)
 		if rec.Clocked {
 			store = nil

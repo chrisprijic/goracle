@@ -47,7 +47,17 @@ func (r *runner) load(graph *ownership.Graph) (map[string][]byte, []mutation, er
 	for _, s := range sites {
 		all = append(all, mutation{ID: s.ID, Key: s.Key, File: s.File, Function: s.Function, Line: s.Line, EndLine: s.EndLine, Column: s.Column, Operator: s.Operator, Original: s.Original, Replacement: s.Replacement, Evidence: s.Evidence, Outside: s.Outside})
 	}
-	selected, err := r.selectMutations(append(all, authored...))
+	all = append(all, authored...)
+	// A run that owns nothing would read every mutant as unowned
+	// (analysis.mjs lines 354 to 371).
+	var entries []string
+	for _, owns := range graph.Declarations() {
+		entries = append(entries, owns...)
+	}
+	if !slices.ContainsFunc(all, func(m mutation) bool { return graph.Owns(entries, m.File, m.Function) }) {
+		return nil, nil, refuse("Add an Owns entry for a function of a --source file to the property that judges it.", "no test owns any selected source: no function of a --source file has an owner")
+	}
+	selected, err := r.selectMutations(all)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -312,31 +312,17 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	filter := "^Test"
 	if len(r.only) > 0 || r.gapsOf != "" {
 		// A run that names its mutants runs only their owner tests, and the
-		// ordinary tests with --ordinary (check.mjs:3024-3045). A test whose
-		// Owns the analysis could not read may own one, so it runs too. When
-		// no test owns them, every test runs, and they are unowned.
-		run := map[string]bool{}
+		// ordinary tests with --ordinary (check.mjs lines 3024 to 3045). When
+		// no test owns them, nothing runs, and they are unowned.
 		for root, entries := range decl {
-			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
-				run[root] = true
+			if !slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
+				delete(decl, root)
 			}
 		}
-		if len(run) > 0 {
-			for root := range decl {
-				if !run[root] {
-					delete(decl, root)
-				}
-			}
-			for _, p := range g.Problems() {
-				if p.Test != "" {
-					run[p.Test] = true
-				}
-			}
-			for _, name := range listed {
-				run[name] = true
-			}
-			filter = rootsOf(names(run))
+		if len(decl) == 0 {
+			return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
 		}
+		filter = rootsOf(slices.Concat(names(decl), listed))
 	}
 	// The baseline has no backstop, so a test past the per-test limit ends the
 	// process and leaves the tests after it unrun.
@@ -355,9 +341,6 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	}
 	for root := range decl {
 		tests[root] = true
-	}
-	if len(tests) == 0 {
-		return baseline{}, nil, refuse("Declare Owns on a goracle property that names code in --source, then check again.", "no test of the package declares an owner")
 	}
 	var ordinary []string
 	for _, name := range listed {

@@ -53,7 +53,7 @@ type settings struct {
 	Seed        uint64   `json:"seed"`
 	DiffBase    string   `json:"diffBase,omitempty"`
 	Out         string   `json:"out"`
-	Only        []string `json:"only,omitempty"`
+	Only        []string `json:"only,omitzero"`
 	GapsOf      string   `json:"gapsOf,omitempty"`
 	Sample      int      `json:"sample,omitempty"`
 	AuditReuse  float64  `json:"auditReuse,omitempty"`
@@ -103,7 +103,7 @@ func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error
 		return identity{}, err
 	}
 	inputs := fmt.Sprintf("%d source files, %d oracle files, %d ordinary test files, %d authored mutants, seed %d, pool %s", len(r.sources), oracleFiles, len(tests)-oracleFiles, len(authored), r.seed, r.pool)
-	if len(r.only) > 0 || r.sample != 0 || r.diffBase != "" {
+	if len(r.only) > 0 || r.gapsOf != "" || r.sample != 0 || r.diffBase != "" {
 		inputs += "; a partial run (--only, --sample, or --diff-base)"
 	}
 	return identity{ID: fmt.Sprintf("%x", h.Sum(nil))[:12], Inputs: inputs}, nil
@@ -237,7 +237,7 @@ func (r report) write(dir string) error {
 	if r.Provisional {
 		md.WriteString("\nProvisional. Some baseline tests cannot judge changes.\n")
 	}
-	if o := r.Options; len(o.Only) > 0 || o.Sample != 0 || o.DiffBase != "" {
+	if o := r.Options; len(o.Only) > 0 || o.GapsOf != "" || o.Sample != 0 || o.DiffBase != "" {
 		md.WriteString("\nThis run covers a selection of mutations.\n")
 	}
 	if r.judgedOnly != "" {

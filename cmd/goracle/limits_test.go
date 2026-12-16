@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,13 +17,7 @@ import (
 // spare, because a loaded machine has stretched a 500 ms test past
 // 1200 ms.
 func TestPerTestLimit(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for name, body := range map[string]string{
-		"go.mod": "module example.org/slow\n\ngo 1.26.0\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => " + strconv.Quote(root) + "\n",
+	dir := module(t, map[string]string{
 		"slow.go": `package slow
 
 import (
@@ -77,15 +70,7 @@ func TestD(t *testing.T) { check(t) }
 func TestE(t *testing.T) { check(t) }
 func TestF(t *testing.T) { check(t) }
 `,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("GOWORK", "off")
-	if out, err := exec.Command("go", "-C", dir, "mod", "tidy").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	})
 	out := filepath.Join(dir, "out")
 	var output bytes.Buffer
 	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "2500", "--only", "slow.go:9:5:if-false", "--out", out}, &output, &output); code != 0 {
@@ -108,6 +93,24 @@ func TestF(t *testing.T) { check(t) }
 	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "300", "--out", filepath.Join(dir, "short")}, &output, &output); code != 2 || !strings.Contains(output.String(), "\nrefused: incomplete baseline (timeout): a test ran past the per-test limit of 300ms, or the package's start past the hang limit of 1m0s, with no mutant active\n") {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
+}
+
+// module writes files into a new module that requires this one, and
+// returns its directory.
+func module(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files["go.mod"] = "module example.org/fixture\n\ngo 1.26.0\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => " + strconv.Quote(root) + "\n"
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
 
 // The per-test limit starts with the first test, so a package that takes

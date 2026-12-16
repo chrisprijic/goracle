@@ -200,7 +200,9 @@ func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 			}
 		}
 		r.say("note", "--gaps-of %s: that check reported %d gaps, and this run selects them by their keys", r.gapsOf, gaps)
-		r.only = only // the report's options name them, as upstream's only does
+		// The report's options name them, as upstream's only does, in a list
+		// that is there when it is empty.
+		r.only = append([]string{}, only...)
 	}
 	byName := len(only) > 0 || r.gapsOf != ""
 	if byName {

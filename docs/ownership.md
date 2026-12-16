@@ -55,7 +55,7 @@ The reader resolves a value flow-insensitively over the test's tree. A variable 
 - A field read, such as `tc.owns` in a table-driven test or `s.Owns` in a wrapper.
 - `append`, `slices.Concat`, `slices.Clone`, a conversion, an index into a list of lists, and the returned value of a test-file function.
 
-Any other form adds no entries and records a `Problem`. Examples are a call to another package, such as `strings.Fields(...)`, and a wrapper called through a map of functions.
+Any other form adds no entries and records a `Problem`. Examples are a call to another package, such as `strings.Fields(...)`, and a wrapper called through a map of functions. `goracle gaps` refuses a package with such a problem, since an entry it cannot read would hide gaps.
 
 `Problems` also lists each test file that does not parse, and the first type error of each test package that does not type-check. Errors for unused variables and imports are left out. A test file that does not parse contributes no tests. A test package that does not type-check is still read. An `Owns` key in a literal of unknown type counts as a declaration, so a property whose import fails still declares its entries.
 
