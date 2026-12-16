@@ -13,9 +13,10 @@ import (
 
 // The per-test limit bounds each test, not the whole process. Six owner
 // tests of 500 ms each pass a 2500 ms limit, though together they take
-// 3 s, and the mutant that makes one sleep 5 s is cut as a timeout. Each
-// test has 2 s to spare, because a loaded machine has stretched a 500 ms
-// test past 1200 ms.
+// 3 s, and the mutant that makes one wait 5 s is cut as a timeout, though
+// the wait prints lines that look like test events. Each test has 2 s to
+// spare, because a loaded machine has stretched a 500 ms test past
+// 1200 ms.
 func TestPerTestLimit(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -26,13 +27,19 @@ func TestPerTestLimit(t *testing.T) {
 		"go.mod": "module example.org/slow\n\ngo 1.26.0\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => " + strconv.Quote(root) + "\n",
 		"slow.go": `package slow
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 func Wait(n int) int {
 	if n > 0 {
 		return n
 	}
-	time.Sleep(5 * time.Second)
+	for range 50 {
+		fmt.Println("=== RUN   TestWaiting")
+		time.Sleep(100 * time.Millisecond)
+	}
 	return 0
 }
 `,
@@ -81,7 +88,7 @@ func TestF(t *testing.T) { check(t) }
 	}
 	out := filepath.Join(dir, "out")
 	var output bytes.Buffer
-	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "2500", "--only", "slow.go:6:5:if-false", "--out", out}, &output, &output); code != 0 {
+	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "2500", "--only", "slow.go:9:5:if-false", "--out", out}, &output, &output); code != 0 {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(out, "results.json"))
@@ -98,7 +105,25 @@ func TestF(t *testing.T) { check(t) }
 	// A baseline test past the limit refuses the check, since the baseline has
 	// no backstop and the tests after it never ran.
 	output.Reset()
-	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "300", "--out", filepath.Join(dir, "short")}, &output, &output); code != 2 || !strings.Contains(output.String(), "\nrefused: incomplete baseline (timeout): a test ran past the per-test limit of 300ms with no mutant active\n") {
+	if code := runGaps([]string{"--package", dir, "--source", "slow.go", "--no-store", "--test-timeout", "300", "--out", filepath.Join(dir, "short")}, &output, &output); code != 2 || !strings.Contains(output.String(), "\nrefused: incomplete baseline (timeout): a test ran past the per-test limit of 300ms, or the package's start past the hang limit of 1m0s, with no mutant active\n") {
 		t.Fatalf("exit %d\n%s", code, output.String())
+	}
+}
+
+// The per-test limit starts with the first test, so a package that takes
+// longer to start than the limit still runs. The hang limit ends a package
+// initializer that never returns.
+func TestLaunchLimit(t *testing.T) {
+	gaps := func(start string, flags ...string) (int, string) {
+		t.Setenv("LAUNCH_START", start)
+		var output strings.Builder
+		code := runGaps(append([]string{"--no-store", "--package", "../../testdata/launch", "--source", "launch.go", "--only", "launch.go:3:37", "--out", filepath.Join(t.TempDir(), "out")}, flags...), &output, &output)
+		return code, output.String()
+	}
+	if code, out := gaps("1500ms", "--test-timeout", "1000"); code != 0 {
+		t.Errorf("a slow start: exit %d\n%s", code, out)
+	}
+	if code, out := gaps("1h", "--hang-limit", "500"); code != 2 || !strings.Contains(out, "the package's start past the hang limit of 500ms") {
+		t.Errorf("a start that hangs: exit %d\n%s", code, out)
 	}
 }

@@ -123,8 +123,15 @@ func rootsOf(tests []string) string {
 	return "^(" + strings.Join(names(roots), "|") + ")$"
 }
 
-var testEvent = regexp.MustCompile(`^\s*(=== (RUN|CONT|PAUSE|NAME)|--- (PASS|FAIL|SKIP):) `)
+// testEvent matches a line that starts or ends a test. Under
+// -test.v=test2json the test binary marks its own such lines with \x16, so
+// a test's output cannot pass for one.
+var testEvent = regexp.MustCompile(`^\x16(=== (RUN|CONT)|--- (PASS|FAIL|SKIP):) `)
 var testFailed = regexp.MustCompile(`(?m)^\s*--- FAIL: ([^ ]+) `)
+
+// markers removes the bytes that -test.v=test2json adds around its own
+// lines and a test's errors.
+var markers = strings.NewReplacer("\x16", "", "\x0e", "", "\x0f", "")
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
 func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution, error) {
@@ -134,8 +141,12 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	}
 	defer os.RemoveAll(dir)
 	// Every run has the per-test limit, which a watch of the test events
-	// restarts each time a test starts or ends. A mutant's run also has the
-	// backstop, which the baseline's time sets, so the baseline has none.
+	// starts when the first test starts and restarts each time a test starts
+	// or ends, as Vitest's limit holds for each test (args.mjs lines 56 to
+	// 60). Until then the hang limit bounds the launch, which a new binary
+	// can take most of a second of, and a package initializer that hangs. A
+	// mutant's run also has the backstop, which the baseline's time sets, so
+	// the baseline has none.
 	ctx, cancel := context.WithCancel(r.ctx)
 	defer cancel()
 	if r.backstop > 0 {
@@ -144,7 +155,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	}
 	// As under go test, an os.Exit(0) in a test panics, so a process that
 	// exits 0 ended every unit it started.
-	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v", "-test.timeout=0", "-test.paniconexit0", "-test.run="+filter)
+	cmd := exec.CommandContext(ctx, binary, "-test.count=1", "-test.parallel=1", "-test.v=test2json", "-test.timeout=0", "-test.paniconexit0", "-test.run="+filter)
 	actions := filepath.Join(dir, "inputs")
 	if !r.noStore {
 		cmd.Args = append(cmd.Args, "-test.testlogfile="+actions)
@@ -153,7 +164,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	cmd.Env = r.env(dir, mutant, limit)
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
-	w := &watch{limit: time.AfterFunc(r.timeout, cancel), every: r.timeout}
+	w := &watch{limit: time.AfterFunc(r.hang, cancel), every: r.timeout}
 	cmd.Stdout, cmd.Stderr = w, w
 	start := time.Now()
 	done := make(chan struct{})
@@ -178,7 +189,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	if errors.Is(runErr, exec.ErrWaitDelay) {
 		runErr = nil
 	}
-	out := w.out.Bytes()
+	out := []byte(markers.Replace(w.out.String()))
 	r.mu.Lock()
 	fmt.Fprintf(r.logs, "=== %s %s\n%s\n", mutant, filter, out)
 	r.mu.Unlock()
@@ -323,7 +334,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	}
 	// The baseline has no backstop, so a test past the per-test limit ends the
 	// process and leaves the tests after it unrun.
-	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s with no mutant active", r.timeout)
+	slow := refuse("Raise --test-timeout above the slowest test's time, or make the test end, then check again.", "incomplete baseline (timeout): a test ran past the per-test limit of %s, or the package's start past the hang limit of %s, with no mutant active", r.timeout, r.hang)
 	all, err := r.execute(plain, "", filter, 0)
 	if err != nil {
 		return baseline{}, nil, err
@@ -350,7 +361,6 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 	}
 	var passes [2]execution
 	var seconds [2]float64
-	start := time.Now()
 	schedule := rootsOf(names(tests))
 	for i := range passes {
 		began := time.Now()
@@ -364,10 +374,11 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, select
 		}
 		passes[i] = x
 	}
-	// The backstop is the base plus 300 times one pass's time, as upstream's is
-	// plus 300 times a file's time. Go runs a package in one process, so the
-	// time is the package's.
-	r.backstop = r.hang + 150*time.Since(start)
+	// The backstop is the base plus 300 times the slower pass's time, as
+	// upstream's is plus 300 times a file's slower time (check.mjs lines 2853
+	// and 2919 to 2923). Go runs a package in one process, so the time is the
+	// package's.
+	r.backstop = r.hang + time.Duration(300*max(seconds[0], seconds[1])*float64(time.Second))
 	for _, pass := range passes {
 		if pass.Status != "" && len(pass.Failed) == 0 {
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
