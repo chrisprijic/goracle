@@ -141,6 +141,13 @@ func End() Stats {
 	return s
 }
 
+// Cut reports whether the limit has cut the open window.
+func Cut() bool {
+	window.Lock()
+	defer window.Unlock()
+	return window.cut
+}
+
 // Release closes the window if End did not, as after a unit that panicked,
 // and gives the window lock back.
 func Release() {

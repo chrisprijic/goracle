@@ -68,7 +68,7 @@ A unit logs each seed it selects as `GORACLE_SEED {"property":"spending","seed":
 | `GORACLE_REPLAY_WITNESS` | Append matched execution records as JSON lines. |
 | `GORACLE_MANIFEST` | Append declarations as JSON lines without starting any drivers. |
 
-A failing generated history shrinks through its arbitrary's tree, keeping the first failure's kind. Shrinking stops at half the unit's `Timeout`, two minutes by default. Use the Go test timeout to interrupt a blocked callback.
+A failing generated history shrinks through its arbitrary's tree, keeping the first failure's kind. Shrinking stops at half the unit's `Timeout`, two minutes by default, and at once when `GORACLE_WORK_LIMIT` cuts the unit, since every later run would be cut too. The failure then names the history that passed the limit. Use the Go test timeout to interrupt a blocked callback.
 
 Run a printed `Rerun:`, `Replay:` or `Saved:` line from the directory the failing run started in. Each runs `goracle replay -run PATTERN FILE`, which runs `go test -json` on the file's package. A Replay line sets the seed, path, property and unit. A Saved line sets `GORACLE_REPLAY` to a token that holds the failing history. Either passes only when the replayed unit appended a witness for that property, seed and path in that file, and no matching witness failed. A Rerun line sets no replay variable, except the seed a custom unit's plan followed and the runs multiplier it ran with. It passes only when at least one test of that file at the pattern's depth ran, and every one passed. Parents and skipped tests never count, and a test that started but never finished, as when `go test -timeout` ends it, failed. A missing test, a moved `Run` call or a stale path reports `never ran` and exits 1.
 

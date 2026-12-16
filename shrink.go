@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/meter"
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
@@ -43,8 +44,10 @@ type failure[H any] struct {
 // that fails with kind k and repeats from there. A child that passes adds
 // nothing, and one that fails another way is kept as a rejected reduction.
 // The walk stops when no child fails with kind k, when half the unit's
-// Timeout has passed, or when the tree panics, which keeps the last
-// accepted failure. It checks the time before it starts each tree's
+// Timeout has passed, when the work limit has cut the unit, or when the
+// tree panics, which keeps the last accepted failure. Every run after a
+// cut is cut too, so a child would fail only by the cut, and the Replay
+// line would select a history that never passed the limit. It checks the time before it starts each tree's
 // children, before it judges a child and before it asks for the next one,
 // and it discards an attempt that ends past the deadline, whatever the
 // attempt returned. It returns the report of the failure it keeps. The unit
@@ -70,7 +73,7 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 	}()
 	hold()
 	spent := func() bool {
-		return u.expired() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
+		return u.expired() || meter.Cut() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
 	}
 	for tree := f.last.tree; !spent(); {
 		j, accepted := 0, false

@@ -35,6 +35,19 @@
     "Output": ["panic: work exceeded 100 operations"]
   },
   {
+    "Args": ["-run", "^TestCutHistory$"],
+    "Env": ["GORACLE_WORK_LIMIT=100"],
+    "Records": {
+      "TestCutHistory/spins/fixed_seed_3:_generated": {"Law": "bounded work", "Replay": {"Test": "TestCutHistory/spins/random_seed:_generated", "Unit": "random seed: generated", "Path": "0", "Seed": 3}},
+      "TestCutHistory/spins/random_seed:_generated": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_0": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_1": {"Law": "bounded work"},
+      "TestCutHistory/spins/determinism:_generated_2": {"Law": "bounded work"}
+    },
+    "Output": ["Counterexample: \"work\"", "Counterexample: \"work\""],
+    "Absent": ["Counterexample: \"pass\""]
+  },
+  {
     "Args": ["-run", "^TestEnds$"],
     "Env": ["GORACLE_WORK_LIMIT=100"],
     "Records": {
