@@ -10,6 +10,25 @@ import (
 	"strings"
 )
 
+// number is site's constraint of the types that + and - both apply to.
+var number = func() *types.Interface {
+	var terms []*types.Term
+	for k := types.Int; k <= types.Complex128; k++ {
+		terms = append(terms, types.NewTerm(true, types.Typ[k]))
+	}
+	return types.NewInterfaceType(nil, []types.Type{types.NewUnion(terms)}).Complete()
+}()
+
+// numeric reports whether + and - both apply to t: a numeric type, or a type
+// parameter whose every type is one.
+func numeric(t types.Type) bool {
+	if p, ok := t.(*types.TypeParam); ok {
+		return types.Satisfies(p, number)
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsNumeric != 0
+}
+
 var swap = map[string]string{"==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">", "&&": "||", "||": "&&", "+": "-", "-": "+", "+=": "-=", "-=": "+=", "++": "--", "--": "++", "true": "false", "false": "true"}
 
 // untyped reports whether e takes its type from its context, as a constant or
@@ -38,8 +57,7 @@ func (f *file) binary(x *ast.BinaryExpr) {
 	// operand such as 1<<n its default type instead of the one the context set.
 	typ := f.typeName(t, x.Pos())
 	if op == "+" || op == "-" {
-		b, ok := t.Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsNumeric == 0 {
+		if !numeric(t) {
 			return
 		}
 		// A type with no name here is left to inference, which needs an
@@ -174,8 +192,7 @@ func (f *file) rewriteAfterChildren(node, parent ast.Node) {
 		if !inList(parent) {
 			return
 		}
-		b, ok := f.Info.TypeOf(x.Lhs[0]).Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsNumeric == 0 {
+		if !numeric(f.Info.TypeOf(x.Lhs[0])) {
 			return
 		}
 		op := x.Tok.String()

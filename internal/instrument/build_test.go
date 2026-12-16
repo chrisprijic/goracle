@@ -25,6 +25,8 @@ func effect() bool {steps++;return true}
 func Once(x bool) bool {return x && effect()}
 func Record() Response{ return Response{OK:true,Code:Num(3)} }
 func Compare[T ~int](a,b T)Flag{return a<b}
+func Sum[T ~int | ~float64](a, b T) T { a += b; return a + b }
+func Join[T ~int | ~string](a, b T) T { return a + b }
 func Count(n Num)Num{ for i:=0;i<2;i++{ n+=1 };return n }
 func Ready(x Flag)Flag{if !x{return true};return x}
 func Empty(x *int)bool{return x==nil}
@@ -59,6 +61,7 @@ func TestSemantics(t *testing.T){
  if Record()!=(Response{true,3}){t.Fatal("changed record")}
  if Shadow().buf.n!=2||Fold('a')!='A'||Mask(40)!=1<<40-1{t.Fatal("changed shadowed or shifted value")}
  if Lines("a\nb")!=2||Hidden()!=4{t.Fatal("changed a value of an unimported type")}
+ if Sum(1,2)!=5||Join("a","b")!="ab"{t.Fatal("changed generic arithmetic")}
  if Once(false)!=(os.Getenv("GORACLE_MUTANT")!=""){t.Fatal("wrong logical operator")}
  if steps!=0 && os.Getenv("GORACLE_MUTANT")=="" {t.Fatal("lost short circuit")}
  Called()
@@ -114,7 +117,7 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	var logical string
 	var masked, imported bool
-	var shadowed, own, same int
+	var shadowed, own, same, generic int
 	ops := map[string]bool{}
 	for i, s := range sites {
 		if s.Key != moved[i].Key || s.Line+1 != moved[i].Line {
@@ -131,6 +134,12 @@ func TestTypedOverlay(t *testing.T) {
 		}
 		if s.Function == "Shadow" && s.Operator == "field-drop" && s.Original == "buf" || s.Function == "Fold" && s.Operator == "value-zero" {
 			shadowed++
+		}
+		if s.Function == "Join" && s.Operator == "arithmetic-swap" {
+			t.Errorf("a swap to - on a type parameter that allows strings: %+v", s)
+		}
+		if s.Function == "Sum" && s.Operator == "arithmetic-swap" {
+			generic++
 		}
 		if s.Function == "Mask" && s.Operator == "arithmetic-swap" {
 			masked = true
@@ -167,6 +176,9 @@ func TestTypedOverlay(t *testing.T) {
 	}
 	if logical == "" {
 		t.Fatal("no logical site")
+	}
+	if generic != 2 {
+		t.Errorf("%d of 2 arithmetic sites on a numeric type parameter", generic)
 	}
 	if !masked {
 		t.Error("no site for arithmetic on an untyped shift")
