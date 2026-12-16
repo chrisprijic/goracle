@@ -107,7 +107,7 @@ Every line a check prints starts with `goracle gaps: ` and its kind, so `grep '^
 | `blocked` | A test that fails with no mutant active, so it judges nothing. |
 | `progress` | The two baseline passes with their times and the count of nondeterministic tests, then `judged <n> of <m> mutants` every 25 mutants. |
 | `gap` | `<kind> L<line> <id> <original> → <replacement>`, or the intent of an authored mutant, with `(cause: <detail>)` after a timeout. Pass the id to `--only` to check it again. |
-| `busy` | A mutant run that has run for a while. |
+| `busy` | `<id> in test <name> for <s>s` every 30 seconds of a test run, with the mutant's id, or `unmutated` for a run with none, and the test that started last. |
 | `note` | Anything else worth reading: the log paths, selections, reuse, unowned functions, the results path. |
 | `summary` | `<run id>: <n> mutants, <k> killed, <g> gaps, <u> unowned (warnings). <inputs>.` |
 | `legend` | What each gap kind present means and what to do. |
@@ -150,3 +150,4 @@ Where goracle gaps does what upstream `oracle-gaps` does differently, this list 
 - A go command that cannot start, or a build directory that cannot be written, refuses the check with its cause, where upstream's would end in an internal error. Either way the line names the cause.
 - A panic ends the check with Go's exit 2 and its stack, also in the daemon, which then closes. Upstream ends an uncaught error as an internal error with exit 3.
 - A run's `id` hashes the goracle executable but not the goracle module that the package's tests build with, where upstream's also hashes the framework files it reads. A run with the same executable and another version of the module keeps its `id`.
+- The `note test output in <path>` line comes before the baseline, so a reader can follow the tests' output as the check runs. Upstream prints it at the end, when the file holds output.

@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The per-test limit bounds each test, not the whole process. Six owner
@@ -128,5 +130,15 @@ func TestLaunchLimit(t *testing.T) {
 	}
 	if code, out := gaps("1h", "--hang-limit", "500"); code != 2 || !strings.Contains(out, "the package's start past the hang limit of 500ms") {
 		t.Errorf("a start that hangs: exit %d\n%s", code, out)
+	}
+}
+
+// A busy line names the test that started last, which a test's own
+// output cannot forge.
+func TestWatchNamesTheTest(t *testing.T) {
+	w := &watch{limit: time.NewTimer(time.Hour), every: time.Hour}
+	fmt.Fprint(w, "\x16=== RUN   TestA\n\x16--- PASS: TestA (0.00s)\n=== RUN   TestForged\n\x16=== RUN   TestB/sub\n\x16--- PASS: TestB/sub (0.00s)\n")
+	if w.test != "test TestB/sub" {
+		t.Fatalf("watch names %q", w.test)
 	}
 }

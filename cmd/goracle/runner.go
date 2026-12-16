@@ -123,11 +123,11 @@ func rootsOf(tests []string) string {
 	return "^(" + strings.Join(names(roots), "|") + ")$"
 }
 
-// testEvent matches the start or the end of a test. Under
-// -test.v=test2json the test binary marks its own events with \x16, so a
-// test's output cannot pass for one. An event follows output that ends in
-// no newline on the same line.
-var testEvent = regexp.MustCompile(`\x16(=== (RUN|CONT)|--- (PASS|FAIL|SKIP):) `)
+// testEvent matches the start or the end of a test, and names the test and
+// whether it started. Under -test.v=test2json the test binary marks its own
+// events with \x16, so a test's output cannot pass for one. An event follows
+// output that ends in no newline on the same line.
+var testEvent = regexp.MustCompile(`\x16(?:(=== (?:RUN|CONT))|--- (?:PASS|FAIL|SKIP):) +(\S+)`)
 var testFailed = regexp.MustCompile(`\x16--- FAIL: ([^ ]+) `)
 
 // markers removes the bytes that -test.v=test2json adds around its own
@@ -177,7 +177,10 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 			case <-done:
 				return
 			case <-tick.C:
-				r.say("busy", "%s for %ds", mutant, int(time.Since(start).Seconds()))
+				w.mu.Lock()
+				where := cmp.Or(w.test, "before its first test")
+				w.mu.Unlock()
+				r.say("busy", "%s in %s for %ds", cmp.Or(mutant, "unmutated"), where, int(time.Since(start).Seconds()))
 			}
 		}
 	}()
@@ -267,6 +270,7 @@ type watch struct {
 	next  int // where the line after the last whole one starts
 	limit *time.Timer
 	every time.Duration
+	test  string // the test that started last, which a busy line names
 }
 
 func (w *watch) Write(p []byte) (int, error) {
@@ -279,8 +283,11 @@ func (w *watch) Write(p []byte) (int, error) {
 		if i < 0 {
 			return len(p), nil
 		}
-		if testEvent.Match(rest[:i]) {
+		if m := testEvent.FindSubmatch(rest[:i]); m != nil {
 			w.limit.Reset(w.every)
+			if len(m[1]) > 0 {
+				w.test = "test " + string(m[2])
+			}
 		}
 		w.next += i + 1
 	}
