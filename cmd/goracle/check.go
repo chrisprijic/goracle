@@ -92,8 +92,8 @@ func (r *runner) check() (report, error) {
 			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 		out.loadError, _, _ = strings.Cut(err.Error(), "\n")
-		plain, err = r.compile(nil)
-		if err != nil {
+		var again error
+		if plain, again = r.compile(nil); again != nil {
 			return out, refuse("Make go test build the package, then check again.", "the package's tests do not compile: %v", err)
 		}
 	}

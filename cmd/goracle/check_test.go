@@ -110,3 +110,22 @@ func TestSpan(t *testing.T) {
 		t.Fatalf("runs %q\n%s", lines, output.String())
 	}
 }
+
+// When the package's only test file does not compile, the refusal says why.
+func TestUncompiledTests(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":    "module example.org/typo\n\ngo 1.26.0\n",
+		"a.go":      "package typo\n\nfunc Allowed(n int) bool { return n > 0 }\n",
+		"a_test.go": "package typo\n\nimport \"testing\"\n\nfunc TestAllowed(t *testing.T) { allowed(1) }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, output := cli(t, nil, "gaps", "--no-store", "--package", dir, "--source", "a.go", "--out", filepath.Join(dir, "out"))
+	if _, refusal, _ := strings.Cut(output, "\nrefused: "); code != 2 || !strings.Contains(refusal, "undefined: allowed") {
+		t.Errorf("%d: %s", code, output)
+	}
+}
