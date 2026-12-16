@@ -114,11 +114,11 @@ func TestCutHistory(t *testing.T) {
 // a cut when the unit then runs past its deadline. A cut on a controlled
 // clock goes by the wall clock too, whatever virtual time says, and the
 // units after it still run. A controlled clock that deadlocks, as one does
-// when its callback leaves a goroutine blocked, is no progress, also
+// when its callback blocks or leaves a goroutine blocked, is no progress, also
 // behind the driver's own error, unless the driver recorded a broken law
 // first or the model panics on the trace the deadlock cut short.
 func TestEnds(t *testing.T) {
-	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "violate", "model"}})
+	p := property("ends", goracle.Enumerated[string]{Cases: []string{"clock", "late clock", "late", "cut", "deadlock", "blocked", "violate", "model"}})
 	p.Timeout = 50 * time.Millisecond
 	p.Model = func(h string, _ goracle.Trace) goracle.Trace {
 		if h == "model" {
@@ -152,6 +152,11 @@ func TestEnds(t *testing.T) {
 				}
 			}()
 			<-ctx.Done()
+		case "blocked":
+			return goracle.UseClock(ctx, goracle.ClockOptions{}, func(context.Context) error {
+				<-make(chan struct{})
+				return nil
+			})
 		case "deadlock", "violate", "model":
 			if h == "violate" {
 				observe("out", "wrong")
