@@ -106,7 +106,8 @@ func (e *ClockDeadlockError) Error() string {
 // require helper of an enclosing test ends f and then the goroutine that
 // called UseClock, as synctest.Test does, so a driver fails as if it had
 // called t.Fatal itself. A durable deadlock returns a *ClockDeadlockError,
-// also when f itself is blocked and the clock reached its budget first.
+// also when f itself is blocked and the clock reached its budget first with
+// nothing observed after it.
 // f must join every goroutine it starts. Timers,
 // channels and goroutines created inside f must not outlive it. Returned
 // errors and recorded observations may.
@@ -179,9 +180,10 @@ func (w *window) useClock(t *testing.T, ctx context.Context, opts ClockOptions, 
 			}
 			err = &ClockDeadlockError{Value: r, unit: w.unit}
 			// With nothing left to fire but the watchdog's timer, the clock
-			// went straight to the budget. That is the deadlock, not a spin.
+			// went straight to the budget. That is the deadlock, not a spin,
+			// unless something was observed past the budget.
 			w.mu.Lock()
-			if w.cut == s.cut {
+			if s.cut != nil && w.cut == s.cut && len(w.trace) == s.cut.at {
 				w.cut = nil
 			}
 			w.mu.Unlock()

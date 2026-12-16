@@ -22,6 +22,7 @@ const (
 	kindSetup      kind = "setup"
 	kindData       kind = "data"
 	kindModel      kind = "model"
+	kindDeadlock   kind = "deadlock"
 	kindUndeclared kind = "undeclared"
 	// kindEnters is a built base that passed without entering a state its
 	// construction names.
@@ -133,7 +134,7 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 		// A trace cut short that the check cannot read leaves the driver's
 		// error to decide; a codec limit is the framework's and stays.
 		if _, panicked := err.(*PanicError); panicked && driverErr != nil {
-			err = driverErr
+			return judged{kind: u.driverKind(driverErr), err: driverErr}
 		}
 		return judged{kind: kindSetup, err: err}
 	}
@@ -144,7 +145,7 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 	}
 	if driverErr != nil {
 		if !recordedViolation(v, tr) {
-			return judged{kind: kindSetup, err: driverErr}
+			return judged{kind: u.driverKind(driverErr), err: driverErr}
 		}
 		v.Cause = driverErr
 	}
