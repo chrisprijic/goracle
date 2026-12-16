@@ -93,7 +93,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 
 ### no-disabled
 
-- `skip` reports `t.Skip`, `t.Skipf`, and `t.SkipNow` in an oracle file, including a skip inside a helper in another file. It accepts `if skip, _ := run.SkipsReplay(); skip { f.Skip() }`, the guard that `Fuzz` needs under a project prefix ([fuzzing](reference.md#fuzzing)).
+- `skip` reports `t.Skip`, `t.Skipf`, and `t.SkipNow` in an oracle file, including a skip inside a helper in another file. It accepts `if skip, _ := run.SkipsReplay(); skip { f.Skip() }`, the guard that `Fuzz` needs under a project prefix ([fuzzing](reference.md#fuzzing)). On a `*testing.T` it is reported, since it would skip the replay that `Run` selects.
 - `guarded` reports a property registration inside `if`, `switch`, or `select`, or after a statement that can return or exit early. A registration inside a guarded helper in another file is reported at the call.
 - `alias` reports `goracle.Run`, `t.Run`, or `t.Skip` passed as a value, because the linter cannot follow it.
 - `singleRun` reports a property with `Generated.Arbitrary` whose `Runs` is 0 or 1.
@@ -103,7 +103,7 @@ A type is not a unit, so `quota.go#Quota` is refused, and so is the blank name. 
 
 ### no-unit-test
 
-A `Test` or `Fuzz` function in an oracle file registers properties with `goracle.Run(t, p)`, `Config.Run` or `p.Fuzz(f)`, directly, in subtests, or through helpers. Such a call is a registration whatever its arguments are: a range variable, a map index, a slice spread, a parameter or a factory. Setup may surround it, such as `t.Cleanup`, `t.Setenv`, `t.TempDir`, `defer`, assignments, and calls that build fixtures. A `t.Fatal` or `t.Fatalf` alone under `if err != nil` is setup when a registration follows it. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
+A `Test` or `Fuzz` function in an oracle file registers properties with `goracle.Run(t, p)`, `Config.Run` or `p.Fuzz(f)`, directly, in subtests, or through helpers. Such a call is a registration whatever its arguments are, as long as there is one: a range variable, a map index, a slice spread, a parameter or a factory. Setup may surround it, such as `t.Cleanup`, `t.Setenv`, `t.TempDir`, `defer`, assignments, and calls that build fixtures. A `t.Fatal` or `t.Fatalf` alone under `if err != nil` is setup when a registration follows it. A skip is allowed here because `no-disabled` reports it. A helper in the same file is judged where its subtests are written.
 
 - `unitTest` reports a test or subtest that judges by itself: it calls `Error`, `Errorf`, `Fail`, `FailNow`, `Fatal`, `Fatalf` or `Fuzz` on its test value, gives that value to a function the linter cannot read and keeps no result, as `assert.Equal(t, 1, n)` does, or calls a helper that does. It also reports a call that hands a test function to a helper in another file, a `Benchmark` function, and an `Example` with an `// Output:` comment.
 - `emptyTest` reports a test or subtest that registers nothing.

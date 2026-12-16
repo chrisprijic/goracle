@@ -30,6 +30,17 @@ var quotaConfig = goracle.Config{EnvPrefix: "QUOTA"}
 
 func TestAll(t *testing.T) { quotaConfig.Run(t, all...) }
 
+// The property tells a Config the linter cannot resolve.
+func TestEachConfig(t *testing.T) {
+	for _, c := range []goracle.Config{quotaConfig} {
+		c.Run(t, spending)
+	}
+}
+
+func FuzzByID(f *testing.F) { byHistory["spending"].Fuzz(f) }
+
+var byHistory = map[string]goracle.Property[history, goracle.Trace]{"spending": spending}
+
 func TestParameter(t *testing.T) { register(t, spending) }
 
 func register(t *testing.T, p goracle.Property[history, goracle.Trace]) { goracle.Run(t, p) }

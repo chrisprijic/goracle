@@ -85,11 +85,17 @@ func (l *loader) classify(f *File, c *ast.CallExpr) call {
 		}
 		switch sel.Sel.Name {
 		case "Fuzz":
-			if _, ok := l.property(f, sel.X); ok && len(c.Args) == 1 {
+			// Nothing else has a Fuzz method that takes a *testing.F.
+			if len(c.Args) == 1 && l.testingParam(f, c.Args[0]) == "F" {
 				return l.registration(sel, f, sel.X)
 			}
 		case "Run":
-			if _, ok := l.member(f, sel, l.framework.path, "Run"); (ok || l.config(f, sel.X)) && len(c.Args) > 0 {
+			if len(c.Args) < 2 {
+				break
+			}
+			// The property tells a Config whose type the loader cannot see.
+			_, ok := l.member(f, sel, l.framework.path, "Run")
+			if ok || l.config(f, sel.X) || slices.ContainsFunc(c.Args[1:], func(p ast.Expr) bool { _, ok := l.property(f, p); return ok }) {
 				return l.registration(sel, f, c.Args[1:]...)
 			}
 		}
@@ -137,7 +143,7 @@ func (l *loader) computeSummary(fn *fn) summary {
 		own := !slices.ContainsFunc(stack, func(n ast.Node) bool { return subtests[n] })
 		switch c := l.classify(f, ce); c.kind {
 		case callSkip:
-			if s.skip == "" && !replaySkip(stack) {
+			if s.skip == "" && !l.replaySkip(f, ce, stack) {
 				s.skip, s.skipper = c.name, fn.name
 			}
 		case callJudge:
@@ -252,10 +258,12 @@ func setupGuard(stack []ast.Node, ce *ast.CallExpr) bool {
 
 // replaySkip reports whether a skip is the guard that Fuzz needs under a
 // project prefix, `if skip, _ := run.SkipsReplay(); skip { f.Skip() }`,
-// which skips only during a replay that Fuzz cannot run.
-func replaySkip(stack []ast.Node) bool {
+// which skips only during a replay that Fuzz cannot run. A test needs no
+// such guard, since Run selects the replay, and it would skip that replay.
+func (l *loader) replaySkip(f *File, skipper *ast.CallExpr, stack []ast.Node) bool {
 	x := soleIn(stack)
-	if x == nil {
+	by, ok := skipper.Fun.(*ast.SelectorExpr)
+	if x == nil || !ok || l.testingParam(f, by.X) != "F" {
 		return false
 	}
 	init, ok := x.Init.(*ast.AssignStmt)

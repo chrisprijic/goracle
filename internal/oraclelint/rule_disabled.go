@@ -117,7 +117,7 @@ func (p *pass) disabledCall(ce *ast.CallExpr, stack []ast.Node) {
 	}
 	switch c := p.classify(f, ce); c.kind {
 	case callSkip:
-		if !replaySkip(stack) {
+		if !p.replaySkip(f, ce, stack) {
 			p.report(ce.Pos(), "skip", c.name, "")
 		}
 	case callProperty, callSubtest:

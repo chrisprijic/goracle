@@ -42,3 +42,5 @@ func TestGuardAfterRun(t *testing.T) {
 func TestSuite(t *testing.T) { suite.Run(t, new(quotaSuite)) }
 
 type quotaSuite struct{ suite.Suite }
+
+func TestNothingToRun(t *testing.T) { goracle.Run(t) }

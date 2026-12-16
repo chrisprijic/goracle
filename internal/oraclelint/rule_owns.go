@@ -97,7 +97,7 @@ func (l *loader) built(dir string) map[string]bool {
 	cmd.Dir = dir
 	if out, err := cmd.Output(); err == nil {
 		files = map[string]bool{}
-		for _, name := range strings.Fields(string(out)) {
+		for _, name := range strings.Split(string(out), "\n") {
 			files[name] = true
 		}
 	}

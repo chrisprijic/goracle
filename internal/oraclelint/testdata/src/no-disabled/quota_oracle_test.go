@@ -114,3 +114,12 @@ func TestFatalIsNotAGuard(t *testing.T) {
 	}
 	goracle.Run(t, p)
 }
+
+// Run selects the replay itself, so this guard skips the history to replay.
+func TestSkipsItsReplay(t *testing.T) {
+	run, _ := goracle.Config{}.Read()
+	if skip, _ := run.SkipsReplay(); skip {
+		t.Skip()
+	}
+	goracle.Run(t, p)
+}
