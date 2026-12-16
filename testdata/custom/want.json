@@ -143,7 +143,7 @@
     "Env": ["GORACLE_SEED=20261282", "GORACLE_PATH=0", "GORACLE_PROPERTY=seeds"],
     "Output": [
       "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n",
-      "Rerun: goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n"
+      "Replay: GORACLE_SEED=20261282 GORACLE_PATH=0 GORACLE_PROPERTY='seeds' goracle replay -run '^TestSeeds$/^seeds$' testdata/custom/custom_test.go\n"
     ],
     "Absent": ["may not set every seed"]
   }

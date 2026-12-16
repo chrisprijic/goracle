@@ -1,6 +1,7 @@
 package goracle
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,14 +99,12 @@ type campaign struct {
 	// names.
 	route    route.Route
 	verdicts []route.Route
-	// plan is the last plan built that follows the environment, and loose
-	// says another plan drew a seed that the environment cannot set. rerun
-	// is the command line for them, which a failure in a history that
-	// starts now prints.
-	plan     route.Parameters
-	loose    bool
-	rerun    string
-	attempts int
+	// drawn is the last seed drawn for a plan that GORACLE_SEED would set.
+	// planned says the runner built a plan, and loose that one drew a seed
+	// that a command line cannot set beside the rest.
+	drawn          *uint64
+	planned, loose bool
+	attempts       int
 	// live counts the Run calls that have captured their route and not
 	// returned. The active record keeps the route in force at the last
 	// moment it was zero.
@@ -170,15 +169,12 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 // plan runs that one history. Building parameters registers no route.
 //
 // A selection from Config().Replay() whose seed is unchanged follows the
-// environment. It runs a seed the environment chose as a fixed seed, and
-// a failure in a history that starts after it prints a Rerun line that
-// sets the plan's seed, as GORACLE_SEED under the Config's prefix, and a
-// runs multiplier above 1. During a path replay that is a Replay line that
-// also sets the path, the ID and any calibration, so it replays the same
-// history. A plan from any other selection with a seed changes nothing in
-// the line. After one without a seed, after a second plan that drew a seed
-// of its own, and before the first plan, the line says that the rerun may
-// draw other histories.
+// environment, and runs a seed the environment chose as a fixed seed. A
+// failure prints a Rerun line that sets the environment's seed, path and
+// runs multiplier again, or the seed such a selection drew when the
+// environment set none. The line says that the rerun may draw other
+// histories when a plan drew a seed it cannot set, as one from any other
+// selection without a seed does, and when the runner built no plan.
 func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	s := c.state
 	seed := selectSeed(s.u.t, s.id, replay.Seed)
@@ -194,45 +190,48 @@ func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A pinned plan draws the same again under any environment.
-	s.loose = s.loose || replay.Seed == nil && (!follows || s.plan.Seed != nil)
-	if follows {
-		s.plan = p
+	if replay.Seed == nil {
+		s.loose = s.loose || !follows || s.drawn != nil
+		if follows {
+			s.drawn = new(seed)
+		}
 	}
-	s.rerun = s.command(s.loose)
+	s.planned = true
 	return p
 }
 
-// command is a line that runs the declaration's subtest again with the
-// seed of s.plan and the runs multiplier in force, which a late history
-// needs to run again. A path replay's line also selects its history, under
+// rerun is a line that runs the declaration's subtest again as it ran: at
+// the seed, the path and the runs multiplier of the environment, or at the
+// seed it drew when the environment set none. A path replay's line names
 // the prefix in force, which goracle replay announces for it. It announces
-// none for a Rerun line, which takes the prefix the Config reads then.
-func (s *campaign) command(loose bool) string {
+// none for a Rerun line, which names the prefix the Config reads then.
+// Call it with mu held.
+func (s *campaign) rerun() string {
 	config := s.col.config
+	replay := config.replay
 	label, prefix := "Rerun", s.col.prefix
-	if s.plan.Path != "" {
+	if replay.Path != "" {
 		label, prefix = "Replay", config.prefix.String()
 	}
 	var env []evidence.Setting
 	set := func(k protocol.Key, value string, quote bool) {
 		env = append(env, evidence.Setting{Name: prefix + "_" + string(k), Value: value, Quote: quote})
 	}
-	if s.plan.Seed != nil {
-		set(protocol.Seed, strconv.FormatUint(*s.plan.Seed, 10), false)
+	if seed := cmp.Or(replay.Seed, s.drawn); seed != nil {
+		set(protocol.Seed, strconv.FormatUint(*seed, 10), false)
 	}
-	if s.plan.Path != "" {
-		set(protocol.Path, s.plan.Path, false)
+	if replay.Path != "" {
+		set(protocol.Path, replay.Path, false)
 		set(protocol.Property, s.id, true)
-		if config.replay.Calibration != "" {
-			set(protocol.Calibration, config.replay.Calibration, true)
+		if replay.Calibration != "" {
+			set(protocol.Calibration, replay.Calibration, true)
 		}
 	}
 	if config.multiplier > 1 {
 		set(protocol.RunsMultiplier, strconv.Itoa(config.multiplier), false)
 	}
 	line := evidence.NewCommand(env, s.pattern, s.col.file).Lines(label)
-	if loose {
+	if s.loose || !s.planned {
 		line = fmt.Sprintf("%s_%s may not set every seed of this campaign, so the rerun may draw other histories.\n%s", prefix, protocol.Seed, line)
 	}
 	return line
@@ -311,7 +310,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	}
 	s.attempts++
 	s.live++
-	on, rerun := s.route, s.rerun
+	on := s.route
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -334,7 +333,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 	var f *failureEvidence
 	if failure != nil {
 		mark, cause := primary(failure)
-		f = &failureEvidence{fingerprint: fingerprint(mark, cause), trace: trace, text: fmt.Sprint(cause), cause: cause, route: on, rerun: rerun}
+		f = &failureEvidence{fingerprint: fingerprint(mark, cause), trace: trace, text: fmt.Sprint(cause), deadlock: deadlocked(mark, cause), route: on}
 		if mark != nil {
 			f.violation = &Violation{Law: mark.Law, Checkpoint: mark.Checkpoint, Difference: fmt.Sprint(mark.Cause)}
 		}
@@ -351,6 +350,7 @@ func (c *Campaign) Run(history any, describe func(any) string, body func() error
 		s.rejected = append(s.rejected, f.fingerprint)
 		return false
 	}
+	f.rerun = s.rerun()
 	s.reduced = f
 	// A route earns its own verdict, so a failure kept on one route is
 	// never credited to another.
@@ -525,12 +525,11 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) error {
 	name := t.Name()
 	s := &campaign{col: col, u: u, id: d.ID, fault: cu.Fault != "", pattern: evidence.Pattern(name[:strings.LastIndexByte(name, '/')]), route: u.route}
-	s.rerun = s.command(true)
 	err := apart("custom", errRunnerExit, func() error { return cu.Run(u.ctx, &Campaign{s}) })
 	s.mu.Lock()
 	s.ended = true
 	u.histories, u.route = s.attempts, s.route
-	rerun, reduced, label := s.rerun, s.reduced, "Reduced"
+	rerun, reduced, label := s.rerun(), s.reduced, "Reduced"
 	var report string
 	if reduced != nil {
 		report, rerun = s.report(), reduced.rerun
@@ -539,12 +538,10 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 		}
 	}
 	s.mu.Unlock()
-	mark, cause := primary(err)
-	marked := mark != nil
+	u.deadlock = deadlocked(primary(err))
 	if reduced != nil {
-		marked, cause = reduced.violation != nil, reduced.cause
-		u.route = reduced.route
-		if marked {
+		u.deadlock, u.route = reduced.deadlock, reduced.route
+		if reduced.violation != nil {
 			u.verdict = &ViolationError{Property: d.ID, Law: d.Law, History: reduced.trace, Violation: *reduced.violation}
 		}
 		if err == nil {
@@ -560,11 +557,16 @@ func (d Custom) run(col *collection, t *testing.T, u *unitState, cu CustomUnit) 
 	if err == nil {
 		return nil
 	}
-	// A campaign has no driver, so its own clock is a ClockTest, whose
-	// deadlock names no unit. One that names a unit came from a property
-	// the campaign ran with RunOne. A ClockTest around the campaign returns
-	// its deadlock from CustomUnit.Run, after every history passed.
-	e, ok := errors.AsType[*ClockDeadlockError](cause)
-	u.deadlock = ok && !marked && e.unit == nil
 	return fmt.Errorf("%w\n%s", err, rerun)
+}
+
+// deadlocked reports whether a failure is a deadlock of the campaign's own
+// clock, from what primary picked. A campaign has no driver, so that clock
+// is a ClockTest, whose deadlock names no unit. One that names a unit came
+// from a property the campaign ran with RunOne. A ClockTest around the
+// campaign returns its deadlock from CustomUnit.Run, after every history
+// passed.
+func deadlocked(mark *CheckpointError, cause error) bool {
+	e, ok := errors.AsType[*ClockDeadlockError](cause)
+	return ok && mark == nil && e.unit == nil
 }

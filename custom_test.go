@@ -21,7 +21,7 @@ func failing(law string) func() error {
 
 // Eight goroutines share one campaign. It keeps each failure once.
 func TestCampaignIsSafeForConcurrentUse(t *testing.T) {
-	c := &Campaign{&campaign{u: &unitState{}}}
+	c := &Campaign{&campaign{col: &collection{}, u: &unitState{}}}
 	c.Run("first", nil, failing("a"))
 	var wg sync.WaitGroup
 	for range 8 {
@@ -43,7 +43,7 @@ func TestCampaignIsSafeForConcurrentUse(t *testing.T) {
 // A history whose wrapped join differs only in a later error reproduces
 // the first failure, as its first error did.
 func TestCampaignJudgesAWrappedJoinByItsFirstError(t *testing.T) {
-	c := &Campaign{&campaign{u: &unitState{}}}
+	c := &Campaign{&campaign{col: &collection{}, u: &unitState{}}}
 	for _, h := range []int{8, 4} {
 		reproduces := c.Run(h, nil, func() error {
 			return fmt.Errorf("batch: %w", errors.Join(errors.New("read failed"), fmt.Errorf("cleanup of %d failed", h)))
@@ -90,7 +90,7 @@ func TestUpstreamFidelity(t *testing.T) {
 		t.Fatalf("no recorded fidelity: %v", err)
 	}
 	for _, want := range file.Fidelity {
-		c := &Campaign{&campaign{u: &unitState{}}}
+		c := &Campaign{&campaign{col: &collection{}, u: &unitState{}}}
 		var outcomes, reports []string
 		for i, step := range want.Steps {
 			reproduces := c.Run(i+1, nil, func() error {

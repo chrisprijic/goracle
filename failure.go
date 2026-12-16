@@ -232,14 +232,15 @@ func (e *ReachError) Error() string {
 
 // failureEvidence is one failing history of a custom campaign, upstream's
 // FailureEvidence: its fingerprint, its description taken before it ran,
-// the text of its primary error, that error, and the route and the command
-// line in force when it started. violation is the broken law when the
-// failure is marked. The texts are taken when the history fails, since a
-// runner may change its error and return it again for a later history.
+// the text of its primary error, the route in force when it started and
+// the command line that reruns it. violation is the broken law when the
+// failure is marked, and deadlock says it is one of the campaign's clock.
+// All are taken when the history fails, since a runner may change its
+// error and return it again for a later history.
 type failureEvidence struct {
 	fingerprint, trace, text string
 	violation                *Violation
-	cause                    error
+	deadlock                 bool
 	route                    route.Route
 	rerun                    string
 }
