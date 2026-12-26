@@ -14,6 +14,55 @@ import (
 	"github.com/chrisprijic/goracle/route"
 )
 
+type baseline struct {
+	findings []evidence.Record
+	rows     records
+	excluded map[string]string
+	// work is the work of each counted unit: one that ran alike in both
+	// instrumented passes, with no clock.
+	work map[string]uint64
+	// most is the most work any unit of each test file did in either
+	// instrumented pass, clocked or not.
+	most map[string]uint64
+	// schedule selects the tests the instrumented passes ran.
+	schedule string
+	// first is the first instrumented pass, which a mutant's selection of
+	// tests must reproduce.
+	first     execution
+	untracked bool
+	seconds   [2]float64 // each instrumented pass's time
+}
+
+// compareRuns sets aside each test that failed in the first instrumented
+// pass or ran differently in the second, and keeps the work of each that
+// ran alike with no clock.
+func compareRuns(first, second execution) baseline {
+	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
+	for _, x := range []execution{first, second} {
+		for _, rec := range x.Records {
+			b.most[rec.File] = max(b.most[rec.File], rec.Work)
+		}
+	}
+	for name, a := range first.Records {
+		z, ok := second.Records[name]
+		switch {
+		case a.Kind != "":
+			b.excluded[name] = "failing " + a.Kind
+		case !ok || z.Key != a.Key || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
+			b.excluded[name] = "nondeterministic"
+		case a.Work == z.Work && !a.Clocked && !z.Clocked:
+			b.work[name] = a.Work
+		}
+	}
+	for name, z := range second.Records {
+		if _, ok := b.rows[name]; !ok {
+			b.rows[name] = z
+			b.excluded[name] = "nondeterministic"
+		}
+	}
+	return b
+}
+
 func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl map[string][]string, selected []mutation) (baseline, []string, error) {
 	// The baseline has no backstop, so a test past the per-test limit ends the
 	// process and leaves the tests after it unrun.
@@ -245,4 +294,75 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		return b, nil, refuse("Make at least one owning property run to its end with no mutant active, then check again.", "no completed property: %s", passes[0].Log)
 	}
 	return b, ordinary, nil
+}
+
+// workFloor is the least work limit and work budget.
+const workFloor = 100000
+
+// unitLimit is where each unit of a mutant's run stops: 100 times the most
+// work of any unit of the package, since one process runs the package.
+func (b baseline) unitLimit() uint64 {
+	limit := uint64(workFloor)
+	for _, most := range b.most {
+		limit = max(limit, 100*most)
+	}
+	return limit
+}
+
+// budget is the work that a mutant's units share: 10 times the most work of
+// a unit of each of the files, those where an owner reached the mutant.
+func (b baseline) budget(files map[string]bool) uint64 {
+	sum := uint64(0)
+	for file := range files {
+		sum += 10 * b.most[file]
+	}
+	return max(sum, workFloor)
+}
+
+// selection is the top-level tests a mutant's run needs, or nil when it
+// needs the baseline's whole schedule: those with a unit that the test file
+// of an owner declares. Upstream starts each file at its first test that
+// reached the mutant (check.mjs lines 3120 to 3146), and a mutant can then
+// fail a test only because an earlier one did not set the state it reads. An
+// authored mutant and a site that startup reached can change any test, so
+// they need all.
+func (b baseline) selection(g *ownership.Graph, row result) []string {
+	if row.authored() || b.first.Startup[row.ID] {
+		return nil
+	}
+	owners, kept := map[string]bool{}, map[string]bool{}
+	for _, name := range row.Owners {
+		root, _, _ := strings.Cut(name, "/")
+		owners[root] = true
+	}
+	for name := range b.first.Records {
+		root, _, _ := strings.Cut(name, "/")
+		for owner := range owners {
+			if g.SharesFile(root, owner) {
+				kept[root] = true
+			}
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return names(kept)
+}
+
+// reproduces reports whether x, a run of the kept tests with no mutant
+// active, gave each of their units the observations, result, work, reach
+// and infections of the first pass (check.mjs lines 3147 to 3159). A test
+// left out may have set state that a kept one reads. The state can leave
+// the observations alone and still decide whether a mutant changes a
+// value, as an input of -1 or 0 does for n > 0 and n >= 0.
+func (b baseline) reproduces(kept []string, x execution) bool {
+	for name, want := range b.first.Records {
+		root, _, _ := strings.Cut(name, "/")
+		got, ok := x.Records[name]
+		if slices.Contains(kept, root) && (!ok || got.Key != want.Key || got.Digest != want.Digest || got.Kind != want.Kind || got.Work != want.Work ||
+			!maps.Equal(got.Hits, want.Hits) || !maps.Equal(got.Infected, want.Infected)) {
+			return false
+		}
+	}
+	return x.Status == ""
 }
