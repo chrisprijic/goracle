@@ -91,15 +91,16 @@ const workFloor = 100000
 
 type ownershipGraph interface {
 	Owns([]string, string, string) bool
+	Lists([]string, string, string) bool
 }
 
-// targets returns the mutant's row with its owners, and the owners that
-// reached its site, which plan its run and are compared in it. An authored
-// mutant records no reach, so every owner reached it. A mutant that no
-// owner reached, or that no owner judges, is decided without a run. While
-// no reaching owner judges, the failing owners that reached it block it, and
-// so do those of a test file with no passing test, whose reach says nothing
-// of what the file would judge (classify.mjs lines 628 to 654).
+// targets returns the mutant's row with its owners, whether one lists it,
+// and the owners that reached its site, which plan its run and are compared
+// in it. An authored mutant records no reach, so every owner reached it. A
+// mutant that no owner reached, or that no owner judges, is decided without
+// a run. While no reaching owner judges, the failing owners that reached it
+// hold it, and so do those of a test file with no passing test, whose reach
+// says nothing of what the file would judge (classify.mjs lines 628 to 654).
 func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []string) {
 	row.mutation = m
 	if m.authored() && m.patch == nil {
@@ -112,13 +113,14 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 			passing[r.File] = true
 		}
 	}
-	judges, compared, unstable := false, false, false
+	judges, compared := false, false
 	for _, name := range names(b.rows) {
 		r := b.rows[name]
 		if !g.Owns(r.Owns, m.File, m.Function) {
 			continue
 		}
 		row.Owners = append(row.Owners, name)
+		row.listed = row.listed || g.Lists(r.Owns, m.File, m.Function)
 		why := b.excluded[name]
 		judges = judges || why == ""
 		reaches := r.Kind != "broken" && (m.authored() || r.Hits[m.ID])
@@ -132,8 +134,6 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 			}
 		case reaches && why == "":
 			compared = true
-		case reaches:
-			unstable = true
 		}
 	}
 	if compared {
@@ -141,17 +141,42 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 	}
 	switch {
 	case len(row.Owners) == 0:
-		row.Outcome = "unowned"
+		row.Outcome = "uncovered"
 	case judges && len(reached) > 0:
 		return row, reached
-	case len(row.BlockedBy) > 0:
-		row.Outcome = "blocked"
-	case unstable:
+	case len(reached) > 0:
+		// Only owners left out reached it (classify.mjs lines 579 to 583).
 		row.Outcome, row.Class = "survived", "indeterminate"
 	default:
 		row.Outcome = "unreached"
 	}
 	return row, nil
+}
+
+// settle gives a judged row what its owners owe it (classify.mjs lines 489
+// to 500 and 673 to 691). A kill stands. Anything else of a mutant that no
+// owner lists is uncovered, a warning that keeps its class, its judged
+// outcome as detectedOutcome, and the failing owners that held it as
+// failedBy. Anything else of a listed mutant that failing owners hold is
+// blocked.
+func (row result) settle() result {
+	switch {
+	case row.Outcome == "killed" || len(row.Owners) == 0:
+		row.BlockedBy = nil
+	case !row.listed:
+		row.Detected, row.Outcome = row.category(), "uncovered"
+		row.FailedBy, row.BlockedBy = row.BlockedBy, nil
+	case len(row.BlockedBy) > 0:
+		return result{mutation: row.mutation, Outcome: "blocked", Owners: row.Owners, BlockedBy: row.BlockedBy}
+	}
+	return row
+}
+
+// ordinary reports whether --ordinary runs the ordinary tests against the
+// settled row: a survivor, the only outcome with a class, or an unreached
+// mutant, listed or uncovered (classify.mjs lines 693 to 704).
+func (row result) ordinary() bool {
+	return row.Class != "" || row.Outcome == "unreached" || row.Detected == "unreached"
 }
 
 // selection is the top-level tests a mutant's run needs, or nil when it
@@ -366,13 +391,6 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 				row.Operands = append(row.Operands, pair)
 			}
 		}
-	}
-	// A kill stands. Anything else that a failing owner holds is blocked
-	// (classify.mjs lines 656 to 669).
-	if len(groups["killed"]) > 0 {
-		row.BlockedBy = nil
-	} else if len(row.BlockedBy) > 0 {
-		return result{mutation: row.mutation, Outcome: "blocked", Owners: row.Owners, BlockedBy: row.BlockedBy}
 	}
 	// Both wall limits are the backstop to the report, as upstream's per-test
 	// limit is (classify.mjs:61-86).

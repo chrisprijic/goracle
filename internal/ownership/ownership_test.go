@@ -144,6 +144,32 @@ func TestOwnsWholeFileIsDirect(t *testing.T) {
 	}
 }
 
+func TestListsOnlyTheNamedText(t *testing.T) {
+	g := analyze(t, "testdata/graph")
+	for _, c := range []owns{
+		{"calls.go#Entry", "calls.go", "Entry", true},
+		{"calls.go#Entry", "leaf.go", "Helper", false},
+		{"calls.go#Entry", "calls.go", "Nested", false},
+		{"calls.go#Entry", "calls.go", "", false},
+		{"calls.go#init", "calls.go", "init", true},
+		{"leaf.go#high", "leaf.go", "low", true},
+		{"leaf.go#low", "leaf.go", "low", true},
+		{"leaf.go#second", "leaf.go", "first", true},
+		{"leaf.go#limit", "leaf.go", "base", false},
+		{"leaf.go", "leaf.go", "Helper", true},
+		{"leaf.go", "leaf.go", "", true},
+		{"leaf.go", "calls.go", "Entry", false},
+		{"missing.go#Entry", "calls.go", "Entry", false},
+	} {
+		if got := g.Lists([]string{c.entry}, c.file, c.symbol); got != c.want {
+			t.Errorf("Lists(%q, %s#%s) = %v, want %v", c.entry, c.file, c.symbol, got, c.want)
+		}
+		if c.want && !g.Owns([]string{c.entry}, c.file, c.symbol) {
+			t.Errorf("Lists(%q, %s#%s) without Owns", c.entry, c.file, c.symbol)
+		}
+	}
+}
+
 func TestOwnsConcurrently(t *testing.T) {
 	g := analyze(t, "testdata/graph")
 	var wg sync.WaitGroup
@@ -184,6 +210,19 @@ func TestValidate(t *testing.T) {
 		if strings.Contains(err.Error(), "owns entry \""+entry+"\"") {
 			t.Errorf("Validate(mixed) reports valid entry %q", entry)
 		}
+	}
+}
+
+// An entry that names a directory refuses, naming it as one.
+func TestValidateDirectory(t *testing.T) {
+	g := analyze(t, module(t, map[string]string{"p.go": "package p\n\nfunc F() {}\n", "sub/q.go": "package sub\n"}))
+	for _, entry := range []string{"sub", "sub/", "sub#F", "."} {
+		if err := g.Validate([]string{entry}); err == nil || !strings.Contains(err.Error(), "names a directory") {
+			t.Errorf("Validate(%q) = %v, want a directory refusal", entry, err)
+		}
+	}
+	if err := g.Validate([]string{"sub/q.go"}); err == nil || strings.Contains(err.Error(), "names a directory") {
+		t.Errorf("Validate(sub/q.go) = %v, want the base name refusal", err)
 	}
 }
 

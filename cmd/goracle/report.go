@@ -48,6 +48,7 @@ type settings struct {
 	EnvPrefix   string   `json:"envPrefix"`
 	Daemon      bool     `json:"daemon"`
 	NoStore     bool     `json:"noStore"`
+	NoMutants   bool     `json:"noMutants"`
 	Ordinary    bool     `json:"ordinary"`
 	Contexts    int      `json:"contexts"`
 	Sources     []string `json:"sources"`
@@ -75,7 +76,7 @@ type commit struct {
 
 func (o options) settings() settings {
 	s := settings{
-		Pkg: o.pkg, EnvPrefix: o.prefix, Daemon: o.daemon, NoStore: o.noStore, Ordinary: o.ordinary,
+		Pkg: o.pkg, EnvPrefix: o.prefix, Daemon: o.daemon, NoStore: o.noStore, NoMutants: o.noMutants, Ordinary: o.ordinary,
 		Contexts: o.contexts, Sources: o.sources, Seed: o.seed, DrawnSeed: !o.explicitSeed, Out: o.out,
 		Only: o.only, GapsOf: o.gapsOf, Sample: o.sample, AuditReuse: o.audit,
 		TestTimeout: o.timeout.Milliseconds(), HangLimit: o.hang.Milliseconds(), Pool: o.pool,
@@ -136,19 +137,19 @@ func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error
 	return identity{ID: fmt.Sprintf("%x", h.Sum(nil))[:12], Inputs: inputs}, nil
 }
 
-// tally counts the killed, the gaps and the unowned among the results.
-func (r report) tally() (killed, gaps, unowned int) {
+// tally counts the killed, the gaps and the uncovered among the results.
+func (r report) tally() (killed, gaps, uncovered int) {
 	for _, m := range r.Results {
 		switch m.Outcome {
 		case "killed":
 			killed++
-		case "unowned":
-			unowned++
+		case "uncovered":
+			uncovered++
 		default:
 			gaps++
 		}
 	}
-	return killed, gaps, unowned
+	return killed, gaps, uncovered
 }
 
 // totals counts how the results were produced: mutants judged from stored
@@ -193,6 +194,8 @@ type result struct {
 	Laws       []string `json:"laws,omitempty"`
 	RandomAlso bool     `json:"randomAlso,omitempty"`
 	BlockedBy  []string `json:"blockedBy,omitempty"`
+	FailedBy   []string `json:"failedBy,omitempty"`
+	Detected   string   `json:"detectedOutcome,omitempty"`
 	Changed    []string `json:"changedTests,omitempty"`
 	Operands   []string `json:"operands,omitempty"`
 	InfectedBy string   `json:"infectedBy,omitempty"`
@@ -202,12 +205,17 @@ type result struct {
 	Ordinary   []string `json:"ordinary,omitempty"`
 	// untracked keeps the row out of the store. A run behind it has unknown inputs.
 	untracked bool
+	// listed says an owner lists the mutant's code, so anything but a kill
+	// is a gap.
+	listed bool
 }
 
-func (m result) gap() bool { return m.Outcome != "killed" && m.Outcome != "unowned" }
+func (m result) gap() bool { return m.Outcome != "killed" && m.Outcome != "uncovered" }
 
+// category is the class of a gap, or else its outcome. An uncovered mutant
+// keeps its class, and reads as uncovered.
 func (m result) category() string {
-	if m.Class != "" {
+	if m.Class != "" && m.Outcome != "uncovered" {
 		return m.Class
 	}
 	return m.Outcome
@@ -215,7 +223,7 @@ func (m result) category() string {
 
 var explanations = map[string]string{
 	"killed":              "A reproducible behavioral law rejected this fault.",
-	"unowned":             "No property owns this code. Declare the source or an entry function.",
+	"uncovered":           "No oracle property lists this code, and no property that reaches it through a static call tree kills this mutant. This is uncovered design, not an enforcement gap. Decide whether to design its guarantees now; never narrow an `Owns` list to remove a gap.",
 	"unreached":           "Add a history that executes this site.",
 	"blocked":             "Fix the failing baseline before judging the change.",
 	"not-judged":          "An observation changed. Compare it with the model.",
@@ -265,8 +273,8 @@ func (r report) write(dir string) error {
 			}
 		}
 	}
-	killed, gaps, unowned := r.tally()
-	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d unowned. Seed %s.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), killed, gaps, unowned, r.Options.seed())
+	killed, gaps, uncovered := r.tally()
+	fmt.Fprintf(&md, "\n## Mutation testing\n\n%d mutations, %d killed, %d gaps, %d uncovered (warnings). Seed %s.\n\nThese counts measure detection of injected changes. They do not count production bugs.\n", len(r.Results), killed, gaps, uncovered, r.Options.seed())
 	if r.Provisional {
 		md.WriteString("\nProvisional. Some baseline tests cannot judge changes.\n")
 	}
@@ -306,6 +314,16 @@ func (r report) write(dir string) error {
 		}
 		if len(m.BlockedBy) > 0 {
 			fmt.Fprintf(&md, "\nWaiting for %s.\n", strings.Join(m.BlockedBy, ", "))
+		}
+		if len(m.FailedBy) > 0 {
+			var laws []string
+			for _, name := range m.FailedBy {
+				laws = append(laws, codeSpan(name))
+			}
+			fmt.Fprintf(&md, "\nReached by failing laws (not kills): %s.\n", strings.Join(laws, ", "))
+		}
+		if m.Detected != "" {
+			fmt.Fprintf(&md, "\nReached outcome (not a kill): %s.\n", m.Detected)
 		}
 		if m.Work != nil {
 			fmt.Fprintf(&md, "\n%s used %d operations before and %d after. Suggested WorkRatio %s.\n", m.Work.Test, m.Work.Before, m.Work.After, m.Work.Bound)

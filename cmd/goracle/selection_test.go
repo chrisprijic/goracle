@@ -156,6 +156,7 @@ func TestAllowed(t *testing.T) {
 		{`[]string{"owners.go#Allowed"}`, "", "", "other.go", "no test owns any selected source"},
 		{`[]string{"owners.go#Allowed"}`, bad, "", "owners.go", `TestBad: owns entry "owners.go#Bad": owners.go declares no function`},
 		{`strings.Fields("owners.go#Allowed")`, "", "", "owners.go", "calls a function outside the package's test files"},
+		{`[]string{"."}`, "", "", "owners.go", `TestAllowed: owns entry ".": names a directory, .;`},
 		{"owns", changed, "", "owners.go", `TestAllowed/allowed/determinism: owns entry "owners.go#Bad": owners.go declares no function`},
 		{`[]string{"owners.go#Allowed"}`, "", bare, "owners.go,other.go", ""},
 	} {
@@ -231,8 +232,8 @@ func TestHangs(t *testing.T) { time.Sleep(time.Hour) }
 	if rep := gaps("gone", "--only", "gone"); len(rep.Results) != 0 || len(rep.Baseline) != 0 {
 		t.Errorf("an unknown name: %+v", rep)
 	}
-	if rep := gaps("unowned", "--only", "owners.go:5:37"); len(rep.Results) != 1 || rep.Results[0].Outcome != "unowned" || len(rep.Baseline) != 0 {
-		t.Errorf("an unowned mutant: %+v", rep)
+	if rep := gaps("uncovered", "--only", "owners.go:5:37"); len(rep.Results) != 1 || rep.Results[0].Outcome != "uncovered" || len(rep.Baseline) != 0 {
+		t.Errorf("an uncovered mutant: %+v", rep)
 	}
 	if rep := gaps("none", "--gaps-of", filepath.Join(dir, "gone")); len(rep.Results) != 0 || rep.Options.Only == nil || !strings.Contains(rep.Run.Inputs, "a partial run") {
 		t.Errorf("the gaps of a check with none: %+v", rep)

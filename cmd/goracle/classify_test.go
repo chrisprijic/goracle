@@ -9,9 +9,17 @@ import (
 	"github.com/chrisprijic/goracle/route"
 )
 
+// owned owns and lists every site, or none.
 type owned bool
 
-func (g owned) Owns(_ []string, _, _ string) bool { return bool(g) }
+func (g owned) Owns(_ []string, _, _ string) bool  { return bool(g) }
+func (g owned) Lists(_ []string, _, _ string) bool { return bool(g) }
+
+// reachedOnly owns every site through a call tree and lists none.
+type reachedOnly struct{}
+
+func (reachedOnly) Owns(_ []string, _, _ string) bool  { return true }
+func (reachedOnly) Lists(_ []string, _, _ string) bool { return false }
 
 func checkRecord(name string, route route.Route) evidence.Record {
 	return evidence.Record{Key: evidence.Key{Test: name}, Route: route, Digest: "a", Hits: map[string]bool{"m": true}, Work: 100}
@@ -35,14 +43,14 @@ func TestJudgingEligibility(t *testing.T) {
 		t.Fatalf("earlier violation lost: %+v", v)
 	}
 	delete(base.rows, "A")
-	if row, _ := base.targets(owned(true), m); row.Outcome != "blocked" {
+	if row, _ := base.targets(owned(true), m); row.settle().Outcome != "blocked" {
 		t.Fatal(row)
 	}
 	delete(base.rows, "B")
 	if row, _ := base.targets(owned(true), m); row.category() != "indeterminate" {
 		t.Fatal(row)
 	}
-	if row, _ := base.targets(owned(false), m); row.Outcome != "unowned" {
+	if row, _ := base.targets(owned(false), m); row.settle().Outcome != "uncovered" || row.Detected != "" {
 		t.Fatal(row)
 	}
 	if row, _ := base.targets(owned(true), mutation{ID: "other"}); row.Outcome != "unreached" {
@@ -57,7 +65,7 @@ func TestFileWithNoPassingTest(t *testing.T) {
 	a, f := checkRecord("A", route.Case), checkRecord("F", route.Case)
 	a.File, f.File, a.Hits, f.Hits = "a_test.go", "f_test.go", nil, nil
 	b := baseline{rows: records{"A": a, "F": f}, excluded: map[string]string{"F": "failing violation"}}
-	if row, _ := b.targets(owned(true), mutation{ID: "m"}); row.Outcome != "blocked" || !slices.Equal(row.BlockedBy, []string{"F"}) {
+	if row, _ := b.targets(owned(true), mutation{ID: "m"}); row.settle().Outcome != "blocked" || !slices.Equal(row.BlockedBy, []string{"F"}) {
 		t.Errorf("no test of the file passed: %+v", row)
 	}
 	a.File = f.File
@@ -92,7 +100,7 @@ func TestEveryStableOwnerJudges(t *testing.T) {
 			b.rows["A"] = reaching
 		}
 		row, reached := b.targets(owned(true), mutation{ID: "m"})
-		if row = b.classify(row, reached, execution{Records: tc.run}); row.category() != tc.want || row.Test != tc.by {
+		if row = b.classify(row, reached, execution{Records: tc.run}).settle(); row.category() != tc.want || row.Test != tc.by {
 			t.Errorf("%s: %+v", tc.name, row)
 		}
 	}
@@ -388,5 +396,33 @@ func TestPrecedence(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A mutant that no owner lists is uncovered, whatever its reaching owners
+// judged but a kill, and keeps what they judged. --ordinary runs for an
+// uncovered survivor or unreached mutant, never for an uncovered crash
+// (classify.mjs lines 693 to 704).
+func TestUnlistedObligation(t *testing.T) {
+	a := checkRecord("A", route.Case)
+	b := baseline{rows: records{"A": a}, excluded: map[string]string{}}
+	broke, crashed := a, a
+	broke.Kind, broke.Law, crashed.Kind = "violation", "strict", "driver"
+	row, reached := b.targets(reachedOnly{}, mutation{ID: "m"})
+	for _, tc := range []struct {
+		run               evidence.Record
+		outcome, detected string
+		ordinary          bool
+	}{
+		{broke, "killed", "", false},
+		{a, "uncovered", "not-observed", true},
+		{crashed, "uncovered", "crashed", false},
+	} {
+		if v := b.classify(row, reached, execution{Records: records{"A": tc.run}}).settle(); v.Outcome != tc.outcome || v.Detected != tc.detected || v.ordinary() != tc.ordinary {
+			t.Errorf("%s: %+v", tc.outcome, v)
+		}
+	}
+	if v, _ := b.targets(reachedOnly{}, mutation{ID: "other"}); v.settle().Detected != "unreached" || !v.settle().ordinary() {
+		t.Errorf("an uncovered unreached mutant: %+v", v.settle())
 	}
 }

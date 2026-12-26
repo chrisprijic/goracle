@@ -6,10 +6,10 @@
 // "quota.go#New", "quota.go#Quota.Spend", or "quota.go#limit". A
 // declaration is a unit: a function, a method (named by its receiver's base
 // type, as the gap command names mutation sites), or a package-level
-// variable or constant. A whole-file entry owns every site in its file and
-// nothing else. A declaration entry owns the unit's text, every closure in
-// it, and its static reference tree within the package. See
-// docs/ownership.md for the reference rules and limits.
+// variable or constant. A whole-file entry owns and lists every site in its
+// file and nothing else. A declaration entry lists the unit's text and every
+// closure in it, and owns those and its static reference tree within the
+// package. See docs/ownership.md for the reference rules and limits.
 package ownership
 
 import (
@@ -20,6 +20,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -62,6 +63,22 @@ func (g *Graph) Owns(entries []string, file, symbol string) bool {
 			if root.name == name && g.tree(root)[file+"#"+symbol] {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// Lists reports whether any entry lists the unit symbol of file, which
+// obliges the property to catch its mutants. A whole-file entry lists every
+// symbol of its file. A declaration entry lists the unit's own text, its
+// closures included, and none of the units it reaches, though Owns gives a
+// kill there credit (owners.mjs lines 404 to 432). A value that several
+// names share is filed under the first of them, so each lists it.
+func (g *Graph) Lists(entries []string, file, symbol string) bool {
+	for _, entry := range entries {
+		source, name, named := strings.Cut(entry, "#")
+		if source == file && (!named || symbol != "" && slices.ContainsFunc(g.files[source], func(u *unit) bool { return u.name == name && u.site == symbol })) {
+			return true
 		}
 	}
 	return false
@@ -121,11 +138,20 @@ func (g *Graph) validate(entry string) error {
 		return fmt.Errorf("%s declares no function, method, variable, or constant %q; name one as %s#Func, %s#Type.Method, or %s#Var", source, name, source, source, source)
 	case g.absent[source] != "":
 		return errors.New(g.absent[source])
+	case source != "" && isDir(filepath.Join(g.ld.target.Dir, source)):
+		// An entry names a file, or a unit of one (analysis.mjs lines 313
+		// to 319).
+		return fmt.Errorf("names a directory, %s; name a production file of the package, or a function of one, such as file.go#Func", source)
 	case strings.ContainsAny(source, `/\`):
 		return fmt.Errorf("name the file by its base name in the package, such as %s", source[strings.LastIndexAny(source, `/\`)+1:])
 	default:
 		return fmt.Errorf("%s is not a Go source file of the package", source)
 	}
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // Declarations maps each top-level Test function that writes an Owns field

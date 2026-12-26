@@ -46,25 +46,28 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 			}
 		}
 	}
-	filter := "^Test"
-	if len(r.only) > 0 || r.gapsOf != "" {
-		// A run that names its mutants runs only the test files of their
-		// owners, and the ordinary tests with --ordinary (check.mjs lines 3024
-		// to 3045). When no test owns them, nothing runs, and they are unowned.
-		var owners []string
-		for root, entries := range decl {
-			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {
-				owners = append(owners, root)
-			}
+	// The baseline runs the tests of the owners' test files that declare
+	// Owns, and the ordinary tests only with --ordinary (plan.mjs
+	// firstPassOwners and firstPassFiles). A run that names its mutants runs
+	// their owners, and any other run the owners of the judged files' code:
+	// every test with an entry when no --source names the files. When no
+	// test owns the named mutants, nothing runs, and they are uncovered.
+	byName := (len(r.only) > 0 || r.gapsOf != "") && !r.noMutants
+	var owners []string
+	for root, entries := range decl {
+		if byName && slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) ||
+			!byName && slices.ContainsFunc(r.sources, func(file string) bool { return g.OwnsAny(entries, file) }) {
+			owners = append(owners, root)
 		}
-		maps.DeleteFunc(decl, func(root string, _ []string) bool {
-			return !slices.ContainsFunc(owners, func(owner string) bool { return g.SharesFile(root, owner) })
-		})
-		if len(decl) == 0 {
-			return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
-		}
-		filter = rootsOf(slices.Concat(names(decl), listed))
 	}
+	decl = maps.Clone(decl)
+	maps.DeleteFunc(decl, func(root string, _ []string) bool {
+		return !slices.ContainsFunc(owners, func(owner string) bool { return g.SharesFile(root, owner) })
+	})
+	if len(decl) == 0 {
+		return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
+	}
+	filter := rootsOf(slices.Concat(names(decl), listed))
 	all, err := r.execute(plain, "", filter, 0)
 	if err != nil {
 		return baseline{}, nil, err
@@ -90,6 +93,11 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	var seconds [2]float64
 	schedule := rootsOf(names(tests))
 	for i := range passes {
+		// With --no-mutants nothing is judged, so no second pass compares.
+		if i == 1 && r.noMutants {
+			passes[1] = passes[0]
+			break
+		}
 		began := time.Now()
 		x, err := r.execute(instrumented, "", schedule, 0)
 		seconds[i] = time.Since(began).Seconds()

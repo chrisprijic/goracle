@@ -201,18 +201,32 @@ func changedLines(ctx context.Context, pkg, commit, name string) (map[int]bool, 
 // mutant that does not apply, which every run reports.
 func (r *runner) selectMutations(all []mutation) ([]mutation, error) {
 	only := slices.Clone(r.only)
+	var prev report
 	if r.gapsOf != "" {
 		b, err := os.ReadFile(filepath.Join(r.gapsOf, "results.json"))
 		if err != nil {
 			return nil, refuse("Pass --gaps-of the output directory of a completed check, which holds its results.json.", "--gaps-of %s has no readable results.json", r.gapsOf)
 		}
-		var prev report
 		if err := json.Unmarshal(b, &prev); err != nil || prev.Results == nil {
 			return nil, refuse("Pass --gaps-of the output directory of a check that completed, not one that was refused or stopped.", "--gaps-of %s holds no completed check's results", r.gapsOf)
 		}
 		if theirs, err := filepath.EvalSymlinks(prev.Options.Pkg); err != nil || theirs != r.pkg {
 			return nil, refuse("Pass --gaps-of the output directory of a check of this --package.", "--gaps-of %s is a check of %s, not of %s", r.gapsOf, prev.Options.Pkg, r.pkg)
 		}
+		// Such a check judged no mutant, so it has no gaps to run again
+		// (args.mjs lines 195 to 201).
+		if prev.Options.NoMutants {
+			return nil, refuse("Pass --gaps-of the output directory of a check that judged mutants, a run without --no-mutants.", "--gaps-of %s is a check with --no-mutants, which judged no mutant", r.gapsOf)
+		}
+	}
+	// With --no-mutants an option that selects mutants selects nothing, and
+	// the summary says so (check.mjs lines 3100 to 3107 and 3185 to 3190).
+	if r.noMutants {
+		r.judgedOnly = "--no-mutants: the oracles run once, and no mutant tests their coverage"
+		r.say("note", "%s", r.judgedOnly)
+		return nil, nil
+	}
+	if r.gapsOf != "" {
 		gaps := 0
 		for _, m := range prev.Results {
 			if m.gap() {

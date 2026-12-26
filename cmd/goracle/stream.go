@@ -151,7 +151,7 @@ func groupOf(m result) string {
 // its owners, the notes, and the done line (report.mjs lines 436 to 518).
 func summaryLines(rep report) []string {
 	lines := baselineLines(rep)
-	killed, gaps, unowned := rep.tally()
+	killed, gaps, uncovered := rep.tally()
 	status := ""
 	if rep.Provisional {
 		status = " (provisional)"
@@ -167,17 +167,17 @@ func summaryLines(rep report) []string {
 		}
 		lines = append(lines, streamLine("note", fmt.Sprintf("provisional: %s %s blocked by failing laws; the rest are judged.", counted(blocked, "mutant"), verb)))
 	}
-	lines = append(lines, streamLine("summary", fmt.Sprintf("%s: %d mutants, %d killed, %d gaps, %d unowned (warnings). %s.", rep.Run.ID, len(rep.Results), killed, gaps, unowned, rep.Run.Inputs)))
+	lines = append(lines, streamLine("summary", fmt.Sprintf("%s: %d mutants, %d killed, %d gaps, %d uncovered (warnings). %s.", rep.Run.ID, len(rep.Results), killed, gaps, uncovered, rep.Run.Inputs)))
 	var kinds, order, lonely []string
-	groups, unownedIn := map[string][]result{}, map[string]int{}
+	groups, uncoveredIn := map[string][]result{}, map[string]int{}
 	for _, m := range rep.Results {
 		group := groupOf(m)
 		switch {
-		case m.Outcome == "unowned":
-			if unownedIn[group] == 0 {
+		case m.Outcome == "uncovered":
+			if uncoveredIn[group] == 0 {
 				lonely = append(lonely, group)
 			}
-			unownedIn[group]++
+			uncoveredIn[group]++
 		case m.gap():
 			if !slices.Contains(kinds, m.category()) {
 				kinds = append(kinds, m.category())
@@ -207,7 +207,7 @@ func summaryLines(rep report) []string {
 		}
 	}
 	for _, group := range lonely {
-		lines = append(lines, streamLine("note", fmt.Sprintf("unowned %s: %s", group, counted(unownedIn[group], "mutant"))))
+		lines = append(lines, streamLine("note", fmt.Sprintf("uncovered %s: %s", group, counted(uncoveredIn[group], "mutant"))))
 	}
 	if len(rep.Omitted) > 0 {
 		lines = append(lines, streamLine("note", "left out, failing with no mutant active: "+strings.Join(rep.Omitted, ", ")))

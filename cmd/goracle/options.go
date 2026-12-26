@@ -19,13 +19,13 @@ import (
 )
 
 type options struct {
-	pkg, out, mutants, gapsOf, diffBase, diffCommit, prefix, pool, config string
-	sources, only, inputs                                                 []string
-	seed                                                                  uint64
-	timeout, hang                                                         time.Duration
-	sample, contexts                                                      int
-	audit                                                                 float64
-	explicitSeed, noStore, ordinary, daemon, stop, failOnGaps, retired    bool
+	pkg, out, mutants, gapsOf, diffBase, diffCommit, prefix, pool, config         string
+	sources, only, inputs                                                         []string
+	seed                                                                          uint64
+	timeout, hang                                                                 time.Duration
+	sample, contexts                                                              int
+	audit                                                                         float64
+	explicitSeed, noStore, noMutants, ordinary, daemon, stop, failOnGaps, retired bool
 }
 
 const help = "as goracle gaps -h shows"
@@ -37,7 +37,7 @@ func parse(args []string, w io.Writer) (options, error) {
 	var src, seed string
 	var timeout, hang, first, mutant int
 	flags.StringVar(&o.pkg, "package", ".", "Go package directory")
-	flags.StringVar(&src, "source", "", "comma-separated source files relative to --package")
+	flags.StringVar(&src, "source", "", "comma-separated source files relative to --package, default every file an Owns entry names")
 	flags.StringVar(&o.out, "out", "", "new report directory, default in the OS temporary directory")
 	flags.StringVar(&o.mutants, "mutants", "", "directory of authored JSON mutants")
 	flags.StringVar(&o.prefix, "env-prefix", protocol.DefaultPrefix, "campaign environment prefix")
@@ -64,6 +64,7 @@ func parse(args []string, w io.Writer) (options, error) {
 	flags.BoolVar(&o.daemon, "daemon", false, "start or reuse the package daemon")
 	flags.BoolVar(&o.stop, "stop-daemon", false, "stop the package daemon")
 	flags.BoolVar(&o.noStore, "no-store", false, "disable persistent evidence")
+	flags.BoolVar(&o.noMutants, "no-mutants", false, "run the oracles once, and judge no mutant")
 	flags.BoolVar(&o.ordinary, "ordinary", false, "check whether ordinary tests catch surviving faults")
 	flags.BoolVar(&o.failOnGaps, "fail-on-gaps", false, "exit 1 on gaps or a provisional result")
 	err := flags.Parse(args)
@@ -73,7 +74,10 @@ func parse(args []string, w io.Writer) (options, error) {
 		}
 	}
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(w, "Usage: goracle gaps --package DIR --source NAME.go[,OTHER.go] [options]")
+		fmt.Fprintln(w, "Usage: goracle gaps --package DIR [--source NAME.go[,OTHER.go]] [--no-mutants] [options]")
+		fmt.Fprintln(w, "The check runs the oracles, then tests their coverage: it injects mutants into the code they own and reports each mutant no oracle catches, a gap.")
+		fmt.Fprintln(w, "Without --source it runs every test that declares Owns and injects mutants into every file an Owns entry names; --source runs only the tests that own those files' code and injects mutants only there.")
+		fmt.Fprintln(w, "--no-mutants runs the oracles once and does not test their coverage, so --only, --gaps-of, --sample, --diff-base and --mutants select nothing. Ordinary tests run only with --ordinary.")
 		fmt.Fprintln(w, "Each --mutants JSON file contains one object or an array of objects.")
 		fmt.Fprintln(w, `Example: {"id":"tie","source":"limit.go","find":"n > 0","replace":"n >= 0","author":"team","intent":"accept zero"}`)
 		flags.SetOutput(w)
@@ -121,10 +125,11 @@ func parse(args []string, w io.Writer) (options, error) {
 	if !regexp.MustCompile("^[A-Z][A-Z0-9_]*$").MatchString(o.prefix) {
 		return o, refuse("Pass --env-prefix the EnvPrefix your goracle.Config uses, such as "+protocol.DefaultPrefix+".", "--env-prefix must be an upper-case environment variable prefix, not %s", o.prefix)
 	}
+	given := strings.Split(src, ",")
 	if src == "" {
-		return o, refuse("Pass --source with the files to mutate, relative to --package, such as --source quota.go.", "--source is required")
+		given = nil
 	}
-	for _, s := range strings.Split(src, ",") {
+	for _, s := range given {
 		name := strings.TrimSpace(s)
 		if !filepath.IsAbs(name) {
 			name = filepath.Join(o.pkg, name)

@@ -74,6 +74,20 @@ func (r *runner) check() (report, error) {
 		}
 		r.say("note", "%s", problem.Error())
 	}
+	// With no --source, the check judges every file an Owns entry names
+	// (plan.mjs judgedSources).
+	if len(r.sources) == 0 {
+		for _, entries := range decl {
+			for _, entry := range entries {
+				file, _, _ := strings.Cut(entry, "#")
+				r.sources = append(r.sources, file)
+			}
+		}
+		slices.Sort(r.sources)
+		if r.sources = slices.Compact(r.sources); len(r.sources) == 0 {
+			return out, refuse("Declare Owns on the property that judges the code, such as Owns: []string{\"quota.go#Quota.Spend\"}, or pass --source.", "no test declares an Owns entry, so the check judges no file")
+		}
+	}
 	overlay, mutations, err := r.load(g, decl)
 	if err != nil {
 		return out, err
@@ -131,10 +145,20 @@ func (r *runner) check() (report, error) {
 			unstable++
 		}
 	}
-	oracleFiles := map[string]bool{}
+	// The oracle files are those of the tests that declare Owns: as their
+	// records name them, and as their syntax does for a test that did not
+	// run, since the baseline runs only the owners of what the run judges.
+	oracleFiles, ran := map[string]bool{}, map[string]bool{}
 	for _, rec := range out.Baseline {
+		root, _, _ := strings.Cut(rec.Test, "/")
+		ran[root] = true
 		if len(rec.Owns) > 0 && rec.File != "" {
 			oracleFiles[rec.File] = true
+		}
+	}
+	for root, entries := range decl {
+		if file := g.TestFile(root); !ran[root] && len(entries) > 0 && file != "" {
+			oracleFiles[evidence.TestFile(filepath.Join(r.pkg, file))] = true
 		}
 	}
 	if out.Run, err = r.identity(slices.DeleteFunc(slices.Clone(mutations), func(m mutation) bool { return !m.authored() }), len(oracleFiles)); err != nil {
@@ -143,7 +167,11 @@ func (r *runner) check() (report, error) {
 	for _, line := range baselineLines(out) {
 		r.print(line)
 	}
-	r.say("progress", "unmutated: %s in %.1fs and %.1fs; nondeterministic: %d", counted(len(out.Baseline), "test"), b.seconds[0], b.seconds[1], unstable)
+	passes := fmt.Sprintf("%.1fs and %.1fs", b.seconds[0], b.seconds[1])
+	if r.noMutants {
+		passes = fmt.Sprintf("%.1fs", b.seconds[0])
+	}
+	r.say("progress", "unmutated: %s in %s; nondeterministic: %d", counted(len(out.Baseline), "test"), passes, unstable)
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
 		store = nil
@@ -182,7 +210,9 @@ func (r *runner) check() (report, error) {
 		if store == nil || m.foreign {
 			continue
 		}
-		j.key = digest(baseKey, m, m.patch, j.reached)
+		// The key holds whether an owner lists the mutant, so a stored
+		// result never keeps an obligation that the entries no longer give.
+		j.key = digest(baseKey, m, m.patch, j.reached, j.row.listed)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
@@ -217,10 +247,8 @@ func (r *runner) check() (report, error) {
 				var err error
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
-				} else if len(j.reached) > 0 {
+				} else {
 					j.row, err = r.judge(compiled, b, j.row, j.reached, j.schedule, ordinary)
-				} else if j.row.Outcome == "unreached" && len(ordinary) > 0 {
-					j.row, err = r.ordinaryResults(compiled, j.row, ordinary)
 				}
 				mu.Lock()
 				// A job that the first error or a stop cut short reports
@@ -285,7 +313,7 @@ func (r *runner) check() (report, error) {
 			out.Evidence.Computed++
 			if j.audit {
 				out.Evidence.Audited++
-				if stored, computed := j.cached.category(), v.category(); stored != computed {
+				if stored, computed := cmp.Or(j.cached.Class, j.cached.Outcome), cmp.Or(v.Class, v.Outcome); stored != computed {
 					out.Evidence.Differed = append(out.Evidence.Differed, differed{v.ID, stored, computed})
 				}
 			}
@@ -339,41 +367,47 @@ func audited(key string, fraction float64) bool {
 	return fraction >= 1 || float64(binary.BigEndian.Uint64(sum[:8]))/math.Exp2(64) < fraction
 }
 
+// cacheable reports whether a stored row stands for a fresh run: a kill,
+// or a survivor whose class a run decides, listed or uncovered.
 func cacheable(row result) bool {
-	return (row.Outcome == "killed" || row.Outcome == "survived" && row.Class != "indeterminate") && len(row.Ordinary) == 0
+	return (row.Outcome == "killed" || row.Class != "" && row.Class != "indeterminate") && len(row.Ordinary) == 0
 }
 
+// judge runs a mutant that a judging owner reached and classifies the run,
+// settles what the owners owe the row, and runs the ordinary tests where
+// --ordinary asks.
 func (r *runner) judge(binary string, b baseline, row result, reached []string, schedule func() (string, error), ordinary []string) (result, error) {
-	// Each unit's work limit is 100 times the most work of any unit of the
-	// package, as upstream's call budget is 100 times the most calls of any
-	// test of the file (check.mjs line 2833). One process runs the package.
-	limit := uint64(workFloor)
-	for _, most := range b.most {
-		limit = max(limit, 100*most)
-	}
 	// An authored mutant's copy holds its edit, and its name, which the
 	// busy line and the test log show, matches no site of the copy.
-	if row.authored() {
+	if row.authored() && len(reached) > 0 {
 		var err error
-		binary, err = r.compile(row.overlay)
-		if err != nil {
-			row.Outcome, row.Detail = "setup-error", err.Error()
-			return row, nil
+		if binary, err = r.compile(row.overlay); err != nil {
+			row.Outcome, row.Detail, reached = "setup-error", err.Error(), nil
 		}
 	}
-	filter, err := schedule()
-	if err != nil {
-		return row, err
+	if len(reached) > 0 {
+		// Each unit's work limit is 100 times the most work of any unit of
+		// the package, as upstream's call budget is 100 times the most calls
+		// of any test of the file (check.mjs line 2833). One process runs
+		// the package.
+		limit := uint64(workFloor)
+		for _, most := range b.most {
+			limit = max(limit, 100*most)
+		}
+		filter, err := schedule()
+		if err != nil {
+			return row, err
+		}
+		// One run decides, as upstream's does: the two baseline passes
+		// already set aside the tests whose results vary.
+		x, err := r.execute(binary, row.ID, filter, limit)
+		if err != nil {
+			return row, err
+		}
+		row.untracked = x.Untracked
+		row = b.classify(row, reached, x)
 	}
-	// One run decides, as upstream's does: the two baseline passes already
-	// set aside the tests whose results vary.
-	x, err := r.execute(binary, row.ID, filter, limit)
-	if err != nil {
-		return row, err
-	}
-	row.untracked = x.Untracked
-	row = b.classify(row, reached, x)
-	if row.Outcome == "survived" && len(ordinary) > 0 {
+	if row = row.settle(); row.ordinary() && len(ordinary) > 0 {
 		return r.ordinaryResults(binary, row, ordinary)
 	}
 	return row, nil
