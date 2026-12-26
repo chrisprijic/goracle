@@ -231,8 +231,8 @@ func TestHangs(t *testing.T) { time.Sleep(time.Hour) }
 	if rep := gaps("gone", "--only", "gone"); len(rep.Results) != 0 || len(rep.Baseline) != 0 {
 		t.Errorf("an unknown name: %+v", rep)
 	}
-	if rep := gaps("unowned", "--only", "owners.go:5:37"); len(rep.Results) != 1 || rep.Results[0].Outcome != "unowned" || len(rep.Baseline) != 0 {
-		t.Errorf("an unowned mutant: %+v", rep)
+	if rep := gaps("uncovered", "--only", "owners.go:5:37"); len(rep.Results) != 1 || rep.Results[0].Outcome != "uncovered" || len(rep.Baseline) != 0 {
+		t.Errorf("an uncovered mutant: %+v", rep)
 	}
 	if rep := gaps("none", "--gaps-of", filepath.Join(dir, "gone")); len(rep.Results) != 0 || rep.Options.Only == nil || !strings.Contains(rep.Run.Inputs, "a partial run") {
 		t.Errorf("the gaps of a check with none: %+v", rep)

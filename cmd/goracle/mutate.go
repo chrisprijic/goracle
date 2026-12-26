@@ -48,7 +48,7 @@ func (r *runner) load(graph *ownership.Graph, decl map[string][]string) (map[str
 	}
 	all = append(all, authored...)
 	// A run that owns no declaration of a selected source would read every
-	// mutant as unowned (analysis.mjs lines 364 to 371).
+	// mutant as uncovered (analysis.mjs lines 364 to 371).
 	var entries []string
 	for _, owns := range decl {
 		entries = append(entries, owns...)

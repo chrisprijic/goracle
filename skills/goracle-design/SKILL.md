@@ -314,10 +314,12 @@ Techniques: [histories](references/techniques.md#histories).
   `Driver`) and the law that must reject it (ORC-006). The named history
   must pass clean and reach its states.
 - **Ownership.** `Owns` is required: a file (`ring.go`), a function
-  (`ring.go#New`), or a method (`ring.go#Buffer.Push`). Own only what the
-  laws cover. A unit entry owns its static reference tree within the
-  package; a file entry owns only that file ([ownership](../../docs/ownership.md)
-  has the rules). When an entry pulls in another contract,
+  (`ring.go#New`), or a method (`ring.go#Buffer.Push`). List only what the
+  laws cover: an entry obliges the property to catch the mutants of the
+  unit's own text, or of the whole file. A kill in the unit's static
+  reference tree counts too, and a survivor there is `uncovered`, a warning,
+  until an entry lists it ([ownership](../../docs/ownership.md) has the
+  rules). When an entry pulls in another contract,
   write that contract's oracle or report its gaps as outside this oracle's
   scope. Several properties may own one function; any owner can kill.
 - **Lint and vet as you go.** After each edit to an oracle file or owned
@@ -391,8 +393,10 @@ report directory's logs, and leave the oracle as it is.
 - **The verdict did not repeat** (`indeterminate`, `blocked`): repair the
   baseline, or remove the driver's nondeterminism (time, goroutine order, map
   order).
-- **Unowned code:** add it to the right property's `Owns`, or write the
-  oracle that owns it.
+- **Uncovered code** (`uncovered`, a warning): no property lists it, and
+  none that reaches it kills the mutant. Decide whether to design its
+  guarantees: list it in the `Owns` of the property whose laws cover it, or
+  write the oracle that owns it. Never narrow an `Owns` list to remove a gap.
 - **A framework error** (`framework-error`, `setup-error`, `does-not-apply` on
   a generated mutant) is a framework bug: report it.
 - **A `timeout`** from a mutant that loops forever is a known CLI limitation:

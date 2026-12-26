@@ -50,7 +50,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	if len(r.only) > 0 || r.gapsOf != "" {
 		// A run that names its mutants runs only the test files of their
 		// owners, and the ordinary tests with --ordinary (check.mjs lines 3024
-		// to 3045). When no test owns them, nothing runs, and they are unowned.
+		// to 3045). When no test owns them, nothing runs, and they are uncovered.
 		var owners []string
 		for root, entries := range decl {
 			if slices.ContainsFunc(selected, func(m mutation) bool { return g.Owns(entries, m.File, m.Function) }) {

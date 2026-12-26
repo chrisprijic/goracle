@@ -1,6 +1,6 @@
 # Static ownership
 
-Read this when you write an `Owns` entry, when a gap report lists a site as `unowned`, or when you change `internal/ownership`.
+Read this when you write an `Owns` entry, when a gap report lists a site as `uncovered`, or when you change `internal/ownership`.
 
 Package `internal/ownership` decides from source alone which properties own a site in one Go package. It ports `owners.mjs` and `declarations.mjs` of the upstream `oracle-gaps` command. It reads the package with `go list`, `go/parser`, and `go/types`, and it needs only the standard library.
 
@@ -8,13 +8,15 @@ Package `internal/ownership` decides from source alone which properties own a si
 
 An `Owns` entry names a production file of the package by its base name. A `#` and a unit name may follow.
 
-| Entry | Owns |
-| --- | --- |
-| `quota.go` | Every site in `quota.go`, and nothing outside it. |
-| `quota.go#New` | The function `New` and its reference tree. |
-| `quota.go#Quota.Spend` | The method `Spend` and its reference tree. |
-| `quota.go#limit` | The package variable or constant `limit` and its reference tree. |
-| `quota.go#init` | Every `init` function of `quota.go` and their reference trees. |
+| Entry | Lists | Owns |
+| --- | --- | --- |
+| `quota.go` | Every site in `quota.go`. | The same, and nothing outside it. |
+| `quota.go#New` | The function `New`. | `New` and its reference tree. |
+| `quota.go#Quota.Spend` | The method `Spend`. | `Spend` and its reference tree. |
+| `quota.go#limit` | The package variable or constant `limit`. | `limit` and its reference tree. |
+| `quota.go#init` | Every `init` function of `quota.go`. | Those and their reference trees. |
+
+An entry lists the code whose mutants its property is obliged to catch. It owns the code where its property's kill counts. A mutant that an owner reaches and no entry lists is `uncovered` unless an owner kills it: a warning, not a gap ([gaps](gaps.md)).
 
 A unit is a top-level declaration: a function, a method, or a package-level variable or constant. A method's unit name uses the receiver's base type, as the gap command names mutation sites. `func (s *Stack[T]) Push(v T)` is `Stack.Push`. A method declared on an alias receiver uses the alias name as written. A blank name `_` is not a unit. A type is not a unit, so `quota.go#Quota` names nothing.
 
@@ -27,11 +29,11 @@ A unit is a top-level declaration: a function, a method, or a package-level vari
 
 `Validate` reports every refused entry, each prefixed with `owns entry "<entry>"`.
 
-## What a unit entry owns
+## What a unit entry lists and owns
 
-A unit entry owns the unit's text, every function literal inside that text, and every unit that the text reaches through references, transitively. The tree stops at the package boundary. A whole-file entry is not followed. It owns the sites of its file only.
+A unit entry lists the unit's text and every function literal inside that text. It owns those and every unit that the text reaches through references, transitively. The tree stops at the package boundary. A whole-file entry is not followed. It lists and owns the sites of its file only.
 
-The unit's text is a function's body or a variable's initializer. When several names share one value, as in `var low, high = split(3)`, each of them owns that value, and a report files its sites under the first name that is not blank. A unit's references are:
+The unit's text is a function's body or a variable's initializer. When several names share one value, as in `var low, high = split(3)`, each of them lists and owns that value, and a report files its sites under the first name that is not blank. A unit's references are:
 
 - Every package function, method, variable, or constant that an identifier in the text uses. The use can be a call, a read, a write, a method value, a method expression, or a function passed as a value. Generic instantiations, promoted methods of embedded types, and type aliases resolve to the declared unit.
 - For a method call or method value through an interface or a type parameter's constraint, the method of that name on every package-level type whose pointer method set implements the interface. A generic type is a candidate whenever its method set has the name.
@@ -39,7 +41,7 @@ The unit's text is a function's body or a variable's initializer. When several n
 
 A package variable whose initializer is a table of functions owns what the table holds. So does any function that reads the variable. For example, `var ops = map[string]func(int) int{"inc": Inc}` brings `Inc` into the tree of any function that reads `ops`.
 
-`Owns(entries, file, symbol)` answers for one site. `file` is the site's base name. `symbol` is the unit that holds the site, named as above. A site outside any unit has the empty symbol, and only a whole-file entry owns it. `OwnsAny(entries, file)` answers whether the entries own the file or any unit in it, whether or not the unit holds a site.
+`Owns(entries, file, symbol)` and `Lists(entries, file, symbol)` answer for one site. `file` is the site's base name. `symbol` is the unit that holds the site, named as above. A site outside any unit has the empty symbol, and only a whole-file entry owns or lists it. An entry that lists a site owns it. `OwnsAny(entries, file)` answers whether the entries own the file or any unit in it, whether or not the unit holds a site.
 
 ## Declarations from tests
 

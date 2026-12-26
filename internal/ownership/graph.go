@@ -6,10 +6,10 @@
 // "quota.go#New", "quota.go#Quota.Spend", or "quota.go#limit". A
 // declaration is a unit: a function, a method (named by its receiver's base
 // type, as the gap command names mutation sites), or a package-level
-// variable or constant. A whole-file entry owns every site in its file and
-// nothing else. A declaration entry owns the unit's text, every closure in
-// it, and its static reference tree within the package. See
-// docs/ownership.md for the reference rules and limits.
+// variable or constant. A whole-file entry owns and lists every site in its
+// file and nothing else. A declaration entry lists the unit's text and every
+// closure in it, and owns those and its static reference tree within the
+// package. See docs/ownership.md for the reference rules and limits.
 package ownership
 
 import (
@@ -62,6 +62,22 @@ func (g *Graph) Owns(entries []string, file, symbol string) bool {
 			if root.name == name && g.tree(root)[file+"#"+symbol] {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// Lists reports whether any entry lists the unit symbol of file, which
+// obliges the property to catch its mutants. A whole-file entry lists every
+// symbol of its file. A declaration entry lists the unit's own text, its
+// closures included, and none of the units it reaches, though Owns gives a
+// kill there credit (owners.mjs lines 404 to 432). A value that several
+// names share is filed under the first of them, so each lists it.
+func (g *Graph) Lists(entries []string, file, symbol string) bool {
+	for _, entry := range entries {
+		source, name, named := strings.Cut(entry, "#")
+		if source == file && (!named || symbol != "" && slices.ContainsFunc(g.files[source], func(u *unit) bool { return u.name == name && u.site == symbol })) {
+			return true
 		}
 	}
 	return false

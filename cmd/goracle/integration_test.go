@@ -59,7 +59,7 @@ func TestCompiledCommand(t *testing.T) {
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatal(err)
 			}
-			other := "unowned"
+			other := "uncovered"
 			if mode == "file" {
 				other = "unreached"
 			}
