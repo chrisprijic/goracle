@@ -144,6 +144,10 @@ func mutantLimit(unmutated time.Duration) time.Duration {
 	return max(10*time.Second, 5*unmutated)
 }
 
+// backstop is where a mutant's whole run ends: the hang limit plus 300 times
+// the unmutated time.
+func backstop(hang, unmutated time.Duration) time.Duration { return hang + 300*unmutated }
+
 // errOutOfTime cancels a run whose tests passed the mutant limit.
 var errOutOfTime = errors.New("out of time")
 

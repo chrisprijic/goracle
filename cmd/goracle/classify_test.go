@@ -60,7 +60,7 @@ func TestJudgingEligibility(t *testing.T) {
 
 // A mutant that no owner reached waits for the failing owners of a test file
 // where every test failed, since that file judged nothing. With a passing
-// test in the file it is unreached (classify.mjs lines 646 to 654).
+// test in the file it is unreached.
 func TestFileWithNoPassingTest(t *testing.T) {
 	a, f := checkRecord("A", route.Case), checkRecord("F", route.Case)
 	a.File, f.File, a.Hits, f.Hits = "a_test.go", "f_test.go", nil, nil
@@ -77,10 +77,9 @@ func TestFileWithNoPassingTest(t *testing.T) {
 
 // Every owner that judges, whether or not it reached the mutant, judges its
 // run by its failures, as every test of upstream's owner files does: a test
-// can read what a reaching one saved (classify.mjs lines 507 to 536). An
-// owner left out judges nothing. A mutant that only a failing owner reached
-// still runs when another owner judges, and is blocked unless a kill
-// decides (classify.mjs lines 628 to 669).
+// can read what a reaching one saved. An owner left out judges nothing. A
+// mutant that only a failing owner reached still runs when another owner
+// judges, and is blocked unless a kill decides.
 func TestEveryStableOwnerJudges(t *testing.T) {
 	reaching, later, flaky, failing := checkRecord("A", route.Case), checkRecord("R", route.Case), checkRecord("N", route.Case), checkRecord("F", route.Case)
 	later.Hits, flaky.Hits = nil, nil
@@ -160,11 +159,11 @@ func TestRouteIsEvidence(t *testing.T) {
 // A custom unit can register routes as it runs, so its record names the
 // route its failure was found on, which need not be the route its passing
 // baseline ended on. The failure's own route decides, as upstream's
-// verdicts each keep theirs (oracle-gaps/classify.mjs lines 135 to 140).
+// verdicts each keep theirs.
 // A failure found on a fixed seed and reproduced on a random one kills
 // with the counterexample of the final record. A property's units keep
 // their routes, so a record on another route is another unit. Only a rise
-// in work on a production route judges (classify.mjs lines 520 to 524).
+// in work on a production route judges.
 func TestCustomRoutes(t *testing.T) {
 	base := checkRecord("T", route.RandomSeed)
 	property := baseline{rows: records{"T": base}}
@@ -249,7 +248,7 @@ func TestSurvivorEvidence(t *testing.T) {
 			x.Infected = map[string]bool{m.ID: true}
 		}},
 		// Upstream classes a reached arithmetic swap not-observed, infected
-		// or not (classify.mjs:590-604).
+		// or not.
 		{"not-observed", func(_, _ *evidence.Record, _ *mutation) {}},
 		{"branch-never-taken", func(_, _ *evidence.Record, m *mutation) { m.Operator = "if-false" }},
 		{"not-observed", func(x, _ *evidence.Record, m *mutation) {
@@ -259,7 +258,7 @@ func TestSurvivorEvidence(t *testing.T) {
 		{"not-judged", func(_, y *evidence.Record, _ *mutation) { y.Digest = "b" }},
 		{"not-distinguished", func(_, y *evidence.Record, m *mutation) { m.Operator = "delete-call"; y.Work = 200; y.Clocked = true }},
 		// An unmeasured operator is not-distinguished before its infection
-		// counts (classify.mjs:586).
+		// counts.
 		{"not-distinguished", func(x, _ *evidence.Record, m *mutation) {
 			m.Operator = "value-zero"
 			x.Infected = map[string]bool{m.ID: true}
@@ -401,8 +400,7 @@ func TestPrecedence(t *testing.T) {
 
 // A mutant that no owner lists is uncovered, whatever its reaching owners
 // judged but a kill, and keeps what they judged. --ordinary runs for an
-// uncovered survivor or unreached mutant, never for an uncovered crash
-// (classify.mjs lines 693 to 704).
+// uncovered survivor or unreached mutant, never for an uncovered crash.
 func TestUnlistedObligation(t *testing.T) {
 	a := checkRecord("A", route.Case)
 	b := baseline{rows: records{"A": a}, excluded: map[string]string{}}

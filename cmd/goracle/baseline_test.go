@@ -47,7 +47,7 @@ func TestDeterministicWork(t *testing.T) {
 
 // A test that fails outside its units judges nothing, so the work of its
 // spin is charged to no budget, and the mutant that spins in it waits for
-// it (classify.mjs lines 346 to 371 and 628 to 641).
+// it.
 func TestLeftOutWork(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "out")

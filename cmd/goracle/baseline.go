@@ -109,12 +109,10 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		}
 		passes[i] = x
 	}
-	// The backstop is the base plus 300 times the slower pass's time, as
-	// upstream's is plus 300 times a file's slower time (check.mjs lines 2853
-	// and 2919 to 2923). Go runs a package in one process, so the time is the
-	// package's.
+	// The limits follow the slower pass's time, which is the package's, since
+	// Go runs a package in one process.
 	unmutated := time.Duration(max(seconds[0], seconds[1]) * float64(time.Second))
-	r.backstop, r.spare = r.hang+300*unmutated, mutantLimit(unmutated)
+	r.backstop, r.spare = backstop(r.hang, unmutated), mutantLimit(unmutated)
 	for _, pass := range []execution{all, passes[0], passes[1]} {
 		if pass.Status != "" {
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
@@ -239,8 +237,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		}
 	}
 	// A test left out, for any of the reasons above, judges nothing, so its
-	// work is charged to no budget and shows no rise (classify.mjs lines 346
-	// to 371).
+	// work is charged to no budget and shows no rise.
 	for name := range b.excluded {
 		delete(b.work, name)
 	}
