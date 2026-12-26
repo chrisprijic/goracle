@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -17,10 +18,13 @@ import (
 // probe reports, the latched recording error and close, so a driver may
 // observe from any goroutine it starts.
 type window struct {
-	unit   *unitState
+	unit *unitState
+	// bound are the property's probe-bound states. Only their probes are
+	// recorded.
+	bound  []boundState
 	mu     sync.Mutex
 	trace  Trace
-	probes map[string]bool // each probe reported, and whether it was entered
+	probes map[string]bool // each bound probe reported, and whether it was entered
 	err    error           // the first *DataError or encoding-limit error
 	closed bool
 
@@ -66,12 +70,12 @@ type recording struct {
 // digest, as upstream's gap report hashes every observation of a test. A
 // driver that returns, as is, the *ClockError one of its scopes returned
 // has returned that error's Later.
-func record[P any](u *unitState, driver Driver[P], plan P, forced *forcedProbe, history func() string) recording {
+func (p *property[H, P, E]) record(u *unitState, driver Driver[P], plan P, forced *forcedProbe, history func() string) recording {
 	if !u.begin(history) {
 		return recording{err: context.DeadlineExceeded}
 	}
 	defer u.end()
-	w := &window{unit: u, probes: make(map[string]bool)}
+	w := &window{unit: u, bound: p.probes, probes: make(map[string]bool)}
 	ctx := context.WithValue(probehook.With(u.ctx, w.report), windowKey{}, w)
 	driverErr := apart("driver", errDriverExit, func() error { return driver(ctx, plan, w.observe) })
 	w.mu.Lock()
@@ -127,12 +131,34 @@ func (w *window) observe(checkpoint string, value any) {
 	w.trace = append(w.trace, Observation{Checkpoint: checkpoint, Value: v})
 }
 
+// report records a call of a bound probe and ignores any other, which no
+// law of the property reads. A bound call after the driver returned is
+// ignored when the unit timed out, as late ignores it. Otherwise the call
+// returns, and a goroutine of its own panics with the caller's stack, as
+// upstream rejects a promise outside production's call. So production's
+// recover cannot hide it, and production goes on as it would.
 func (w *window) report(probe string, entered bool) {
+	if !slices.ContainsFunc(w.bound, func(b boundState) bool { return b.probe == probe }) {
+		return
+	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.late("probe.Report") {
+	if !w.closed {
 		w.probes[probe] = w.probes[probe] || entered
 	}
+	late := w.closed && !w.unit.expired()
+	w.mu.Unlock()
+	if !late {
+		return
+	}
+	text := fmt.Sprintf("goracle: probe %s was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.\nThe late call:\n%s", probe, debug.Stack())
+	// The caller waits for the panic's goroutine to start, so a process
+	// that ends right after the call has still reported it.
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		panic(text)
+	}()
+	<-started
 }
 
 // late reports whether call came after the driver returned. Such a call

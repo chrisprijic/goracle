@@ -74,6 +74,15 @@ func TestDeterminismComparesObservationsThenProbes(t *testing.T) {
 				return nil
 			}
 		}, `observation 1 ("probes").` + "\nFirst run:  probes {\"Reached\":[\"p#q\"],\"Entered\":[\"p#q\"]}\nSecond run: probes {\"Reached\":[\"p#q\"],\"Entered\":null}"},
+		{"another oracle's probe", func(runs int) Driver[int] {
+			return func(ctx context.Context, _ int, observe Observe) error {
+				observe("same", 1)
+				if runs == 1 {
+					probe.Report(ctx, "other#q", true)
+				}
+				return nil
+			}
+		}, ""},
 		{"a clock cut", func(runs int) Driver[int] {
 			return func(ctx context.Context, _ int, observe Observe) error {
 				return UseClock(ctx, ClockOptions{MaxTime: time.Second}, func(context.Context) error {
@@ -116,6 +125,8 @@ func TestDeterminismComparesObservationsThenProbes(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := base()
+		p.Histories = Generated[int]{Arbitrary: gen.Integer(0, 0), States: []State{{Name: "q", Probe: "p#q"}}}
+		p.Predict = func(int) map[string]bool { return nil }
 		runs := 0
 		p.Driver = func(ctx context.Context, h int, observe Observe) error {
 			runs++

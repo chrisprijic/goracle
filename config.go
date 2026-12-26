@@ -64,6 +64,10 @@ type RunConfig struct {
 	// fixedSeed says the selected seed was chosen, not drawn by the goracle
 	// command, so a random unit that runs it is on the fixed seed route.
 	fixedSeed bool
+	// firstFailure says the run is a mutant's run of goracle gaps, where a
+	// failing campaign unit does not shrink: one failing history is enough
+	// for a kill, as upstream's __oracleFirstFailure decides.
+	firstFailure bool
 	// witness is the file a replayed unit appends its witness to, empty
 	// for none.
 	witness string
@@ -166,6 +170,8 @@ func (c Config) read(lookup func(string) (string, bool)) (RunConfig, error) {
 	r.manifest, _ = lookup(string(protocol.Manifest))
 	r.target, _ = lookup(string(protocol.TargetFile))
 	r.evidence, _ = lookup(string(protocol.EvidenceDir))
+	mutant, _ := lookup(string(protocol.Mutant))
+	r.firstFailure = mutant != ""
 	if v, _ := lookup(string(protocol.WorkLimit)); v != "" {
 		if r.workLimit, err = strconv.ParseUint(v, 10, 64); err != nil {
 			return RunConfig{}, fmt.Errorf("%s must be a whole number of operations", protocol.WorkLimit)

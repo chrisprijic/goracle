@@ -8,11 +8,13 @@
 //	probe.Report(ctx, "search#found", present)
 //
 // Outside an oracle history Report does nothing and costs one context
-// lookup. Building with -tags goracle_noprobe replaces it with an empty
-// function the compiler inlines away. Unlike upstream's guard, Go still
-// evaluates the arguments, so they must be pure. A test that relies on
-// probes fails its probe controls under the tag. The package imports
-// context and goracle/internal/probehook, which imports only context.
+// lookup, and for a probe that the running property's states do not bind
+// it does nothing either. Building with -tags goracle_noprobe replaces it
+// with an empty function the compiler inlines away. Unlike upstream's
+// guard, Go still evaluates the arguments, so they must be pure. A test
+// that relies on probes fails its probe controls under the tag. The
+// package imports context and goracle/internal/probehook, which imports
+// only context.
 package probe
 
 import (
@@ -23,10 +25,13 @@ import (
 
 // Report records that production reached the probe name, written
 // "package#name", and whether it entered the probe's state. The runner
-// collects a history's calls and never shows them to the model or the check.
-// Report is safe for concurrent use. A call after its history's driver
-// returned panics where it happens, because every call must belong to one
-// history, unless the unit timed out; then it is ignored.
+// collects a history's calls of the probes its property binds, ignores any
+// other, such as one in a shared package that another oracle binds, and
+// shows none to the model or the check. Report is safe for concurrent use.
+// A bound call after its history's driver returned returns as any other,
+// and a goroutine of its own then panics with the call's stack, which ends
+// the process whatever production recovers, because every call must belong
+// to one history. When the unit timed out the call is ignored.
 func Report(ctx context.Context, name string, entered bool) {
 	if record := probehook.From(ctx); record != nil {
 		record(name, entered)
