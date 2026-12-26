@@ -239,7 +239,7 @@ var explanations = map[string]string{
 	"agreement-only-kill": "A probe prediction changed. Check the public outcome.",
 	"random-only-kill":    "Preserve this counterexample as a fixed case.",
 	"unregistered-kill":   "Register a reproducible route.",
-	"timeout":             "A test ran past the per-test limit or the backstop. Bound the run of the owner tests so that they end, and let a law reject a run that does not.",
+	"timeout":             "The tests ran past a time limit before a law rejected the change. Give the property a named history that reaches this code sooner, bound the run of the owner tests so that they end, and let a law reject a run that does not end.",
 	"setup-error":         "Inspect setup or compilation errors.",
 	"crashed":             "Record the production error and decide it in the check.",
 	"does-not-apply":      "The authored text must match exactly once.",
@@ -285,10 +285,12 @@ func (r report) write(dir string) error {
 		fmt.Fprintf(&md, "\n%s.\n", r.judgedOnly)
 	}
 	md.WriteString("\n## Baseline\n")
+	baseline := map[string]evidence.Record{}
 	for _, name := range r.Omitted {
 		fmt.Fprintf(&md, "\n- Could not compile %s.\n", codeSpan(name))
 	}
 	for _, record := range r.Baseline {
+		baseline[record.Test] = record
 		state := "pass"
 		if why := r.Excluded[record.Test]; why != "" {
 			state = why
@@ -308,6 +310,9 @@ func (r report) write(dir string) error {
 		}
 		if m.Law != "" {
 			fmt.Fprintf(&md, "\nTest `%s`, law `%s`.\n", m.Test, m.Law)
+		}
+		if rec, ok := baseline[m.Test]; ok && (m.Outcome == "timeout" || m.Detected == "timeout") {
+			fmt.Fprintf(&md, "\nThe limit ended it in %s. Time that test with no mutant.\n\n```text\n%s\n```\n", codeSpan(m.Test), evidence.NewCommand(nil, evidence.Pattern(m.Test), rec.File).Lines("replay"))
 		}
 		if len(m.Changed) > 0 {
 			fmt.Fprintf(&md, "\nChanged observations in %s.\n", strings.Join(m.Changed[:min(len(m.Changed), 3)], ", "))

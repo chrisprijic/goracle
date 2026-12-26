@@ -31,6 +31,7 @@ type runner struct {
 	output, logs io.Writer
 	mu           sync.Mutex
 	backstop     time.Duration
+	spare        time.Duration // the mutant limit, which the baseline's time sets
 	omitted      []string
 	judgedOnly   string // the --diff-base note, which summary.md repeats
 }
@@ -136,6 +137,18 @@ var testStart = regexp.MustCompile(`^\x16=== (?:RUN|CONT|NAME) +(\S*)`)
 var markers = strings.NewReplacer("\x16", "", "\x0e", "", "\x0f", "")
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
+// mutantLimit is how long the tests of a mutant's run may take: 10 seconds,
+// or five times their unmutated time when that is longer, so a slow suite
+// still runs to its end under a mutant that changes nothing.
+func mutantLimit(unmutated time.Duration) time.Duration {
+	return max(10*time.Second, 5*unmutated)
+}
+
+// errOutOfTime cancels a run whose tests passed the mutant limit.
+var errOutOfTime = errors.New("out of time")
+
+// execute runs the tests of binary that filter selects. A work limit, which
+// only a judged mutant's run has, brings the mutant limit with it.
 func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution, error) {
 	dir, err := os.MkdirTemp(r.work, "run-")
 	if err != nil {
@@ -149,9 +162,10 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	// can take most of a second of, and a package initializer that hangs. A
 	// mutant's run also has the backstop, which the baseline's time sets, so
 	// the baseline has none.
-	ctx, cancel := context.WithCancel(r.ctx)
-	defer cancel()
+	ctx, stop := context.WithCancelCause(r.ctx)
+	defer stop(nil)
 	if r.backstop > 0 {
+		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.backstop)
 		defer cancel()
 	}
@@ -166,7 +180,10 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	cmd.Env = r.env(dir, mutant, limit)
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
-	w := &watch{limit: time.AfterFunc(r.hang, cancel), every: r.timeout}
+	w := &watch{limit: time.AfterFunc(r.hang, func() { stop(nil) }), every: r.timeout}
+	if limit > 0 {
+		w.begin = func() { time.AfterFunc(r.spare, func() { stop(errOutOfTime) }) }
+	}
 	cmd.Stdout, cmd.Stderr = w, w
 	start := time.Now()
 	done := make(chan struct{})
@@ -248,7 +265,13 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	// ends the process after it, as upstream reads a spin row from a copy
 	// that never returned (oracle-gaps/check.mjs lines 1411 to 1413).
 	if ctx.Err() != nil {
-		x.Status = "timeout"
+		x.Status, x.Cause = "timeout", "backstop"
+		if context.Cause(ctx) == errOutOfTime {
+			x.Cause = errOutOfTime.Error()
+		}
+		if active != nil {
+			x.Running = active.Test
+		}
 		if active == nil || active.Kind == "" {
 			return x, nil
 		}
@@ -273,13 +296,14 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 }
 
 // A watch holds a test binary's output. Each line that starts or ends a
-// test restarts the per-test limit.
+// test restarts the per-test limit, and the first one calls begin.
 type watch struct {
 	mu    sync.Mutex
 	out   bytes.Buffer
 	next  int // where the line after the last whole one starts
 	limit *time.Timer
 	every time.Duration
+	begin func()
 	test  string // the test that started last, which a busy line names
 }
 
@@ -295,6 +319,10 @@ func (w *watch) Write(p []byte) (int, error) {
 		}
 		if m := testEvent.FindSubmatch(rest[:i]); m != nil {
 			w.limit.Reset(w.every)
+			if w.begin != nil {
+				w.begin()
+				w.begin = nil
+			}
 			if len(m[1]) > 0 {
 				w.test = "test " + string(m[2])
 			}

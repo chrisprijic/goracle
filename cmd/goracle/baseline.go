@@ -113,7 +113,8 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// upstream's is plus 300 times a file's slower time (check.mjs lines 2853
 	// and 2919 to 2923). Go runs a package in one process, so the time is the
 	// package's.
-	r.backstop = r.hang + time.Duration(300*max(seconds[0], seconds[1])*float64(time.Second))
+	unmutated := time.Duration(max(seconds[0], seconds[1]) * float64(time.Second))
+	r.backstop, r.spare = r.hang+300*unmutated, mutantLimit(unmutated)
 	for _, pass := range []execution{all, passes[0], passes[1]} {
 		if pass.Status != "" {
 			return baseline{}, nil, refuse("Make the owning tests end without a crash or a timeout with no mutant active, then check again.", "incomplete baseline (%s): %s", pass.Status, pass.Log)
