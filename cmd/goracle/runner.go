@@ -226,12 +226,12 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	if err != nil {
 		return execution{}, err
 	}
-	x := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Startup: startup.Hits, Untracked: !r.noStore && !r.tracked(actions, dir)}
+	run := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Startup: startup.Hits, Untracked: !r.noStore && !r.tracked(actions, dir)}
 	// A process that dies inside a unit leaves the unit's active record. It
 	// stands in for the final record that the unit did not write.
 	var active *evidence.Record
 	for _, u := range units {
-		x.Verdicts[u.Test] = u.Verdicts
+		run.Verdicts[u.Test] = u.Verdicts
 		rec := u.Record
 		if rec.Phase == evidence.Active {
 			active = &rec
@@ -243,60 +243,60 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 		// 650).
 		maps.Copy(rec.Hits, startup.Hits)
 		maps.Copy(rec.Infected, startup.Infected)
-		x.Records[rec.Test] = rec
+		run.Records[rec.Test] = rec
 	}
 	if runErr == nil {
-		return x, nil
+		return run, nil
 	}
 	exit, ok := runErr.(*exec.ExitError)
 	if !ok {
-		return x, runErr
+		return run, runErr
 	}
 	for _, match := range testFailed.FindAllSubmatch(w.out.Bytes(), -1) {
-		x.Failed = append(x.Failed, string(match[1]))
+		run.Failed = append(run.Failed, string(match[1]))
 	}
-	x.Log = string(out[:min(len(out), 16384)])
-	x.Printed = map[string]string{}
+	run.Log = string(out[:min(len(out), 16384)])
+	run.Printed = map[string]string{}
 	test := ""
 	for line := range strings.Lines(w.out.String()) {
 		if m := testStart.FindStringSubmatch(line); m != nil {
 			test = m[1]
-		} else if !strings.HasPrefix(line, "\x16") && x.Printed[test] == "" {
-			x.Printed[test] = strings.TrimSpace(markers.Replace(line))
+		} else if !strings.HasPrefix(line, "\x16") && run.Printed[test] == "" {
+			run.Printed[test] = strings.TrimSpace(markers.Replace(line))
 		}
 	}
 	// A cut that the active record saved stands even when the backstop
 	// ends the process after it, as upstream reads a spin row from a copy
 	// that never returned (oracle-gaps/check.mjs lines 1411 to 1413).
 	if ctx.Err() != nil {
-		x.Status, x.Cause = "timeout", "backstop"
+		run.Status, run.Cause = "timeout", "backstop"
 		if context.Cause(ctx) == errOutOfTime {
-			x.Cause = errOutOfTime.Error()
+			run.Cause = errOutOfTime.Error()
 		}
 		if active != nil {
-			x.Running = active.Test
+			run.Running = active.Test
 		}
 		if active == nil || active.Kind == "" {
-			return x, nil
+			return run, nil
 		}
 	}
 	switch {
 	case active == nil:
 		// A test binary whose tests ran to their end and failed exits 1.
-		if exit.ExitCode() != 1 || len(x.Failed) == 0 {
-			x.Status = "crashed"
+		if exit.ExitCode() != 1 || len(run.Failed) == 0 {
+			run.Status = "crashed"
 		}
-		return x, nil
+		return run, nil
 	case active.Kind != "":
 	case bytes.Contains(out, []byte("fatal error: all goroutines are asleep")):
 		active.Kind, active.Law, active.Detail = "violation", "no progress", "runtime reported goroutine deadlock"
 		active.Difference = active.Detail
 	default:
-		x.Status = "crashed"
-		active.Kind, active.Detail = "crash", cmp.Or(string(fatal.Find(out)), x.Log)
+		run.Status = "crashed"
+		active.Kind, active.Detail = "crash", cmp.Or(string(fatal.Find(out)), run.Log)
 	}
-	x.Records[active.Test] = *active
-	return x, nil
+	run.Records[active.Test] = *active
+	return run, nil
 }
 
 // A watch holds a test binary's output. Each line that starts or ends a

@@ -352,6 +352,48 @@ func TestWorkBudget(t *testing.T) {
 	}
 }
 
+// A result says how its run ended: by the counterexample alone, the cause of
+// a cut that decides nothing, or the log of a process that crashed with every
+// unit passed. A run past its budget did not time out.
+func TestHowARunEnded(t *testing.T) {
+	a := checkRecord("A", route.RandomSeed)
+	a.Operands = map[string][]string{"m": {"1", "2", "3", "4"}}
+	broke, stuck, over := a, a, a
+	broke.Kind, broke.Law, broke.Detail = "violation", "balance", "1 is not 2\nreplay: goracle replay"
+	stuck.Kind, stuck.Law = "violation", "no progress"
+	over.Work = workFloor + 1
+	for _, tc := range []struct {
+		name, category, detail string
+		excluded               map[string]string
+		run                    execution
+	}{
+		{"a broken law", "random-only-kill", "1 is not 2", nil, execution{Records: records{"A": broke}}},
+		{"a flaky test's deadlock", "indeterminate", "no progress", map[string]string{"A": "nondeterministic"}, execution{Records: records{"A": stuck}}},
+		{"a crash after every unit", "crashed", "exit 2", nil, execution{Records: records{"A": a}, Status: "crashed", Log: "exit 2"}},
+		{"a timeout past the budget", "random-only-kill", "the mutant's units did 100001 operations, past its budget of 100000", nil, execution{Records: records{"A": over}, Status: "timeout"}},
+	} {
+		b := baseline{rows: records{"A": a}, excluded: tc.excluded, work: map[string]uint64{"A": 100}}
+		row := b.classify(result{mutation: mutation{ID: "m"}, Owners: []string{"A"}}, []string{"A"}, tc.run)
+		if row.category() != tc.category || row.Detail != tc.detail || len(row.Operands) > 3 {
+			t.Errorf("%s: %+v", tc.name, row)
+		}
+	}
+}
+
+// The law a unit ended with comes after the others it broke, though the unit
+// wrote its verdict first.
+func TestFinalLawComesLast(t *testing.T) {
+	final := checkRecord("A", route.Case)
+	final.Kind, final.Law = "violation", "balance"
+	limit := final
+	limit.Law = "limit"
+	b := baseline{rows: records{"A": checkRecord("A", route.Case)}}
+	row := b.classify(result{Owners: []string{"A"}}, []string{"A"}, execution{Records: records{"A": final}, Verdicts: map[string][]evidence.Record{"A": {final, limit}}})
+	if row.Law != "limit" || !slices.Equal(row.Laws, []string{"limit", "balance"}) {
+		t.Errorf("laws out of order: %+v", row)
+	}
+}
+
 // Each outcome outranks every outcome after it, whichever unit shows it.
 func TestPrecedence(t *testing.T) {
 	order := []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error", "setup-error", "survived"}
