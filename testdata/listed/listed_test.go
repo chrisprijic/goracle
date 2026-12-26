@@ -37,8 +37,10 @@ func TestCheck(t *testing.T) {
 		Owns:      owns,
 		Histories: goracle.Enumerated[int]{Cases: cases},
 		Label:     func(n int) string { return fmt.Sprint(n) },
-		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "positive", Value: n > 0}} },
-		Driver:    driver,
-		Check:     goracle.Exact[int],
+		Model: func(n int, _ goracle.Trace) goracle.Trace {
+			return goracle.Trace{{Checkpoint: "positive", Value: n > 0}}
+		},
+		Driver: driver,
+		Check:  goracle.Exact[int],
 	})
 }
