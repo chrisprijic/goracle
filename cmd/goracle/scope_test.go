@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gapsIn runs the compiled command with env and reads the report it wrote.
@@ -117,5 +118,57 @@ func TestNoMutants(t *testing.T) {
 	}
 	if code, output := cli(t, nil, "gaps", "--no-store", "--package", "../../testdata/listed", "--gaps-of", dir, "--out", filepath.Join(temp, "again")); code != 2 || !strings.Contains(output, "is a check with --no-mutants, which judged no mutant") {
 		t.Errorf("--gaps-of a check with --no-mutants: exit %d: %s", code, output)
+	}
+}
+
+// An audit compares the class an uncovered mutant keeps, not the outcome
+// that every uncovered mutant shares. The time of stamp, which no
+// fingerprint covers, decides whether the wrong answer is observed.
+func TestAuditComparesUncoveredClasses(t *testing.T) {
+	t.Parallel()
+	dir := module(t, map[string]string{"stamp": "", "p.go": "package p\n\nfunc Check(n int) bool { return helper(n) }\n\nfunc helper(n int) bool { return n > 0 }\n", "p_test.go": `package p
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+)
+
+func TestCheck(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID:        "check",
+		Law:       goracle.Law{Statement: "Check returns.", Authority: "test", Limits: "Any answer."},
+		Owns:      []string{"p.go#Check"},
+		Histories: goracle.Enumerated[int]{Cases: []int{0}},
+		Model:     func(int, goracle.Trace) goracle.Trace { return nil },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			st, err := os.Stat("stamp")
+			observe("check", Check(n) && st.ModTime().Unix()%2 == 1)
+			return err
+		},
+		Check: func(int, goracle.Trace, goracle.Trace) *goracle.Violation { return nil },
+	})
+}
+`})
+	env := []string{"GORACLE_GAPS_CACHE=" + filepath.Join(t.TempDir(), "cache")}
+	check := func(odd int64) report {
+		if err := os.Chtimes(filepath.Join(dir, "stamp"), time.Time{}, time.Unix(1_800_000_000+odd, 0)); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(t.TempDir(), "out")
+		code, output := cli(t, env, "gaps", "--package", dir, "--only", "p.go:5:36", "--audit-reuse", "1", "--out", out)
+		var r report
+		if b, err := os.ReadFile(filepath.Join(out, "results.json")); err != nil {
+			t.Fatalf("%v: exit %d: %s", err, code, output)
+		} else if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	check(0)
+	if r := check(1); !slices.Equal(r.Evidence.Audit.Differed, []differed{{"p.go:5:36", "not-observed", "not-judged"}}) || r.Results[0].Outcome != "uncovered" {
+		t.Errorf("audit %+v of %+v", r.Evidence.Audit, r.Results)
 	}
 }

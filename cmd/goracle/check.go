@@ -313,7 +313,7 @@ func (r *runner) check() (report, error) {
 			out.Evidence.Computed++
 			if j.audit {
 				out.Evidence.Audited++
-				if stored, computed := j.cached.category(), v.category(); stored != computed {
+				if stored, computed := cmp.Or(j.cached.Class, j.cached.Outcome), cmp.Or(v.Class, v.Outcome); stored != computed {
 					out.Evidence.Differed = append(out.Evidence.Differed, differed{v.ID, stored, computed})
 				}
 			}
