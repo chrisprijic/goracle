@@ -97,6 +97,97 @@ func TestF(t *testing.T) { check(t) }
 	}
 }
 
+func TestMutantLimit(t *testing.T) {
+	for unmutated, want := range map[time.Duration]time.Duration{
+		0:                10 * time.Second,
+		2 * time.Second:  10 * time.Second,
+		12 * time.Second: time.Minute,
+	} {
+		if got := mutantLimit(unmutated); got != want {
+			t.Errorf("%s unmutated: %s, want %s", unmutated, got, want)
+		}
+	}
+}
+
+// A mutant that waits forever ends at the mutant limit, far inside the
+// per-test limit, and the report names the test it hung in and how to time
+// it. A law broken before the hang still kills.
+func TestOutOfTime(t *testing.T) {
+	t.Parallel()
+	dir := module(t, map[string]string{
+		"poll.go": `package poll
+
+import "time"
+
+func Wait(n int) int {
+	for n < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	return n
+}
+`,
+		"poll_test.go": `package poll
+
+import (
+	"context"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+)
+
+func TestWait(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID:        "wait",
+		Law:       goracle.Law{Statement: "Wait returns its argument.", Authority: "Wait documentation", Limits: "One and two."},
+		Owns:      []string{"poll.go#Wait"},
+		Histories: goracle.Enumerated[int]{Cases: []int{2, 1}},
+		Label:     func(n int) string { return []string{"", "one", "two"}[n] },
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "wait", Value: n}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("wait", Wait(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
+`,
+		"edits/edits.json": `[
+ {"id":"hang","source":"poll.go","find":"n < 1","replace":"n < 2","author":"test","intent":"wait for two"},
+ {"id":"late","source":"poll.go","find":"for n < 1 {","replace":"if n == 2 {\n\t\treturn 3\n\t}\n\tfor n < 2 {","author":"test","intent":"break the law, then hang"}
+]`,
+	})
+	out := filepath.Join(dir, "out")
+	var output bytes.Buffer
+	if code := runGaps([]string{"--package", dir, "--source", "poll.go", "--no-store", "--mutants", filepath.Join(dir, "edits"), "--only", "authored:hang,authored:late", "--out", out}, &output, &output); code != 0 {
+		t.Fatalf("exit %d\n%s", code, output.String())
+	}
+	b, err := os.ReadFile(filepath.Join(out, "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep report
+	if err := json.Unmarshal(b, &rep); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]result{}
+	for _, m := range rep.Results {
+		got[m.ID] = m
+	}
+	if hang := got["authored:hang"]; hang.Outcome != "timeout" || hang.Detail != "out of time" || !strings.HasSuffix(hang.Test, "one") {
+		t.Errorf("hang: %+v", hang)
+	}
+	if late := got["authored:late"]; late.Outcome != "killed" {
+		t.Errorf("late: %+v", late)
+	}
+	summary, err := os.ReadFile(filepath.Join(out, "summary.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(summary), "Time that test with no mutant.") || !strings.Contains(string(summary), "goracle replay -run") {
+		t.Errorf("summary names no test to time:\n%s", summary)
+	}
+}
+
 // module writes files into a new module that requires this one, and
 // returns its directory.
 func module(t *testing.T, files map[string]string) string {
@@ -108,7 +199,11 @@ func module(t *testing.T, files map[string]string) string {
 	dir := t.TempDir()
 	files["go.mod"] = "module example.org/fixture\n\ngo 1.26.0\nrequire github.com/chrisprijic/goracle v0.0.0\nreplace github.com/chrisprijic/goracle => " + strconv.Quote(root) + "\n"
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -22,7 +22,10 @@ type execution struct {
 	// test name.
 	Verdicts    map[string][]evidence.Record
 	Status, Log string
-	Failed      []string
+	// Cause is the wall limit that ended a run whose Status is timeout, and
+	// Running the unit it ended, if one was running.
+	Cause, Running string
+	Failed         []string
 	// Printed holds the first line each test printed, when the process
 	// failed.
 	Printed map[string]string
@@ -392,10 +395,10 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 			}
 		}
 	}
-	// Both wall limits are the backstop to the report, as upstream's per-test
-	// limit is (classify.mjs:61-86).
+	// The per-test limit is the backstop to the report, and the mutant limit
+	// is out of time.
 	if run.Status == "timeout" && end == math.MaxUint64 {
-		groups["timeout"] = append(groups["timeout"], verdict{detail: "backstop"})
+		groups["timeout"] = append(groups["timeout"], verdict{name: run.Running, detail: run.Cause})
 	}
 	for _, kind := range []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error"} {
 		vs := groups[kind]
@@ -403,7 +406,7 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 			continue
 		}
 		row.Outcome = kind
-		if kind == "timeout" && vs[0].detail != "backstop" && vs[0].law != "" {
+		if kind == "timeout" && vs[0].law != "" {
 			row.Outcome, row.Class = "survived", "indeterminate"
 		}
 		if kind == "killed" {
