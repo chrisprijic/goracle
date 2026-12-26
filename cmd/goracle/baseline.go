@@ -38,25 +38,25 @@ type baseline struct {
 // ran alike with no clock.
 func compareRuns(first, second execution) baseline {
 	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
-	for _, x := range []execution{first, second} {
-		for _, rec := range x.Records {
+	for _, run := range []execution{first, second} {
+		for _, rec := range run.Records {
 			b.most[rec.File] = max(b.most[rec.File], rec.Work)
 		}
 	}
-	for name, a := range first.Records {
-		z, ok := second.Records[name]
+	for name, recA := range first.Records {
+		recB, ok := second.Records[name]
 		switch {
-		case a.Kind != "":
-			b.excluded[name] = "failing " + a.Kind
-		case !ok || z.Key != a.Key || z.Kind != "" || a.Digest != z.Digest || a.Route != z.Route || !slices.Equal(a.Owns, z.Owns):
+		case recA.Kind != "":
+			b.excluded[name] = "failing " + recA.Kind
+		case !ok || recB.Key != recA.Key || recB.Kind != "" || recA.Digest != recB.Digest || recA.Route != recB.Route || !slices.Equal(recA.Owns, recB.Owns):
 			b.excluded[name] = "nondeterministic"
-		case a.Work == z.Work && !a.Clocked && !z.Clocked:
-			b.work[name] = a.Work
+		case recA.Work == recB.Work && !recA.Clocked && !recB.Clocked:
+			b.work[name] = recA.Work
 		}
 	}
-	for name, z := range second.Records {
+	for name, recB := range second.Records {
 		if _, ok := b.rows[name]; !ok {
-			b.rows[name] = z
+			b.rows[name] = recB
 			b.excluded[name] = "nondeterministic"
 		}
 	}
@@ -148,15 +148,15 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 			break
 		}
 		began := time.Now()
-		x, err := r.execute(instrumented, "", schedule, 0)
+		pass, err := r.execute(instrumented, "", schedule, 0)
 		seconds[i] = time.Since(began).Seconds()
 		if err != nil {
 			return baseline{}, nil, err
 		}
-		if x.Status == "timeout" {
+		if pass.Status == "timeout" {
 			return baseline{}, nil, slow
 		}
-		passes[i] = x
+		passes[i] = pass
 	}
 	// The limits follow the slower pass's time, which is the package's, since
 	// Go runs a package in one process.
@@ -177,7 +177,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		}
 	}
 	b.findings = []evidence.Record{}
-	same := func(x, y evidence.Record) bool { return x.Digest == y.Digest && x.Kind == y.Kind }
+	same := func(recA, recB evidence.Record) bool { return recA.Digest == recB.Digest && recA.Kind == recB.Kind }
 	var differing []string
 	for _, name := range names(all.Records) {
 		clean := all.Records[name]
@@ -241,9 +241,9 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// that holds no unit, such as a setup subtest, is a failing test beside
 	// the units of its top-level test, which still judge, as upstream's
 	// passing tests beside a failing one do (classify.mjs lines 280 to 316).
-	for _, x := range []execution{all, passes[0], passes[1]} {
-		for _, test := range x.Failed {
-			if _, unit := b.rows[test]; unit || slices.ContainsFunc(x.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
+	for _, pass := range []execution{all, passes[0], passes[1]} {
+		for _, test := range pass.Failed {
+			if _, unit := b.rows[test]; unit || slices.ContainsFunc(pass.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
 				continue
 			}
 			root, _, _ := strings.Cut(test, "/")
@@ -260,7 +260,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 				}
 			}
 			if !held && beside != "" {
-				b.rows[test] = evidence.Record{Key: evidence.Key{File: fileOf(root), Test: test}, Prefix: b.rows[beside].Prefix, Detail: x.Printed[test]}
+				b.rows[test] = evidence.Record{Key: evidence.Key{File: fileOf(root), Test: test}, Prefix: b.rows[beside].Prefix, Detail: pass.Printed[test]}
 				b.excluded[test] = "failed outside every unit"
 			}
 		}
@@ -349,20 +349,20 @@ func (b baseline) selection(g *ownership.Graph, row result) []string {
 	return names(kept)
 }
 
-// reproduces reports whether x, a run of the kept tests with no mutant
+// reproduces reports whether run, a run of the kept tests with no mutant
 // active, gave each of their units the observations, result, work, reach
 // and infections of the first pass (check.mjs lines 3147 to 3159). A test
 // left out may have set state that a kept one reads. The state can leave
 // the observations alone and still decide whether a mutant changes a
 // value, as an input of -1 or 0 does for n > 0 and n >= 0.
-func (b baseline) reproduces(kept []string, x execution) bool {
+func (b baseline) reproduces(kept []string, run execution) bool {
 	for name, want := range b.first.Records {
 		root, _, _ := strings.Cut(name, "/")
-		got, ok := x.Records[name]
+		got, ok := run.Records[name]
 		if slices.Contains(kept, root) && (!ok || got.Key != want.Key || got.Digest != want.Digest || got.Kind != want.Kind || got.Work != want.Work ||
 			!maps.Equal(got.Hits, want.Hits) || !maps.Equal(got.Infected, want.Infected)) {
 			return false
 		}
 	}
-	return x.Status == ""
+	return run.Status == ""
 }

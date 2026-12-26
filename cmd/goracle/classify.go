@@ -56,28 +56,28 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 		return
 	}
 	passing := map[string]bool{}
-	for name, r := range b.rows {
+	for name, rec := range b.rows {
 		if !failing(b.excluded[name]) {
-			passing[r.File] = true
+			passing[rec.File] = true
 		}
 	}
 	judges, compared := false, false
 	for _, name := range names(b.rows) {
-		r := b.rows[name]
-		if !g.Owns(r.Owns, m.File, m.Function) {
+		rec := b.rows[name]
+		if !g.Owns(rec.Owns, m.File, m.Function) {
 			continue
 		}
 		row.Owners = append(row.Owners, name)
-		row.listed = row.listed || g.Lists(r.Owns, m.File, m.Function)
+		row.listed = row.listed || g.Lists(rec.Owns, m.File, m.Function)
 		why := b.excluded[name]
 		judges = judges || why == ""
-		reaches := r.Kind != "broken" && (m.authored() || r.Hits[m.ID])
+		reaches := rec.Kind != "broken" && (m.authored() || rec.Hits[m.ID])
 		if reaches {
 			reached = append(reached, name)
 		}
 		switch {
 		case failing(why):
-			if reaches || !passing[r.File] {
+			if reaches || !passing[rec.File] {
 				row.BlockedBy = append(row.BlockedBy, name)
 			}
 		case reaches && why == "":
@@ -127,9 +127,9 @@ func (row result) ordinary() bool {
 }
 
 func above(after, before, ratio uint64) bool {
-	a, b := bits.Mul64(after, 100)
-	x, y := bits.Mul64(before, ratio)
-	return a > x || a == x && b > y
+	afterHi, afterLo := bits.Mul64(after, 100)
+	beforeHi, beforeLo := bits.Mul64(before, ratio)
+	return afterHi > beforeHi || afterHi == beforeHi && afterLo > beforeLo
 }
 
 // verdict is one failure of a mutant's run.
@@ -145,28 +145,28 @@ var ranked = []string{"killed", "timeout", "agreement-only-kill", "random-only-k
 // failure, or else evidence the run left out, or else that it survived, with
 // the class that says why.
 func (b baseline) classify(row result, reached []string, run execution) result {
-	owners, vs := row.Owners, verdicts{}
+	owners, failures := row.Owners, verdicts{}
 	// Neither the records of the unit that passed the budget nor any later
 	// unit's count.
 	over, spent := b.overBudget(reached, run)
 	if spent {
-		vs.add(b.rows[over.Test], over)
+		failures.add(b.rows[over.Test], over)
 		owners, reached = run.startedBefore(over.Seq, owners), run.startedBefore(over.Seq, reached)
 	}
 	// A failing owner that ended short blocks the mutant by itself, unless a
 	// kill decides, whoever else reached the site.
-	if blockers := b.collectFailures(vs, row.mutation, owners, reached, run); len(blockers) > 0 {
+	if blockers := b.collectFailures(failures, row.mutation, owners, reached, run); len(blockers) > 0 {
 		row.BlockedBy = blockers
 	}
 	row, extra, missing := b.compare(row, reached, run)
 	// The per-test limit is the backstop to the report, and the mutant limit
 	// is out of time.
 	if run.Status == "timeout" && !spent {
-		vs["timeout"] = append(vs["timeout"], verdict{test: run.Running, detail: run.Cause})
+		failures["timeout"] = append(failures["timeout"], verdict{test: run.Running, detail: run.Cause})
 	}
 	switch {
-	case len(vs) > 0:
-		return vs.decide(row)
+	case len(failures) > 0:
+		return failures.decide(row)
 	case len(missing) > 0:
 		row.Outcome, row.Detail = "setup-error", "missing evidence from "+strings.Join(missing, ", ")
 		return row
@@ -203,14 +203,14 @@ func (b baseline) overBudget(reached []string, run execution) (over evidence.Rec
 		files[b.rows[name].File] = true
 	}
 	budget, spent := b.budget(files), uint64(0)
-	units := slices.SortedFunc(maps.Values(run.Records), func(x, y evidence.Record) int { return cmp.Compare(x.Seq, y.Seq) })
-	for _, a := range units {
-		if _, counted := b.work[a.Test]; !counted || !files[a.File] || a.Key != b.rows[a.Test].Key || a.Clocked || a.Kind == "timeout" {
+	units := slices.SortedFunc(maps.Values(run.Records), func(recA, recB evidence.Record) int { return cmp.Compare(recA.Seq, recB.Seq) })
+	for _, rec := range units {
+		if _, counted := b.work[rec.Test]; !counted || !files[rec.File] || rec.Key != b.rows[rec.Test].Key || rec.Clocked || rec.Kind == "timeout" {
 			continue
 		}
-		if spent += a.Work; spent > budget {
-			a.Kind, a.Law, a.Detail = "violation", "bounded work", fmt.Sprintf("the mutant's units did %d operations, past its budget of %d", spent, budget)
-			return a, true
+		if spent += rec.Work; spent > budget {
+			rec.Kind, rec.Law, rec.Detail = "violation", "bounded work", fmt.Sprintf("the mutant's units did %d operations, past its budget of %d", spent, budget)
+			return rec, true
 		}
 	}
 	return over, false
@@ -218,79 +218,79 @@ func (b baseline) overBudget(reached []string, run execution) (over evidence.Rec
 
 // startedBefore returns the names whose unit started before the one numbered
 // seq, or left no record.
-func (x execution) startedBefore(seq uint64, names []string) []string {
+func (run execution) startedBefore(seq uint64, names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
-		a, ok := x.Records[name]
-		return ok && a.Seq >= seq
+		rec, ok := run.Records[name]
+		return ok && rec.Seq >= seq
 	})
 }
 
-// collectFailures adds the failures of the owners' units to vs. Every owner
-// that judges, reached or not, judges the run, since it can read what a
-// reaching one saved, as every test of upstream's owner files does. The
+// collectFailures adds what failed in the owners' units to failures. Every
+// owner that judges, reached or not, judges the run, since it can read what
+// a reaching one saved, as every test of upstream's owner files does. The
 // blockers are the owners failing with no mutant active that a cut or a
 // deadlock ended.
-func (b baseline) collectFailures(vs verdicts, m mutation, owners, reached []string, run execution) (blockers []string) {
+func (b baseline) collectFailures(failures verdicts, m mutation, owners, reached []string, run execution) (blockers []string) {
 	for _, name := range owners {
 		// A unit of another file or label can take the baseline unit's test
 		// name in the mutant's run. It is another unit.
 		base := b.rows[name]
-		a, ok := run.Records[name]
-		ok = ok && a.Key == base.Key
+		rec, ok := run.Records[name]
+		ok = ok && rec.Key == base.Key
 		// A unit left out judges nothing, and its work counts nowhere. It
 		// can still end short: its timeout is a gap, as any unit's is, and so
 		// is its cut or deadlock.
 		if why := b.excluded[name]; why != "" {
 			switch {
 			case !ok:
-			case a.Kind == "timeout":
-				vs.add(a, a)
-			case a.Cut || a.Kind == "violation" && a.Law == "no progress":
-				vs.addInconclusive(a)
+			case rec.Kind == "timeout":
+				failures.add(rec, rec)
+			case rec.Cut || rec.Kind == "violation" && rec.Law == "no progress":
+				failures.addInconclusive(rec)
 				if failing(why) {
 					blockers = append(blockers, name)
 				}
 			}
 			continue
 		}
-		for _, v := range run.earlyVerdicts(base, a) {
-			vs.add(base, v)
+		for _, v := range run.earlyVerdicts(base, rec) {
+			failures.add(base, v)
 		}
 		if !ok {
 			continue
 		}
-		if extra := b.extraWork(m, a); extra != nil && base.Ratio > 0 && above(extra.After, extra.Before, base.Ratio) && slices.Contains(reached, name) {
-			a.Kind, a.Law, a.Detail = "violation", "work bound", fmt.Sprintf("%d operations became %d", extra.Before, extra.After)
+		if extra := b.extraWork(m, rec); extra != nil && base.Ratio > 0 && above(extra.After, extra.Before, base.Ratio) && slices.Contains(reached, name) {
+			rec.Kind, rec.Law, rec.Detail = "violation", "work bound", fmt.Sprintf("%d operations became %d", extra.Before, extra.After)
 		}
 		// A cut decides only by a count that no clock could move: the unit's
 		// baseline runs agreed with no clock and the mutant's run read none.
 		_, counted := b.work[name]
 		switch {
-		case a.Cut && (!counted || a.Clocked):
-			vs.addInconclusive(a)
-		case a.Kind != "":
-			vs.add(base, a)
+		case rec.Cut && (!counted || rec.Clocked):
+			failures.addInconclusive(rec)
+		case rec.Kind != "":
+			failures.add(base, rec)
 		}
 	}
 	return blockers
 }
 
 // earlyVerdicts returns the verdicts that base's unit wrote as it accepted
-// them and that a, its final record, does not repeat. They count even when a
-// cut, a hang or the end of its process came after them, as upstream's early
-// rows do (oracle-gaps/check.mjs lines 170 to 190). The unit's final
+// them and that rec, its final record, does not repeat. They count even when
+// a cut, a hang or the end of its process came after them, as upstream's
+// early rows do (oracle-gaps/check.mjs lines 170 to 190). The unit's final
 // violation of the same law stands for one on the same route, in its own
 // place after the others, and lends it the counterexample on another.
-func (x execution) earlyVerdicts(base, a evidence.Record) (early []evidence.Record) {
-	for _, v := range x.Verdicts[base.Test] {
+func (run execution) earlyVerdicts(base, rec evidence.Record) (early []evidence.Record) {
+	for _, v := range run.Verdicts[base.Test] {
 		if v.Key != base.Key {
 			continue
 		}
-		if !a.Cut && a.Key == v.Key && a.Kind == v.Kind && a.Law == v.Law {
-			if a.Route == v.Route {
+		if !rec.Cut && rec.Key == v.Key && rec.Kind == v.Kind && rec.Law == v.Law {
+			if rec.Route == v.Route {
 				continue
 			}
-			v.Detail = a.Detail
+			v.Detail = rec.Detail
 		}
 		early = append(early, v)
 	}
@@ -306,15 +306,15 @@ func (b baseline) compare(row result, reached []string, run execution) (_ result
 			continue
 		}
 		base := b.rows[name]
-		a, ok := run.Records[name]
-		if !ok || a.Key != base.Key {
+		rec, ok := run.Records[name]
+		if !ok || rec.Key != base.Key {
 			missing = append(missing, name)
 			continue
 		}
 		if extra == nil {
-			extra = b.extraWork(row.mutation, a)
+			extra = b.extraWork(row.mutation, rec)
 		}
-		if a.Digest != base.Digest {
+		if rec.Digest != base.Digest {
 			row.Changed = append(row.Changed, name)
 		}
 		if base.Infected[row.ID] && row.InfectedBy == "" {
@@ -329,51 +329,52 @@ func (b baseline) compare(row result, reached []string, run execution) (_ result
 	return row, extra, missing
 }
 
-// extraWork is how much more work the passing unit a did than its baseline,
-// or nil when it did no more, or when the count cannot be compared: a clock
-// or an authored edit could explain it, or its route gives no verdict.
-func (b baseline) extraWork(m mutation, a evidence.Record) *work {
-	before, counted := b.work[a.Test]
-	if m.authored() || !counted || a.Kind != "" || a.Clocked || a.Work <= before || !slices.Contains(production, a.Route) {
+// extraWork is how much more work the passing unit of rec did than its
+// baseline, or nil when it did no more, or when the count cannot be compared:
+// a clock or an authored edit could explain it, or its route gives no
+// verdict.
+func (b baseline) extraWork(m mutation, rec evidence.Record) *work {
+	before, counted := b.work[rec.Test]
+	if m.authored() || !counted || rec.Kind != "" || rec.Clocked || rec.Work <= before || !slices.Contains(production, rec.Route) {
 		return nil
 	}
 	bound := uint64(100)
 	if before > 0 {
-		bound = (100*a.Work - 1) / before
+		bound = (100*rec.Work - 1) / before
 	}
-	return &work{a.Test, before, a.Work, fmt.Sprintf("%d.%02d", bound/100, bound%100)}
+	return &work{rec.Test, before, rec.Work, fmt.Sprintf("%d.%02d", bound/100, bound%100)}
 }
 
-// add records the failure a under its outcome, given base, the unit's
+// add records the failure rec under its outcome, given base, the unit's
 // baseline record.
-func (vs verdicts) add(base, a evidence.Record) {
-	outcome := outcomeOf(base, a)
+func (failures verdicts) add(base, rec evidence.Record) {
+	outcome := outcomeOf(base, rec)
 	if outcome == "framework-error" {
-		a.Law = ""
+		rec.Law = ""
 	}
-	detail, _, _ := strings.Cut(a.Detail, "\nreplay:")
-	vs[outcome] = append(vs[outcome], verdict{a.Test, a.Law, detail})
+	detail, _, _ := strings.Cut(rec.Detail, "\nreplay:")
+	failures[outcome] = append(failures[outcome], verdict{rec.Test, rec.Law, detail})
 }
 
 // addInconclusive records a cut or a deadlock that decides nothing, since a
 // clock could explain it or its unit is left out of judging. It ranks as a
 // timeout, and the mutant is indeterminate unless a kill decides.
-func (vs verdicts) addInconclusive(a evidence.Record) {
+func (failures verdicts) addInconclusive(rec evidence.Record) {
 	cause := "spin"
-	if !a.Cut {
+	if !rec.Cut {
 		cause = "no progress"
 	}
-	vs["timeout"] = append(vs["timeout"], verdict{a.Test, a.Law, cause})
+	failures["timeout"] = append(failures["timeout"], verdict{rec.Test, rec.Law, cause})
 }
 
-// decide gives the row the first ranked outcome in vs, which holds a
-// failure, with the tests and laws behind it.
-func (vs verdicts) decide(row result) result {
-	i := slices.IndexFunc(ranked, func(outcome string) bool { return len(vs[outcome]) > 0 })
+// decide gives the row the first ranked outcome in failures, which is not
+// empty, with the tests and laws behind it.
+func (failures verdicts) decide(row result) result {
+	i := slices.IndexFunc(ranked, func(outcome string) bool { return len(failures[outcome]) > 0 })
 	row.Outcome = ranked[i]
-	first := vs[row.Outcome][0]
+	first := failures[row.Outcome][0]
 	row.Test, row.Law, row.Detail = first.test, first.law, first.detail
-	for _, v := range vs[row.Outcome] {
+	for _, v := range failures[row.Outcome] {
 		if v.test != "" && !slices.Contains(row.By, v.test) {
 			row.By = append(row.By, v.test)
 		}
@@ -383,32 +384,32 @@ func (vs verdicts) decide(row result) result {
 	}
 	switch {
 	case row.Outcome == "killed":
-		row.RandomAlso = len(vs["random-only-kill"]) > 0
+		row.RandomAlso = len(failures["random-only-kill"]) > 0
 	case row.Outcome == "timeout" && first.law != "":
 		row.Outcome, row.Class = "survived", "indeterminate"
 	}
 	return row
 }
 
-// outcomeOf is the outcome that the failure a shows. A property's units keep
-// their routes, so a record of another route than base, the unit's baseline
-// record, is another unit that took its name. A custom unit registers routes
-// as it runs.
-func outcomeOf(base, a evidence.Record) string {
+// outcomeOf is the outcome that the failure rec shows. A property's units
+// keep their routes, so a record of another route than base, the unit's
+// baseline record, is another unit that took its name. A custom unit
+// registers routes as it runs.
+func outcomeOf(base, rec evidence.Record) string {
 	switch {
-	case base.Comparison != "custom" && a.Route != base.Route:
+	case base.Comparison != "custom" && rec.Route != base.Route:
 		return "unregistered-kill"
-	case a.Kind == "timeout":
+	case rec.Kind == "timeout":
 		return "timeout"
-	case a.Route == route.Calibration:
+	case rec.Route == route.Calibration:
 		return "framework-error"
-	case a.Kind != "violation":
+	case rec.Kind != "violation":
 		return "crashed"
-	case a.Route == route.RandomSeed:
+	case rec.Route == route.RandomSeed:
 		return "random-only-kill"
-	case !slices.Contains(production, a.Route):
+	case !slices.Contains(production, rec.Route):
 		return "unregistered-kill"
-	case a.Law == "reach agreement":
+	case rec.Law == "reach agreement":
 		return "agreement-only-kill"
 	}
 	return "killed"

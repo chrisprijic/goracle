@@ -198,8 +198,8 @@ func (r *runner) check() (report, error) {
 			filter := rootsOf(kept)
 			if schedules[filter] == nil {
 				schedules[filter] = sync.OnceValues(func() (string, error) {
-					x, err := r.execute(compiled, "", filter, 0)
-					if err != nil || !b.reproduces(kept, x) {
+					run, err := r.execute(compiled, "", filter, 0)
+					if err != nil || !b.reproduces(kept, run) {
 						return b.schedule, err
 					}
 					return filter, nil
@@ -392,12 +392,12 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 		}
 		// One run decides, as upstream's does: the two baseline passes
 		// already set aside the tests whose results vary.
-		x, err := r.execute(binary, row.ID, filter, b.unitLimit())
+		run, err := r.execute(binary, row.ID, filter, b.unitLimit())
 		if err != nil {
 			return row, err
 		}
-		row.untracked = x.Untracked
-		row = b.classify(row, reached, x)
+		row.untracked = run.Untracked
+		row = b.classify(row, reached, run)
 	}
 	if row = row.settle(); row.ordinary() && len(ordinary) > 0 {
 		return r.ordinaryResults(binary, row, ordinary)
@@ -406,11 +406,11 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 }
 
 func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (result, error) {
-	x, err := r.execute(binary, row.ID, rootsOf(ordinary), 0)
+	run, err := r.execute(binary, row.ID, rootsOf(ordinary), 0)
 	if err != nil {
 		return row, err
 	}
-	row.untracked = row.untracked || x.Untracked
-	row.Ordinary = x.Failed
+	row.untracked = row.untracked || run.Untracked
+	row.Ordinary = run.Failed
 	return row, nil
 }
