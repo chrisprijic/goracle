@@ -85,11 +85,11 @@ Read when comparing a Go function with the upstream code it follows. Comments in
 
 ## Cross-checking upstream
 
-Two recordings hold what upstream decided, and `make check` compares the Go port with them without Node:
+`make check` compares the Go port with what upstream decides:
 
-- [The runner's](../testdata/upstream/README.md), at `ef99779`, is read by `TestUpstream`.
-- [The gap check's judge](../cmd/goracle/testdata/upstream/README.md), at `a554455`, is read by `TestUpstreamJudging` and `TestUpstreamLimits`. With Node and an upstream checkout, its recorder also compares as many fresh cases as you ask for.
+- `TestUpstream` compares the runner with [a recording](../testdata/upstream/README.md) of upstream at `ef99779`, and needs no Node.
+- `TestUpstreamJudging` compares the gap check's judge with [upstream itself](../cmd/goracle/testdata/upstream/README.md), at the commit in `upstreamCommit`. It needs Node and Git, and fetches upstream once. A daily job runs it against upstream's `main`.
 
 Each test lists the differences the port keeps on purpose, and fails on any other. A change that ports upstream behavior adds a case for it. Its comments explain the behavior and cite no upstream file or line.
 
-Separate compiled Go tests exercise site reach, work limits, replay and caching. The recordings do not prove equivalence for arbitrary programs.
+Separate compiled Go tests exercise site reach, work limits, replay and caching. These comparisons do not prove equivalence for arbitrary programs.

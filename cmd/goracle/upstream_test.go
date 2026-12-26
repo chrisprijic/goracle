@@ -2,11 +2,16 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,23 +19,28 @@ import (
 	"github.com/chrisprijic/goracle/route"
 )
 
-// judging is testdata/upstream/judging.json, which README.md there describes.
+// upstreamCommit is the TanStack Oracles commit that the judge is compared
+// with. To move it, change it here and make the test pass.
+const upstreamCommit = "a554455eb75338eaf9d2fd482b9fdd1b1e9a0711"
+
+// judging is what testdata/upstream/judge.mjs prints, which README.md there
+// describes.
 type judging struct {
 	Limits struct {
 		UnitWork   [][2]uint64
-		MutantWork []recordedBudget
+		MutantWork []mutantBudget
 		Backstop   [][3]float64
 		MutantMs   int64
 	}
 	Cases []judgingCase
 }
 
-type recordedBudget struct {
+type mutantBudget struct {
 	most   []uint64
 	budget uint64
 }
 
-func (r *recordedBudget) UnmarshalJSON(b []byte) error {
+func (r *mutantBudget) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, &[]any{&r.most, &r.budget})
 }
 
@@ -77,7 +87,7 @@ type decision struct {
 	Ordinary                 bool
 }
 
-// accepted are the differences from the recording that the Go judge keeps
+// accepted are the differences from upstream that the Go judge keeps
 // on purpose, each with its reason. Every one must occur. keep changes
 // upstream's decision into the one that Go owes, from the case alone, and
 // reports whether the difference applies.
@@ -299,25 +309,106 @@ func (c judgingCase) decide() decision {
 	return d
 }
 
-// readJudging reads the recording, or a larger one that GORACLE_JUDGING
-// names.
-func readJudging(t *testing.T) (file judging) {
-	buf, err := os.ReadFile(cmp.Or(os.Getenv("GORACLE_JUDGING"), "testdata/upstream/judging.json"))
-	if err != nil {
-		t.Fatal(err)
+// upstreamCheckout returns a checkout of upstream's gap check at ref, a
+// commit or a branch. A commit's never changes, so it stays in the user's
+// cache directory for later runs.
+func upstreamCheckout(t *testing.T, ref string) (string, error) {
+	root, commit := t.TempDir(), len(ref) == 40 && strings.Trim(ref, "0123456789abcdef") == ""
+	if commit {
+		user, err := os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
+		root = filepath.Join(user, "goracle-upstream")
+		if _, err := os.Stat(filepath.Join(root, ref)); err == nil {
+			return filepath.Join(root, ref), nil
+		}
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return "", err
+		}
 	}
-	if err := json.Unmarshal(buf, &file); err != nil {
+	fetched, err := os.MkdirTemp(root, "fetch-")
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	for _, args := range [][]string{
+		{"init", "--quiet"},
+		{"remote", "add", "origin", "https://github.com/TanStack/oracles"},
+		{"sparse-checkout", "set", "packages/oracles/oracle-gaps"},
+		{"fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", ref},
+		{"checkout", "--quiet", "FETCH_HEAD"},
+		{"log", "-1", "--format=%H of %cs"},
+	} {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir, cmd.WaitDelay = fetched, time.Second
+		// Under a Git hook, GIT_DIR would point these at this repository.
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+		cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", errors.Join(fmt.Errorf("git %s: %w\n%s", args[0], err, out), os.RemoveAll(fetched))
+		}
+		if len(out) > 0 {
+			t.Logf("fetched upstream %s", out)
+		}
+	}
+	if !commit {
+		return fetched, nil
+	}
+	dir := filepath.Join(root, ref)
+	if err := os.Rename(fetched, dir); err != nil {
+		// Another run may have put it there first.
+		if _, missing := os.Stat(dir); missing != nil {
+			return "", errors.Join(err, os.RemoveAll(fetched))
+		}
+		return dir, os.RemoveAll(fetched)
+	}
+	return dir, nil
+}
+
+// judgeUpstream has upstream judge the generated cases. Without Node or a
+// checkout it skips the test, but fails it in CI or when GORACLE_UPSTREAM
+// asks for a commit or branch.
+func judgeUpstream(t *testing.T) (file judging) {
+	ref := os.Getenv("GORACLE_UPSTREAM")
+	node, err := exec.LookPath("node")
+	dir := ""
+	if err == nil {
+		dir, err = upstreamCheckout(t, cmp.Or(ref, upstreamCommit))
+	}
+	if err != nil {
+		if ref != "" || os.Getenv("CI") != "" {
+			t.Fatal(err)
+		}
+		t.Skipf("not compared with upstream, which needs Node, Git and one fetch: %v", err)
+	}
+	cmd := exec.Command(node, "testdata/upstream/judge.mjs", dir, cmp.Or(os.Getenv("GORACLE_UPSTREAM_CASES"), "10000"))
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("judge.mjs on %s: %v", dir, err)
+	}
+	if err := json.Unmarshal(out, &file); err != nil {
 		t.Fatal(err)
 	}
 	if len(file.Cases) == 0 || len(file.Limits.UnitWork) == 0 || len(file.Limits.MutantWork) == 0 || len(file.Limits.Backstop) == 0 {
-		t.Fatal("the recording is empty")
+		t.Fatal("upstream judged nothing")
 	}
 	return file
 }
 
-// The work and time limits of a mutant's run are upstream's.
-func TestUpstreamLimits(t *testing.T) {
-	limits := readJudging(t).Limits
+// The Go judge has upstream's limits, and decides each generated case as
+// upstream does, but for the accepted differences.
+func TestUpstreamJudging(t *testing.T) {
+	file := judgeUpstream(t)
+	t.Run("limits", func(t *testing.T) { compareLimits(t, file) })
+	t.Run("cases", func(t *testing.T) { compareCases(t, file) })
+}
+
+func compareLimits(t *testing.T, file judging) {
+	limits := file.Limits
 	for _, l := range limits.UnitWork {
 		if got := (baseline{most: map[string]uint64{"a": l[0]}}).unitLimit(); got != l[1] {
 			t.Errorf("a unit's limit after %d operations is %d, upstream %d", l[0], got, l[1])
@@ -343,19 +434,22 @@ func TestUpstreamLimits(t *testing.T) {
 	}
 }
 
-// The Go judge decides each recorded case as upstream does, but for the
-// accepted differences.
-func TestUpstreamJudging(t *testing.T) {
-	file := readJudging(t)
-	occurred := make([]bool, len(accepted))
+func compareCases(t *testing.T, file judging) {
+	occurred, differ := make([]bool, len(accepted)), 0
 	for i, c := range file.Cases {
 		want, got := c.Want, c.decide()
 		for j, a := range accepted {
 			occurred[j] = a.keep(c, &want) || occurred[j]
 		}
-		if !reflect.DeepEqual(got, want) {
+		if reflect.DeepEqual(got, want) {
+			continue
+		}
+		if differ++; differ <= 5 {
 			t.Errorf("case %d:\n     got %+v\nupstream %+v\nfor %+v", i, got, want, c)
 		}
+	}
+	if differ > 0 {
+		t.Errorf("%d of %d cases differ from upstream", differ, len(file.Cases))
 	}
 	for i, a := range accepted {
 		if !occurred[i] {

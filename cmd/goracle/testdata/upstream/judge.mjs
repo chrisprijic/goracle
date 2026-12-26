@@ -1,9 +1,9 @@
-// Records what upstream's gap check decides for generated cases, and writes
-// the cases with its decisions to standard output. README.md describes both.
+// Prints generated cases with what upstream's gap check decides for each.
+// TestUpstreamJudging runs it, and README.md describes what it prints.
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const [checkout, commit, count = 1500, seed = 1] = process.argv.slice(2)
+const [checkout, count] = process.argv.slice(2)
 const load = (name) =>
   import(pathToFileURL(join(checkout, 'packages/oracles/oracle-gaps', name)))
 const classify = await load('classify.mjs')
@@ -88,8 +88,9 @@ function decide(c) {
   }
 }
 
-// A small generator, so that the same cases come out on every machine.
-let state = Number(seed)
+// A small generator, so that the same cases come out on every machine, and
+// a larger count only adds to them.
+let state = 1
 const below = (n) => {
   state = (state * 48271) % 2147483647
   return state % n
@@ -141,7 +142,6 @@ function generated() {
 }
 
 const cases = Array.from({ length: Number(count) }, generated)
-const lines = cases.map((c) => JSON.stringify({ ...c, want: decide(c) }))
 const limits = {
   // The most work of one test, and each unit's limit.
   unitWork: [0, 1, 999, 1000, 1001, 50_000].map((most) => [most, plan.callBudget(most)]),
@@ -151,4 +151,4 @@ const limits = {
   backstop: [[60_000, 0], [60_000, 1], [500, 2]].map(([hang, s]) => [hang, s, plan.backstopMs(hang, s)]),
   mutantMs: plan.MUTANT_LIMIT_MS,
 }
-console.log(`{"upstream":${JSON.stringify(commit)},\n"limits":${JSON.stringify(limits)},\n"cases":[\n${lines.join(',\n')}\n]}`)
+console.log(JSON.stringify({ limits, cases: cases.map((c) => ({ ...c, want: decide(c) })) }))

@@ -147,7 +147,7 @@ Run `make check` before opening a PR. [GitHub Actions](.github/workflows/go.yml)
 | `make test`, `make race` | Run uncached tests. The full check uses the race detector. |
 | `make docs`, `make build` | Read package documentation and compile every package. |
 
-The first run downloads pinned versions of goimports and Staticcheck. These tools stay outside the library's dependencies. The integration tests use temporary Go modules and local Git repositories.
+The first run downloads pinned versions of goimports and Staticcheck. These tools stay outside the library's dependencies. With Node and Git, the tests also fetch TanStack Oracles once, to [compare the gap check with it](cmd/goracle/testdata/upstream/README.md). Without them that test skips, except in CI. The integration tests use temporary Go modules and local Git repositories.
 
 ## License
 

@@ -1,35 +1,35 @@
-# Upstream recording of the gap check's judge
+# Comparing the gap check's judge with upstream
 
 Read when: changing how `goracle gaps` judges a mutant, porting a change to upstream's judge, or moving the pinned upstream commit.
 
-`judging.json` holds 1,500 generated mutants, how each one's tests ran, and what upstream TanStack Oracles decided at `a554455`. [`upstream_test.go`](../../upstream_test.go) gives the same runs to the Go judge and compares every field of the two decisions. It needs no Node, so `make check` runs it.
+`TestUpstreamJudging` in [`upstream_test.go`](../../upstream_test.go) fetches upstream TanStack Oracles at `upstreamCommit`, has it judge 10,000 generated mutants through `judge.mjs`, and compares every field of its decisions with the Go judge's. The judge imports no package, so nothing is installed.
+
+The first run at a commit needs the network. The checkout then stays in `goracle-upstream` in your user cache directory. Without Node, Git or a checkout the test skips, except in CI, where it fails.
 
 This pin is newer than the runner's, [`ef99779`](../../../../testdata/upstream/README.md), because the Go judge follows upstream's rule that a property must list the code it judges, which came later.
 
-## Record
+## Move the pin
 
-From the module root:
+[A daily job](../../../../.github/workflows/upstream.yml) runs the test against upstream's `main`. When it fails, upstream's judge has changed. Run the same comparison:
 
 ```sh
-cmd/goracle/testdata/upstream/record.sh a554455 [CHECKOUT]
+GORACLE_UPSTREAM=main go test -count=1 -v -run TestUpstreamJudging ./cmd/goracle
 ```
 
-It takes upstream at the commit from `CHECKOUT`, a clone of upstream, or clones https://github.com/TanStack/oracles when none is given. The judge imports no package, so nothing is installed. It prints `no difference from judging.json at a554455` and exits 0, or prints the difference, replaces `judging.json` and exits 1. Run `go test -count=1 -run TestUpstream ./cmd/goracle` after the recording changes, and update the commit above when it moves.
+Port the change, or add it to `accepted` with its reason, then set `upstreamCommit` to the commit that the test printed. `GORACLE_UPSTREAM` takes a branch or a full commit SHA.
 
 ## Compare more cases
 
-`record.mjs` takes a number of cases and a seed after the commit. Use it when you port a rule or move the pin, to compare many more cases than the repository keeps. `CHECKOUT` is an upstream working tree at the commit.
+`GORACLE_UPSTREAM_CASES` sets the number of cases. A larger number keeps the first ones and adds to them.
 
 ```sh
-node cmd/goracle/testdata/upstream/record.mjs CHECKOUT a554455 100000 7 >/tmp/cases.json
-GORACLE_JUDGING=/tmp/cases.json go test -count=1 -run TestUpstreamJudging ./cmd/goracle
+GORACLE_UPSTREAM_CASES=400000 go test -count=1 -run TestUpstreamJudging ./cmd/goracle
 ```
 
-## Format
+## What a case holds
 
 | Field | Meaning |
 | --- | --- |
-| `limits` | Upstream's limits: a unit's work, a mutant's work, the backstop and a mutant's time, each with its inputs first |
 | `mutant` | The operator, the original text, and the evidence that no input shows it |
 | `listed` | `false` when the owners only reach the mutant's code through calls |
 | `authored` | `true` for a mutant that an author wrote, which has no site |
@@ -41,6 +41,8 @@ GORACLE_JUDGING=/tmp/cases.json go test -count=1 -run TestUpstreamJudging ./cmd/
 `end` is `driver` for an error of the driver, `timeout` for a test past its time limit, `spin` for a cut at the work limit, and `idle` for a deadlock.
 
 A mutant that no owner reached gets no run, as in upstream's check. Every case has an owner, since a mutant with none is `uncovered` before any judging.
+
+`limits` holds upstream's limits, each with its inputs first: a unit's work, a mutant's work, the backstop and a mutant's time.
 
 ## Differences kept on purpose
 
