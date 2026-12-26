@@ -46,7 +46,11 @@ func checkPureModel(p *pass) {
 		if fn := p.function(p.file, value); fn != nil {
 			file, body = fn.file, fn.body
 		}
-		if read, ok := p.ambientIn(file, body); ok {
+		read, ok := p.ambientIn(file, body)
+		if !ok && part == "Arbitrary" {
+			read, ok = p.generator(p.file, value)
+		}
+		if ok {
 			through := ""
 			if read.through != "" {
 				through = " through `" + read.through + "`"
@@ -74,6 +78,84 @@ func checkPureModel(p *pass) {
 		}
 		return true
 	})
+}
+
+// generator finds an ambient read that a generator expression reaches
+// through the names it uses, since generators are usually written as
+// variables: a variable or function of any file of the package or of a
+// module package, followed through call arguments, the elements of a
+// literal, and what a called function returns. A field of a variable is
+// opaque, since its other fields may read.
+func (p *pass) generator(f *File, expr ast.Expr) (read ambientRead, ok bool) {
+	if fn := p.function(f, expr); fn != nil {
+		return p.declared(fn.file, fn.name, fn.body, returned(fn.body))
+	}
+	var parts []ast.Expr
+	var b binding
+	var name string
+	switch x := expr.(type) {
+	case *ast.ParenExpr:
+		parts = []ast.Expr{x.X}
+	case *ast.CallExpr:
+		parts = append([]ast.Expr{x.Fun}, x.Args...)
+	case *ast.CompositeLit:
+		for _, elt := range x.Elts {
+			if kv, keyed := elt.(*ast.KeyValueExpr); keyed {
+				elt = kv.Value
+			}
+			parts = append(parts, elt)
+		}
+	case *ast.Ident:
+		b, _ = f.lookup(x)
+		name = x.Name
+	case *ast.SelectorExpr:
+		b, _ = p.external(f, x)
+		name = x.Sel.Name
+	}
+	if b.value != nil {
+		return p.declared(b.file, name, b.value, []ast.Expr{b.value})
+	}
+	for _, part := range parts {
+		if read, ok = p.generator(f, part); ok {
+			break
+		}
+	}
+	return read, ok
+}
+
+// declared finds the ambient read of the declaration name, in its root or
+// through the generators it yields, once for each root.
+func (p *pass) declared(f *File, name string, root ast.Node, yields []ast.Expr) (ambientRead, bool) {
+	if r, ok := p.memo.generators[root]; ok {
+		return *r, r.call != ""
+	}
+	r := &ambientRead{}
+	p.memo.generators[root] = r
+	read, ok := p.ambientIn(f, root)
+	for _, e := range yields {
+		if ok {
+			break
+		}
+		read, ok = p.generator(f, e)
+	}
+	if ok && read.through == "" {
+		read.through = name
+	}
+	*r = read
+	return read, ok
+}
+
+// returned lists what a function body returns, without the returns of the
+// function literals inside it.
+func returned(body *ast.BlockStmt) (results []ast.Expr) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		if r, ok := n.(*ast.ReturnStmt); ok {
+			results = append(results, r.Results...)
+		}
+		_, nested := n.(*ast.FuncLit)
+		return !nested
+	})
+	return results
 }
 
 // Slice elements can omit the type that identifies the framework literal.

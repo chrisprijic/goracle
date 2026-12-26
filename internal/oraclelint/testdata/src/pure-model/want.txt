@@ -8,3 +8,12 @@ quota_oracle_test.go:55:47 impure `Build` `time.Since()`
 quota_oracle_test.go:60:77 impure `Corrupt` `time.Now()` `Stamp`
 quota_oracle_test.go:65:2 impure `Predict` `rand.N()`
 quota_oracle_test.go:84:2 impure `Resolve` `time.Now()`
+# Generators held in variables, read where their variables are declared.
+quota_oracle_test.go:93:3 impure `Arbitrary` `rand.IntN()` `noisy`
+quota_oracle_test.go:94:3 impure `Arbitrary` `rand.IntN()` `noisy`
+quota_oracle_test.go:95:3 impure `Arbitrary` `rand.IntN()` `wobble`
+quota_oracle_test.go:96:3 impure `Arbitrary` `time.Now()` `Stamp`
+quota_oracle_test.go:99:3 impure `Arbitrary` `rand.IntN()` `noisy`
+quota_oracle_test.go:100:3 impure `Arbitrary` `rand.IntN()` `noisy`
+quota_oracle_test.go:101:3 impure `Arbitrary` `rand.IntN()` `noisy`
+quota_oracle_test.go:110:35 impure `Arbitrary` `time.Now()` `jittered`

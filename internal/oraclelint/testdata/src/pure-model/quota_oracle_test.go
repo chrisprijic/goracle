@@ -86,3 +86,26 @@ var resolved = goracle.ResolvedProperty[int, string, trace]{
 		return ""
 	},
 }
+
+// The generators in variables live in generators_test.go and in
+// fixture/clock. A parameter and a variable without a value are opaque.
+var sources = []goracle.Generated[int]{
+	{Arbitrary: noisy, Runs: 10},
+	{Arbitrary: gen.Map(gen.Slice(noisy, 0, 3), func(xs []int) int { return len(xs) }), Runs: 10},
+	{Arbitrary: wobbly, Runs: 10},
+	{Arbitrary: clock.Noisy, Runs: 10},
+	{Arbitrary: steady, Runs: 10},
+	{Arbitrary: opaque, Runs: 10},
+	{Arbitrary: made, Runs: 10},
+	{Arbitrary: factory(), Runs: 10},
+	{Arbitrary: bound, Runs: 10},
+	{Arbitrary: named, Runs: 10},
+	{Arbitrary: fields.good, Runs: 10},
+	{Arbitrary: wide9, Runs: 10},
+	{Arbitrary: again(3), Runs: 10},
+}
+
+func sourced(a gen.Arbitrary[int]) []goracle.Generated[int] {
+	jittered := gen.Map(gen.Integer(0, 9), func(n int) int { return n + int(time.Now().Unix()%2) })
+	return []goracle.Generated[int]{{Arbitrary: jittered, Runs: 10}, {Arbitrary: a, Runs: 10}}
+}

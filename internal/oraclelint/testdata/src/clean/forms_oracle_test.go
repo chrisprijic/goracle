@@ -46,6 +46,11 @@ func TestLocal(t *testing.T) {
 	quotaConfig.Run(tb, spending)
 }
 
+func TestLocalConfig(t *testing.T) {
+	config := goracle.Config{}
+	config.Run(t, spending)
+}
+
 func FuzzByID(f *testing.F) { byHistory["spending"].Fuzz(f) }
 
 var byHistory = map[string]goracle.Property[history, goracle.Trace]{"spending": spending}
