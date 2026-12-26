@@ -45,7 +45,8 @@ type failure[H any] struct {
 // nothing, and one that fails another way is kept as a rejected reduction.
 // The walk stops when no child fails with kind k, when half the unit's
 // Timeout has passed, when the work limit has cut the unit, or when the
-// tree panics, which keeps the last accepted failure. Every run after a
+// tree panics, which keeps the last accepted failure. In a mutant's run it
+// does not start. Every run after a
 // cut is cut too, so a child would fail only by the cut, and the Replay
 // line would select a history that never passed the limit.
 // It checks the time before it starts each tree's
@@ -74,7 +75,7 @@ func (c *campaigns[H, P, E]) shrink(u *unitState, first failure[H], k kind, repo
 	}()
 	hold()
 	spent := func() bool {
-		return u.expired() || meter.Cut() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
+		return c.col.config.firstFailure || u.expired() || meter.Cut() || u.timeout > 0 && !time.Now().Before(u.deadline.Add(-u.timeout/2))
 	}
 	for tree := f.last.tree; !spent(); {
 		j, accepted := 0, false

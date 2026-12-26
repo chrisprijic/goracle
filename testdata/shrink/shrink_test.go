@@ -179,3 +179,14 @@ func TestGoexit(t *testing.T) {
 	}
 	goracle.Run(t, p)
 }
+
+// TestFirst fails every history above 0, and each shrinks by one.
+func TestFirst(t *testing.T) {
+	goracle.Run(t, below("first", 1, goracle.Generated[int]{
+		Arbitrary: gen.Custom(
+			func(*rand.Rand) int { return 10 },
+			func(v int) iter.Seq[int] { return func(yield func(int) bool) { yield(v - 1) } },
+			func(int) bool { return true }),
+		Runs: 1, FixedSeeds: []uint64{1},
+	}))
+}
