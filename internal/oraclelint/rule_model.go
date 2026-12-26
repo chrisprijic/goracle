@@ -46,7 +46,11 @@ func checkPureModel(p *pass) {
 		if fn := p.function(p.file, value); fn != nil {
 			file, body = fn.file, fn.body
 		}
-		if read, ok := p.ambientIn(file, body); ok {
+		read, ok := p.ambientIn(file, body)
+		if !ok && part == "Arbitrary" {
+			read, ok = p.generatorRead(file, body, 0)
+		}
+		if ok {
 			through := ""
 			if read.through != "" {
 				through = " through `" + read.through + "`"
@@ -74,6 +78,56 @@ func checkPureModel(p *pass) {
 		}
 		return true
 	})
+}
+
+// generatorRead finds an ambient read that a generator reaches through a
+// name it uses, since generators are usually written as variables: a
+// variable at its declaration, local or in any file of the package or of
+// a module package, or a function passed as a value. Through names the
+// variable or the function that reads.
+func (p *pass) generatorRead(f *File, root ast.Node, depth int) (read ambientRead, ok bool) {
+	if depth > 8 {
+		return read, false
+	}
+	ast.Inspect(root, func(n ast.Node) bool {
+		if ok {
+			return false
+		}
+		var b binding
+		var name string
+		switch x := n.(type) {
+		case *ast.KeyValueExpr:
+			read, ok = p.generatorRead(f, x.Value, depth)
+			return false
+		case *ast.SelectorExpr:
+			var external bool
+			if b, external = p.external(f, x); !external {
+				read, ok = p.generatorRead(f, x.X, depth)
+				return false
+			}
+			name = x.Sel.Name
+		case *ast.Ident:
+			var bound bool
+			if b, bound = f.lookup(x); !bound {
+				return false
+			}
+			name = x.Name
+		default:
+			return true
+		}
+		if fn := bindingFunction(name, b); fn != nil {
+			read, ok = p.ambientOf(fn)
+		} else if b.value != nil {
+			if read, ok = p.ambientIn(b.file, b.value); !ok {
+				read, ok = p.generatorRead(b.file, b.value, depth+1)
+			}
+			if ok && read.through == "" {
+				read.through = name
+			}
+		}
+		return false
+	})
+	return read, ok
 }
 
 // Slice elements can omit the type that identifies the framework literal.
