@@ -164,7 +164,10 @@ runs the package's tests as a baseline, then judges each injected change.
 go run github.com/chrisprijic/goracle/cmd/goracle gaps --package <dir> --source <file.go,other.go>
 ```
 
-`--source` takes comma-separated, non-test Go files in that package. The
+`--source` takes comma-separated, non-test Go files in that package, and
+runs only the oracles that own their code. Without it the check judges every
+file an `Owns` entry names. `--no-mutants` runs the oracles once and judges
+no mutant. The
 report goes to a new temporary directory, and the `goracle gaps: done` line
 prints its path; nothing is written into the repository. `go run` reports
 every nonzero status as 1; to read the exact code, build the command into a

@@ -20,6 +20,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -137,11 +138,20 @@ func (g *Graph) validate(entry string) error {
 		return fmt.Errorf("%s declares no function, method, variable, or constant %q; name one as %s#Func, %s#Type.Method, or %s#Var", source, name, source, source, source)
 	case g.absent[source] != "":
 		return errors.New(g.absent[source])
+	case source != "" && isDir(filepath.Join(g.ld.target.Dir, source)):
+		// An entry names a file, or a unit of one (analysis.mjs lines 313
+		// to 319).
+		return fmt.Errorf("names a directory, %s; name a production file of the package, or a function of one, such as file.go#Func", source)
 	case strings.ContainsAny(source, `/\`):
 		return fmt.Errorf("name the file by its base name in the package, such as %s", source[strings.LastIndexAny(source, `/\`)+1:])
 	default:
 		return fmt.Errorf("%s is not a Go source file of the package", source)
 	}
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // Declarations maps each top-level Test function that writes an Owns field

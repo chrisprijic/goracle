@@ -22,7 +22,7 @@ A unit is a top-level declaration: a function, a method, or a package-level vari
 
 `Validate` refuses an entry when any of these holds:
 
-- The file part is not a production Go file of the package, such as a missing file or a path with a directory.
+- The file part is not a production Go file of the package, such as a missing file, a directory, or a path with a directory.
 - The file is a test file of the package.
 - The file is excluded from the build by its name or build constraints.
 - The entry has a `#` and the file declares no unit of that name, including an empty name.

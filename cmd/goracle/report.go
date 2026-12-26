@@ -48,6 +48,7 @@ type settings struct {
 	EnvPrefix   string   `json:"envPrefix"`
 	Daemon      bool     `json:"daemon"`
 	NoStore     bool     `json:"noStore"`
+	NoMutants   bool     `json:"noMutants"`
 	Ordinary    bool     `json:"ordinary"`
 	Contexts    int      `json:"contexts"`
 	Sources     []string `json:"sources"`
@@ -75,7 +76,7 @@ type commit struct {
 
 func (o options) settings() settings {
 	s := settings{
-		Pkg: o.pkg, EnvPrefix: o.prefix, Daemon: o.daemon, NoStore: o.noStore, Ordinary: o.ordinary,
+		Pkg: o.pkg, EnvPrefix: o.prefix, Daemon: o.daemon, NoStore: o.noStore, NoMutants: o.noMutants, Ordinary: o.ordinary,
 		Contexts: o.contexts, Sources: o.sources, Seed: o.seed, DrawnSeed: !o.explicitSeed, Out: o.out,
 		Only: o.only, GapsOf: o.gapsOf, Sample: o.sample, AuditReuse: o.audit,
 		TestTimeout: o.timeout.Milliseconds(), HangLimit: o.hang.Milliseconds(), Pool: o.pool,

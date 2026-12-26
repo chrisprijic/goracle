@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,5 +71,51 @@ func TestListedOwnership(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A check of some files runs the owners of their code alone, so a failing
+// oracle of another file neither runs nor makes the report provisional.
+// With no --source the check judges every file an Owns entry names, and
+// runs every test that declares one.
+func TestScopeOfTheBaseline(t *testing.T) {
+	t.Parallel()
+	temp, env := t.TempDir(), []string{"LISTED_OTHER=fail"}
+	code, output, r, _ := gapsIn(t, filepath.Join(temp, "source"), env, "--package", "../../testdata/listed", "--source", "listed.go", "--fail-on-gaps")
+	if code != 0 || r.Provisional || len(r.Findings) != 0 || strings.Contains(output, "other_test.go") || !strings.Contains(r.Run.Inputs, "1 source files, 2 oracle files, 0 ordinary test files") {
+		t.Errorf("a failing oracle of another file: exit %d: %s", code, output)
+	}
+	code, output, r, _ = gapsIn(t, filepath.Join(temp, "all"), env, "--package", "../../testdata/listed")
+	judged := map[string]bool{}
+	for _, v := range r.Results {
+		judged[v.File] = true
+	}
+	if code != 0 || !slices.Equal(r.Options.Sources, []string{"listed.go", "other.go"}) || !judged["listed.go"] || !judged["other.go"] || !r.Provisional || !strings.Contains(output, "\ngoracle gaps: baseline fail testdata/listed/other_test.go: ") {
+		t.Errorf("no --source: exit %d, sources %v: %s", code, r.Options.Sources, output)
+	}
+	plain := module(t, map[string]string{"plain.go": "package plain\n\nfunc F() int { return 1 }\n", "plain_test.go": "package plain\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { _ = F() }\n"})
+	if code, output := cli(t, nil, "gaps", "--no-store", "--package", plain, "--out", filepath.Join(temp, "plain")); code != 2 || !strings.Contains(output, "\nrefused: no test declares an Owns entry, so the check judges no file\n") {
+		t.Errorf("no --source and no Owns: exit %d: %s", code, output)
+	}
+}
+
+// --no-mutants runs the oracles once and judges no mutant, whatever selects
+// mutants, and says so. It still reports the unchanged code's findings, and
+// --fail-on-gaps fails its provisional report. --gaps-of refuses its report.
+func TestNoMutants(t *testing.T) {
+	t.Parallel()
+	temp := t.TempDir()
+	dir := filepath.Join(temp, "once")
+	code, output, r, summary := gapsIn(t, dir, []string{"LISTED_OTHER=fail"}, "--package", "../../testdata/listed", "--no-mutants", "--only", "listed.go:5:36", "--fail-on-gaps")
+	note := "--no-mutants: the oracles run once, and no mutant tests their coverage"
+	if code != 1 || len(r.Results) != 0 || !r.Options.NoMutants || !r.Provisional || len(r.Findings) == 0 || !strings.HasPrefix(r.Findings[0].Test, "TestOther/") || !strings.Contains(output, "\ngoracle gaps: note "+note+"\n") || !strings.Contains(summary, "\n"+note+".\n") {
+		t.Errorf("exit %d, %d results, findings %v: %s\n%s", code, len(r.Results), r.Findings, output, summary)
+	}
+	log, err := os.ReadFile(filepath.Join(dir, "test-output.log"))
+	if runs := strings.Count(string(log), "\n===  ^(TestCheck|TestOther)$\n"); err != nil || runs != 1 || !strings.HasPrefix(string(log), "===  ^(TestCheck|TestOther)$\n") {
+		t.Errorf("want a plain run and one instrumented run of both oracles: %v\n%s", err, log)
+	}
+	if code, output := cli(t, nil, "gaps", "--no-store", "--package", "../../testdata/listed", "--gaps-of", dir, "--out", filepath.Join(temp, "again")); code != 2 || !strings.Contains(output, "is a check with --no-mutants, which judged no mutant") {
+		t.Errorf("--gaps-of a check with --no-mutants: exit %d: %s", code, output)
 	}
 }

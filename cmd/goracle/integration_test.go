@@ -346,7 +346,8 @@ func TestCustomCredit(t *testing.T) {
 // reproduce the baseline, and every test otherwise. TestAllowed and TestStep
 // read state that TestPrime sets, and a run without it made mutants look
 // killed. A check that names its mutants runs every test of their owners'
-// files, and no other file's.
+// files, and no other file's, and a check of some files runs the owners of
+// their code: TestLimit, which owns limit.go, runs only for limit.go.
 func TestMutantRunKeepsTheBaseline(t *testing.T) {
 	var dir string
 	check := func(flags ...string) report {
@@ -393,7 +394,7 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range r.Results {
-		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestLimit|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
+		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
 		if (v.Outcome == "killed") != (v.File == "twice.go") {
 			t.Errorf("%s %s is %s by %s: %s", v.ID, v.Replacement, v.Outcome, v.Test, v.Detail)
 		}

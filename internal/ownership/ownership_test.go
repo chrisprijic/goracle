@@ -213,6 +213,19 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// An entry that names a directory refuses, naming it as one.
+func TestValidateDirectory(t *testing.T) {
+	g := analyze(t, module(t, map[string]string{"p.go": "package p\n\nfunc F() {}\n", "sub/q.go": "package sub\n"}))
+	for _, entry := range []string{"sub", "sub/", "sub#F", "."} {
+		if err := g.Validate([]string{entry}); err == nil || !strings.Contains(err.Error(), "names a directory") {
+			t.Errorf("Validate(%q) = %v, want a directory refusal", entry, err)
+		}
+	}
+	if err := g.Validate([]string{"sub/q.go"}); err == nil || strings.Contains(err.Error(), "names a directory") {
+		t.Errorf("Validate(sub/q.go) = %v, want the base name refusal", err)
+	}
+}
+
 func TestAnalyzeExample(t *testing.T) {
 	g := analyze(t, "../../examples/quota")
 	if err := g.Validate([]string{"quota.go#Quota.Spend"}); err != nil {

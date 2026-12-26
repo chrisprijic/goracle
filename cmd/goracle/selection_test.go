@@ -156,6 +156,7 @@ func TestAllowed(t *testing.T) {
 		{`[]string{"owners.go#Allowed"}`, "", "", "other.go", "no test owns any selected source"},
 		{`[]string{"owners.go#Allowed"}`, bad, "", "owners.go", `TestBad: owns entry "owners.go#Bad": owners.go declares no function`},
 		{`strings.Fields("owners.go#Allowed")`, "", "", "owners.go", "calls a function outside the package's test files"},
+		{`[]string{"."}`, "", "", "owners.go", `TestAllowed: owns entry ".": names a directory, .;`},
 		{"owns", changed, "", "owners.go", `TestAllowed/allowed/determinism: owns entry "owners.go#Bad": owners.go declares no function`},
 		{`[]string{"owners.go#Allowed"}`, "", bare, "owners.go,other.go", ""},
 	} {

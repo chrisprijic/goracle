@@ -74,6 +74,20 @@ func (r *runner) check() (report, error) {
 		}
 		r.say("note", "%s", problem.Error())
 	}
+	// With no --source, the check judges every file an Owns entry names
+	// (plan.mjs judgedSources).
+	if len(r.sources) == 0 {
+		for _, entries := range decl {
+			for _, entry := range entries {
+				file, _, _ := strings.Cut(entry, "#")
+				r.sources = append(r.sources, file)
+			}
+		}
+		slices.Sort(r.sources)
+		if r.sources = slices.Compact(r.sources); len(r.sources) == 0 {
+			return out, refuse("Declare Owns on the property that judges the code, such as Owns: []string{\"quota.go#Quota.Spend\"}, or pass --source.", "no test declares an Owns entry, so the check judges no file")
+		}
+	}
 	overlay, mutations, err := r.load(g, decl)
 	if err != nil {
 		return out, err
@@ -131,10 +145,20 @@ func (r *runner) check() (report, error) {
 			unstable++
 		}
 	}
-	oracleFiles := map[string]bool{}
+	// The oracle files are those of the tests that declare Owns: as their
+	// records name them, and as their syntax does for a test that did not
+	// run, since the baseline runs only the owners of what the run judges.
+	oracleFiles, ran := map[string]bool{}, map[string]bool{}
 	for _, rec := range out.Baseline {
+		root, _, _ := strings.Cut(rec.Test, "/")
+		ran[root] = true
 		if len(rec.Owns) > 0 && rec.File != "" {
 			oracleFiles[rec.File] = true
+		}
+	}
+	for root, entries := range decl {
+		if file := g.TestFile(root); !ran[root] && len(entries) > 0 && file != "" {
+			oracleFiles[evidence.TestFile(filepath.Join(r.pkg, file))] = true
 		}
 	}
 	if out.Run, err = r.identity(slices.DeleteFunc(slices.Clone(mutations), func(m mutation) bool { return !m.authored() }), len(oracleFiles)); err != nil {
@@ -143,7 +167,11 @@ func (r *runner) check() (report, error) {
 	for _, line := range baselineLines(out) {
 		r.print(line)
 	}
-	r.say("progress", "unmutated: %s in %.1fs and %.1fs; nondeterministic: %d", counted(len(out.Baseline), "test"), b.seconds[0], b.seconds[1], unstable)
+	passes := fmt.Sprintf("%.1fs and %.1fs", b.seconds[0], b.seconds[1])
+	if r.noMutants {
+		passes = fmt.Sprintf("%.1fs", b.seconds[0])
+	}
+	r.say("progress", "unmutated: %s in %s; nondeterministic: %d", counted(len(out.Baseline), "test"), passes, unstable)
 	if b.untracked {
 		r.say("note", "input outside the fingerprint, reuse disabled")
 		store = nil
