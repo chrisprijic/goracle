@@ -36,15 +36,16 @@ func (s summary) unit() bool { return s.judges || s.guard }
 
 type ambientRead struct{ call, through string }
 
-// memo holds one answer per function body for a lint run. A body under
-// computation answers zero, so recursion ends.
+// memo holds one answer per function body, and per generator declaration,
+// for a lint run. One under computation answers zero, so recursion ends.
 type memo struct {
-	summaries map[*ast.BlockStmt]*summary
-	ambient   map[*ast.BlockStmt]*ambientRead
+	summaries  map[*ast.BlockStmt]*summary
+	ambient    map[*ast.BlockStmt]*ambientRead
+	generators map[ast.Node]*ambientRead
 }
 
 func newMemo() memo {
-	return memo{summaries: make(map[*ast.BlockStmt]*summary), ambient: make(map[*ast.BlockStmt]*ambientRead)}
+	return memo{summaries: make(map[*ast.BlockStmt]*summary), ambient: make(map[*ast.BlockStmt]*ambientRead), generators: make(map[ast.Node]*ambientRead)}
 }
 
 type callKind uint8

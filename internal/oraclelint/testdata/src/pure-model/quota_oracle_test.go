@@ -96,6 +96,13 @@ var sources = []goracle.Generated[int]{
 	{Arbitrary: clock.Noisy, Runs: 10},
 	{Arbitrary: steady, Runs: 10},
 	{Arbitrary: opaque, Runs: 10},
+	{Arbitrary: made, Runs: 10},
+	{Arbitrary: factory(), Runs: 10},
+	{Arbitrary: bound, Runs: 10},
+	{Arbitrary: named, Runs: 10},
+	{Arbitrary: fields.good, Runs: 10},
+	{Arbitrary: wide9, Runs: 10},
+	{Arbitrary: again(3), Runs: 10},
 }
 
 func sourced(a gen.Arbitrary[int]) []goracle.Generated[int] {
