@@ -45,10 +45,10 @@ type failure[H any] struct {
 // nothing, and one that fails another way is kept as a rejected reduction.
 // The walk stops when no child fails with kind k, when half the unit's
 // Timeout has passed, when the work limit has cut the unit, or when the
-// tree panics, which keeps the last accepted failure. In a mutant's run it
-// does not start. Every run after a
+// tree panics, which keeps the last accepted failure. Every run after a
 // cut is cut too, so a child would fail only by the cut, and the Replay
-// line would select a history that never passed the limit.
+// line would select a history that never passed the limit. In a mutant's
+// run the walk does not start.
 // It checks the time before it starts each tree's
 // children, before it judges a child and before it asks for the next one,
 // and it discards an attempt that ends past the deadline, whatever the

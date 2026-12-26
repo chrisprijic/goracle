@@ -68,7 +68,7 @@
       "enters: constructed history \"c\" did not enter s; it entered no declared state."
     ],
     "Absent": ["shrunk", "Rejected reduction"]
-    },
+  },
   {
     "Args": ["-json", "-run", "^TestFirst$/^first$/^fixed_seed_1:_generated$"],
     "Env": ["GORACLE_MUTANT=x.go:1:1"],
