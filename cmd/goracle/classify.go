@@ -57,7 +57,7 @@ type baseline struct {
 
 // compareRuns sets aside each test that failed in the first instrumented
 // pass or ran differently in the second, and keeps the work of each that
-// ran alike with no clock (classify.mjs lines 358 to 371).
+// ran alike with no clock.
 func compareRuns(first, second execution) baseline {
 	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
 	for _, x := range []execution{first, second} {
@@ -88,9 +88,28 @@ func compareRuns(first, second execution) baseline {
 // production are the routes on which a rise in work is a verdict.
 var production = []route.Route{route.Case, route.FixedHistory, route.FixedSeed, route.RandomSeed}
 
-// workFloor is the least work limit and work budget, upstream's WORK_FLOOR
-// (check.mjs line 200).
+// workFloor is the least work limit and work budget.
 const workFloor = 100000
+
+// unitLimit is where each unit of a mutant's run stops: 100 times the most
+// work of any unit of the package, since one process runs the package.
+func (b baseline) unitLimit() uint64 {
+	limit := uint64(workFloor)
+	for _, most := range b.most {
+		limit = max(limit, 100*most)
+	}
+	return limit
+}
+
+// budget is the work that a mutant's units share: 10 times the most work of
+// a unit of each of the files, those where an owner reached the mutant.
+func (b baseline) budget(files map[string]bool) uint64 {
+	sum := uint64(0)
+	for file := range files {
+		sum += 10 * b.most[file]
+	}
+	return max(sum, workFloor)
+}
 
 type ownershipGraph interface {
 	Owns([]string, string, string) bool
@@ -103,7 +122,7 @@ type ownershipGraph interface {
 // mutant that no owner reached, or that no owner judges, is decided without
 // a run. While no reaching owner judges, the failing owners that reached it
 // hold it, and so do those of a test file with no passing test, whose reach
-// says nothing of what the file would judge (classify.mjs lines 628 to 654).
+// says nothing of what the file would judge.
 func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []string) {
 	row.mutation = m
 	if m.authored() && m.patch == nil {
@@ -148,7 +167,7 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 	case judges && len(reached) > 0:
 		return row, reached
 	case len(reached) > 0:
-		// Only owners left out reached it (classify.mjs lines 579 to 583).
+		// Only owners left out reached it.
 		row.Outcome, row.Class = "survived", "indeterminate"
 	default:
 		row.Outcome = "unreached"
@@ -156,12 +175,11 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 	return row, nil
 }
 
-// settle gives a judged row what its owners owe it (classify.mjs lines 489
-// to 500 and 673 to 691). A kill stands. Anything else of a mutant that no
-// owner lists is uncovered, a warning that keeps its class, its judged
-// outcome as detectedOutcome, and the failing owners that held it as
-// failedBy. Anything else of a listed mutant that failing owners hold is
-// blocked.
+// settle gives a judged row what its owners owe it. A kill stands. Anything
+// else of a mutant that no owner lists is uncovered, a warning that keeps
+// its class, its judged outcome as detectedOutcome, and the failing owners
+// that held it as failedBy. Anything else of a listed mutant that failing
+// owners hold is blocked.
 func (row result) settle() result {
 	switch {
 	case row.Outcome == "killed" || len(row.Owners) == 0:
@@ -177,7 +195,7 @@ func (row result) settle() result {
 
 // ordinary reports whether --ordinary runs the ordinary tests against the
 // settled row: a survivor, the only outcome with a class, or an unreached
-// mutant, listed or uncovered (classify.mjs lines 693 to 704).
+// mutant, listed or uncovered.
 func (row result) ordinary() bool {
 	return row.Class != "" || row.Outcome == "unreached" || row.Detected == "unreached"
 }
@@ -274,8 +292,7 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 	// baseline runs agreed with no clock and the mutant's run read none. A
 	// cut or a deadlock that a unit left out of judging made decides nothing
 	// either. Either is a gap that ranks as a timeout, and the mutant is
-	// indeterminate unless a kill decides (check.mjs lines 3265 to 3275 and
-	// classify.mjs lines 66 to 103 and 538 to 553).
+	// indeterminate unless a kill decides.
 	gap := func(a evidence.Record) {
 		cause := "spin"
 		if !a.Cut {
@@ -283,9 +300,7 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 		}
 		groups["timeout"] = append(groups["timeout"], verdict{a.Test, a.Law, cause})
 	}
-	// The mutant's units share a work budget: 10 times the most work of a
-	// unit of each reaching owner's test file, and at least workFloor. Each
-	// counted unit's work is charged in the order the units ran, unless a
+	// Each counted unit's work is charged in the order the units ran, unless a
 	// clock or a wall limit could explain it. The unit whose charge passes
 	// the budget fails bounded work, and neither its own records nor any
 	// later unit's count (check.mjs lines 2855 to 2866 and 3416 to 3436).
@@ -293,11 +308,7 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 	for _, name := range reached {
 		files[b.rows[name].File] = true
 	}
-	budget := uint64(0)
-	for file := range files {
-		budget += 10 * b.most[file]
-	}
-	budget = max(budget, workFloor)
+	budget := b.budget(files)
 	units := slices.SortedFunc(maps.Values(run.Records), func(x, y evidence.Record) int { return cmp.Compare(x.Seq, y.Seq) })
 	end, spent := uint64(math.MaxUint64), uint64(0)
 	for _, a := range units {
@@ -314,8 +325,9 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 	// Every owner that judges, reached or not, judges the run by its
 	// failures, since it can read what a reaching one saved, as every test
 	// of upstream's owner files does. Only a reaching one is compared for
-	// changes, work and infection (classify.mjs lines 507 to 536).
+	// changes, work and infection.
 	compared := false
+	var cutBy []string // the failing owners that a cut or deadlock ended
 	for _, name := range row.Owners {
 		// A unit of another file or label can take the baseline unit's test
 		// name in the mutant's run. It is another unit.
@@ -325,14 +337,18 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 			continue
 		}
 		reaches := slices.Contains(reached, name)
-		// A unit left out judges nothing, and its work counts nowhere. Its
-		// cut or deadlock is a gap, and a failing one's blocks the mutant
-		// unless a kill decides (classify.mjs lines 66 to 72 and 637 to 641).
+		// A unit left out judges nothing, and its work counts nowhere. It
+		// can still end short: its timeout is a gap, as any unit's is, and so
+		// is its cut or deadlock.
 		if why := b.excluded[name]; why != "" {
-			if ok && a.Key == base.Key && (a.Cut || a.Kind == "violation" && a.Law == "no progress") {
+			switch {
+			case !ok || a.Key != base.Key:
+			case a.Kind == "timeout":
+				fail(name, a, a)
+			case a.Cut || a.Kind == "violation" && a.Law == "no progress":
 				gap(a)
-				if failing(why) && !slices.Contains(row.BlockedBy, name) {
-					row.BlockedBy = append(row.BlockedBy, name)
+				if failing(why) {
+					cutBy = append(cutBy, name)
 				}
 			}
 			continue
@@ -395,6 +411,11 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 			}
 		}
 	}
+	// A failing owner that ended short blocks the mutant by itself, unless a
+	// kill decides, whoever else reached the site.
+	if len(cutBy) > 0 {
+		row.BlockedBy = cutBy
+	}
 	// The per-test limit is the backstop to the report, and the mutant limit
 	// is out of time.
 	if run.Status == "timeout" && end == math.MaxUint64 {
@@ -437,7 +458,7 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 	case len(row.Changed) > 0:
 		row.Class, row.Test = "not-judged", row.Changed[0]
 	case !compared:
-		// Only owners left out reached it (classify.mjs lines 562 to 566).
+		// Only owners left out reached it.
 		row.Class = "indeterminate"
 	case row.authored():
 		row.Class = "not-observed"
@@ -462,8 +483,8 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 
 // The operators whose infection no site measures, since each changes a value
 // only on some inputs: upstream's loop-false, value-undefined, field-drop,
-// delete-call and return-undefined, and a logical binary-swap
-// (classify.mjs:393-417). Every other operator records where it infects:
-// an if where the condition took the other outcome, a comparison where its
-// operators disagree, and the rest wherever they change the value.
+// delete-call and return-undefined, and a logical binary-swap. Every other
+// operator records where it infects: an if where the condition took the
+// other outcome, a comparison where its operators disagree, and the rest
+// wherever they change the value.
 var unmeasured = map[string]bool{"loop-false": true, "value-zero": true, "field-drop": true, "delete-call": true, "return-zero": true}

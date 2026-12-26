@@ -386,21 +386,13 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 		}
 	}
 	if len(reached) > 0 {
-		// Each unit's work limit is 100 times the most work of any unit of
-		// the package, as upstream's call budget is 100 times the most calls
-		// of any test of the file (check.mjs line 2833). One process runs
-		// the package.
-		limit := uint64(workFloor)
-		for _, most := range b.most {
-			limit = max(limit, 100*most)
-		}
 		filter, err := schedule()
 		if err != nil {
 			return row, err
 		}
 		// One run decides, as upstream's does: the two baseline passes
 		// already set aside the tests whose results vary.
-		x, err := r.execute(binary, row.ID, filter, limit)
+		x, err := r.execute(binary, row.ID, filter, b.unitLimit())
 		if err != nil {
 			return row, err
 		}

@@ -85,10 +85,11 @@ Read when comparing a Go function with the upstream code it follows. Comments in
 
 ## Cross-checking upstream
 
-With Node installed and a checkout of the reference revision, run the following command from this module.
+Two recordings hold what upstream decided, and `make check` compares the Go port with them without Node:
 
-```sh
-ORACLES_REFERENCE=/path/to/oracles go test -count=1 -v ./cmd/goracle -run TestUpstreamVerdicts
-```
+- [The runner's](../testdata/upstream/README.md), at `ef99779`, is read by `TestUpstream`.
+- [The gap check's judge](../cmd/goracle/testdata/upstream/README.md), at `a554455`, is read by `TestUpstreamJudging` and `TestUpstreamLimits`. With Node and an upstream checkout, its recorder also compares as many fresh cases as you ask for.
 
-This compares outcomes and credited laws on 32,768 ordered triples, including multiple laws and excluded tests. The reference must be clean at the pinned revision. Without Node or a reference checkout the regular gate verifies the same matrix against a digest of the upstream results. Separate compiled Go tests exercise site reach, work limits, replay and caching. The optional comparison does not prove equivalence for arbitrary programs.
+Each test lists the differences the port keeps on purpose, and fails on any other. A change that ports upstream behavior adds a case for it. Its comments explain the behavior and cite no upstream file or line.
+
+Separate compiled Go tests exercise site reach, work limits, replay and caching. The recordings do not prove equivalence for arbitrary programs.
