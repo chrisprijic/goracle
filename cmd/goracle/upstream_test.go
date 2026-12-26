@@ -79,13 +79,13 @@ type decision struct {
 
 // accepted are the differences from the recording that the Go judge keeps
 // on purpose, each with its reason. Every one must occur. keep changes
-// upstream's decision into the one that Go owes, and reports whether the
-// difference applies.
+// upstream's decision into the one that Go owes, from the case alone, and
+// reports whether the difference applies.
 var accepted = []struct {
 	reason string
-	keep   func(c judgingCase, want, got *decision) bool
+	keep   func(c judgingCase, want *decision) bool
 }{
-	{"a mutant that no owner judges is indeterminate, or waits for its failing owners, without a run that could show a timeout, and an authored one is no exception", func(c judgingCase, want, _ *decision) bool {
+	{"a mutant that no owner judges is indeterminate, or waits for its failing owners, without a run that could show a timeout, and an authored one is no exception", func(c judgingCase, want *decision) bool {
 		owes, ok := c.unjudged()
 		if !ok || reflect.DeepEqual(*want, owes) {
 			return false
@@ -93,36 +93,74 @@ var accepted = []struct {
 		*want = owes
 		return true
 	}},
-	{"a test that broke a law and was then cut is named once, with its laws in the order it broke them", func(_ judgingCase, want, got *decision) bool {
+	{"a test that broke a law and was then cut is named once, with its laws in the order it broke them", func(c judgingCase, want *decision) bool {
 		once := slices.Compact(slices.Clone(want.By))
 		if len(once) == len(want.By) {
 			return false
 		}
-		want.By = once
-		if slices.Equal(slices.Sorted(slices.Values(want.Laws)), slices.Sorted(slices.Values(got.Laws))) {
-			want.Laws = got.Laws
+		var laws []string
+		for _, t := range c.Tests {
+			for _, law := range t.broke() {
+				if slices.Contains(once, t.Name) && slices.Contains(want.Laws, law) && !slices.Contains(laws, law) {
+					laws = append(laws, law)
+				}
+			}
 		}
+		want.By, want.Laws = once, laws
 		return true
 	}},
-	{"a Go gap names the tests whose timeout or cut left it open", func(_ judgingCase, want, got *decision) bool {
-		if len(want.By) > 0 || len(got.By) == 0 || !slices.Contains([]string{"timeout", "indeterminate"}, cmp.Or(want.Detected, want.Class, want.Outcome)) {
+	{"a Go gap names the tests whose timeout or cut left it open", func(c judgingCase, want *decision) bool {
+		if _, ok := c.unjudged(); ok || !slices.Contains([]string{"timeout", "indeterminate"}, cmp.Or(want.Detected, want.Class, want.Outcome)) {
 			return false
 		}
-		want.By, want.Laws = got.By, got.Laws
-		return true
+		for _, t := range c.Tests {
+			if !t.openEnded() {
+				continue
+			}
+			want.By = append(want.By, t.Name)
+			if law := cutLaws[t.Run.over(t.First).End]; law != "" && !slices.Contains(want.Laws, law) {
+				want.Laws = append(want.Laws, law)
+			}
+		}
+		return len(want.By) > 0
 	}},
-	{"a Go result keeps the changes, infection and operands of its run on every outcome, where upstream's keeps each for the one class it explains", func(_ judgingCase, want, got *decision) bool {
+	{"a Go result keeps the changes, infection and operands of its run on every outcome, where upstream's keeps each for the one class it explains", func(c judgingCase, want *decision) bool {
+		if want.Outcome == "blocked" {
+			return false
+		}
+		var changed, operands []string
+		infected := ""
+		for _, t := range c.Tests {
+			if t.leftOut() || !t.Reaches && !c.Authored {
+				continue
+			}
+			if t.Run.over(t.First).Observed != t.First.over(t.First).Observed {
+				changed = append(changed, t.Name)
+			}
+			if c.Authored {
+				continue
+			}
+			if t.First.Infected {
+				infected = cmp.Or(infected, t.Name)
+			}
+			if pair := t.First.pair(); pair != "" && !slices.Contains(operands, pair) {
+				operands = append(operands, pair)
+			}
+		}
 		before := *want
 		if len(want.Changed) == 0 {
-			want.Changed = got.Changed
+			want.Changed = changed
 		}
 		if len(want.Operands) == 0 {
-			want.Operands = got.Operands
+			want.Operands = operands
 		}
-		want.InfectedBy = cmp.Or(want.InfectedBy, got.InfectedBy)
+		want.InfectedBy = cmp.Or(want.InfectedBy, infected)
 		return !reflect.DeepEqual(before, *want)
 	}},
 }
+
+// cutLaws are the laws that a cut fails, by how the run ended.
+var cutLaws = map[string]string{"spin": "bounded work", "idle": "no progress"}
 
 // over is the run that differs from first in what t holds.
 func (r ran) over(first ran) ran {
@@ -136,6 +174,39 @@ func (r ran) over(first ran) ran {
 func (t judgingTest) leftOut() bool {
 	first, second := t.First.over(t.First), t.Second.over(t.First)
 	return first.Law != "" || first.End != "" || first.Observed != second.Observed
+}
+
+// broke lists the laws the test broke in the mutant's run, in order.
+func (t judgingTest) broke() []string {
+	run := t.Run.over(t.First)
+	if run.Law == "" && run.End == "" {
+		return []string{"work bound"}
+	}
+	return []string{run.Law, cutLaws[run.End]}
+}
+
+// openEnded reports whether the test's end in the mutant's run decides
+// nothing: a timeout, any cut of a test left out, or a cut at the work limit
+// that a clock could explain.
+func (t judgingTest) openEnded() bool {
+	first, second, run := t.First.over(t.First), t.Second.over(t.First), t.Run.over(t.First)
+	switch run.End {
+	case "timeout":
+		return true
+	case "spin":
+		return t.leftOut() || first.Calls != second.Calls || first.Clocked || run.Clocked
+	case "idle":
+		return t.leftOut()
+	}
+	return false
+}
+
+// pair is the operands as a report shows them.
+func (r ran) pair() string {
+	if r.Operands == nil {
+		return ""
+	}
+	return fmt.Sprintf("` %d ` and ` %d `", r.Operands[0], r.Operands[1])
 }
 
 // unjudged is what Go decides of a mutant that some owner reached and none
@@ -180,7 +251,7 @@ func (c judgingCase) execution(of func(judgingTest) ran) execution {
 			rec.Hits, rec.Infected = map[string]bool{"m": t.Reaches}, map[string]bool{"m": r.Infected}
 		}
 		if r.Operands != nil && !c.Authored {
-			rec.Operands = map[string][]string{"m": {fmt.Sprintf("` %d ` and ` %d `", r.Operands[0], r.Operands[1])}}
+			rec.Operands = map[string][]string{"m": {r.pair()}}
 		}
 		if r.Law != "" {
 			rec.Kind, rec.Law = "violation", r.Law
@@ -280,7 +351,7 @@ func TestUpstreamJudging(t *testing.T) {
 	for i, c := range file.Cases {
 		want, got := c.Want, c.decide()
 		for j, a := range accepted {
-			occurred[j] = a.keep(c, &want, &got) || occurred[j]
+			occurred[j] = a.keep(c, &want) || occurred[j]
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("case %d:\n     got %+v\nupstream %+v\nfor %+v", i, got, want, c)
