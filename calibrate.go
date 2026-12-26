@@ -162,7 +162,7 @@ func (p *property[H, P, E]) bound(u *unitState, cal calibration[P], pr premise[H
 	if err != nil {
 		return fail("selected clean run failed while building or resolving", err)
 	}
-	rec := record(u, p.spec.Driver, plan, nil, s.describe)
+	rec := p.record(u, p.spec.Driver, plan, nil, s.describe)
 	if err := cmp.Or(rec.err, rec.driverErr); err != nil {
 		return fail("selected clean run failed", err)
 	}
@@ -230,7 +230,7 @@ func (p *property[H, P, E]) search(u *unitState, cal calibration[P], candidates 
 		if err != nil {
 			return fail(" on %q: %w", s.name, err)
 		}
-		rec := record(u, p.spec.Driver, plan, nil, s.describe)
+		rec := p.record(u, p.spec.Driver, plan, nil, s.describe)
 		if rec.err != nil {
 			return fail(" on %q: %w", s.name, rec.err)
 		}

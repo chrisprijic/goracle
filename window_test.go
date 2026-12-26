@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/probe"
 )
 
@@ -61,7 +62,8 @@ func TestObserveRecordsACopyOfADataHistory(t *testing.T) {
 }
 
 // The unit ends inside a controlled clock and the calls come after that
-// clock has ended.
+// clock has ended. The property binds no probe, so a late report of one
+// does nothing.
 func TestObserveAfterTheDriverReturnedPanics(t *testing.T) {
 	p := prop()
 	var observe goracle.Observe
@@ -75,19 +77,13 @@ func TestObserveAfterTheDriverReturnedPanics(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for name, late := range map[string]func(){
-		"observe":      func() { observe("x", 1) },
-		"probe.Report": func() { probe.Report(ctx, "p#q", true) },
-	} {
-		func() {
-			defer func() {
-				if r := recover(); !strings.Contains(fmt.Sprint(r), name+" was called after the driver returned") {
-					t.Errorf("a late %s: got %v, want a panic", name, r)
-				}
-			}()
-			late()
-		}()
-	}
+	probe.Report(ctx, "p#q", true)
+	defer func() {
+		if r := recover(); !strings.Contains(fmt.Sprint(r), "observe was called after the driver returned") {
+			t.Errorf("a late observe: got %v, want a panic", r)
+		}
+	}()
+	observe("x", 1)
 }
 
 // A driver that returns as soon as its context is cancelled may return
@@ -99,6 +95,8 @@ func TestRunOneCancelsTheDriverAtTheTimeoutAndDiscardsItsResult(t *testing.T) {
 	var ctx context.Context
 	synctest.Test(t, func(t *testing.T) {
 		p := prop()
+		p.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 0), States: []goracle.State{{Name: "q", Probe: "p#q"}}}
+		p.Predict = func(int) map[string]bool { return nil }
 		p.Timeout = time.Second
 		p.Driver = func(c context.Context, _ int, o goracle.Observe) error {
 			ctx, observe = c, o

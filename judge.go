@@ -91,7 +91,7 @@ func (p *property[H, P, E]) exec(u *unitState, s sample[H], driver Driver[P], fo
 	if err != nil {
 		return judged{err: err, kind: kindSetup}
 	}
-	rec := record(u, driver, plan, forced, s.describe)
+	rec := p.record(u, driver, plan, forced, s.describe)
 	if rec.err != nil {
 		if _, ok := rec.err.(*DataError); ok {
 			return judged{err: rec.err, kind: kindData}

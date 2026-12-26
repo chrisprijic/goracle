@@ -1,0 +1,26 @@
+[
+  {
+    "Args": ["-run", "^TestShared$"],
+    "Output": ["ok  \t"],
+    "Absent": ["FAIL"]
+  },
+  {
+    "Args": ["-v", "-run", "^TestLate$"],
+    "Output": [
+      "panic: goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
+      "testdata/probes.Guarded(",
+      "FAIL"
+    ],
+    "Absent": ["production recovered", "ok  \t"]
+  },
+  {
+    "Args": ["-v", "-run", "^TestLate$"],
+    "Env": ["GOMAXPROCS=1"],
+    "Output": [
+      "panic: goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
+      "testdata/probes.Guarded(",
+      "FAIL"
+    ],
+    "Absent": ["production recovered", "ok  \t"]
+  }
+]

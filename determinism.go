@@ -23,7 +23,7 @@ func (p *property[H, P, E]) determinism(u *unitState, histories []sample[H]) err
 		}
 		var runs [2]Trace
 		for i := range runs {
-			rec := record(u, p.spec.Driver, plan, nil, s.describe)
+			rec := p.record(u, p.spec.Driver, plan, nil, s.describe)
 			if rec.err != nil {
 				return rec.err
 			}
