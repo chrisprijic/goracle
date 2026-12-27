@@ -381,6 +381,12 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`"Praesent. Fermentum consequat dignissim sapien ut felis metus et. Lacus risus rutrum integer pellentesque." [3 10 17] "Praesent. Fermentum consequat dignissim sapien lorem metus et."`,
 			`"Suscipit enim placerat vestibulum sed. Amet lectus, in felis massa, amet, suscipit feugiat, egestas fermentum." [4 11 18] "Suscipit enim sed. Amet lectus, in felis egestas."`,
 		}},
+		{"Clone", walk(gen.Clone(gen.Slice(gen.Integer(0, 99), 0, 4), 2)), []string{
+			`[[35,27,13,35],[35,27,13,35]] [1 8 4] [[7,18],[7,18]]`,
+			`[[],[]] [] [[],[]]`,
+			`[[52,33],[52,33]] [3 1 3] [[25],[25]]`,
+			`[[54,51],[54,51]] [4 11 2] [[27],[27]]`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

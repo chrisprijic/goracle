@@ -99,6 +99,7 @@ func TestWeightPanicsWhereItMeansNothing(t *testing.T) {
 		{func() { gen.NoShrink(heavy) }, "gen.NoShrink: a" + unused},
 		{func() { gen.LimitShrink(heavy, 1) }, "gen.LimitShrink: a" + unused},
 		{func() { gen.NoBias(heavy) }, "gen.NoBias: a" + unused},
+		{func() { gen.Clone(heavy, 2) }, "gen.Clone: a" + unused},
 		{func() { gen.Weight(3, heavy) }, "gen.Weight: a" + unused},
 		{func() { gen.Weight(0, digits) }, "gen.Weight: weight 0 is below 1"},
 		{func() { gen.Weight(2, gen.Arbitrary[int]{}) }, "gen.Weight: a is the zero Arbitrary"},

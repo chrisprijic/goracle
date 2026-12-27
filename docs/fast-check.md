@@ -6,10 +6,10 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 49 |
-| equivalent | 22 |
-| gap | 6 |
-| not needed | 45 |
+| covered | 50 |
+| equivalent | 23 |
+| gap | 3 |
+| not needed | 46 |
 | total | 122 |
 
 - **covered:** `gen` has a function for the export.
@@ -52,7 +52,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `boolean` | covered | `gen.Bool()` | |
 | `chainUntil` | equivalent | `gen.Chain` in a Go function that calls itself until it returns a `gen.Constant` | |
 | `check` | not needed | `goracle.Run` | The root package runs properties. |
-| `clone` | gap | `gen.Map` from one value to a slice or struct that repeats it | Equal copies that shrink together. A value with pointers, slices or maps needs a copy for each place. |
+| `clone` | covered | `gen.Clone(a, n)` | A slice of n equal copies. They share no memory, except what `a` itself shares, as `gen.Constant` does. |
 | `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
 | `cloneMethod` | not needed | | A JavaScript symbol. |
 | `commands` | covered | `gen.Commands(start, max, arbs...)` of values with the methods of `gen.Command` | `Check` is fast-check's `check`, and `Run` is the half of its `run` that changes the model. The Driver runs the real thing, with a switch on the type of the command, and the property's Model and Check judge it. No `replayPath` is needed. |
@@ -62,7 +62,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `constant` | covered | `gen.Constant(v)` | |
 | `constantFrom` | covered | `gen.ConstantFrom(vs...)` | |
 | `context` | not needed | | A log for the run. The Driver gets a `context.Context` and logs through the test. |
-| `createDepthIdentifier` | gap | The depth of each `gen.Recursive` | It shares one depth between arbitraries. Each `gen.Recursive` counts its own. |
+| `createDepthIdentifier` | equivalent | The `depth` of each `gen.Recursive` | It makes several arbitraries share one depth. In Go, kinds that hold each other are one `gen.Recursive` inside the `extend` of another, each with its own limit. |
 | `date` | covered | `gen.Date(min, max)` | To the nanosecond, where `date` stops at the millisecond, and in UTC. Every one is valid, as with `noInvalidDate`. A `time.Time` is not data, so a history that holds one is replayed but not saved. |
 | `default` | not needed | | The JavaScript module object. |
 | `defaultReportMessage` | not needed | | Runner report text. |
@@ -77,7 +77,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `float64Array` | equivalent | `gen.Slice(gen.Float(lo, hi), min, max)` | |
 | `func` | covered | `gen.Func[In](out)` | It takes one argument. A struct holds more. A func is not data, so a history that holds one is replayed but not saved. |
 | `gen` | gap | `gen.Chain` for a value that depends on another | Drawing inside the property waits for a decision on take-back. |
-| `getDepthContextFor` | gap | The depth of each `gen.Recursive` | As for `createDepthIdentifier`. |
+| `getDepthContextFor` | not needed | | It reads the depth that `oneof` and `letrec` count, for an arbitrary written by hand. A Go function that builds one takes a depth as its argument. |
 | `hasAsyncToStringMethod` | not needed | | A JavaScript printing hook. |
 | `hasCloneMethod` | not needed | | A JavaScript cloning hook. |
 | `hasToStringMethod` | not needed | | A JavaScript printing hook. |
