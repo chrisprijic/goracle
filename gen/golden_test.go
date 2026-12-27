@@ -196,10 +196,16 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`0 [] 0`,
 		}},
 		{"StringMatching", walk(gen.StringMatching(regexp.MustCompile(`v(\d+\.){1,2}[a-f]*$|^(?i)ox.$`), 16)), []string{
-			`"OXc" [1 3 0] "OX?"`,
-			`"oX#" [2 1 0] "OX!"`,
-			`"P\"fe3^+v9050." [3 10 17] "!f 3^+v9050."`,
-			`"Cbv81.deeccfebf" [4 11 18] "2^v81.deecf"`,
+			`"OX\"" [1 0] "OX "`,
+			`"OXR" [2 0 0] "OX="`,
+			`"\u0026XWfGv79.cc" [3 10 17] "QWUGv79.cc"`,
+			`"(vv4.defbbda" [4 11 18] "$uv4.defbbd"`,
+		}},
+		{"StringMatching nested", walk(gen.StringMatching(regexp.MustCompile(`^((a*b)*c?)*$`), 30)), []string{
+			`"" [] ""`,
+			`"bbbbaabbbabbabbabcbbabbb" [2 9 16] "bbbaabbbababbabc"`,
+			`"cccccccbcccbbcccccccbbbccbc" [3 10 17] "cccbbcccccbbbccbc"`,
+			`"bbbcbcbbbcbbabbbbbbabcbc" [4 11 18] "bbcbcabbbbabcbc"`,
 		}},
 		{"Rune", walk(gen.Rune()), []string{
 			`101146 [1 8 3] 49447`,

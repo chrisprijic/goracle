@@ -22,9 +22,10 @@ const matching = "gen.StringMatching"
 // draws 7 half of the time. But a class that reaches the end of Unicode, such
 // as . or [^a], draws its printable ASCII characters if it has any. With
 // (?i) a character is any that Go's regexp holds equal to it: for k that is
-// k, K or the Kelvin sign. A pattern is read as regexp.Compile reads it. One
-// from CompilePOSIX can mean something else there, and Go gives no way to
-// tell them apart.
+// k, K or the Kelvin sign.
+//
+// re must come from regexp.Compile or MustCompile. A pattern of CompilePOSIX
+// can mean something else, and Go gives no way to tell the two apart.
 //
 // It shrinks by deleting repeats, as Slice does, and by moving characters
 // toward the first of their class. It stays within the branches drawn, and
@@ -46,11 +47,12 @@ func StringMatching(re *regexp.Regexp, max int) Arbitrary[string] {
 		panic(matching + ": " + err.Error())
 	}
 	root := compile(pad(tree, loose, loose), re.String())
-	if least := root.least(); least > max {
+	if least := root.runes().least; least > max {
 		panic(matching + ": max " + strconv.Itoa(max) + " is below " + strconv.Itoa(least) + ", the fewest runes that match " + re.String())
 	}
+	m := newMatcher(root)
 	return Arbitrary[string]{
-		draw: func(r *rand.Rand, bias int) Tree[string] { return root.draw(r, bias, max) },
+		draw: func(r *rand.Rand, bias int) Tree[string] { return root.draw(r, bias, max, false) },
 		back: func(s string) (Tree[string], error) {
 			if !utf8.ValidString(s) {
 				return Tree[string]{}, refuse(matching, "the value is not valid UTF-8")
@@ -59,11 +61,11 @@ func StringMatching(re *regexp.Regexp, max int) Arbitrary[string] {
 			if len(text) > max {
 				return Tree[string]{}, refuse(matching, "rune count "+strconv.Itoa(len(text))+" is outside "+span(0, max))
 			}
-			t, ok := (&reader{text: text, seen: map[visit][]int{}}).read(root)
-			if !ok {
+			w := m.match(text)
+			if w == nil {
 				return Tree[string]{}, refuse(matching, "the value does not match "+re.String())
 			}
-			return t, nil
+			return root.tree(w), nil
 		},
 	}
 }
@@ -157,7 +159,7 @@ func compile(re *syntax.Regexp, source string) piece {
 	}
 	switch re.Op {
 	case syntax.OpEmptyMatch:
-		return newSeries(nil, 0, 0)
+		return newSequence(nil)
 	case syntax.OpLiteral:
 		for _, c := range re.Rune {
 			same := []rune{c, c}
@@ -168,7 +170,7 @@ func compile(re *syntax.Regexp, source string) piece {
 			}
 			sub = append(sub, some(newClass(same)))
 		}
-		return newSeries(sub, len(sub), len(sub))
+		return newSequence(sub)
 	case syntax.OpCharClass:
 		return some(newClass(re.Rune))
 	case syntax.OpAnyCharNotNL:
@@ -178,17 +180,17 @@ func compile(re *syntax.Regexp, source string) piece {
 	case syntax.OpCapture:
 		return sub[0]
 	case syntax.OpStar:
-		return newSeries(sub, 0, -1)
+		return newRepeat(sub[0], 0, -1)
 	case syntax.OpPlus:
-		return newSeries(sub, 1, -1)
+		return newRepeat(sub[0], 1, -1)
 	case syntax.OpQuest:
-		return newSeries(sub, 0, 1)
+		return newRepeat(sub[0], 0, 1)
 	case syntax.OpRepeat:
-		return newSeries(sub, re.Min, re.Max)
+		return newRepeat(sub[0], re.Min, re.Max)
 	case syntax.OpConcat:
-		return newSeries(sub, len(sub), len(sub))
+		return newSequence(sub)
 	case syntax.OpAlternate:
-		return &either{sub}
+		return newEither(sub)
 	case syntax.OpBeginText, syntax.OpEndText, syntax.OpBeginLine, syntax.OpEndLine:
 		panic(matching + ": a ^ or $ inside " + source + " is not at an end of it")
 	case syntax.OpWordBoundary, syntax.OpNoWordBoundary:

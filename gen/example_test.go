@@ -129,9 +129,9 @@ func ExampleStringMatching() {
 		fmt.Println(versions.Draw(stream(1, i), i).Value())
 	}
 	// Output:
-	// v14.183.8
-	// v7332621.5.0
-	// v1349.8.2006
-	// v9328235.2.5
-	// v3.649165.75
+	// v5.4.27
+	// v9.2393.8
+	// v41.9.50
+	// v889.3.2
+	// v8.3.4591
 }

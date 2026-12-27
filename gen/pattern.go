@@ -1,54 +1,72 @@
 package gen
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // piece is a compiled part of a regular expression.
 type piece interface {
-	// least is the fewest runes a match has.
-	least() int
-	// draw draws a match of at most room runes. room is at least least.
-	draw(r *rand.Rand, bias, room int) Tree[string]
-	// ends returns where the matches that start at from end, with repeats.
-	ends(t *reader, from int) []int
-	// tree is the tree of the match text[from:to].
-	tree(t *reader, from, to int) Tree[string]
+	runes() extent
+	// draw draws a match of at most room runes, which is not empty when full
+	// is true. room is at least runes().need(full).
+	draw(r *rand.Rand, bias, room int, full bool) Tree[string]
+	// link adds the steps that match this piece and then go to next, and
+	// returns the first of them.
+	link(m *matcher, next int) int
+	// tree is the tree of the match that w took.
+	tree(w *way) Tree[string]
 }
 
-// reader finds how a pattern matches a text. It remembers what it found, so
-// the work grows with a power of the length of the text, never
-// exponentially.
-type reader struct {
-	text []rune
-	seen map[visit][]int
-}
+// extent is how many runes the matches of a piece have: the fewest, the
+// fewest of one that is not empty, and the most. some is endless when every
+// match is empty, and most when there is no limit.
+type extent struct{ least, some, most int }
 
-type visit struct {
-	p    piece
-	from int
-}
+const endless = math.MaxInt
 
-// read returns the tree of the whole text, and whether p matches it.
-func (t *reader) read(p piece) (Tree[string], bool) {
-	if !slices.Contains(t.ends(p, 0), len(t.text)) {
-		return Tree[string]{}, false
+func (e extent) runes() extent { return e }
+
+// need is the fewest runes of a match, which is not empty when full is true.
+func (e extent) need(full bool) int {
+	if full {
+		return e.some
 	}
-	return p.tree(t, 0, len(t.text)), true
+	return e.least
 }
 
-func (t *reader) ends(p piece, from int) []int {
-	v := visit{p, from}
-	to, ok := t.seen[v]
-	if !ok {
-		to = p.ends(t, from)
-		t.seen[v] = to
+// split shares out n at random, at most limits[i] to each. A piece gets a
+// share of the room, not all that the others left, or nearly every string
+// would be as long as it may be.
+func split(r *rand.Rand, n int, limits []int) []int {
+	shares := make([]int, len(limits))
+	for n > 0 {
+		var open, cuts []int
+		for i, limit := range limits {
+			if shares[i] < limit {
+				open, cuts = append(open, i), append(cuts, r.IntN(n+1))
+			}
+		}
+		if len(open) == 0 {
+			break
+		}
+		cuts[0] = n
+		slices.Sort(cuts)
+		n = 0
+		for k, i := range open {
+			cut := cuts[k]
+			if k > 0 {
+				cut -= cuts[k-1]
+			}
+			taken := min(cut, limits[i]-shares[i])
+			shares[i] += taken
+			n += cut - taken // for those still open
+		}
 	}
-	return to
+	return shares
 }
 
 // class matches one rune of its ranges, which are pairs of bounds.
@@ -86,9 +104,9 @@ func newClass(ranges []rune) *class {
 	return c
 }
 
-func (c *class) least() int { return 1 }
+func (c *class) runes() extent { return extent{1, 1, 1} }
 
-func (c *class) draw(r *rand.Rand, _, _ int) Tree[string] { return c.at(r.IntN(c.drawn)) }
+func (c *class) draw(r *rand.Rand, _, _ int, _ bool) Tree[string] { return c.at(r.IntN(c.drawn)) }
 
 // at is the tree of the rune at an index of the ranges, which shrinks as an
 // integer does.
@@ -115,156 +133,178 @@ func (c *class) index(x rune) int {
 	return -1
 }
 
-func (c *class) ends(t *reader, from int) []int {
-	if from == len(t.text) || c.index(t.text[from]) < 0 {
-		return nil
-	}
-	return []int{from + 1}
-}
+func (c *class) link(m *matcher, next int) int { return m.add(step{class: c, next: []int{next}}) }
 
-func (c *class) tree(t *reader, from, _ int) Tree[string] { return c.at(c.index(t.text[from])) }
+func (c *class) tree(w *way) Tree[string] {
+	x := w.text[0]
+	w.text = w.text[1:]
+	return c.at(c.index(x))
+}
 
 // either matches what one of its branches matches.
-type either struct{ branches []piece }
-
-func (c *either) least() int {
-	least := c.branches[0].least()
-	for _, b := range c.branches {
-		least = min(least, b.least())
-	}
-	return least
+type either struct {
+	extent
+	branches []piece
 }
 
-func (c *either) draw(r *rand.Rand, bias, room int) Tree[string] {
+func newEither(branches []piece) *either {
+	e := &either{extent{endless, endless, 0}, branches}
+	for _, b := range branches {
+		of := b.runes()
+		e.least, e.some, e.most = min(e.least, of.least), min(e.some, of.some), max(e.most, of.most)
+	}
+	return e
+}
+
+func (e *either) draw(r *rand.Rand, bias, room int, full bool) Tree[string] {
 	var fit []piece
-	for _, b := range c.branches {
-		if b.least() <= room {
+	for _, b := range e.branches {
+		if b.runes().need(full) <= room {
 			fit = append(fit, b)
 		}
 	}
-	return fit[r.IntN(len(fit))].draw(r, bias, room)
+	return fit[r.IntN(len(fit))].draw(r, bias, room, full)
 }
 
-func (c *either) ends(t *reader, from int) []int {
-	var all []int
-	for _, b := range c.branches {
-		all = append(all, t.ends(b, from)...)
+func (e *either) link(m *matcher, next int) int {
+	var s step
+	for _, b := range e.branches {
+		s.next = append(s.next, b.link(m, next))
 	}
-	return all
+	return m.add(s)
 }
 
-func (c *either) tree(t *reader, from, to int) Tree[string] {
-	i := slices.IndexFunc(c.branches, func(b piece) bool { return slices.Contains(t.ends(b, from), to) })
-	return c.branches[i].tree(t, from, to)
+func (e *either) tree(w *way) Tree[string] { return e.branches[w.turn()].tree(w) }
+
+// sequence matches each of its pieces once, in order.
+type sequence struct {
+	extent
+	pieces []piece
 }
 
-// series matches its pieces one after another. A repeat has one piece, which
-// it matches from low to high times, or without a limit when high is -1. Any
-// other series matches each of its pieces once.
-type series struct {
-	pieces    []piece
-	low, high int
-	fewest    int
-}
-
-func newSeries(pieces []piece, low, high int) *series {
-	s := &series{pieces: pieces, low: low, high: high}
-	for i := range low {
-		s.fewest += s.piece(i).least()
+func newSequence(pieces []piece) *sequence {
+	s := &sequence{extent{0, endless, 0}, pieces}
+	for _, p := range pieces {
+		of := p.runes()
+		s.least += of.least
+		s.some = min(s.some, of.some)
+		s.most += min(of.most, endless-s.most)
+	}
+	if s.least > 0 {
+		s.some = s.least
 	}
 	return s
 }
 
-func (s *series) piece(i int) piece { return s.pieces[min(i, len(s.pieces)-1)] }
-
-func (s *series) least() int { return s.fewest }
-
-func (s *series) draw(r *rand.Rand, bias, room int) Tree[string] {
-	n, each, spare := s.low, bias, room-s.fewest
-	if s.low != s.high {
-		more := spare
-		if least := s.pieces[0].least(); least > 0 {
-			more /= least
-		}
-		if s.high >= 0 {
-			more = min(more, s.high-s.low)
-		}
-		n, each = length(r, bias, s.low, s.low+more)
-		spare -= (n - s.low) * s.pieces[0].least()
-	}
-	parts := make([]Tree[string], n)
-	// In random order, so that no place gets most of the room every time. An
-	// empty repeat that is not needed ends the draw: it takes no room, so
-	// nested repeats could go on for ages.
-	order := r.Perm(n)
-	for k, i := range order {
-		least := s.piece(i).least()
-		parts[i] = s.piece(i).draw(r, each, least+spare)
-		if k >= s.low && parts[i].value == "" {
-			order = order[:k]
-			break
-		}
-		spare -= utf8.RuneCountInString(parts[i].value) - least
-	}
-	slices.Sort(order)
-	kept := make([]Tree[string], len(order))
-	for k, i := range order {
-		kept[k] = parts[i]
-	}
-	return s.joined(kept)
-}
-
-func (s *series) joined(parts []Tree[string]) Tree[string] {
-	return mapTree(sliceTree(parts, s.low, nil), func(p []string) string { return strings.Join(p, "") })
-}
-
-// step is a place in the text after done pieces. Past low of them, a series
-// without a limit stops counting.
-type step struct{ done, at int }
-
-// walk returns every step that a match starting at from can take, in the
-// order found, and the step before each.
-func (s *series) walk(t *reader, from int) ([]step, map[step]step) {
-	steps, before := []step{{0, from}}, map[step]step{{0, from}: {}}
-	for i := 0; i < len(steps); i++ {
-		now := steps[i]
-		if now.done == s.high {
-			continue
-		}
-		next := now.done + 1
-		if s.high < 0 {
-			next = min(next, s.low)
-		}
-		for _, to := range t.ends(s.piece(now.done), now.at) {
-			if _, ok := before[step{next, to}]; !ok {
-				before[step{next, to}] = now
-				steps = append(steps, step{next, to})
+func (s *sequence) draw(r *rand.Rand, bias, room int, full bool) Tree[string] {
+	chosen := -1 // the piece that must not be empty, when all of them can be
+	if full && s.least == 0 {
+		var fit []int
+		for i, p := range s.pieces {
+			if p.runes().some <= room {
+				fit = append(fit, i)
 			}
 		}
+		chosen = fit[r.IntN(len(fit))]
 	}
-	return steps, before
+	needs, limits := make([]int, len(s.pieces)), make([]int, len(s.pieces))
+	for i, p := range s.pieces {
+		needs[i] = p.runes().need(i == chosen)
+		limits[i] = p.runes().most - needs[i]
+		room -= needs[i]
+	}
+	shares := split(r, room, limits)
+	parts := make([]Tree[string], len(s.pieces))
+	for i, p := range s.pieces {
+		parts[i] = p.draw(r, bias, needs[i]+shares[i], i == chosen)
+	}
+	return joinedTree(parts, len(parts))
 }
 
-func (s *series) ends(t *reader, from int) []int {
-	var all []int
-	steps, _ := s.walk(t, from)
-	for _, p := range steps {
-		if p.done >= s.low {
-			all = append(all, p.at)
+func (s *sequence) link(m *matcher, next int) int {
+	for _, p := range slices.Backward(s.pieces) {
+		next = p.link(m, next)
+	}
+	return next
+}
+
+func (s *sequence) tree(w *way) Tree[string] {
+	parts := make([]Tree[string], len(s.pieces))
+	for i, p := range s.pieces {
+		parts[i] = p.tree(w)
+	}
+	return joinedTree(parts, len(parts))
+}
+
+// repeat matches its piece from low to high times, or without a limit when
+// high is -1. It never draws an empty turn. That would change nothing, use no
+// room, and let nested repeats go on for ages.
+type repeat struct {
+	extent
+	piece     piece
+	low, high int
+}
+
+func newRepeat(p piece, low, high int) piece {
+	of := p.runes()
+	if high == 0 || of.some == endless {
+		return newSequence(nil)
+	}
+	if of.least == 0 {
+		low = 0 // an empty turn stands for each that is missing
+	}
+	most := endless
+	if high > 0 && of.most <= endless/high {
+		most = high * of.most
+	}
+	return &repeat{extent{low * of.least, max(low, 1) * of.some, most}, p, low, high}
+}
+
+func (p *repeat) draw(r *rand.Rand, bias, room int, full bool) Tree[string] {
+	low, some := p.low, p.piece.runes().some
+	if full {
+		low = max(low, 1)
+	}
+	more := room/some - low
+	if p.high >= 0 {
+		more = min(more, p.high-low)
+	}
+	n, each := length(r, bias, low, low+more)
+	shares := split(r, room-n*some, slices.Repeat([]int{p.piece.runes().most - some}, n))
+	parts := make([]Tree[string], n)
+	for i := range parts {
+		parts[i] = p.piece.draw(r, each, some+shares[i], true)
+	}
+	return joinedTree(parts, p.low)
+}
+
+func (p *repeat) link(m *matcher, next int) int {
+	first := next
+	if p.high < 0 {
+		first = m.add(step{})
+		m.steps[first].next = []int{p.piece.link(m, first), next}
+	}
+	for range p.high - p.low {
+		first = m.add(step{next: []int{p.piece.link(m, first), next}})
+	}
+	for range p.low {
+		first = p.piece.link(m, first)
+	}
+	return first
+}
+
+func (p *repeat) tree(w *way) Tree[string] {
+	var parts []Tree[string]
+	for i := 0; i != p.high && (i < p.low || w.turn() == 0); i++ {
+		if t := p.piece.tree(w); t.value != "" {
+			parts = append(parts, t)
 		}
 	}
-	return all
+	return joinedTree(parts, p.low)
 }
 
-func (s *series) tree(t *reader, from, to int) Tree[string] {
-	steps, before := s.walk(t, from)
-	now := steps[slices.IndexFunc(steps, func(p step) bool { return p.done >= s.low && p.at == to })]
-	var parts []Tree[string]
-	for now != (step{0, from}) {
-		last := before[now]
-		parts = append(parts, s.piece(last.done).tree(t, last.at, now.at))
-		now = last
-	}
-	slices.Reverse(parts)
-	return s.joined(parts)
+// joinedTree is the tree of parts put together, which may lose parts down to
+// least of them.
+func joinedTree(parts []Tree[string], least int) Tree[string] {
+	return mapTree(sliceTree(parts, least, nil), func(p []string) string { return strings.Join(p, "") })
 }

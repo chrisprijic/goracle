@@ -19,7 +19,7 @@ func matching(pattern string, max int) gen.Arbitrary[string] {
 // patterns use every part of a regular expression that can be drawn.
 var patterns = []string{
 	`^$`, `^a$`, `a`, ``, `^`, `$`, `^a|b$`, `^a$|^b`, `^(a|b|)k$`, `(^|a)b(k|$)`, `(^)a($)`,
-	`^a*b+k?$`, `^(ab?){2,3}$`, `^(a?){2}$`, `^a{2,}$`, `^(a*)*$`, `^(a|ab)(k|bk)*$`, `^(a+b*)+$`,
+	`^a*b+k?$`, `^(ab?){2,3}$`, `^(a?){2}$`, `^a{2,}$`, `^(a*)*$`, `^(a|ab)(k|bk)*$`, `^(a{0}|b)*$`, `^(a+b*)+$`,
 	`^[^a]$`, `^.$`, `^(?s:.)$`, `^\w\W?$`, `^[\x{80}-\x{FFFF}]a$`, `^[^\x00-\x7F]$`, `^\p{Greek}?$`,
 	`^(?i)k$`, `(?i)^[a-k]b$`, `(?m)^a$`, `(?m)^`, `(?m)b$`, `(?m)^$`, `(?m)\Aa$`, `(?m)^a\z`, `(?m)^a$\z`,
 }
@@ -84,32 +84,46 @@ func TestStringMatchingTakesBackTheTreeItDrew(t *testing.T) {
 	}
 }
 
-// Backtracking through every split of these would never end.
+// The time to take a string back grows with its length times the size of the
+// pattern. Trying every split, or every count of turns, would never end here.
 func TestStringMatchingTakesBackALongStringSoon(t *testing.T) {
-	long := strings.Repeat("a", 100)
-	mustBack(t, matching(`^(a|aa)+$`, 100), long)
-	if _, err := matching(`^((((a*)*)*)*)*b$`, 100).TakeBack(long); err == nil {
+	long := strings.Repeat("a", 1000)
+	for _, p := range []string{`^(a|aa)+$`, `^((a?){0,1000})*$`, `^(((a+)+)+)+$`} {
+		mustBack(t, matching(p, 1000), long)
+	}
+	if _, err := matching(`^((((a*)*)*)*)*b$`, 1000).TakeBack(long); err == nil {
 		t.Error("took back a string that does not match")
 	}
 }
 
-// An empty repeat uses none of the room. If each could be followed by more,
-// every level here would multiply the draws by up to 30.
+// An empty turn of a repeat uses no room. If a draw made any, each level
+// here would double its work or more.
 func TestStringMatchingDrawsNestedRepeatsSoon(t *testing.T) {
-	for _, p := range []string{`^((((((())*)*)*)*)*)*$`, `^(((((((a|)*)*)*)*)*)*)*$`, `^((((((a?)*)+)*){2,})*)*$`} {
-		counts := spread(matching(p, 30))
-		if p != `^((((((())*)*)*)*)*)*$` && len(counts) < 5 {
+	for _, c := range []struct{ open, inner, end string }{
+		{"(", "()", ")*"}, {"(", "()", ")+"}, {"(", "a|", ")*"}, {"(", "a?", ")+"}, {"(b?", "a?", "c?)*"},
+	} {
+		p := "^" + strings.Repeat(c.open, 30) + c.inner + strings.Repeat(c.end, 30) + "$"
+		if counts := spread(matching(p, 5)); c.inner != "()" && len(counts) < 2 {
 			t.Errorf("%s drew only %v", p, counts)
 		}
 	}
 }
 
-// An empty repeat would shrink away to the same string.
-func TestStringMatchingDrawsNoEmptyRepeat(t *testing.T) {
-	a := matching(`^(a?b?)*$`, 9)
-	for i := range 500 {
-		if tree := a.Draw(stream(1, i), i); slices.Contains(children(tree), tree.Value()) {
-			t.Fatalf("%q shrinks to itself", tree.Value())
+// An empty turn would shrink away to the same string.
+func TestStringMatchingDrawsNoEmptyTurn(t *testing.T) {
+	for _, p := range []string{`^(a?b?)*$`, `^(b?|aa)*$`} {
+		a, b := matching(p, 9), 0
+		for i := range 500 {
+			tree := a.Draw(stream(1, i), i)
+			if slices.Contains(children(tree), tree.Value()) {
+				t.Fatalf("%s: %q shrinks to itself", p, tree.Value())
+			}
+			if strings.HasPrefix(tree.Value(), "b") {
+				b++
+			}
+		}
+		if b < 100 {
+			t.Errorf("%s: only %d of 500 start with b", p, b)
 		}
 	}
 }
@@ -148,7 +162,8 @@ func TestStringMatchingChoosesAlike(t *testing.T) {
 		{`^(ab|bk|kab)$`, []string{"ab", "bk", "kab"}},
 		{`^[ac-d]$`, []string{"a", "c", "d"}},
 		{`^(?i)k$`, []string{"K", "k", "\u212A"}},
-		{`^(a|b|kkkkkkk)$`, []string{"a", "b"}}, // the last has no room
+		{`^(a|b|kkkkkkk)$`, []string{"a", "b"}},            // the last has no room
+		{`^(a?(bbbb)?)*$`, []string{"", "a", "aa", "aaa"}}, // nor has bbbb
 	} {
 		counts := spread(matching(c.pattern, 3))
 		for _, s := range c.want {
@@ -189,13 +204,14 @@ func TestStringMatchingDrawsTheTextAround(t *testing.T) {
 				n += count
 			}
 		}
-		if n < 300 {
+		if n < 200 {
 			t.Errorf("%s drew only %d of 3000 like %s", c.pattern, n, c.form)
 		}
 	}
 }
 
-// Each part of a pattern gets a long match at times, not only the first.
+// No part takes most of the room every time, and few strings are as long as
+// they may be. A part that can use little leaves the rest to the others.
 func TestStringMatchingSharesTheRoom(t *testing.T) {
 	first, second := 0, 0
 	for s, n := range spread(matching(`^a*b*$`, 20)) {
@@ -205,8 +221,22 @@ func TestStringMatchingSharesTheRoom(t *testing.T) {
 			second += n
 		}
 	}
-	if first < 700 || second < 700 {
+	if first < 300 || second < 300 {
 		t.Errorf("a is long %d times, and b %d times", first, second)
+	}
+	for _, p := range []string{`^\w+(\.\w+)*@\w+(\.\w+)+$`, `^(\w+ )*$`, `^\w?\w*(ab?)?$`, `^()*\w*$`, `^\w{0,20}\w?$`} {
+		long, most := 0, 0
+		for s, n := range spread(matching(p, 20)) {
+			if len(s) >= 12 {
+				long += n
+			}
+			if len(s) == 20 {
+				most += n
+			}
+		}
+		if long < 900 || most > 450 {
+			t.Errorf("%s: of 3000 strings, %d have 12 runes or more, and %d have 20", p, long, most)
+		}
 	}
 }
 
@@ -214,6 +244,8 @@ func TestStringMatchingShrinksInOrder(t *testing.T) {
 	for _, c := range []struct{ pattern, value, want string }{
 		{`^[a-c]{1,3}$`, "cab", `["b" "ab" "cb" "ca" "aab" "bab" "caa"]`},
 		{`^(a|bb)-?c$`, "bb-c", `["bbc"]`},
+		{`^(a?){0,3}$`, "a", `["" ""]`},
+		{`^(b|bb)*$`, "bbb", `["" "bb" "bb" "bb"]`},
 		{`^\w$`, "b", `["0" "J" "T" "Y" "_" "a"]`},
 		{`^([a-c]b|a)([a-c])$`, "ab", `["aa"]`},
 		{`^[\x{D800}-\x{10FFFF}]$`, "\uE001", `["\ue000"]`},
