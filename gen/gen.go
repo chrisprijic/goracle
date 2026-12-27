@@ -202,7 +202,8 @@ func (a Arbitrary[T]) Draw(r *rand.Rand, i int) Tree[T] {
 //
 // Two values are the same in this package when they have one type and hold
 // the same. NaN is the same as NaN, -0 is not 0, nil is not empty, and
-// pointers compare by what they point at.
+// pointers compare by what they point at. A value nested deeper than 50,000
+// levels is the same as nothing, so it is never taken back by comparison.
 func (a Arbitrary[T]) TakeBack(value T) (Tree[T], error) { return a.back(value) }
 
 // panicIfUnfit panics when a is the zero Arbitrary or has a weight, which the

@@ -85,10 +85,25 @@ func TestTakeBackTellsValuesApart(t *testing.T) {
 	}
 }
 
-// goracle limits how deep a history it runs may be. gen sets no limit.
-func TestTakeBackComparesDeepValues(t *testing.T) {
+// A value too deep to walk would fill the stack, which ends the process. It
+// is refused instead, also behind a func.
+func TestTakeBackRefusesTooDeepValues(t *testing.T) {
 	if !equal(line(20_000), line(20_000)) || equal(line(20_000), line(20_001)) {
-		t.Fatal("two long chains compare by something other than their length")
+		t.Error("two long chains compare by something other than their length")
+	}
+	if long := make([]int, 60_000); !equal(long, slices.Clone(long)) {
+		t.Error("a long slice counts as a deep one")
+	}
+	deep := line(5_000_000)
+	if equal(deep, deep) || equal(line(1), deep) || equal[any]([]any{func() {}, deep}, []any{func() {}, deep}) || equal(ring(3), deep) || equal(deep, ring(3)) {
+		t.Error("took back a value that is too deep")
+	}
+	_, err := gen.MapOf(gen.Constant(deep), gen.Bool(), 0, 1).TakeBack(map[*chain]bool{deep: true})
+	if want := "gen.MapOf: a key is nested deeper than 50000 levels, so the map has no fixed order"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if got, want := panics(func() { gen.Func[*chain](gen.Bool()).Draw(stream(1, 0), 0).Value()(deep) }), "gen.Func: the argument is nested deeper than 50000 levels"; got != want {
+		t.Errorf("got %v, want %s", got, want)
 	}
 }
 

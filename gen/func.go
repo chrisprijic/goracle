@@ -24,7 +24,7 @@ import (
 // but never saved, a report does not show what it returns, and it cannot be
 // taken back. For that, draw a MapOf of answers, and build the function in
 // the Driver. The function panics when its argument holds a func, a channel or
-// itself.
+// itself, or is nested deeper than 50,000 levels.
 func Func[In, Out any](out Arbitrary[Out]) Arbitrary[func(In) Out] {
 	panicIfUnfit(out, "gen.Func: out")
 	outs := Slice(out, 1, 12)

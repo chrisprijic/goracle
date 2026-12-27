@@ -17,10 +17,14 @@ import (
 // same reports whether a and b have one type and hold equal values. NaN is
 // the same as NaN, -0 is not 0, nil is not empty, and pointers count by what
 // they point at. Values that cannot be written compare with
-// reflect.DeepEqual.
+// reflect.DeepEqual, and a value that is too deep is the same as nothing,
+// itself included.
 func same(a, b any) bool {
 	x, errA := write(reflect.ValueOf(a))
 	y, errB := write(reflect.ValueOf(b))
+	if errA == errDeep || errB == errDeep {
+		return false
+	}
 	if errA != nil || errB != nil {
 		return reflect.DeepEqual(a, b)
 	}
@@ -35,8 +39,15 @@ func isZero(v reflect.Value) bool {
 	return err == nil && bytes.Equal(x.text, zero.text)
 }
 
-// errUnwritable is why a value has no text.
-var errUnwritable = errors.New("holds a func, a channel or itself")
+// deepest bounds nesting, since Go cannot recover from a full stack. It is
+// well past the depth at which goracle itself refuses a history.
+const deepest = 50_000
+
+// Why a value has no text.
+var (
+	errUnwritable = errors.New("holds a func, a channel or itself")
+	errDeep       = errors.New("is nested deeper than " + strconv.Itoa(deepest) + " levels")
+)
 
 // writer writes a value as text that is the same for the same values. The
 // text places a key in the shrinks of a map taken back and chooses what a
@@ -45,7 +56,15 @@ var errUnwritable = errors.New("holds a func, a channel or itself")
 type writer struct {
 	text  []byte
 	types []reflect.Type // of what each interface holds, in order
+	*walk
+}
+
+// walk is where a writer is in a value. The writers of a map's entries share
+// the one of the map.
+type walk struct {
 	open  map[visit]bool // what the walk is inside of
+	depth int
+	err   error // the walk goes on after errUnwritable, to notice errDeep
 }
 
 type visit struct {
@@ -55,15 +74,24 @@ type visit struct {
 }
 
 func write(v reflect.Value) (*writer, error) {
-	w := &writer{open: map[visit]bool{}}
-	return w, w.value(v)
+	w := &writer{walk: &walk{open: map[visit]bool{}}}
+	w.value(v)
+	return w, w.err
 }
 
 // writeTyped writes x as a T, so that it names the type of what a T that is
 // an interface holds.
 func writeTyped[T any](x T) (*writer, error) { return write(reflect.ValueOf(&x).Elem()) }
 
-func (w *writer) value(v reflect.Value) error {
+func (w *writer) value(v reflect.Value) {
+	if w.depth == deepest {
+		w.err = errDeep
+	}
+	if w.err == errDeep {
+		return
+	}
+	w.depth++
+	defer func() { w.depth-- }()
 	switch v.Kind() {
 	case reflect.Invalid:
 		w.add("null")
@@ -82,36 +110,35 @@ func (w *writer) value(v reflect.Value) error {
 	case reflect.String:
 		w.string(v.String())
 	case reflect.Array:
-		return w.list(v)
+		w.list(v)
 	case reflect.Struct:
-		return w.fields(v)
+		w.fields(v)
 	default:
 		if v.IsNil() {
 			w.add("null")
-			return nil
+			return
 		}
-		return w.reference(v)
+		w.reference(v)
 	}
-	return nil
 }
 
 func (w *writer) add(s string) { w.text = append(w.text, s...) }
 
 // reference writes what v, which is not nil, refers to.
-func (w *writer) reference(v reflect.Value) error {
+func (w *writer) reference(v reflect.Value) {
 	var here visit
 	switch v.Kind() {
 	case reflect.Interface:
-		return w.dynamic(v.Elem())
+		w.dynamic(v.Elem())
+		return
 	case reflect.Slice, reflect.Map:
 		here = visit{v.Pointer(), v.Type(), v.Len()}
 	case reflect.Pointer:
 		here = visit{v.Pointer(), v.Type(), 1}
-	default:
-		return errUnwritable
 	}
-	if w.open[here] {
-		return errUnwritable
+	if here.typ == nil || w.open[here] {
+		w.err = errUnwritable
+		return
 	}
 	w.open[here] = true
 	defer delete(w.open, here)
@@ -119,34 +146,34 @@ func (w *writer) reference(v reflect.Value) error {
 	case reflect.Slice:
 		if v.Type().Elem().Kind() == reflect.Uint8 {
 			w.add(`"` + base64.StdEncoding.EncodeToString(v.Bytes()) + `"`)
-			return nil
+			return
 		}
-		return w.list(v)
+		w.list(v)
 	case reflect.Map:
-		return w.entries(v)
+		w.entries(v)
+	case reflect.Pointer:
+		start := len(w.text)
+		w.value(v.Elem())
+		if bytes.HasPrefix(w.text[start:], []byte("null")) {
+			w.add("&") // to tell a pointer to nil from nil
+		}
 	}
-	start := len(w.text)
-	err := w.value(v.Elem())
-	if bytes.HasPrefix(w.text[start:], []byte("null")) {
-		w.add("&") // to tell a pointer to nil from nil
-	}
-	return err
 }
 
 // dynamic writes what an interface holds, and names its type unless it is one
 // that encoding/json decodes into an any.
-func (w *writer) dynamic(v reflect.Value) error {
+func (w *writer) dynamic(v reflect.Value) {
 	t := v.Type()
 	w.types = append(w.types, t)
 	if fromJSON(v) {
-		return w.value(v)
+		w.value(v)
+		return
 	}
 	w.add(`{"$type":`)
 	w.string(typeName(t))
 	w.add(`,"$value":`)
-	err := w.value(v)
+	w.value(v)
 	w.add("}")
-	return err
 }
 
 func fromJSON(v reflect.Value) bool {
@@ -165,23 +192,20 @@ func fromJSON(v reflect.Value) bool {
 	return false
 }
 
-func (w *writer) list(v reflect.Value) error {
+func (w *writer) list(v reflect.Value) {
 	w.add("[")
 	for i := range v.Len() {
 		if i > 0 {
 			w.add(",")
 		}
-		if err := w.value(v.Index(i)); err != nil {
-			return err
-		}
+		w.value(v.Index(i))
 	}
 	w.add("]")
-	return nil
 }
 
 // fields writes the exported fields of v and then the others, so that keys
 // sort by what their package shows of them first.
-func (w *writer) fields(v reflect.Value) error {
+func (w *writer) fields(v reflect.Value) {
 	for _, exported := range []bool{true, false} {
 		w.add("{")
 		sep := ""
@@ -191,20 +215,17 @@ func (w *writer) fields(v reflect.Value) error {
 			}
 			w.add(sep)
 			sep = ","
-			if err := w.value(v.Field(i)); err != nil {
-				return err
-			}
+			w.value(v.Field(i))
 		}
 		w.add("}")
 	}
-	return nil
 }
 
 // entries writes a map in the order of its keys: as a JSON object when JSON
 // could, and otherwise as pairs. Pairs whose keys have one text sort by their
 // values, and then by the identity of the types they hold, which is the same
 // all through a process.
-func (w *writer) entries(v reflect.Value) error {
+func (w *writer) entries(v reflect.Value) {
 	object := hasNames(v)
 	type pair struct {
 		order string
@@ -212,7 +233,7 @@ func (w *writer) entries(v reflect.Value) error {
 	}
 	pairs := make([]pair, 0, v.Len())
 	for k, x := range v.Seq2() {
-		p := pair{writer: &writer{open: w.open}}
+		p := pair{writer: &writer{walk: w.walk}}
 		if object {
 			p.order = k.String()
 			if k.Kind() != reflect.String {
@@ -223,15 +244,11 @@ func (w *writer) entries(v reflect.Value) error {
 			p.add(":")
 		} else {
 			p.add("[")
-			if err := p.value(k); err != nil {
-				return err
-			}
+			p.value(k)
 			p.order = string(p.text)
 			p.add(",")
 		}
-		if err := p.value(x); err != nil {
-			return err
-		}
+		p.value(x)
 		if !object {
 			p.add("]")
 		}
@@ -252,7 +269,6 @@ func (w *writer) entries(v reflect.Value) error {
 		w.text, w.types = append(w.text, p.text...), append(w.types, p.types...)
 	}
 	w.add(end)
-	return nil
 }
 
 func byIdentity(a, b reflect.Type) int {
@@ -280,7 +296,7 @@ func hasNames(v reflect.Value) bool {
 // string writes valid UTF-8 as JSON and any other string as its bytes.
 func (w *writer) string(s string) {
 	if !utf8.ValidString(s) {
-		w.list(reflect.ValueOf([]byte(s))) // which cannot fail
+		w.list(reflect.ValueOf([]byte(s)))
 		return
 	}
 	text, _ := json.Marshal(s)
