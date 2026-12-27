@@ -14,10 +14,11 @@ var one, two = big.NewInt(1), big.NewInt(2)
 // zero, min or max as the distance it covers has decimal digits, as
 // fast-check's bigInt does.
 //
-// A *big.Int is not data, so a history that holds one is replayed by its
-// path but never saved. To save it, draw its text with MapBack over Slice, or
-// two halves with Integer, and build the number in the Driver. It takes back
-// any number in range. It panics when a bound is nil or min is above max.
+// A *big.Int other than zero is not data, so a history that holds one is
+// replayed by its path but never saved. To save it, draw its text with
+// MapBack over Slice, or two halves with Integer, and build the number in the
+// Driver. It takes back any number in range. It panics when a bound is nil or
+// min is above max.
 func BigInt(min, max *big.Int) Arbitrary[*big.Int] {
 	if min == nil || max == nil {
 		panic("gen.BigInt: nil bound")
@@ -124,9 +125,9 @@ func bigEdge(r *rand.Rand, lo, hi *big.Int) (*big.Int, *big.Int) {
 // Its edge draws fall next to 1970, min and max. It shrinks toward
 // 1970-01-01T00:00:00Z, or the bound nearest to it.
 //
-// A time.Time is not data, so a history that holds one is replayed by its
-// path but never saved. To save it, draw seconds with Integer and build the
-// time in the Driver. It takes back any time in range that its UTC method
+// A time.Time other than the zero one is not data, so a history that holds
+// one is replayed by its path but never saved. To save it, draw seconds with
+// Integer and build the time in the Driver. It takes back any time in range that its UTC method
 // returned. It panics when min is after max.
 func Date(min, max time.Time) Arbitrary[time.Time] {
 	if min.After(max) {
