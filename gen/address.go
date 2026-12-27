@@ -20,14 +20,15 @@ func IPv4() Arbitrary[string] {
 	}))
 }
 
-// IPv4Extended draws IPv4 addresses in every form that browsers accept: one
+// IPv4Extended draws IPv4 addresses in the forms that browsers accept: one
 // to four numbers, each decimal, octal after a 0, or hexadecimal after 0x.
 // The last number stands for all the bytes that are left, so 127.1 and
 // 0x7f000001 are both 127.0.0.1. net/netip takes only the form of IPv4.
 //
-// It shrinks each number toward zero within the form that was drawn, and
-// takes back any address in one of these forms, with hexadecimal digits in
-// lower case and no zeros that change nothing.
+// It shrinks each number to decimal and toward zero, and keeps how many
+// there are. It takes back an address in one of these forms, with
+// hexadecimal digits in lower case and no zeros that change nothing.
+// Browsers also accept those, as in 0X7F.0001.
 func IPv4Extended() Arbitrary[string] {
 	byte1, byte2, byte3, byte4 := number(1<<8-1), number(1<<16-1), number(1<<24-1), number(1<<32-1)
 	return named("gen.IPv4Extended", OneOf(
