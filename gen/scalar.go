@@ -7,8 +7,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // integral is the set of integer types Integer draws.
@@ -163,18 +161,12 @@ func text[T integral](v T) string {
 func Bool() Arbitrary[bool] { return ConstantFrom(false, true) }
 
 // Constant always draws v itself, shared, and never shrinks. It takes back
-// a value data-equal to v: the same dynamic type and the same canonical
-// encoding, so NaN equals NaN, -0 differs from 0, and nil differs from
-// empty.
+// the same value as v, by the rule that Arbitrary.TakeBack gives.
 func Constant[T any](v T) Arbitrary[T] {
 	return Arbitrary[T]{
 		draw: func(*rand.Rand, int) Tree[T] { return leaf(v) },
 		back: func(x T) (Tree[T], error) {
-			eq, err := data.EqualChecked(x, v)
-			if err != nil {
-				return Tree[T]{}, err
-			}
-			if !eq {
+			if !same(x, v) {
 				return Tree[T]{}, refuse("gen.Constant", "the value is not the constant")
 			}
 			return leaf(x), nil
@@ -184,8 +176,8 @@ func Constant[T any](v T) Arbitrary[T] {
 
 // ConstantFrom draws one of a copy of values, uniformly with no edge draws
 // as fast-check's constantFrom does. As there, every later value shrinks
-// to the first value only. It takes back the first value data-equal to the
-// given one. It panics when values is empty.
+// to the first value only. It takes back the first value that is the same
+// as the given one. It panics when values is empty.
 func ConstantFrom[T any](values ...T) Arbitrary[T] {
 	if len(values) == 0 {
 		panic("gen.ConstantFrom: no values")
@@ -201,11 +193,7 @@ func ConstantFrom[T any](values ...T) Arbitrary[T] {
 		draw: func(r *rand.Rand, _ int) Tree[T] { return pick(r.IntN(len(values))) },
 		back: func(x T) (Tree[T], error) {
 			for i, v := range values {
-				eq, err := data.EqualChecked(x, v)
-				if err != nil {
-					return Tree[T]{}, err
-				}
-				if eq {
+				if same(x, v) {
 					return pick(i), nil
 				}
 			}

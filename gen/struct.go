@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"unsafe"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // StructField is one field of a Struct, built by Field.
@@ -136,7 +134,7 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 			}
 			rv := reflect.ValueOf(&v).Elem()
 			for _, p := range free {
-				if !data.IsZero(follow(rv, p.index)) {
+				if !isZero(follow(rv, p.index)) {
 					return Tree[T]{}, within(refuse("gen.Struct", "no Field binds it and it is not zero"), p.name)
 				}
 			}

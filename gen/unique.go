@@ -2,12 +2,9 @@ package gen
 
 import (
 	"bytes"
-	"errors"
 	"math/rand/v2"
 	"slices"
 	"strconv"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // UniqueSlice draws non-nil slices of elem with a length in [min, max]
@@ -117,19 +114,19 @@ func distinctBy[T any, K comparable](key func(T) K) func([]Tree[T]) func(int, T)
 //
 // It takes back a map when keys takes back each of its keys and values
 // each of its values, and nil only when min is 0, as nil. It orders the
-// entries by the encoding of their keys, so it refuses a map with a key
-// that is not data or with two keys that encode alike, such as two NaN
-// keys. A set is a map to empty structs:
+// entries by what their keys hold, so it refuses a map with two keys that
+// hold the same, such as two NaN keys, and one with a key that holds a
+// channel. A set is a map to empty structs:
 //
 //	gen.MapOf(gen.Integer(0, 99), gen.Constant(struct{}{}), 0, 10)
 //
 // It panics when min is negative or above max.
 func MapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max int) Arbitrary[map[K]V] {
-	return mapOf(keys, values, min, max, data.EncodeTyped[K])
+	return mapOf(keys, values, min, max, writeTyped[K])
 }
 
-// mapOf is MapOf with the encoding of a key that orders a map taken back.
-func mapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max int, encode func(K) ([]byte, error)) Arbitrary[map[K]V] {
+// mapOf is MapOf with what writes a key, which orders a map taken back.
+func mapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max int, text func(K) (*writer, error)) Arbitrary[map[K]V] {
 	panicIfUnfit(keys, "gen.MapOf: keys")
 	panicIfUnfit(values, "gen.MapOf: values")
 	lengths(min, max, "gen.MapOf")
@@ -150,7 +147,7 @@ func mapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max
 			if m == nil {
 				return leaf[map[K]V](nil), nil
 			}
-			es, err := encoded(m, encode)
+			es, err := inKeyOrder(m, text)
 			if err != nil {
 				return Tree[map[K]V]{}, err
 			}
@@ -202,37 +199,24 @@ func toMap[K comparable, V any](es []entry[K, V]) map[K]V {
 	return m
 }
 
-// encodedEntry is an entry with the encoding of its key.
-type encodedEntry[K comparable, V any] struct {
+// writtenEntry is an entry with the text of its key.
+type writtenEntry[K comparable, V any] struct {
 	entry[K, V]
 	text []byte
 }
 
-// encoded returns the entries of m sorted by the encoding of their keys,
-// which must differ. When keys fail to encode, the error does not follow
-// Go's map order: a codec limit comes before a key that is not data, and
-// otherwise the error with the first text.
-func encoded[K comparable, V any](m map[K]V, encode func(K) ([]byte, error)) ([]encodedEntry[K, V], error) {
-	es := make([]encodedEntry[K, V], 0, len(m))
-	var bad error
+// inKeyOrder returns the entries of m sorted by the text of their keys, which
+// must differ.
+func inKeyOrder[K comparable, V any](m map[K]V, text func(K) (*writer, error)) ([]writtenEntry[K, V], error) {
+	es := make([]writtenEntry[K, V], 0, len(m))
 	for k, v := range m {
-		b, err := encode(k)
+		w, err := text(k)
 		if err != nil {
-			limit, worst := errors.Is(err, data.ErrLimit), errors.Is(bad, data.ErrLimit)
-			if bad == nil || limit && !worst || limit == worst && err.Error() < bad.Error() {
-				bad = err
-			}
-			continue
+			return nil, refuse("gen.MapOf", "a key "+err.Error()+", so the map has no fixed order")
 		}
-		es = append(es, encodedEntry[K, V]{entry[K, V]{k, v}, b})
+		es = append(es, writtenEntry[K, V]{entry[K, V]{k, v}, w.text})
 	}
-	if errors.Is(bad, data.ErrLimit) {
-		return nil, bad
-	}
-	if bad != nil {
-		return nil, refuse("gen.MapOf", "a key is not data, so the map has no fixed order ("+bad.Error()+")")
-	}
-	slices.SortFunc(es, func(a, b encodedEntry[K, V]) int { return bytes.Compare(a.text, b.text) })
+	slices.SortFunc(es, func(a, b writtenEntry[K, V]) int { return bytes.Compare(a.text, b.text) })
 	for i := 1; i < len(es); i++ {
 		if bytes.Equal(es[i-1].text, es[i].text) {
 			return nil, refuse("gen.MapOf", "two keys encode as "+string(es[i].text)+", so the map has no fixed order")

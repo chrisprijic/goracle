@@ -2,7 +2,7 @@
 
 Read this when a history or an observed value fails as data, when a replay token will not decode, or when you change `internal/data`.
 
-Package `internal/data` decides what a history or an observation may hold. It follows the data rules of upstream `oracle-property.ts` (`encodeData`, `snapshotOf`, and `reportText`) and maps them to Go types. One canonical JSON encoding defines the domain. `Encode` accepts exactly the values that are data. Two values of one type are equal when their encodings are the same bytes.
+Package `internal/data` decides what a history or an observation may hold. It follows the data rules of upstream `oracle-property.ts` (`encodeData`, `snapshotOf`, and `reportText`) and maps them to Go types. One canonical JSON encoding defines the domain. `Encode` accepts exactly the values that are data. Two values of one type are equal when their encodings are the same bytes. Package `gen` imports nothing from goracle, so it compares values and orders map keys with code of its own. `internal/data/gen_test.go` checks that the two agree on data.
 
 | Function | Result |
 | --- | --- |

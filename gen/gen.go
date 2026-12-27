@@ -3,8 +3,7 @@
 // upstream and is the only generator system in goracle. It does not cover
 // all of fast-check yet: the module's docs/fast-check.md lists every
 // fast-check export with its gen form or the gap that remains, on the way
-// to eventual equivalence. It imports the standard library and goracle's
-// internal data codec, whose equality decides membership.
+// to eventual equivalence. It imports only the standard library.
 //
 // A drawn value carries what it needs to shrink: Draw returns a Tree, the
 // value with a lazy tree of smaller values built at draw time. Every
@@ -195,12 +194,15 @@ func (a Arbitrary[T]) Draw(r *rand.Rand, i int) Tree[T] {
 	return a.draw(r, bias)
 }
 
-// TakeBack rebuilds the shrink tree of a bare value: its root is data-equal
-// to value. It returns an error naming the offending combinator, its path
+// TakeBack rebuilds the shrink tree of a bare value: its root is the same as
+// value. It returns an error naming the offending combinator, its path
 // inside the value and the reason when the value is outside the language or
 // a part of the grammar cannot take a value back: Map without an inverse,
-// Chain, or a part built from them. A codec limit while checking membership
-// is returned as is, and wraps the codec's limit error.
+// Chain, or a part built from them.
+//
+// Two values are the same in this package when they have one type and hold
+// the same. NaN is the same as NaN, -0 is not 0, nil is not empty, and
+// pointers compare by what they point at.
 func (a Arbitrary[T]) TakeBack(value T) (Tree[T], error) { return a.back(value) }
 
 // panicIfUnfit panics when a is the zero Arbitrary or has a weight, which the
@@ -236,8 +238,7 @@ func refuse(combinator, reason string) error {
 }
 
 // within prefixes the path of a take-back error with seg, an index in
-// brackets or a field path. Any other error, such as a codec limit, passes
-// unchanged.
+// brackets or a field path. Any other error passes unchanged.
 func within(err error, seg string) error {
 	e, ok := err.(*takeBackError)
 	if !ok || seg == "" {

@@ -1,6 +1,7 @@
 package gen_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"iter"
 	"math"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle/gen"
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 type parcel struct {
@@ -42,7 +42,7 @@ func walk[T any](a gen.Arbitrary[T]) func(seed uint64, i int) string {
 }
 
 func encode[T any](v T) string {
-	b, err := data.EncodeTyped(v)
+	b, err := json.Marshal(v)
 	if err != nil {
 		panic(err)
 	}

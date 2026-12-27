@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // OneOf draws from one of a copy of arbs, and shrinks within the branch that
@@ -135,7 +133,7 @@ func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
 
 // MapBack is Map with an inverse, fast-check's map with an unmapper. It
 // draws and shrinks as Map does. It takes back b when from(b) returns a
-// value that a takes back and that to maps to a value data-equal to b.
+// value that a takes back and that to maps to the same value as b.
 func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arbitrary[B] {
 	panicIfUnfit(a, "gen.MapBack: a")
 	if to == nil || from == nil {
@@ -157,11 +155,7 @@ func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arb
 				return Tree[B]{}, err
 			}
 			m := mapTree(t, to)
-			eq, err := data.EqualChecked(m.value, b)
-			if err != nil {
-				return Tree[B]{}, err
-			}
-			if !eq {
+			if !same(m.value, b) {
 				return Tree[B]{}, refuse("gen.MapBack", "its inverse does not map back to the same value")
 			}
 			return m, nil

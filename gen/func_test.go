@@ -203,8 +203,8 @@ func TestFuncsAndStreamsRefuse(t *testing.T) {
 		{notOrder, "gen.CompareFunc: a func is not data"},
 		{notLess, "gen.CompareBooleanFunc: a func is not data"},
 		{notSeq, "gen.InfiniteStream: a sequence is not data"},
-		{argument, "gen.Func: the argument: a channel is not data"},
-		{compared, "gen.CompareFunc: the argument: a func is not data"},
+		{argument, "gen.Func: the argument holds a func, a channel or itself"},
+		{compared, "gen.CompareFunc: the argument holds a func, a channel or itself"},
 		{panics(func() { gen.Func[int](gen.Arbitrary[int]{}) }), "gen.Func: out is the zero Arbitrary"},
 		{panics(func() { gen.InfiniteStream(gen.Arbitrary[int]{}) }), "gen.InfiniteStream: a is the zero Arbitrary"},
 	} {

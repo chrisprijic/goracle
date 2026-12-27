@@ -1,7 +1,6 @@
 package goracle
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -229,8 +228,6 @@ func (p *property[H, P, E]) takeBack(u *unitState, h H) (gen.Tree[H], error) {
 	switch {
 	case err != nil:
 		return tree, err
-	case errors.Is(refused, data.ErrLimit):
-		return tree, refused
 	case refused != nil:
 		return tree, fmt.Errorf("the arbitrary cannot take it back, so its failures could not shrink: %w. Either the arbitrary cannot draw it, or it passes through a part that cannot map it back, such as gen.Map without an inverse or gen.Chain", refused)
 	}

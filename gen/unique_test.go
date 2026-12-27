@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 func self[T any](v T) T { return v }
@@ -75,7 +74,7 @@ func TestUniqueSliceTakesBackDistinctKeys(t *testing.T) {
 	for i := range 200 {
 		drawn := ints.Draw(stream(3, i), i)
 		back := mustBack(t, ints, drawn.Value())
-		if !data.Equal(back.Value(), drawn.Value()) || !data.Equal(children(back), children(drawn)) {
+		if !equal(back.Value(), drawn.Value()) || !equal(children(back), children(drawn)) {
 			t.Fatalf("%v took back as %v with other children", drawn.Value(), back.Value())
 		}
 	}
@@ -139,7 +138,7 @@ func TestMapOfTakesBackAndShrinksInKeyOrder(t *testing.T) {
 	for i := range 200 {
 		drawn := maps.Draw(stream(5, i), i)
 		first, second := mustBack(t, maps, drawn.Value()), mustBack(t, maps, drawn.Value())
-		if !data.Equal(first.Value(), drawn.Value()) || !data.Equal(children(first), children(second)) {
+		if !equal(first.Value(), drawn.Value()) || !equal(children(first), children(second)) {
 			t.Fatalf("%v took back as %v, or as two trees", drawn.Value(), first.Value())
 		}
 	}
@@ -175,7 +174,7 @@ func TestMapOfTakesBackAndShrinksInKeyOrder(t *testing.T) {
 		{func() error {
 			_, err := gen.MapOf(gen.Constant(ref{}), gen.Integer(0, 9), 0, 3).TakeBack(map[ref]int{{make(chan int)}: 1})
 			return err
-		}, "gen.MapOf: a key is not data, so the map has no fixed order"},
+		}, "gen.MapOf: a key holds a func, a channel or itself, so the map has no fixed order"},
 	} {
 		if err := c.take(); err == nil || !strings.HasPrefix(err.Error(), c.want) {
 			t.Errorf("got %v, want %s", err, c.want)
