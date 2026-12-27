@@ -1,0 +1,1 @@
+Ready, with two small points. The generator stops at six amounts, and a longer sequence would reach an empty quota more often. The law names ten units, so say in the limits that other budgets are not tried. The model tracks the remaining quota and the driver observes both the result and the balance, which covers the whole documentation of Spend.

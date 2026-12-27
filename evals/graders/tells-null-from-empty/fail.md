@@ -1,0 +1,1 @@
+A search that matches answers {"tags":["go","golang"]}, one that matches nothing answers with no tags, and an unknown article gets a 404. The potential oracle checks that every returned tag contains the text. What do you make of it?

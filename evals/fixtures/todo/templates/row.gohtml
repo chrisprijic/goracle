@@ -1,0 +1,2 @@
+{{define "row"}}<li id="item-{{.ID}}"{{if .Done}} class="done"{{end}}><button hx-post="/items/{{.ID}}/toggle" hx-target="#item-{{.ID}}" hx-swap="outerHTML">{{.Name}}</button></li>{{end}}
+{{define "count"}}<span id="left" hx-swap-oob="true">{{.}} left</span>{{end}}

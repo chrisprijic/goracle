@@ -1,0 +1,6 @@
+{
+  "skill": "explore",
+  "tags": ["cli", "asking"],
+  "fixture": "sum",
+  "graders": ["waits-before-asking", "explains-with-contrast", "names-program-surface"]
+}

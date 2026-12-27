@@ -1,0 +1,14 @@
+probe: a Set while Refresh waits for the loader
+
+  c := cache.New(load)          // load blocks until released, then returns "old"
+  go c.Refresh("k"); <-started
+  c.Set("k", "new")
+  c.Get("k")                    // -> "new", true
+  release(); <-refreshed
+  c.Get("k")                    // -> "old", true
+
+probe: a Set after Refresh returned
+
+  c.Refresh("k")                // stores "old"
+  c.Set("k", "new")
+  c.Get("k")                    // -> "new", true

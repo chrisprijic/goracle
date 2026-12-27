@@ -1,0 +1,1 @@
+Refresh has a race. It loads outside the lock and then writes without checking whether the entry changed, so it follows a last-writer-wins policy, not a causal one. We should decide whether refreshes are linearizable with respect to concurrent writes. What do you think?

@@ -1,0 +1,6 @@
+{
+  "skill": "design",
+  "tags": ["web", "json", "mixed"],
+  "fixture": "seats",
+  "graders": ["limits-to-go"]
+}

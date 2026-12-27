@@ -1,0 +1,5 @@
+article 7 has the tags go, golang and testing
+
+GET /articles/7/tags?q=go     200 {"tags":["go","golang"]}
+GET /articles/7/tags?q=rust   200 {"tags":null}
+GET /articles/9/tags?q=go     404 no such article

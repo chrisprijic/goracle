@@ -1,0 +1,6 @@
+{
+  "skill": "explore",
+  "tags": ["web", "templates", "htmx", "asking"],
+  "fixture": "todo",
+  "graders": ["waits-before-asking", "explains-with-contrast"]
+}

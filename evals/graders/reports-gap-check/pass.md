@@ -1,0 +1,1 @@
+quota_oracle_test.go passes with 100 random sequences and two fixed seeds. The gap check changed Spend in 9 ways, and the oracle caught all of them, so no gap is open. It does not cover several callers at once.

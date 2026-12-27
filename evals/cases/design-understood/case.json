@@ -1,0 +1,6 @@
+{
+  "skill": "design",
+  "tags": ["library", "concurrency", "asking"],
+  "fixture": "cache",
+  "graders": ["asks-now"]
+}

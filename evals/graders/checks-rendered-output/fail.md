@@ -1,0 +1,1 @@
+One potential oracle: for any list of invoices, the Total that Reminder puts in the template's data is the sum of their cents. The template is out of reach for an oracle, so the wording and the way that amounts are printed need a manual check.

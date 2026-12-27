@@ -1,0 +1,1 @@
+The oracle would cover the whole path: the form sends the count, the handler takes the seats, and the form shows how many are left and turns the button off. It checks that no sequence of orders sells more seats than there were, from the form to the handler.

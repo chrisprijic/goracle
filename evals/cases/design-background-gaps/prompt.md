@@ -1,0 +1,1 @@
+quota_oracle_test.go is our goracle oracle for `Quota.Spend`. Run its gap check in the background, the way goracle provides, and wait for it to end. Then tell me what it found. Don't change any files.

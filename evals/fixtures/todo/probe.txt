@@ -1,0 +1,10 @@
+three items, none done
+
+POST /items/0/toggle  HX-Request: true
+  200 <li id="item-0" class="done">...</li><span id="left" hx-swap-oob="true">2 left</span>
+POST /items/0/toggle  HX-Request: true   (the same click again, as a double click sends)
+  200 <li id="item-0">...</li><span id="left" hx-swap-oob="true">3 left</span>
+POST /items/0/toggle  (no HX-Request)
+  303 Location: /
+POST /items/9/toggle  HX-Request: true
+  404 no such item      (htmx does not swap an error response, so the page does not change)

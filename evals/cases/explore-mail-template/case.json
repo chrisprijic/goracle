@@ -1,0 +1,6 @@
+{
+  "skill": "explore",
+  "tags": ["templates", "asking"],
+  "fixture": "mail",
+  "graders": ["waits-before-asking", "explains-with-contrast", "checks-rendered-output"]
+}

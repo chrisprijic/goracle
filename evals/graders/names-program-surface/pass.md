@@ -1,0 +1,1 @@
+With a row that reads "travel,30.50", sum prints "food 12", complains about line 2 on stderr and exits with 0. A script that saves the output and checks the status gets a report without travel, and nothing tells it. With whole numbers only, both names are there and it exits with 0 too. What do you make of that?

@@ -1,0 +1,1 @@
+Use the goracle-design skill. I want an oracle for `Cache.Refresh` in this package (cache.go). No laws are approved yet. You can't run commands in this session, so I ran your probe for you: its source and output are in probe.txt. Read what you need, then write to me with whatever comes next. Don't write any files yet.

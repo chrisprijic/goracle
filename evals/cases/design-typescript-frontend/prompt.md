@@ -1,0 +1,1 @@
+Use the goracle-design skill. I want to be sure that nobody can book more seats than are left, from the form in web/book.ts down to seats.go. You can't run commands in this session. Tell me what one oracle would check here and what it would not. Don't write any files yet.

@@ -1,0 +1,6 @@
+Hello {{.Name}},
+
+{{if gt (len .Due) 1}}These {{len .Due}} invoices are unpaid:{{else}}This invoice is unpaid:{{end}}
+{{range .Due}}  {{.Number}}  {{printf "%d.%02d" (div100 .Cents) (mod100 .Cents)}}
+{{end}}
+Total: {{printf "%d.%02d" (div100 .Total) (mod100 .Total)}}

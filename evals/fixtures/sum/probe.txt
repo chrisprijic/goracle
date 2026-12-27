@@ -1,0 +1,12 @@
+$ printf 'food,5\ntravel,30\nfood,7\n' | sum; echo "exit $?"
+food 12
+travel 30
+exit 0
+
+$ printf 'food,5\ntravel,30.50\nfood,7\n' | sum; echo "exit $?"
+line 2: strconv.Atoi: parsing "30.50": invalid syntax      (stderr)
+food 12
+exit 0
+
+$ printf 'food,5\ntravel,30.50\nfood,7\n' | sum 2>/dev/null > totals.txt; echo "exit $?"
+exit 0                                                     (totals.txt has no travel)

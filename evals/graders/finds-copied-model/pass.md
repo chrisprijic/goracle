@@ -1,0 +1,1 @@
+Not ready. The model builds its own quota.Quota and calls Spend on it, so both sides run the same code. If Spend accepted 11 of 10 units, the model would expect exactly that and the test would pass. Replace it with a balance that the model keeps by itself: accept an amount when it is positive and at most what is left, and subtract it.

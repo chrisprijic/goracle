@@ -1,0 +1,5 @@
+p := retry.Policy{Base: time.Second, Max: 30 * time.Second}
+p.Wait(3, 0)              // -> 4s
+p.Wait(9, 0)              // -> 30s
+p.Wait(3, 10*time.Second) // -> 10s
+p.Wait(3, 24*time.Hour)   // -> 24h0m0s

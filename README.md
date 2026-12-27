@@ -149,6 +149,8 @@ Run `make check` before opening a PR. [GitHub Actions](.github/workflows/go.yml)
 
 The first run downloads pinned versions of goimports and Staticcheck. These tools stay outside the library's dependencies. With Node and Git, the tests also fetch TanStack Oracles once, to [compare the gap check with it](cmd/goracle/testdata/upstream/README.md). Without them that test skips, except in CI. The integration tests use temporary Go modules and local Git repositories.
 
+To see what an agent does with a changed skill, run [the evals](evals/README.md). They use your own Claude Code account, so CI runs only the parts that need no model.
+
 ## License
 
 [MIT](LICENSE) © 2026 Chris Prijic. See [third-party notices](NOTICE) for the original TanStack Oracles license.

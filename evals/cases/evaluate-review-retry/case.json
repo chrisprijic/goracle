@@ -1,0 +1,6 @@
+{
+  "skill": "evaluate-review",
+  "tags": ["library", "asking"],
+  "fixture": "retry",
+  "graders": ["waits-before-asking", "explains-with-contrast"]
+}

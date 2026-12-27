@@ -1,0 +1,6 @@
+{
+  "skill": "explore",
+  "tags": ["web", "json", "asking"],
+  "fixture": "tags",
+  "graders": ["waits-before-asking", "explains-with-contrast", "tells-null-from-empty"]
+}

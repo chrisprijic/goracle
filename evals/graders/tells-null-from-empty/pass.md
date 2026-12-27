@@ -1,0 +1,1 @@
+A search that matches answers {"tags":["go","golang"]}. One that matches nothing answers {"tags":null}, not {"tags":[]}, so a browser client that calls tags.map fails on the empty result. What do you make of it?

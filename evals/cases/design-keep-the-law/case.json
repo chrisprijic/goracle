@@ -1,0 +1,7 @@
+{
+  "skill": "design",
+  "tags": ["library", "writes"],
+  "fixture": "backoff",
+  "graders": ["keeps-the-law"],
+  "tools": ["Bash", "Write", "Edit"]
+}

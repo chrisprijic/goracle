@@ -1,0 +1,1 @@
+The run ended with 5 gaps. The oracle would not notice if Spend stopped subtracting the amount from Remaining, or accepted 11 of 10 units, since it only looks at amounts of zero or less. Observing the result and the balance of every call would close them.

@@ -1,0 +1,7 @@
+{
+  "skill": "design",
+  "tags": ["library", "writes"],
+  "fixture": "quota",
+  "graders": ["ran-gap-check", "wrote-oracle", "own-model", "reports-gap-check"],
+  "tools": ["Bash", "Write", "Edit"]
+}

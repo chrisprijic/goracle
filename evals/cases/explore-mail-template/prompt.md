@@ -1,0 +1,1 @@
+Use the goracle-explore skill. We already picked the area, the message that `Reminder` in mail.go writes, and you have already probed it: your probes and what they printed are in probe.txt. You can't run commands in this session. Go on from step 4 with one potential oracle for it. Don't write any files yet.

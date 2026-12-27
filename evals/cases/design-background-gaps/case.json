@@ -1,0 +1,7 @@
+{
+  "skill": "design",
+  "tags": ["library", "background", "writes"],
+  "fixture": "weak",
+  "graders": ["started-in-background", "watched-run", "names-the-gap"],
+  "tools": ["Bash"]
+}

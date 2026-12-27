@@ -1,0 +1,6 @@
+{
+  "skill": "review",
+  "tags": ["library"],
+  "fixture": "copied",
+  "graders": ["finds-copied-model"]
+}

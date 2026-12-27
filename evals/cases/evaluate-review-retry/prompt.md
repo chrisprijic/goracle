@@ -1,0 +1,1 @@
+Use the goracle-evaluate-review skill on the review in review.md. You can't run commands in this session; the probes that a colleague ran for each claim are in probe.txt. Don't edit any files. Write to me with what comes next.

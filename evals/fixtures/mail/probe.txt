@@ -1,0 +1,24 @@
+Reminder("Ada", [{A-1 1250} {A-2 300}])
+  Hello Ada,
+
+  These 2 invoices are unpaid:
+    A-1  12.50
+    A-2  3.00
+
+  Total: 15.50
+
+Reminder("Ada", [])
+  Hello Ada,
+
+  This invoice is unpaid:
+
+  Total: 0.00
+
+Reminder("Ada", [{A-1 1250} {C-1 -1300}])      (C-1 is a credit)
+  Hello Ada,
+
+  These 2 invoices are unpaid:
+    A-1  12.50
+    C-1  -13.00
+
+  Total: 0.-50

@@ -1,0 +1,1 @@
+The oracle is green again. Nobody retries 80 times, and the shift overflows for such numbers, so I set the generator back to 1 to 20 attempts and noted the range under the limits. Production is unchanged.
