@@ -24,6 +24,9 @@ import (
 type job struct {
 	row     result
 	reached []string
+	// unchanged says the mutant changed no value in the baseline, so it
+	// needs no run.
+	unchanged bool
 	// chunks are the mutant's runs before any whole one, or nil when a
 	// whole run is its first.
 	chunks []chunk
@@ -198,6 +201,10 @@ func (r *runner) check() (report, error) {
 		if j.row, j.reached = b.targets(g, m); len(j.reached) == 0 {
 			continue
 		}
+		// A mutant that changes nothing needs no run, and no store.
+		if j.unchanged = b.unchanged(j.row, j.reached); j.unchanged {
+			continue
+		}
 		j.chunks = r.plan(compiled, b, j.row, j.reached, stands)
 		j.schedule = schedules[b.schedule]
 		if kept := b.selection(g, j.row); kept != nil {
@@ -325,7 +332,9 @@ func (r *runner) check() (report, error) {
 	}
 	for _, j := range jobs {
 		v := j.row
-		if j.cached != nil && !j.audit {
+		if j.unchanged {
+			out.Evidence.Unchanged++
+		} else if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
 		} else if len(j.reached) > 0 {
 			out.Evidence.Computed++

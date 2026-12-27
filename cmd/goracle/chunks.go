@@ -165,11 +165,31 @@ func (b baseline) stands(run execution) bool {
 	return run.Status == ""
 }
 
-// runs classifies the mutant by its runs, one test process each. The
+// unchanged reports whether the mutant runs as the unmutated code does, so
+// that the first pass stands for its run: its site records each value it
+// changes, it changed none in either pass, and no nondeterministic unit
+// reached it. A unit's changes include those of the package's startup.
+func (b baseline) unchanged(row result, reached []string) bool {
+	if row.authored() || !row.measured() || slices.ContainsFunc(reached, func(name string) bool { return b.excluded[name] == nondeterministic }) {
+		return false
+	}
+	for _, sites := range b.infected {
+		if sites[row.ID] {
+			return false
+		}
+	}
+	return true
+}
+
+// runs classifies the mutant by its runs, one test process each. A mutant
+// that changes nothing has none, and the first pass stands for its run. The
 // chunks run in order until the row so far is killed or a timeout. A kill
 // that its chunk does not confirm, and a mutant with no chunks, get one
 // whole run instead, which alone decides. The runs share the mutant's time.
 func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
+	if j.unchanged {
+		return b.classify(j.row, j.reached, b.first), nil
+	}
 	limit := operatorLimit
 	if j.row.authored() {
 		limit = r.spare

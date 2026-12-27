@@ -10,7 +10,8 @@ import (
 
 // chunked is a package whose mutants show how their runs are chosen. Store
 // saves a value that TestStore never observes and TestSaved, which owns
-// Store and never calls it, reads.
+// Store and never calls it, reads. TestSmall never passes Small a number
+// above four.
 var chunked = map[string]string{
 	"p.go": `package p
 
@@ -19,6 +20,13 @@ var Saved int
 func Store(n int) { Saved = n + 1 }
 
 func Positive(n int) bool { return n > 0 }
+
+func Small(n int) bool {
+	if n > 5 {
+		return false
+	}
+	return true
+}
 `,
 	"p_test.go": `package p
 
@@ -78,6 +86,19 @@ func TestPositive(t *testing.T) {
 		Check: goracle.Exact[int],
 	})
 }
+
+func TestSmall(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID: "small", Law: law("Small says whether n is at most five."), Owns: []string{"p.go#Small"},
+		Histories: goracle.Enumerated[int]{Cases: []int{0, 4}},
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "small", Value: n <= 5}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("small", Small(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
 `,
 }
 
@@ -85,7 +106,8 @@ func TestPositive(t *testing.T) {
 // generated units, then determinism units, and never a calibration. It
 // stops at the first chunk that kills it. A test that only reads what a
 // reaching test saved judges nothing, so the swap in Store, which a run of
-// every owner kills through TestSaved, survives.
+// every owner kills through TestSaved, survives. A mutant that changed no
+// value in the baseline gets no run, and the class a run would give it.
 func TestChunks(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "out")
@@ -116,5 +138,13 @@ func TestChunks(t *testing.T) {
 	}
 	if positive := got["p.go:7:38"]; positive.Outcome != outcomeKilled || len(runs["p.go:7:38"]) != 1 {
 		t.Errorf("a kill in the first chunk ran %q: %+v", runs["p.go:7:38"], positive)
+	}
+	for id, class := range map[string]outcome{"p.go:10:5:if-false": classBranchNeverTaken, "p.go:10:7": classNotInfected} {
+		if row := got[id]; row.Class != class || runs[id] != nil {
+			t.Errorf("%s changed no value, ran %q: %+v", id, runs[id], row)
+		}
+	}
+	if r.Evidence.Unchanged != 2 || r.Evidence.Computed != 6 {
+		t.Errorf("evidence %+v", r.Evidence)
 	}
 }

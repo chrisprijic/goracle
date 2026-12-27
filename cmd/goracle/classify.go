@@ -426,7 +426,6 @@ func outcomeOf(base, rec evidence.Record) outcome {
 // survivorClass says why the mutant survived when no observation or work
 // changed. infected reports whether it changed a value in a unit.
 func (m mutation) survivorClass(infected bool) outcome {
-	comparison := m.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, m.Original)
 	switch {
 	case m.authored():
 		return classNotObserved
@@ -434,14 +433,25 @@ func (m mutation) survivorClass(infected bool) outcome {
 		return classDeadCode
 	case m.Outside != "":
 		return classOutsideAnnotation
-	case unmeasured[m.Operator] || m.Operator == "binary-swap" && !comparison:
+	case !m.measured():
 		return classNotDistinguished
 	case m.forced() && !infected:
 		return classBranchNeverTaken
-	case comparison && !infected:
+	case m.comparison() && !infected:
 		return classNotInfected
 	}
 	return classNotObserved
+}
+
+// measured reports whether the operator mutant's site records each place
+// where it changes a value.
+func (m mutation) measured() bool {
+	return !unmeasured[m.Operator] && (m.Operator != "binary-swap" || m.comparison())
+}
+
+// comparison reports whether the mutant swaps a comparison operator.
+func (m mutation) comparison() bool {
+	return m.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, m.Original)
 }
 
 // forced reports whether the mutant forces the outcome of a condition.
