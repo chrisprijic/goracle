@@ -47,7 +47,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 	drawnBase := false
 	if k < len(c.grammar.Constructed) {
 		if drawnBase = fixed && c.drawn(k) > 0; drawnBase {
-			drawnFrom = c.runSeed(t)
+			drawnFrom = c.runSeed(u)
 		}
 		var err error
 		if bases, err = c.constructedBases(u, k, seed, drawnFrom); err != nil {
@@ -205,7 +205,7 @@ func (p *property[H, P, E]) try(u *unitState, d draw[H]) (reach, kind, error) {
 // is the base or draw, and each later one the index of a shrink child.
 // Of a constructed history it builds only the base the path selects.
 func (c *campaigns[H, P, E]) replay(t *testing.T, u *unitState, name string, k int) error {
-	seed, path := c.runSeed(t), c.col.config.replay.Path
+	seed, path := c.runSeed(u), c.col.config.replay.Path
 	u.seed, u.path = &seed, path
 	steps, _ := parsePath(path)
 	var d draw[H]
