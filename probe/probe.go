@@ -28,10 +28,12 @@ import (
 // collects a history's calls of the probes its property binds, ignores any
 // other, such as one in a shared package that another oracle binds, and
 // shows none to the model or the check. Report is safe for concurrent use.
-// A bound call after its history's driver returned returns as any other,
-// and a goroutine of its own then panics with the call's stack, which ends
-// the process whatever production recovers, because every call must belong
-// to one history. When the unit timed out the call is ignored.
+// A bound call after its history's driver returned fails the property's test,
+// or the one that called Run once the property has ended, with the call's
+// stack, because every call must belong to one history, and production goes
+// on. Once both have ended nothing can fail them, so the call ends the
+// process, whatever production recovers. When the unit timed out the call is
+// ignored.
 func Report(ctx context.Context, name string, entered bool) {
 	if record := probehook.From(ctx); record != nil {
 		record(name, entered)

@@ -19,7 +19,7 @@ import (
 // GORACLE_EVIDENCE_DIR set, the unit also keeps the record the goracle
 // command classifies, derived from the facts the unit gathered as it ran.
 func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
-	s := &unitState{t: t, out: t.Output(), property: r.id, name: u.raw, timeout: r.timeout, route: u.route}
+	s := &unitState{t: t, owners: []*testing.T{r.test, col.t}, out: t.Output(), property: r.id, name: u.raw, timeout: r.timeout, route: u.route}
 	body := func(s *unitState) error { return u.run(t, s) }
 	dir := col.config.evidence
 	if dir == "" {

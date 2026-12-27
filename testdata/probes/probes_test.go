@@ -5,6 +5,7 @@ package probes
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/chrisprijic/goracle"
@@ -36,22 +37,65 @@ func TestShared(t *testing.T) {
 	}))
 }
 
-// TestLate's driver leaves a goroutine that calls production after the
-// driver returned.
-func TestLate(t *testing.T) {
-	release, done := make(chan struct{}), make(chan struct{})
+// late runs a property whose driver leaves work behind, and returns that
+// work: two calls of production.
+func late(t *testing.T) (work func()) {
 	p := big(func(ctx context.Context, x int, observe goracle.Observe) error {
-		go func() {
-			<-release
+		work = func() {
 			Guarded(ctx, x)
-			close(done)
-		}()
+			Guarded(ctx, x)
+		}
 		observe("size", Size(ctx, x))
 		return nil
 	})
 	if err := p.RunOne(t, 9); err != nil {
 		t.Fatal(err)
 	}
-	close(release)
-	<-done
+	return work
 }
+
+func TestLate(t *testing.T) {
+	late(t)()
+	fmt.Println("production went on")
+}
+
+// TestLateInRun's second history finishes the work that the first left
+// behind, while the first one's unit still runs.
+func TestLateInRun(t *testing.T) {
+	var leftBehind context.Context
+	drivers := 0
+	goracle.Run(t, big(func(ctx context.Context, x int, observe goracle.Observe) error {
+		switch drivers++; drivers {
+		case 1:
+			leftBehind = ctx
+		case 2:
+			Guarded(leftBehind, x)
+		}
+		observe("size", Size(ctx, x))
+		return nil
+	}))
+}
+
+// TestLateAfterTheTest's work ends after the test it belongs to.
+func TestLateAfterTheTest(t *testing.T) {
+	var work func()
+	t.Run("ended", func(t *testing.T) { work = late(t) })
+	work()
+	fmt.Println("production went on")
+}
+
+// TestLateAfterTheProperty finishes the work that a property left behind once
+// that property has ended.
+func TestLateAfterTheProperty(t *testing.T) {
+	var leftBehind context.Context
+	goracle.Run(t, big(func(ctx context.Context, x int, observe goracle.Observe) error {
+		leftBehind = ctx
+		observe("size", Size(ctx, x))
+		return nil
+	}))
+	Guarded(leftBehind, 9)
+	fmt.Println("production went on")
+}
+
+// TestNext runs after a late call that did not end the process.
+func TestNext(t *testing.T) {}

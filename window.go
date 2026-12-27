@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
@@ -133,10 +134,8 @@ func (w *window) observe(checkpoint string, value any) {
 
 // report records a call of a bound probe and ignores any other, which no
 // law of the property reads. A bound call after the driver returned is
-// ignored when the unit timed out, as late ignores it. Otherwise the call
-// returns, and a goroutine of its own panics with the caller's stack, as
-// upstream rejects a promise outside production's call. So production's
-// recover cannot hide it, and production goes on as it would.
+// ignored when the unit timed out, as late ignores it. Otherwise it fails
+// the unit's first owner that still runs, and production goes on.
 func (w *window) report(probe string, entered bool) {
 	if !slices.ContainsFunc(w.bound, func(b boundState) bool { return b.probe == probe }) {
 		return
@@ -151,14 +150,26 @@ func (w *window) report(probe string, entered bool) {
 		return
 	}
 	text := fmt.Sprintf("goracle: probe %s was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.\nThe late call:\n%s", probe, debug.Stack())
-	// The caller waits for the panic's goroutine to start, so a process
-	// that ends right after the call has still reported it.
-	started := make(chan struct{})
+	reported := make(chan struct{})
 	go func() {
-		close(started)
-		panic(text)
+		// Once every owner has ended, no test is to blame, so the call ends
+		// the process. On a goroutine of its own, production's recover cannot
+		// hide it, and production stays blocked, so it cannot exit first.
+		if !slices.ContainsFunc(w.unit.owners, func(t *testing.T) bool { return fails(t, text) }) {
+			panic(text)
+		}
+		close(reported)
 	}()
-	<-started
+	<-reported
+}
+
+// fails fails t with text, or reports that t has ended. Fail panics then, and
+// comes first, since Log would give text to a parent that still runs.
+func fails(t *testing.T, text string) (failed bool) {
+	defer func() { failed = recover() == nil }()
+	t.Fail()
+	t.Log(text)
+	return
 }
 
 // late reports whether call came after the driver returned. Such a call

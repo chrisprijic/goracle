@@ -228,6 +228,160 @@ func TestChunkConfirmation(t *testing.T) {
 	}
 }
 
+// A failure outside the units decides nothing when the same tests fail so
+// with no mutant active.
+func TestChunkConfirmsAFailureOutsideUnits(t *testing.T) {
+	t.Parallel()
+	survives(t, map[string]string{"p.go": primed["p.go"], "p_test.go": needsPrime}, "p.go:7:32", "--only", "p.go:7:32")
+}
+
+// needsPrime is primed's test file when TestReady always fails without what
+// TestPrime set, and never kills.
+var needsPrime = strings.NewReplacer("SETUP", `"missing"`, "!set && !ready", "!set", "return ready\n", "return ready && set\n").Replace(primed["p_test.go"])
+
+// survives checks that a gap check of the package finds the mutant with that
+// id surviving.
+func survives(t *testing.T, files map[string]string, id string, args ...string) {
+	t.Helper()
+	code, output, r, _ := gapsIn(t, filepath.Join(t.TempDir(), "out"), nil, append([]string{"--package", module(t, files)}, args...)...)
+	i := slices.IndexFunc(r.Results, func(row result) bool { return row.ID == id })
+	if code != 0 || i < 0 || r.Results[i].Outcome != outcomeSurvived {
+		t.Errorf("exit %d, %+v\n%s", code, r.Results, output)
+	}
+}
+
+// The run that decides instead of a chunk may leave out a test file, and so
+// setup whose lack only fails a test outside its units.
+func TestReducedScheduleReproducesFailuresOutsideUnits(t *testing.T) {
+	t.Parallel()
+	header := strings.NewReplacer("\t\"os\"\n", "", "id string, model, driver", "id string, act", "model()", "true", "driver()", "act()").Replace(primed["p_test.go"][:strings.Index(primed["p_test.go"], "func TestPrime")])
+	survives(t, map[string]string{
+		"p.go": "package p\n\nfunc One() int { return 1 }\n\nfunc Two() int { return 2 }\n",
+		"a_test.go": strings.NewReplacer("check(", "checkOne(", `"p.go"`, `"p.go#One"`).Replace(header) + `var set bool
+
+func TestPrime(t *testing.T) {
+	checkOne(t, "prime", func() bool { set = true; return One() == 1 })
+}
+`,
+		"b_test.go": strings.ReplaceAll(header, `"p.go"`, `"p.go#Two"`) + `func TestReady(t *testing.T) {
+	check(t, "ready", func() bool { return Two() > 0 || true })
+	if !set {
+		t.Error("not set up")
+	}
+}
+`,
+	}, "p.go:5:25")
+}
+
+// A test that failed in the baseline's first run only is flaky, so its
+// failure with a mutant says nothing.
+func TestFlakyFailureOutsideUnits(t *testing.T) {
+	t.Parallel()
+	survives(t, map[string]string{"p.go": primed["p.go"], "p_test.go": strings.NewReplacer("SETUP", `"missing"`, "!set && !ready", "false", "return ready\n", "return ready && set\n").Replace(primed["p_test.go"]) + `
+// TestFlaky fails in the plain run of the baseline, and in each run after the
+// two instrumented ones.
+func TestFlaky(t *testing.T) {
+	check(t, "flaky", func() bool { return true }, func() bool { return Ready() || true })
+	runs, _ := os.ReadFile("runs")
+	_ = os.WriteFile("runs", append(runs, '.'), 0o600)
+	if len(runs) == 0 || len(runs) > 2 {
+		t.Error("flaky")
+	}
+}
+`}, "p.go:7:32", "--only", "p.go:7:32")
+}
+
+// A mutant whose code calls a probe for a history that has ended fails the
+// property's test, outside every unit, so it is no survivor.
+func TestLateProbeCallIsNoSurvivor(t *testing.T) {
+	t.Parallel()
+	dir := module(t, map[string]string{
+		"p.go": `package p
+
+import (
+	"context"
+
+	"github.com/chrisprijic/goracle/probe"
+)
+
+var last context.Context
+
+func Big(ctx context.Context, n int) int {
+	probe.Report(ctx, "p#big", n > 0)
+	last = ctx
+	return n
+}
+`,
+		"p_test.go": `package p
+
+import (
+	"context"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
+)
+
+func Test(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID: "big", Law: goracle.Law{Statement: "Big returns its input.", Authority: "chunks fixture", Limits: "Two numbers."}, Owns: []string{"p.go"},
+		Histories: goracle.Generated[int]{
+			Arbitrary: gen.Integer(0, 1), Runs: 1, FixedSeeds: []uint64{1},
+			Fixed:    []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
+			Measured: []goracle.State{{Name: "big", Probe: "p#big", Histories: goracle.ProbeHistories{Entered: goracle.Fixed("one"), NotEntered: goracle.Fixed("zero")}}},
+		},
+		Predict: func(n int) map[string]bool { return map[string]bool{"big": n > 0} },
+		Model:   func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "n", Value: n}} },
+		Driver: func(ctx context.Context, n int, observe goracle.Observe) error {
+			observe("n", Big(ctx, n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
+`,
+	})
+	mutants := t.TempDir()
+	late := `[{"id":"late","source":"p.go","find":"\tlast = ctx","replace":"\tif last != nil {\n\t\tprobe.Report(last, \"p#big\", true)\n\t}\n\tlast = ctx","author":"test","intent":"finish the last call's work"}]`
+	if err := os.WriteFile(filepath.Join(mutants, "late.json"), []byte(late), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, output, r, _ := gapsIn(t, filepath.Join(t.TempDir(), "out"), nil, "--package", dir, "--mutants", mutants, "--only", "authored:late")
+	if code != 0 || len(r.Results) != 1 || r.Results[0].Outcome != outcomeCrashed || r.Results[0].Test != "Test/big" || !strings.Contains(r.Results[0].Detail, "was called after its history's driver returned") {
+		t.Errorf("exit %d, %+v\n%s", code, r.Results, output)
+	}
+}
+
+// A later run of the same mutant, in which a unit of the same test fails,
+// hides no failure outside the units, and a unit that only the mutant's run
+// has fails inside one.
+func TestFailedOnlyHere(t *testing.T) {
+	const unit, renamed = "Test/p/unit", "Test/p/renamed"
+	b := baseline{rows: records{unit: {}}, excluded: map[string]exclusion{unit: nondeterministic}, failed: []string{"Test", "Test/before"}}
+	late := execution{Records: records{unit: {}}, Failed: []string{"Test/p", "Test"}, Printed: map[string]string{"Test/p": "a late call"}}
+	want := []verdict{{test: "Test/p", detail: "a late call"}}
+	if late.Outside = b.failedOnlyHere(late); !slices.Equal(late.Outside, want) {
+		t.Errorf("a late call: %+v", late.Outside)
+	}
+	flaky := execution{Records: records{unit: {Kind: "violation"}}, Failed: []string{unit, "Test/p", "Test"}, Printed: map[string]string{"Test/p": "another line"}}
+	for name, run := range map[string]execution{
+		"a unit fails":              flaky,
+		"a new unit fails":          {Records: records{renamed: {Kind: "violation"}}, Failed: []string{renamed, "Test/p", "Test"}},
+		"a test fails as it did":    {Failed: []string{"Test/before", "Test"}},
+		"only the parent still did": {Failed: []string{"Test"}},
+	} {
+		if got := b.failedOnlyHere(run); len(got) > 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	var both execution
+	both.add(late)
+	both.add(flaky)
+	if row := b.classify(result{}, []string{unit}, both); row.Outcome != outcomeCrashed || row.Test != "Test/p" || row.Detail != "a late call" {
+		t.Errorf("both runs: %+v", row)
+	}
+}
+
 // Any failure that the baseline did not have, a nondeterministic unit's too,
 // means that the chunk left out setup, so its kill does not stand. A failure
 // that the baseline had says nothing.
@@ -236,7 +390,7 @@ func TestStands(t *testing.T) {
 	b := baseline{
 		rows:     records{judges: {}, varies: {}, fails: {Kind: "violation"}},
 		excluded: map[string]exclusion{varies: nondeterministic, fails: "failing violation"},
-		first:    execution{Failed: []string{"TestB", fails, "TestB/setup"}},
+		failed:   []string{"TestB", fails, "TestB/setup"},
 	}
 	for name, tc := range map[string]struct {
 		status string

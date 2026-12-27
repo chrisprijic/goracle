@@ -161,7 +161,7 @@ func (b baseline) stands(run execution) bool {
 			return false
 		}
 	}
-	return run.Status == "" && !slices.ContainsFunc(run.failedOutside(b.rows), func(test string) bool { return !slices.Contains(b.first.Failed, test) })
+	return run.Status == "" && len(b.failedOnlyHere(run)) == 0
 }
 
 // unchanged reports whether the mutant runs as the unmutated code does, so
@@ -183,11 +183,11 @@ func (b baseline) unchanged(row result, reached []string) bool {
 // runs classifies the mutant by its runs, one test process each. A mutant
 // that changes nothing has none, and the first pass stands for its run. The
 // chunks run in order until the row so far is killed or a timeout, or a
-// failing unit ended short, which blocks the mutant. A kill that its chunk
-// does not confirm, and a mutant with no chunks, get one whole run instead,
-// which alone decides. The runs share the mutant's time. A run with no
-// mutant active that chose a run or confirmed a kill counts toward whether
-// the row's inputs are known.
+// failing unit ended short, which blocks the mutant. A kill, or a failure
+// outside every unit, that its chunk does not confirm, and a mutant with no
+// chunks, get one whole run instead, which alone decides. The runs share the
+// mutant's time. A run with no mutant active that chose a run or confirmed
+// one counts toward whether the row's inputs are known.
 func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 	if j.unchanged {
 		return b.classify(j.row, j.reached, b.first), nil
@@ -224,11 +224,11 @@ func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 			if next, err = r.execute(binary, j.row.ID, c.filter, limits{work: b.unitLimit(), tests: limit - run.Spent}); err != nil {
 				return j.row, err
 			}
-			next.Untracked = r.untracked(next)
+			next.Untracked, next.Outside = r.untracked(next), b.failedOnlyHere(next)
 		}
 		run.add(next)
 		row = b.classify(j.row, units, run)
-		if row.Outcome == outcomeKilled && c.unmutated != nil {
+		if (row.Outcome == outcomeKilled || len(next.Outside) > 0) && c.unmutated != nil {
 			clean, err := c.unmutated()
 			if err != nil {
 				return j.row, err
@@ -275,6 +275,7 @@ func (run *execution) add(next execution) {
 		run.Records[name] = rec
 	}
 	maps.Copy(run.Verdicts, next.Verdicts)
+	run.Outside = append(run.Outside, next.Outside...)
 	if next.Status != "" {
 		run.Status, run.Log, run.Cause, run.Running = next.Status, next.Log, next.Cause, next.Running
 	}

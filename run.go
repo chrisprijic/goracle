@@ -67,7 +67,9 @@ type collection struct {
 // registration is one checked declaration, its units in order, and the
 // part of their evidence records that the declaration decides.
 type registration struct {
-	id      string
+	id string
+	// test is the declaration's own subtest, once it runs.
+	test    *testing.T
 	timeout time.Duration
 	units   []unit
 	record  evidence.Record
@@ -117,6 +119,7 @@ func (c Config) run(t *testing.T, file string, declarations []Declaration) {
 	for _, r := range regs {
 		t.Run(subname(r.id), func(t *testing.T) {
 			t.Helper()
+			r.test = t
 			named(t, r.id)
 			// A custom failure's Rerun line selects this subtest, so it names
 			// the file too, for a test declared in another file.
