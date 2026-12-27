@@ -151,16 +151,17 @@ func (w *window) report(probe string, entered bool) {
 	text := fmt.Sprintf("goracle: probe %s was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.\nThe late call:\n%s", probe, debug.Stack())
 	reported := make(chan struct{})
 	go func() {
-		defer close(reported)
 		// Error panics when the owner has ended. No other test is to blame,
 		// so that ends the process. On a goroutine of its own, production's
-		// recover cannot hide it.
+		// recover cannot hide it, and production stays blocked, so it cannot
+		// exit first.
 		defer func() {
 			if recover() != nil {
 				panic(text)
 			}
 		}()
 		w.unit.owner.Error(text)
+		close(reported)
 	}()
 	<-reported
 }
