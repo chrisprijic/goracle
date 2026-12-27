@@ -1,7 +1,6 @@
 package gen_test
 
 import (
-	"errors"
 	"iter"
 	"math"
 	"math/rand/v2"
@@ -11,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // level panics if anything formats it through its String method.
@@ -192,20 +190,6 @@ func TestConstantsTakeBackDataEqualValues(t *testing.T) {
 	}
 	if _, err := words.TakeBack("z"); err == nil || !strings.Contains(err.Error(), "gen.ConstantFrom") {
 		t.Fatalf("non-member: %v", err)
-	}
-}
-
-type chain struct{ Next *chain }
-
-// The codec's limit is not a verdict on membership: take-back returns it.
-func TestTakeBackReturnsTheCodecLimit(t *testing.T) {
-	var deep *chain
-	for range 20_000 {
-		deep = &chain{Next: deep}
-	}
-	_, err := gen.Constant(deep).TakeBack(deep)
-	if !errors.Is(err, data.ErrLimit) {
-		t.Fatalf("got %v", err)
 	}
 }
 

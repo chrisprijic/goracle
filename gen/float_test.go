@@ -1,11 +1,11 @@
 package gen_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 var negZero = math.Copysign(0, -1)
@@ -39,10 +39,10 @@ func TestFloatDrawsOnlyItsRange(t *testing.T) {
 			if math.IsNaN(v) || below(v, c.lo) || below(c.hi, v) {
 				t.Fatalf("[%g, %g] drew %g", c.lo, c.hi, v)
 			}
-			reached[encode(v)] = true
+			reached[fmt.Sprint(v)] = true
 		}
 		for _, v := range c.reach {
-			if !reached[encode(v)] {
+			if !reached[fmt.Sprint(v)] {
 				t.Errorf("[%g, %g] never drew %g in 2000 draws", c.lo, c.hi, v)
 			}
 		}
@@ -100,11 +100,11 @@ func TestFloatTakesBackItsRange(t *testing.T) {
 	for i := range 200 {
 		drawn := wide.Draw(stream(2, i), i)
 		back := mustBack(t, wide, drawn.Value())
-		if !data.Equal(back.Value(), drawn.Value()) || !data.Equal(children(back), children(drawn)) {
+		if !equal(back.Value(), drawn.Value()) || !equal(children(back), children(drawn)) {
 			t.Fatalf("%g took back as %g with other children", drawn.Value(), back.Value())
 		}
 		small := single.Draw(stream(2, i), i)
-		if !data.Equal(children(mustBack(t, single, small.Value())), children(small)) {
+		if !equal(children(mustBack(t, single, small.Value())), children(small)) {
 			t.Fatalf("float32 %g took back with other children", small.Value())
 		}
 	}

@@ -5,8 +5,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // Clone draws a value of a and returns n equal copies of it, which shrink
@@ -39,13 +37,10 @@ func Clone[T any](a Arbitrary[T], n int) Arbitrary[[]T] {
 			}
 			var one Tree[T]
 			for i, x := range v {
-				eq, err := data.EqualChecked(v[0], x)
-				if err != nil {
-					return Tree[[]T]{}, err
-				}
-				if !eq {
+				if !same(v[0], x) {
 					return Tree[[]T]{}, refuse("gen.Clone", "values 0 and "+strconv.Itoa(i)+" differ")
 				}
+				var err error
 				if one, err = a.back(x); err != nil {
 					return Tree[[]T]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}

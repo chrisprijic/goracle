@@ -8,8 +8,6 @@ import (
 	"reflect"
 	"strings"
 	"unsafe"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // Derive draws values of T by its type. rules say how to draw what the type
@@ -192,11 +190,11 @@ func (b *rulebook) derive(t reflect.Type, at string) (a Arbitrary[any], problem 
 	case reflect.Slice:
 		return lists(t, Slice(b.find(t.Elem(), at+"[]"), 0, most)), ""
 	case reflect.Map:
-		encode := data.Encode
+		text := func(key any) (*writer, error) { return write(reflect.ValueOf(key)) }
 		if t.Key().Kind() == reflect.Interface {
-			encode = data.EncodeTyped[any]
+			text = writeTyped[any]
 		}
-		return tables(t, mapOf(b.find(t.Key(), at+"[key]"), b.find(t.Elem(), at+"[]"), 0, most, encode)), ""
+		return tables(t, mapOf(b.find(t.Key(), at+"[key]"), b.find(t.Elem(), at+"[]"), 0, most, text)), ""
 	}
 	return a, "Derive has no rule of its own for this kind, " + kind.String()
 }

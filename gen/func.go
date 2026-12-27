@@ -6,8 +6,6 @@ import (
 	"iter"
 	"math"
 	"math/rand/v2"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // Func draws functions that return values of out. Name the type of the
@@ -25,7 +23,8 @@ import (
 // A func is not data, so a history that holds one is replayed by its path
 // but never saved, a report does not show what it returns, and it cannot be
 // taken back. For that, draw a MapOf of answers, and build the function in
-// the Driver. The function panics when its argument is not data.
+// the Driver. The function panics when its argument holds a func, a channel or
+// itself, or is nested deeper than 50,000 levels.
 func Func[In, Out any](out Arbitrary[Out]) Arbitrary[func(In) Out] {
 	panicIfUnfit(out, "gen.Func: out")
 	outs := Slice(out, 1, 12)
@@ -85,12 +84,12 @@ func CompareBooleanFunc[T any]() Arbitrary[func(a, b T) bool] {
 
 // slot gives x one of n places, the same one to equal values.
 func slot[T any](seed uint64, x T, n uint64, who string) uint64 {
-	text, err := data.EncodeTyped(x)
+	w, err := writeTyped(x)
 	if err != nil {
-		panic(who + ": the argument: " + err.Error())
+		panic(who + ": the argument " + err.Error())
 	}
 	h := fnv.New64a()
-	h.Write(text)
+	h.Write(w.text)
 	return rand.New(rand.NewPCG(seed, h.Sum64())).Uint64N(n)
 }
 

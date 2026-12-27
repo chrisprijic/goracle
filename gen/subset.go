@@ -4,8 +4,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // Subset draws non-nil slices of between min and max of values, in the order
@@ -65,10 +63,7 @@ func choice[T any](values []T, least, most int, shuffled bool, who string) Arbit
 			}
 			at, used, from := make([]int, len(v)), make([]bool, len(values)), 0
 			for i, x := range v {
-				k, err := unused(values, used, from, x)
-				if err != nil {
-					return Tree[[]T]{}, err
-				}
+				k := unused(values, used, from, x)
 				if k < 0 {
 					return Tree[[]T]{}, within(refuse(who, "no value left to choose is equal to it"), "["+strconv.Itoa(i)+"]")
 				}
@@ -83,17 +78,14 @@ func choice[T any](values []T, least, most int, shuffled bool, who string) Arbit
 }
 
 // unused returns the first index at or after from that is not used and whose
-// value is data-equal to x, or -1.
-func unused[T any](values []T, used []bool, from int, x T) (int, error) {
+// value is the same as x, or -1.
+func unused[T any](values []T, used []bool, from int, x T) int {
 	for k := from; k < len(values); k++ {
-		if used[k] {
-			continue
-		}
-		if eq, err := data.EqualChecked(x, values[k]); err != nil || eq {
-			return k, err
+		if !used[k] && same(x, values[k]) {
+			return k
 		}
 	}
-	return -1, nil
+	return -1
 }
 
 // choiceTree is the tree of the values at the indexes at.

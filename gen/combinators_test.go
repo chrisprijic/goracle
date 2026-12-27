@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
-	"github.com/chrisprijic/goracle/internal/data"
 )
 
 func sum(xs []int) int {
@@ -187,11 +186,11 @@ func TestAReplayedPathReproducesTheValue(t *testing.T) {
 	tree, seed := failing(t, orders, fails)
 	got, path := shrink(tree, fails)
 	again, ok := replay(orders.Draw(stream(seed, 0), 0), path)
-	if !ok || !data.Equal(again.Value(), got.Value()) {
+	if !ok || !equal(again.Value(), got.Value()) {
 		t.Fatalf("path %v replayed %+v, want %+v", path, again.Value(), got.Value())
 	}
 	first, second := children(tree), children(tree)
-	if len(first) == 0 || !data.Equal(first, second) {
+	if len(first) == 0 || !equal(first, second) {
 		t.Fatal("Shrinks yielded different children on two calls")
 	}
 	if _, ok := replay(tree, append(slices.Clone(path), 1_000_000)); ok {

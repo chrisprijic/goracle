@@ -15,10 +15,12 @@ IMPORT_FILES = find . \( -name .git -o -name vendor -o -path ./internal/oracleli
 # target with and without the goracle_noprobe tag, because a file for one
 # build can add an import. site is what instrumented code calls, and it
 # only forwards to internal/meter, which the root package reads directly, so
-# the root package never imports site.
+# the root package never imports site. gen
+# imports only the standard library, so that it can move to a module of its
+# own. Only its import paths change, and docs/fast-check.md moves with it.
 MODULE = github.com/chrisprijic/goracle
 IMPORTS = .:std,gen,route,internal/* probe:context,internal/probehook route: \
-	internal/probehook:context gen:std,internal/data internal/data:std internal/protocol:std \
+	internal/probehook:context gen:std internal/data:std internal/protocol:std \
 	site:std,internal/meter internal/meter:std,internal/protocol \
 	internal/evidence:std,internal/data,internal/protocol,route \
 	declarations:std,internal/ownership internal/ownership:std,internal/tool internal/tool:std \
