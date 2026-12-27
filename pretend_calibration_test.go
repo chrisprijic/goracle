@@ -217,7 +217,7 @@ func (c plantedAnswer) expectedSearched(events []event) (says string, cause blam
 		return "try the next", blame{}
 	case clean.On == "timeout":
 		return "timeout", blame{}
-	case clean.On == "a panic of the model":
+	case clean.On == "a panic of the model", clean.On == "the encoding limit":
 		return "failed", clean
 	case clean.On != "nothing":
 		return "try the next", blame{}
@@ -413,7 +413,7 @@ func (c plantedAnswer) fault(right Driver[pretendHistory], ran *[]int) Fault[pre
 			}
 			for _, e := range c.Adds {
 				if e == driverFails {
-					return errDriver
+					return driverFailures[c.Property.Fails]()
 				}
 				observe(added(e).Checkpoint, added(e).Value)
 			}
@@ -470,7 +470,7 @@ func (r *pretendRun) runCalibration(t *testing.T, units []unit, name string, rep
 		report.Says = "caught"
 		return
 	}
-	if blamed(err).On == "timeout" {
+	if r.property.blamed(err).On == "timeout" {
 		report.Says, report.Built, report.Plans = "timeout", nil, 0
 		return
 	}
@@ -485,8 +485,8 @@ func (r *pretendRun) runCalibration(t *testing.T, units []unit, name string, rep
 		report.On = namedHistory.FindString(text)
 	}
 	if strings.HasSuffix(report.Says, "failed") {
-		report.Cause = blamed(err)
-		if panicked := (*PanicError)(nil); errors.As(err, &panicked) && panicked.Phase != "model" {
+		report.Cause = r.property.blamed(err)
+		if panicked := (*PanicError)(nil); errors.As(err, &panicked) && panicked.Phase != "model" && panicked.Phase != "driver" {
 			report.Cause = blame{On: "a panic in " + panicked.Phase}
 		}
 	}
