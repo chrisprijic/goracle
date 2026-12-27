@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/probe"
 )
 
 // The oracles for goracle's own runner give it pretend tests, whose events
@@ -37,6 +38,16 @@ const (
 	timesOutLate event = "the unit's time runs out after its check"
 )
 
+// These events are about a price that can come from a cache. The answer is the
+// same either way, so only a probe in the code tells.
+const (
+	asksAgain   event = "asks for the same price again, so the model expects the cache"
+	hitsCache   event = "the probe says that the price came from the cache"
+	missesCache event = "the probe says that it did not"
+	claimsCache event = "the test itself says that the price came from the cache"
+	usesNetwork event = "a probe that no state is tied to is called"
+)
+
 var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, usesUpBudget, misspellsState, stopsEarly, driverFails, recordsNonData, timesOut, timesOutLate}
 
 const mostEvents = 5
@@ -44,9 +55,11 @@ const mostEvents = 5
 // anyEvents draws the events that fail no test more often than the others.
 var anyEvents = gen.Slice(gen.ConstantFrom(slices.Concat(everyEvent, slices.Repeat([]event{goesWell, refunds, usesUpBudget}, 8))...), 0, mostEvents)
 
-// bothStates are the states that a pretend property declares. No property
+// bothStates are the states that every pretend property declares. No property
 // declares the one that misspellsState enters.
 var bothStates = []string{"refunded", "used up"}
+
+const cacheProbe = "prices#from cache"
 
 // A pretendProperty is what the tests of one pretend property share.
 type pretendProperty struct {
@@ -55,6 +68,9 @@ type pretendProperty struct {
 	// NamesReach says that the property names the states in Reached. The
 	// driver records them otherwise.
 	NamesReach bool
+	// TiesCache says that the property also declares the state "from cache",
+	// ties it to cacheProbe, and predicts it.
+	TiesCache bool
 	// Holds names the value in heldValues that each history carries.
 	Holds string
 }
@@ -68,6 +84,24 @@ var anyProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map")),
 )
+
+func (p pretendProperty) states() []string {
+	if p.TiesCache {
+		return append(slices.Clip(bothStates), "from cache")
+	}
+	return bothStates
+}
+
+func (p pretendProperty) measured() (states []State) {
+	for _, name := range p.states() {
+		state := State{Name: name}
+		if name == "from cache" {
+			state.Probe = cacheProbe
+		}
+		states = append(states, state)
+	}
+	return states
+}
 
 // A blame is what the runner reports about a pretend test.
 type blame struct {
@@ -87,11 +121,19 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		switch e {
 		case breaksPaymentLaw, breaksRefundLaw, stopsEarly: // stopsEarly leaves out what it owes.
 			brokenLaw = cmp.Or(brokenLaw, p.checkpoint(e))
-		case refunds, usesUpBudget, misspellsState:
+		case refunds, usesUpBudget, misspellsState, claimsCache:
 			entered = append(entered, stateOf[e])
 		}
 		if e == stopsEarly || e == driverFails {
 			break // No later event happens.
+		}
+	}
+	called, hit := happened[hitsCache] || happened[missesCache], happened[hitsCache]
+	expectsCache := slices.Contains(events, asksAgain) // The plan says so, whatever the driver does.
+	if p.TiesCache {
+		entered = slices.DeleteFunc(entered, func(state string) bool { return state == "from cache" })
+		if expectsCache && hit {
+			entered = append(entered, "from cache")
 		}
 	}
 	undeclared := declared != nil && slices.ContainsFunc(entered, func(state string) bool { return !slices.Contains(declared, state) })
@@ -112,11 +154,17 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		return blame{On: "undeclared state"}, entered
 	case brokenLaw != "":
 		return blame{On: brokenLaw, DriverToo: happened[driverFails]}, entered
+	case p.TiesCache && expectsCache && !called:
+		return blame{On: "reach agreement: never reached"}, entered
+	case p.TiesCache && expectsCache && !hit:
+		return blame{On: "reach agreement: reached with a false condition"}, entered
+	case p.TiesCache && hit && !expectsCache:
+		return blame{On: "reach agreement: not predicted"}, entered
 	}
 	return blame{On: "nothing"}, entered
 }
 
-var stateOf = map[event]string{refunds: "refunded", usesUpBudget: "used up", misspellsState: "refnded"}
+var stateOf = map[event]string{refunds: "refunded", usesUpBudget: "used up", misspellsState: "refnded", claimsCache: "from cache"}
 
 // checkpoint is where an event is observed. Exact names a broken law after
 // its checkpoint.
@@ -171,7 +219,7 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 			}
 			return expected
 		},
-		Driver: func(_ context.Context, h pretendHistory, observe Observe) error {
+		Driver: func(ctx context.Context, h pretendHistory, observe Observe) error {
 			r.ran++
 			late = false
 			observe("value", h.Value)
@@ -188,6 +236,12 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 				default:
 					observe(r.property.checkpoint(e), cmp.Or(stateOf[e], "right"))
 				}
+				switch e {
+				case hitsCache, missesCache:
+					probe.Report(ctx, cacheProbe, e == hitsCache)
+				case usesNetwork:
+					probe.Report(ctx, "prices#network", true)
+				}
 				late = late || e == timesOutLate
 				if e == timesOut {
 					r.timeOut()
@@ -196,6 +250,11 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 			return nil
 		},
 		Check: Exact[pretendHistory],
+	}
+	if r.property.TiesCache {
+		p.Predict = func(h pretendHistory) map[string]bool {
+			return map[string]bool{"from cache": slices.Contains(r.tests[h.Test], asksAgain)}
+		}
 	}
 	if r.property.NamesReach {
 		p.Reached = func(_ pretendHistory, trace, _ Trace) []string {
@@ -225,6 +284,7 @@ func (r *pretendRun) units(t *testing.T, p Property[pretendHistory, Trace]) ([]u
 	if err != nil {
 		return nil, err
 	}
+	warnedSearch.Store(p.ID, true) // Its probe controls search for a history on purpose.
 	col := &collection{t: t, config: config}
 	if _, ok := p.Histories.(Enumerated[pretendHistory]); ok {
 		return compiled.enumeratedUnits(col)
@@ -264,6 +324,13 @@ func blamed(report error) blame {
 		return blame{On: "nothing"}
 	case errors.Is(report, context.DeadlineExceeded):
 		return blame{On: "timeout"}
+	case errors.As(report, &broken) && broken.Violation.Law == "reach agreement" && broken.Violation.Checkpoint == "states":
+		for _, why := range []string{"never reached", "reached with a false condition"} {
+			if strings.HasSuffix(broken.Violation.Difference, "but probe "+cacheProbe+" was "+why) {
+				return blame{"reach agreement: " + why, broken.Violation.Cause != nil}
+			}
+		}
+		return blame{"reach agreement: not predicted", broken.Violation.Cause != nil}
 	case errors.As(report, &broken):
 		return blame{broken.Violation.Law, broken.Violation.Cause == errDriver}
 	case errors.As(report, &model):
@@ -278,6 +345,8 @@ func blamed(report error) blame {
 		return blame{On: "never " + strings.Join(states.Missing, ", ")}
 	case errors.Is(report, errDriver):
 		return blame{On: "driver"}
+	case strings.Contains(report.Error(), "found no history whose clean trace passes"):
+		return blame{On: "no history to force"}
 	}
 	return blame{On: report.Error()}
 }

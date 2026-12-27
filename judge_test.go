@@ -2,8 +2,10 @@ package goracle
 
 import (
 	"context"
+	"encoding/json"
 	"iter"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -268,6 +270,43 @@ func TestReachInPlainGo(t *testing.T) {
 	}
 }
 
+// TestAgreementInPlainGo checks what TestAgreement does, but compares in
+// plain Go.
+func TestAgreementInPlainGo(t *testing.T) {
+	lists := slices.Collect(listsOf(2, cacheEvents))
+	for list := range listsOf(3, cacheEvents[:5]) {
+		if len(list) == 3 {
+			lists = append(lists, list)
+		}
+	}
+	for property := range pretendProperties {
+		property.TiesCache = true
+		for _, events := range lists {
+			for _, promises := range [][]string{nil, {"from cache"}} {
+				c := pretendCampaign{property, [][]event{events}, promises}
+				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
+					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+				}
+			}
+			for _, entered := range []bool{false, true} {
+				c := forcedControl{property, [][]event{events, {asksAgain, hitsCache}}, entered}
+				if got, err := controlOf(t, c); err != nil || got != expectedControl(c) {
+					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedControl(c))
+				}
+			}
+		}
+	}
+	calls := slices.Collect(listsOf(2, []event{hitsCache, missesCache, usesNetwork}))
+	for _, first := range calls {
+		for _, second := range calls {
+			runs := twoRuns{first, second}
+			if got, err := determinismOf(t, runs); err != nil || got != expectedDeterminism(runs) {
+				t.Fatalf("%+v: the same %t (%v), want %t", runs, got, err, expectedDeterminism(runs))
+			}
+		}
+	}
+}
+
 // pretendProperties yields every pretend property that holds no odd value.
 func pretendProperties(yield func(pretendProperty) bool) {
 	for _, strict := range []bool{false, true} {
@@ -296,4 +335,18 @@ func listsOf[T any](longest int, items []T) iter.Seq[[]T] {
 			}
 		}
 	}
+}
+
+// TestLateCalls makes the calls that TestLateProbeCalls asks for when it runs
+// this test binary again.
+func TestLateCalls(t *testing.T) {
+	asked := os.Getenv(lateCallsEnv)
+	if asked == "" {
+		t.Skip("TestLateProbeCalls runs it")
+	}
+	var calls lateCalls
+	if err := json.Unmarshal([]byte(asked), &calls); err != nil {
+		t.Fatal(err)
+	}
+	makeLateCalls(t, calls)
 }
