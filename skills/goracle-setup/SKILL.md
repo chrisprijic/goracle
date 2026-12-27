@@ -46,6 +46,17 @@ Find out, and tell the developer:
 Install the latest release of the module. Tell the developer the exact version
 installed (`go list -m github.com/chrisprijic/goracle`).
 
+`go get` raises the repository's `go` line when the release needs a newer one.
+Compare the two first:
+
+```sh
+go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
+go list -m -f '{{.GoVersion}}'
+```
+
+If the repository's is older, raising it is the developer's decision: ask, and
+with no developer present, do not install. Report it as a blocker. Otherwise:
+
 ```sh
 go get github.com/chrisprijic/goracle@latest
 ```
@@ -56,11 +67,6 @@ It brings the framework, its generators, and the `goracle` command, which
 the repository vendors, run `go mod vendor` too, and run every goracle command
 with `GOFLAGS=-mod=readonly`: `vendor/` holds only the packages the code
 imports.
-
-If the repository's `go` line is older than the module needs, raising it is the
-developer's decision: ask, and with no developer present, do not raise it.
-Report it as a blocker. Never add, upgrade, or downgrade another dependency for
-oracles.
 
 For a development install from a local checkout (a `replace` in `go.mod`), say
 which checkout you used, and note that `go.mod` now points at a local path that
@@ -102,11 +108,12 @@ style, or keep the oracle files out of its paths. Say which in your report.
 target beside the existing lint:
 
 ```sh
-go run github.com/chrisprijic/goracle/cmd/goracle lint ./...
+go run github.com/chrisprijic/goracle/cmd/goracle lint -config recommended ./... &&
+  go run github.com/chrisprijic/goracle/cmd/goracle lint -config production ./...
 ```
 
-- With no `-config` it runs every rule: the `recommended` ones on oracle files,
-  and `production`, which checks the probe form, on the rest.
+- `recommended` applies to oracle files.
+- `production` checks the probe form in every file that is not a test.
 - If the project's `goracle.Config` sets another prefix, pass it with
   `-env-prefix`.
 - Do not add an exemption. There is none: the rules report a directive that
@@ -320,10 +327,12 @@ judges nothing, and its file's passing tests still judge; only a mutant
 that no passing owner test reached is blocked (one `blocked` line names each
 failing law), and the report is marked provisional. Then each gap prints as one line as soon as it is judged
 (`goracle gaps: gap <class> L<line> <id> <change>`), with `progress` lines,
-and a `busy` line while a slow test runs. Exactly one line ends the run:
+and a `busy` line while a slow test runs. One line ends the run:
 `goracle gaps: done completed, <n> gaps, report <path>/summary.md` (exit 0),
-`done refused` (exit 2), `done error, …` (exit 3; a crash or an
-out-of-memory run, with the remedy), or `done stopped`. Use it instead of
+`done refused` (exit 2), `done error, …` (exit 3; an error of the check itself,
+with its log), or `done stopped`. A check that panics or is killed ends
+without it, and so does one that `stop` ends on Windows. `go run` turns every
+nonzero exit into 1. Use it instead of
 running `go test` on its own, so that every run gives you the test results
 and the gaps together.
 
@@ -469,7 +478,7 @@ Tell the developer:
     law. The developer decides. Do not count these as closed.
   - allowed alternatives (`goracle-design` step 8), apart from the kills
   - framework or CLI limitations (for example a timeout from a synchronous
-    infinite loop)
+    infinite loop in code the check does not instrument)
   - other contracts that a whole-file entry pulled in, listed as outside
     this oracle's scope
   - every other gap, with its instruction

@@ -8,7 +8,17 @@ description: 'Explore an area of a codebase with github.com/chrisprijic/goracle,
 ## Install the latest release
 
 After the developer replies to your first message (step 1), install
-`github.com/chrisprijic/goracle@latest` in the module that holds the code:
+`github.com/chrisprijic/goracle@latest` in the module that holds the code.
+`go get` raises the module's `go` line when the release needs a newer one, so
+compare the two first:
+
+```sh
+go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
+go list -m -f '{{.GoVersion}}'
+```
+
+If the module's is older, open [Problems you may hit](references/problems.md)
+before you install. Otherwise:
 
 ```sh
 go get github.com/chrisprijic/goracle@latest
@@ -669,7 +679,7 @@ approved, and run the oracle again on the unchanged code:
 - An `extra-work` gap is a change that gives the same results but does
   more work: the code it changes is a fast path. Keep the fast path, and
   add the bound the gap's directive names to the property
-  (`WorkRatio`), so the oracle rejects losing it.
+  (`Work.Ratio`), so the oracle rejects losing it.
 - If the gap looks like a bug in the gap check itself, show the developer
   the evidence. For example, the check reports a change as unnoticed, but
   the same change applied by hand to a copy of the code makes the oracle

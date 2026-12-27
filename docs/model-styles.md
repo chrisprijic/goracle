@@ -40,8 +40,8 @@ func expectedPage(p Page) []int {
 		}
 	}
 	slices.Sort(ids)
-	from := min(p.Offset, len(ids))
-	return ids[from:min(from+p.Limit, len(ids))]
+	ids = ids[min(p.Offset, len(ids)):]
+	return ids[:min(p.Limit, len(ids))]
 }
 ```
 

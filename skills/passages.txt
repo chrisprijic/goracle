@@ -117,8 +117,8 @@ func expectedPage(p Page) []int {
 		}
 	}
 	slices.Sort(ids)
-	from := min(p.Offset, len(ids))
-	return ids[from:min(from+p.Limit, len(ids))]
+	ids = ids[min(p.Offset, len(ids)):]
+	return ids[:min(p.Limit, len(ids))]
 --- upstream
 A formula like this also forces you to state edge cases: an `offset` past the
 end gives an empty page, and a `limit` of 0 gives an empty page.
@@ -765,6 +765,17 @@ only some of its checks, so a passing run does not catch the rest.
 
 --- go
 --- upstream
+- **Temporary, a CLI limitation:** a mutant that makes production loop forever
+  synchronously shows as a timeout. The framework's breakage laws will judge
+  it, and they are not built yet. Report it as a known CLI limitation, not an
+  oracle gap. Do not add driver timeouts for it, and keep working.
+--- go
+- **A CLI limitation:** a mutant that makes production loop forever is cut after
+  a count of operations, and the framework's law `bounded work` kills it. The
+  check counts nothing in code it does not instrument, such as another package,
+  so a loop there shows as a timeout. Report it as a known CLI limitation, not an
+  oracle gap. Do not add driver timeouts for it, and keep working.
+--- upstream
 `goracle gaps` keeps Vitest workers warm and reuses unchanged unit evidence
 --- go
 `goracle gaps` keeps a daemon for the package and reuses unchanged unit evidence
@@ -784,7 +795,17 @@ pnpm add -D github.com/chrisprijic/goracle@latest
 
 Use the installed package’s `skills/goracle-explore/` directory as the base
 --- go
-`github.com/chrisprijic/goracle@latest` in the module that holds the code:
+`github.com/chrisprijic/goracle@latest` in the module that holds the code.
+`go get` raises the module's `go` line when the release needs a newer one, so
+compare the two first:
+
+```sh
+go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
+go list -m -f '{{.GoVersion}}'
+```
+
+If the module's is older, open [Problems you may hit](references/problems.md)
+before you install. Otherwise:
 
 ```sh
 go get github.com/chrisprijic/goracle@latest
@@ -1185,6 +1206,17 @@ requires a contract in each law block.
 Install the latest release of the module. Tell the developer the exact version
 installed (`go list -m github.com/chrisprijic/goracle`).
 
+`go get` raises the repository's `go` line when the release needs a newer one.
+Compare the two first:
+
+```sh
+go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
+go list -m -f '{{.GoVersion}}'
+```
+
+If the repository's is older, raising it is the developer's decision: ask, and
+with no developer present, do not install. Report it as a blocker. Otherwise:
+
 ```sh
 go get github.com/chrisprijic/goracle@latest
 ```
@@ -1195,11 +1227,6 @@ It brings the framework, its generators, and the `goracle` command, which
 the repository vendors, run `go mod vendor` too, and run every goracle command
 with `GOFLAGS=-mod=readonly`: `vendor/` holds only the packages the code
 imports.
-
-If the repository's `go` line is older than the module needs, raising it is the
-developer's decision: ask, and with no developer present, do not raise it.
-Report it as a blocker. Never add, upgrade, or downgrade another dependency for
-oracles.
 
 For a development install from a local checkout (a `replace` in `go.mod`), say
 which checkout you used, and note that `go.mod` now points at a local path that
@@ -1413,11 +1440,12 @@ style, or keep the oracle files out of its paths. Say which in your report.
 target beside the existing lint:
 
 ```sh
-go run github.com/chrisprijic/goracle/cmd/goracle lint ./...
+go run github.com/chrisprijic/goracle/cmd/goracle lint -config recommended ./... &&
+  go run github.com/chrisprijic/goracle/cmd/goracle lint -config production ./...
 ```
 
-- With no `-config` it runs every rule: the `recommended` ones on oracle files,
-  and `production`, which checks the probe form, on the rest.
+- `recommended` applies to oracle files.
+- `production` checks the probe form in every file that is not a test.
 - If the project's `goracle.Config` sets another prefix, pass it with
   `-env-prefix`.
 - Do not add an exemption. There is none: the rules report a directive that
@@ -1649,6 +1677,20 @@ prefix.
   evidence. If they agree, record it with that evidence in
   `oracles-feedback.md` while the module is in preview (or report it to the
 --- upstream
+and a `busy` line while a slow test runs. Exactly one line ends the run:
+`goracle gaps: done completed, <n> gaps, report <path>/summary.md` (exit 0),
+`done refused` (exit 2), `done error, …` (exit 3; a crash or an
+out-of-memory run, with the remedy), or `done stopped`. Use it instead of
+running `go test` on its own, so that every run gives you the test results
+--- go
+and a `busy` line while a slow test runs. One line ends the run:
+`goracle gaps: done completed, <n> gaps, report <path>/summary.md` (exit 0),
+`done refused` (exit 2), `done error, …` (exit 3; an error of the check itself,
+with its log), or `done stopped`. A check that panics or is killed ends
+without it, and so does one that `stop` ends on Windows. `go run` turns every
+nonzero exit into 1. Use it instead of
+running `go test` on its own, so that every run gives you the test results
+--- upstream
 Now fill in the two placeholders in the instruction block: the oracle file
 glob and the gap check command you ran.
 --- go
@@ -1661,4 +1703,4 @@ again with `-oracle-files`, `-gap-check` (the command you ran), and `-lint`.
 --- upstream
     infinite loop, or a guard that TypeScript narrowing makes constant)
 --- go
-    infinite loop)
+    infinite loop in code the check does not instrument)

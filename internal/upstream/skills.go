@@ -10,7 +10,7 @@ import (
 )
 
 // names gives upstream's names in Go. At one place the first match wins.
-var names = strings.NewReplacer(
+var names = []string{
 	"oracles-explore", "goracle-explore",
 	"oracles-design", "goracle-design",
 	"oracles-review", "goracle-review",
@@ -52,9 +52,9 @@ var names = strings.NewReplacer(
 	"`calibration`", "`Calibration`",
 	"`calibrations`", "`Calibrations`",
 	"`corrupt`", "`Corrupt`",
-	"`work: { ratio }`", "`WorkRatio`",
+	"`work: { ratio }`", "`Work.Ratio`",
 	"<PREFIX>_RUNS_MULTIPLIER", "GORACLE_RUNS_MULTIPLIER",
-)
+}
 
 // skillDocs are the docs that the skills link to, beside docs/instruments.
 var skillDocs = []string{"glossary.md", "guide.md", "intro.md", "model-styles.md", "oracle-checklist.md"}
@@ -66,13 +66,13 @@ var skillDocs = []string{"glossary.md", "guide.md", "intro.md", "model-styles.md
 // returned without it.
 func CompileSkills(checkout, passages string) (map[string]string, error) {
 	oracles := os.DirFS(filepath.Join(checkout, "packages", "oracles"))
-	files := map[string]string{}
+	files, goNames := map[string]string{}, strings.NewReplacer(names...)
 	add := func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		text, err := fs.ReadFile(oracles, path)
-		files[names.Replace(path)] = names.Replace(string(text))
+		files[goNames.Replace(path)] = goNames.Replace(string(text))
 		return err
 	}
 	roots := []string{"skills", "docs/instruments"}

@@ -569,7 +569,7 @@ change the developer decides.
   history, observation, or law, or it shows dead code.
 - **An `extra-work` gap is a fast path.** The change gives the same results
   but does more work. Keep the shortcut and declare the bound that the
-  directive names, `WorkRatio` on the property, which kills it under
+  directive names, `Work.Ratio` on the property, which kills it under
   the law `work bound`. When the saving lives inside a call to another package, which
   counts as one site, make that cost an explicit driver observation instead
   of tightening the bound. A test whose work follows the clock judges no
@@ -624,9 +624,10 @@ change the developer decides.
 - **Never write "equivalent" or "needs a maintainer's decision" in your
   report.** For a survivor you cannot kill, give the histories you tried and
   what they showed, and follow its directive.
-- **Temporary, a CLI limitation:** a mutant that makes production loop forever
-  synchronously shows as a timeout. The framework's breakage laws will judge
-  it, and they are not built yet. Report it as a known CLI limitation, not an
+- **A CLI limitation:** a mutant that makes production loop forever is cut after
+  a count of operations, and the framework's law `bounded work` kills it. The
+  check counts nothing in code it does not instrument, such as another package,
+  so a loop there shows as a timeout. Report it as a known CLI limitation, not an
   oracle gap. Do not add driver timeouts for it, and keep working.
 - **Few mutants are weak evidence.** If the gap check generates few mutants
   for an owned function, or none on a law's decisions (such as a return

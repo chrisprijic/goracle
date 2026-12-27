@@ -49,6 +49,11 @@ func Checkout(ctx context.Context, ref string) (string, error) {
 	}
 	dir := filepath.Join(root, ref)
 	if _, err := os.Stat(dir); err == nil {
+		// A cache cleaner, or an edit, may have changed it since.
+		changed, err := git(ctx, dir, "diff", "--name-only", ref, "--")
+		if err != nil || changed != "" {
+			return "", fmt.Errorf("%s is not upstream's commit any more, so delete it: %w", dir, cmp.Or(err, errors.New(changed)))
+		}
 		return dir, nil
 	}
 	fetched, err := os.MkdirTemp(root, "fetch-")
@@ -82,7 +87,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	// Under a Git hook, GIT_DIR would point these at this repository.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w\n%s", args[0], err, out)

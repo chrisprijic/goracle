@@ -234,7 +234,7 @@ var explanations = map[outcome]string{
 	classIndeterminate:       "A stable verdict could not be established. Check determinism.",
 	classOutsideAnnotation:   "Only inputs outside the type contract distinguish the edit.",
 	classDeadCode:            "Check whether this code can be removed.",
-	classExtraWork:           "The same result required more operations. Review the suggested WorkRatio.",
+	classExtraWork:           "The same result required more operations. Review the suggested Work.Ratio.",
 	outcomeFrameworkError:    "Only a self-check failed. Add a behavioral law.",
 	outcomeAgreementOnlyKill: "A probe prediction changed. Check the public outcome.",
 	outcomeRandomOnlyKill:    "Preserve this counterexample as a fixed case.",
@@ -331,7 +331,7 @@ func (r report) write(dir string) error {
 			fmt.Fprintf(&md, "\nReached outcome (not a kill): %s.\n", m.Detected)
 		}
 		if m.Work != nil {
-			fmt.Fprintf(&md, "\n%s used %d operations before and %d after. Suggested WorkRatio %s.\n", m.Work.Test, m.Work.Before, m.Work.After, m.Work.Bound)
+			fmt.Fprintf(&md, "\n%s used %d operations before and %d after. Suggested Work.Ratio %s.\n", m.Work.Test, m.Work.Before, m.Work.After, m.Work.Bound)
 		}
 		if len(m.Operands) > 0 {
 			fmt.Fprintf(&md, "\nObserved %s.\n", strings.Join(m.Operands, ", "))

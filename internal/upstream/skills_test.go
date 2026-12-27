@@ -3,9 +3,39 @@ package upstream
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/chrisprijic/goracle"
 )
+
+// The skills tell an agent to set the fields that the names table gives, so
+// each of them exists.
+func TestNamesExist(t *testing.T) {
+	exists := map[string]bool{"Calibration": true, "Corrupt": true} // a type and a function
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[goracle.Property[int, int]](),
+		reflect.TypeFor[goracle.Enumerated[int]](),
+		reflect.TypeFor[goracle.Generated[int]](),
+	} {
+		for f := range typ.Fields() {
+			exists[f.Name] = true
+			if f.Type.Kind() == reflect.Struct {
+				for sub := range f.Type.Fields() {
+					exists[f.Name+"."+sub.Name] = true
+				}
+			}
+		}
+	}
+	goName := regexp.MustCompile("^`([A-Z][A-Za-z.]*)")
+	for i := 1; i < len(names); i += 2 {
+		if m := goName.FindStringSubmatch(names[i]); m != nil && !exists[m[1]] {
+			t.Errorf("%s: goracle has no %s", names[i-1], m[1])
+		}
+	}
+}
 
 func TestCompileSkills(t *testing.T) {
 	checkout := t.TempDir()
