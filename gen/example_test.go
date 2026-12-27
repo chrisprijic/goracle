@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -134,4 +135,27 @@ func ExampleStringMatching() {
 	// v41.9.50
 	// v889.3.2
 	// v8.3.4591
+}
+
+// A job's seed never explains a failure by being small, so it stays as drawn
+// and the shrink spends its time on the size.
+func ExampleNoShrink() {
+	type job struct {
+		Seed uint32
+		Size int
+	}
+	jobs := gen.StructOf[job](
+		gen.NoShrink(gen.Integer[uint32](0, math.MaxUint32)),
+		gen.Integer(0, 100),
+	)
+	drawn := jobs.Draw(stream(1, 0), 0)
+	fmt.Println(drawn.Value())
+	for smaller := range drawn.Shrinks() {
+		fmt.Println("  or", smaller.Value())
+	}
+	// Output:
+	// {1247826774 4}
+	//   or {1247826774 0}
+	//   or {1247826774 2}
+	//   or {1247826774 3}
 }

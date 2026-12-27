@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 20 |
+| covered | 23 |
 | equivalent | 22 |
-| gap | 35 |
+| gap | 32 |
 | not needed | 45 |
 | total | 122 |
 
@@ -96,7 +96,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `json` | gap | `gen.Map` of the `jsonValue` stand-in through `json.Marshal` | |
 | `jsonValue` | gap | `gen.Recursive` over `any`, with a `gen.OneOf` of `gen.Map`s to `any`: of `gen.Bool`, `gen.Float` and `gen.String` as its base, and of `gen.Slice` and `gen.MapOf` to extend it | |
 | `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`, and only the outer kind shrinks to a smaller one of its own through the other. |
-| `limitShrink` | gap | A property's `Timeout`, which ends a long shrink and reports the failure found so far | |
+| `limitShrink` | covered | `gen.LimitShrink(a, max)` | |
 | `lorem` | gap | `gen.Map(gen.Slice(gen.ConstantFrom(words...), min, max), ...)` that joins with spaces | |
 | `map` | covered | `gen.MapOf(k, v, min, max)` | |
 | `mapToConstant` | equivalent | `gen.Map(gen.Integer(0, n-1), build)` | fast-check builds it the same way. `gen.MapBack` adds take-back. |
@@ -106,8 +106,8 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `mixedCase` | gap | `gen.Chain` from a `gen.String` to a `gen.Slice` of `gen.Bool` flags, one for each rune, applied by `gen.Map` | |
 | `modelRun` | not needed | `goracle.Property` | As for `asyncModelRun`. |
 | `nat` | equivalent | `gen.Integer(0, max)` | |
-| `noBias` | gap | `gen.Custom`, whose draw makes no edge draws | |
-| `noShrink` | gap | `gen.Custom(func(r *rand.Rand) T { return a.Draw(r, 0).Value() }, none, contains)`, where `none` yields no values | |
+| `noBias` | covered | `gen.NoBias(a)` | |
+| `noShrink` | covered | `gen.NoShrink(a)` | |
 | `object` | not needed | | JavaScript objects of any shape. |
 | `oneof` | covered | `gen.OneOf(arbs...)` | `gen.Weight(n, a)` stands for `{ arbitrary: a, weight: n }`. Its depth settings are gaps, below. |
 | `option` | covered | `gen.Ptr(a)` | Its frequency and nil value are gaps, below. |
@@ -166,6 +166,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 
 - `gen.Recursive` shrinks a value to the values directly inside it, which `letrec` never does. A sum that fails because of one operand shrinks to that operand.
 - `gen.Commands` calls `Check` while it draws, so every command of a history runs, and a fixed history with one out of turn is refused. fast-check's `commands` draws without the model, and `modelRun` skips each command whose `check` fails.
+- `gen.NoShrink` and `gen.LimitShrink` also hide the values inside a part from a `gen.Recursive` around it, which would shrink to them.
 - `gen.Weight` works on the parts of `gen.Commands` too, where fast-check's `commands` takes no weights. A weight is at least 1: leave out a branch that should never be drawn. Anywhere else a weight panics when the generator is built.
 - `gen.Shuffle` shrinks toward the order of the values it was given. `shuffledSubarray` only drops elements, so a permutation does not shrink at all.
 - `gen.StringMatching` draws only strings that match. It ignores case with `(?i)`, where `stringMatching` throws. A `^` or `$` that is not at an end panics, where `stringMatching` ignores it and draws strings that do not match `a^b`. Lookaheads and backreferences are not part of Go's `regexp`, and neither draws `\b`.

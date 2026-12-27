@@ -234,6 +234,24 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`[6,1,5,7,2] [3 4 2] [1,5,6,2,7]`,
 			`[3,1,0,6,5,4,7] [4 11 6] [0,3,4,5,6,7]`,
 		}},
+		{"LimitShrink", walk(gen.LimitShrink(gen.Slice(gen.Integer(0, 99), 0, 12), 9)), []string{
+			`[71] [1 0] []`,
+			`[] [] []`,
+			`[1,52,4,41,0,5,50,95,88,46,41] [3 0] []`,
+			`[38,30,69,93,51,8,91,23] [4 3] [30,51,8,91,23]`,
+		}},
+		{"NoShrink", walk(gen.StructOf[deposit](gen.NoShrink(gen.Integer(0, 99)))), []string{
+			`{"Amount":8} [] {"Amount":8}`,
+			`{"Amount":1} [] {"Amount":1}`,
+			`{"Amount":98} [] {"Amount":98}`,
+			`{"Amount":66} [] {"Amount":66}`,
+		}},
+		{"NoBias", walk(gen.NoBias(gen.Slice(gen.Integer(0, 99), 0, 12))), []string{
+			`[8,71,2,70,55,81,59] [1 8 15] [35,49,81,59]`,
+			`[1,3] [2 1 0] []`,
+			`[74,85] [3 0] []`,
+			`[66,38,30,69,93,51,8,91,23] [4 11 18] [33,34,93,51,8,91,23]`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)
