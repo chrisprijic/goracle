@@ -114,7 +114,7 @@ func Differs[T any](checkpoint, law string, actual, expected T) *Violation {
 // against a nonempty answer fails at observation 0. A value past the data
 // codec's limits is never compared as equal: Exact stops with a framework
 // limit failure that the runner reports as a setup error, not a violation
-// and not a pass.
+// and not a pass. When the driver failed too, its error is reported instead.
 func Exact[P any](_ P, actual, expected Trace) *Violation {
 	for i := range min(len(actual), len(expected)) {
 		a, e := actual[i], expected[i]
