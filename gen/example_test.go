@@ -199,3 +199,14 @@ func ExampleIPv6() {
 	// a01:c:c8e6:6bd6::d36:229.1.233.175 is a01:c:c8e6:6bd6:0:d36:e501:e9af
 	// ::20:0:3ba7:a393:273a:253.251.89.3 is 0:20:0:3ba7:a393:273a:fdfb:5903
 }
+
+func ExampleEmailAddress() {
+	for i := range 4 {
+		fmt.Println(gen.EmailAddress().Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// b$4-6qh1@3r5.ewd
+	// 86xyq~*#lx.efgcbc.rbye.f~jq.e.lt$%zm198/'.$=6$bpr!.qu._%`@7o0e9jzibfj.59.fa
+	// y@q8eo21sc.ayy
+	// ?.dn.`s3.`u29.c^.zlc|69.!pv$!~46v.z4.dfed.bc72a/2m/*.$0m!{7@d.va
+}

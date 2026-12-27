@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 30 |
+| covered | 32 |
 | equivalent | 22 |
-| gap | 25 |
+| gap | 23 |
 | not needed | 45 |
 | total | 122 |
 
@@ -67,9 +67,9 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `default` | not needed | | The JavaScript module object. |
 | `defaultReportMessage` | not needed | | Runner report text. |
 | `dictionary` | covered | `gen.MapOf(k, v, min, max)` | |
-| `domain` | gap | `gen.Map` over a `gen.Slice` of `gen.String` labels, joined with dots | |
+| `domain` | covered | `gen.Domain()` | |
 | `double` | covered | `gen.Float(min, max)` | It shrinks to simpler values, as below. |
-| `emailAddress` | gap | `gen.Map` over a `gen.Struct` of a local part and a domain, joined with `@` | |
+| `emailAddress` | covered | `gen.EmailAddress()` | |
 | `entityGraph` | gap | `gen.Struct` of a node count and a `gen.Slice` of edges as index pairs | |
 | `falsy` | not needed | | JavaScript's falsy values. |
 | `float` | covered | `gen.Float[float32](min, max)` | |
