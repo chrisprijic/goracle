@@ -226,3 +226,15 @@ func ExampleWebURL() {
 	// http://5dijdnnbb7r.qth:64604//R//&
 	// https://r51.zm:11/k/7//H//-/,?%F4%8F%BF%BFf%F0%AA%86%98%F1%80%81%8E'%F2%8C%A6%BD
 }
+
+func ExampleJSON() {
+	for i := range 5 {
+		fmt.Println(gen.JSON(2).Draw(stream(3, i), i).Value())
+	}
+	// Output:
+	// null
+	// false
+	// []
+	// null
+	// {",I 3 ":null,"jR!Qs:ZDPT":{},"{.&e":null}
+}
