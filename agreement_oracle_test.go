@@ -13,12 +13,13 @@
 //	Run(t, askOnce)             // the cache answers all the same → reach agreement: not predicted
 //	Run(t, askTwiceWrongPrice)  // the price is wrong as well → the payment law is broken
 //	Run(t, askTwiceDropped)     // the connection drops first → connection reset
+//	Run(t, askTwiceNextDay)     // the cache works, but nothing refreshes the price → reach agreement, about the other probe
 //
 // The driver runs pretend tests through the real runner, as in TestVerdict,
 // and the model works out what the code and the model said from their events.
 // TestAgreementInPlainGo compares the two without the runner's help.
 //
-// Limits: one state with a probe, and one probe without a state.
+// Limits: two states with a probe each, and one probe without a state.
 package goracle
 
 import (
@@ -32,16 +33,16 @@ import (
 
 // cacheEvents are the events that a probe's state depends on, and those that
 // decide before it does.
-var cacheEvents = []event{asksAgain, hitsCache, missesCache, claimsCache, usesNetwork, breaksPaymentLaw, driverFails, misspellsState, stopsEarly, recordsNonData, timesOut, timesOutLate}
+var cacheEvents = []event{asksAgain, hitsCache, missesCache, asksNextDay, refreshesPrice, keepsPrice, claimsCache, usesNetwork, breaksPaymentLaw, driverFails, misspellsState, stopsEarly, recordsNonData, timesOut, timesOutLate}
 
 // anyCacheEvents draws those about the cache more often than the others.
-var anyCacheEvents = gen.Slice(gen.ConstantFrom(slices.Concat(cacheEvents, slices.Repeat(cacheEvents[:5], 6))...), 0, mostEvents)
+var anyCacheEvents = gen.Slice(gen.ConstantFrom(slices.Concat(cacheEvents, slices.Repeat(cacheEvents[:8], 6))...), 0, mostEvents)
 
-// anyCacheProperty ties the state "from cache" to a probe.
+// anyCacheProperty ties states to probes.
 var anyCacheProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.StrictModel }, gen.Bool()),
 	gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
-	gen.Field(func(p *pretendProperty) *bool { return &p.TiesCache }, gen.Constant(true)),
+	gen.Field(func(p *pretendProperty) *bool { return &p.TiesProbes }, gen.Constant(true)),
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.Constant("nothing")),
 )
 
@@ -59,6 +60,8 @@ var agreementSituations = []situation[pretendCampaign]{
 	firstTest("the driver fails, and no cache", asksAgain, driverFails),
 	firstTest("a misspelled state, and no cache", asksAgain, misspellsState),
 	firstTest("a probe without a state", usesNetwork),
+	firstTest("the cache works, and nothing refreshes the price", asksAgain, hitsCache, asksNextDay),
+	firstTest("no cache, and nothing refreshes the price", asksNextDay, asksAgain),
 	{
 		name: "a built history misses the cache as the model expects",
 		holds: func(c pretendCampaign) bool {
@@ -72,7 +75,8 @@ var agreementSituations = []situation[pretendCampaign]{
 }
 
 // firstTest is a campaign whose first test has exactly these events. Its
-// model takes any trace, and no history names a state.
+// model takes any trace, and no history names a state. A built one has no
+// other test, whose own failure a calibration could plant by chance.
 func firstTest(name string, events ...event) situation[pretendCampaign] {
 	return situation[pretendCampaign]{
 		name: name,
@@ -80,7 +84,7 @@ func firstTest(name string, events ...event) situation[pretendCampaign] {
 			return !c.Property.StrictModel && len(c.Promises) == 0 && slices.Equal(c.Tests[0], events)
 		},
 		build: func(c pretendCampaign) pretendCampaign {
-			c.Property.StrictModel, c.Promises, c.Tests[0] = false, nil, events
+			c.Property.StrictModel, c.Promises, c.Tests = false, nil, [][]event{events}
 			return c
 		},
 	}
@@ -92,6 +96,7 @@ func firstTest(name string, events ...event) situation[pretendCampaign] {
 type forcedControl struct {
 	Property pretendProperty
 	Tests    [][]event
+	State    int // in tiedStates
 	// Entered is the forced answer.
 	Entered bool
 }
@@ -100,12 +105,14 @@ type forcedControl struct {
 // expects to give the other answer.
 func expectedControl(c forcedControl) blame {
 	for _, events := range c.Tests {
+		// A control is only about its probe, so a history that enters a state
+		// that nobody declared will do.
 		b, _ := expectedOutcome(c.Property, nil, events)
 		switch {
 		case b.DriverToo, b.On == "driver": // The next history may do.
 		case b.On == "timeout", b.On == "non-data", b.On == "a panic of the model":
 			return b
-		case b.On == "nothing" && slices.Contains(events, asksAgain) != c.Entered:
+		case b.On == "nothing" && slices.Contains(events, tiedStates[c.State].expected) != c.Entered:
 			return b
 		}
 	}
@@ -122,11 +129,11 @@ func controlOf(t *testing.T, c forcedControl) (blame, error) {
 	if err != nil {
 		return blame{}, err
 	}
-	answer := "not entered"
+	state, answer := tiedStates[c.State], "not entered"
 	if c.Entered {
 		answer = "entered"
 	}
-	return r.run(t, units, fmt.Sprintf("calibration: probe %s forced %s (state %q)", cacheProbe, answer, "from cache")), nil
+	return r.run(t, units, fmt.Sprintf("calibration: probe %s forced %s (state %q)", state.probe, answer, state.name)), nil
 }
 
 var controlSituations = []situation[forcedControl]{
@@ -134,7 +141,7 @@ var controlSituations = []situation[forcedControl]{
 		name:  "a history to force",
 		holds: func(c forcedControl) bool { return expectedControl(c).On == "nothing" },
 		build: func(c forcedControl) forcedControl {
-			c.Tests = [][]event{{missesCache}, {asksAgain, hitsCache}}
+			c.Tests = [][]event{{missesCache}, {asksAgain, hitsCache, asksNextDay, refreshesPrice}}
 			return c
 		},
 	},
@@ -142,7 +149,7 @@ var controlSituations = []situation[forcedControl]{
 		name:  "no history to force",
 		holds: func(c forcedControl) bool { return expectedControl(c).On == "no history to force" },
 		build: func(c forcedControl) forcedControl {
-			c.Tests = [][]event{{asksAgain}, {breaksPaymentLaw}}
+			c.Tests = [][]event{{asksAgain}, {asksAgain, hitsCache, asksNextDay}, {breaksPaymentLaw}}
 			return c
 		},
 	},
@@ -151,20 +158,22 @@ var controlSituations = []situation[forcedControl]{
 // twoRuns are the events of two runs of one history.
 type twoRuns struct{ First, Second []event }
 
-// expectedDeterminism compares which answers the tied probe gave, whatever
+// expectedDeterminism compares which answers each tied probe gave, whatever
 // their order and number.
 func expectedDeterminism(runs twoRuns) (same bool) {
-	answers := func(events []event) (called, hit bool) {
-		hit = slices.Contains(events, hitsCache)
-		return hit || slices.Contains(events, missesCache), hit
-	}
-	calledFirst, hitFirst := answers(runs.First)
-	calledSecond, hitSecond := answers(runs.Second)
-	return calledFirst == calledSecond && hitFirst == hitSecond
+	return !slices.ContainsFunc(tiedStates, func(s tiedState) bool {
+		answers := func(events []event) (called, entered bool) {
+			entered = slices.Contains(events, s.entered)
+			return entered || slices.Contains(events, s.missed), entered
+		}
+		calledFirst, enteredFirst := answers(runs.First)
+		calledSecond, enteredSecond := answers(runs.Second)
+		return calledFirst != calledSecond || enteredFirst != enteredSecond
+	})
 }
 
 func determinismOf(t *testing.T, runs twoRuns) (same bool, err error) {
-	r := &pretendRun{property: pretendProperty{TiesCache: true, Holds: "nothing"}, tests: [][]event{runs.First, runs.Second}}
+	r := &pretendRun{property: pretendProperty{TiesProbes: true, Holds: "nothing"}, tests: [][]event{runs.First, runs.Second}}
 	p := r.declare(Generated[pretendHistory]{
 		Arbitrary: r.inOrder(new(int)),
 		Runs:      1,
@@ -183,11 +192,12 @@ func determinismOf(t *testing.T, runs twoRuns) (same bool, err error) {
 	return r.run(t, units, "determinism: fixed history: test").On == "nothing", nil
 }
 
-var anyProbeEvents = gen.Slice(gen.ConstantFrom(hitsCache, missesCache, usesNetwork), 0, 3)
+var anyProbeEvents = gen.Slice(gen.ConstantFrom(hitsCache, missesCache, refreshesPrice, keepsPrice, usesNetwork), 0, 3)
 
 var twoRunsSituations = []situation[twoRuns]{
 	differ("one run enters the state", []event{missesCache}, []event{hitsCache}),
 	differ("one run does not call the probe", []event{missesCache}, nil),
+	differ("one run enters the second state", []event{hitsCache, keepsPrice}, []event{hitsCache, refreshesPrice}),
 	differ("the calls come in another order", []event{hitsCache, missesCache}, []event{missesCache, hitsCache, hitsCache}),
 	differ("only a probe without a state differs", []event{usesNetwork}, nil),
 }
@@ -202,12 +212,16 @@ func differ(name string, first, second []event) situation[twoRuns] {
 	}
 }
 
-// A loading is what a property says about a state with a probe.
-type loading struct{ TiesProbe, Predicts bool }
+// A loading is what a property says about states with a probe. An enumerated
+// source can tie none.
+type loading struct{ Enumerated, TiesProbe, Predicts bool }
 
 func loads(l loading) bool {
-	r := &pretendRun{property: pretendProperty{TiesCache: l.TiesProbe, Holds: "nothing"}, tests: [][]event{nil}}
+	r := &pretendRun{property: pretendProperty{TiesProbes: l.TiesProbe, Holds: "nothing"}, tests: [][]event{nil}}
 	p := r.declare(Generated[pretendHistory]{Arbitrary: r.inOrder(new(int)), Runs: 1, Measured: r.property.measured()})
+	if l.Enumerated {
+		p.Histories = Enumerated[pretendHistory]{Cases: []pretendHistory{r.history(0)}}
+	}
 	p.Predict = nil
 	if l.Predicts {
 		p.Predict = func(pretendHistory) map[string]bool { return nil }
@@ -225,17 +239,18 @@ func TestAgreement(t *testing.T) {
 				Statement: "A history whose model expects a state with a probe, while no call of the probe says true, violates law reach agreement at checkpoint states, and so does the other way around. " +
 					"A driver's error, a broken law, a state that nobody declared, a timeout and an observation that is not data decide before that. A state that a built history names and never enters decides after it. " +
 					"The failure says whether the probe was never reached or was reached with a false condition. " +
-					"The state counts only where the model and the probe agree, whatever the property's own reach says. " +
+					"When two states disagree, it names the one that the property declares first. " +
+					"A state counts only where the model and its probe agree, whatever the property's own reach says. " +
 					"A probe that no state is tied to changes nothing.",
 				Authority: authority,
-				Limits:    "One to three histories of up to five events that never shrink, on one fixed seed. One state with a probe, and one probe without a state.",
+				Limits:    "One to three histories of up to five events that never shrink, on one fixed seed. Two states with a probe each, and one probe without a state.",
 			},
 			Owns: []string{"judge.go#property.judge", "judge.go#property.reach", "window.go#window.report"},
 			Histories: Generated[pretendCampaign]{
 				Arbitrary: gen.Struct(
 					gen.Field(func(c *pretendCampaign) *pretendProperty { return &c.Property }, anyCacheProperty),
 					gen.Field(func(c *pretendCampaign) *[][]event { return &c.Tests }, gen.Slice(anyCacheEvents, 1, 3)),
-					gen.Field(func(c *pretendCampaign) *[]string { return &c.Promises }, gen.Slice(gen.Constant("from cache"), 0, 1)),
+					gen.Field(func(c *pretendCampaign) *[]string { return &c.Promises }, gen.Slice(gen.ConstantFrom("from cache", "refreshed"), 0, 1)),
 				),
 				FixedSeeds:  []uint64{1},
 				Runs:        200,
@@ -255,10 +270,12 @@ func TestAgreement(t *testing.T) {
 			Calibrations: []Calibration[pretendCampaign]{
 				blames("a disagreement passes", "the cache has nothing", "nothing"),
 				blames("an unexpected entry passes", "the model does not expect the cache", "nothing"),
-				blames("the wrong reason", "the code does not look in its cache", "reach agreement: reached with a false condition"),
-				blames("only the last call counts", "the cache has it only once", "reach agreement: reached with a false condition"),
-				blames("a disagreement hides a broken law", "a wrong price, and no cache", "reach agreement: never reached"),
-				blames("a disagreement hides the driver's error", "the driver fails, and no cache", "reach agreement: never reached"),
+				blames("only the first probe is judged", "the cache works, and nothing refreshes the price", "nothing"),
+				blames("the last probe is blamed", "no cache, and nothing refreshes the price", "refreshed: never reached"),
+				blames("the wrong reason", "the code does not look in its cache", "from cache: reached with a false condition"),
+				blames("only the last call counts", "the cache has it only once", "from cache: reached with a false condition"),
+				blames("a disagreement hides a broken law", "a wrong price, and no cache", "from cache: never reached"),
+				blames("a disagreement hides the driver's error", "the driver fails, and no cache", "from cache: never reached"),
 				blames("a missed state hides a disagreement", "the test claims the state by itself", "never from cache"),
 			},
 		},
@@ -266,7 +283,8 @@ func TestAgreement(t *testing.T) {
 			ID: "runner.agreement-controls",
 			Law: Law{
 				Statement: "A state with a probe adds two checks, one for each answer that it forces on the probe. " +
-					"Each passes exactly when some history passes and its model expects the other answer.",
+					"Each passes exactly when some history passes and its model expects the other answer. " +
+					"A history that enters a state that nobody declared may pass here.",
 				Authority: authority,
 				Limits:    "One to three fixed histories, searched in order. Selected histories belong to the calibration law.",
 			},
@@ -275,6 +293,7 @@ func TestAgreement(t *testing.T) {
 				Arbitrary: gen.Struct(
 					gen.Field(func(c *forcedControl) *pretendProperty { return &c.Property }, anyCacheProperty),
 					gen.Field(func(c *forcedControl) *[][]event { return &c.Tests }, gen.Slice(anyCacheEvents, 1, 3)),
+					gen.Field(func(c *forcedControl) *int { return &c.State }, gen.Integer(0, len(tiedStates)-1)),
 					gen.Field(func(c *forcedControl) *bool { return &c.Entered }, gen.Bool()),
 				),
 				FixedSeeds:  []uint64{1},
@@ -303,7 +322,7 @@ func TestAgreement(t *testing.T) {
 				Statement: "Two runs of one history agree exactly when both or neither reached the probe of each state, and both or neither entered it. " +
 					"The order and the number of calls, and a probe that no state is tied to, change nothing.",
 				Authority: authority,
-				Limits:    "Up to three calls in each run, of one probe with a state and one without.",
+				Limits:    "Up to three calls in each run, of two probes with a state and one without.",
 			},
 			Owns: []string{"determinism.go#property.determinism"},
 			Histories: Generated[twoRuns]{
@@ -328,6 +347,7 @@ func TestAgreement(t *testing.T) {
 			Check: Exact[twoRuns],
 			Calibrations: []Calibration[twoRuns]{
 				{Name: "a difference in entry passes", History: Constructed("one run enters the state"), Law: "same", Fault: alwaysReports[twoRuns](true)},
+				{Name: "only the first probe is compared", History: Constructed("one run enters the second state"), Law: "same", Fault: alwaysReports[twoRuns](true)},
 				{Name: "the order of calls counts", History: Constructed("the calls come in another order"), Law: "same", Fault: alwaysReports[twoRuns](false)},
 				{Name: "a probe without a state counts", History: Constructed("only a probe without a state differs"), Law: "same", Fault: alwaysReports[twoRuns](false)},
 			},
@@ -337,10 +357,10 @@ func TestAgreement(t *testing.T) {
 			Law: Law{
 				Statement: "A property loads only when it both predicts and ties a state to a probe, or does neither.",
 				Authority: authority,
-				Limits:    "One state.",
+				Limits:    "Two states, both with a probe or both without. An enumerated source can tie none.",
 			},
 			Owns:      []string{"compile.go#ResolvedProperty.compile"},
-			Histories: Enumerated[loading]{Cases: []loading{{false, false}, {false, true}, {true, false}, {true, true}}},
+			Histories: Enumerated[loading]{Cases: []loading{{}, {Predicts: true}, {TiesProbe: true}, {TiesProbe: true, Predicts: true}, {Enumerated: true}, {Enumerated: true, Predicts: true}}},
 			Model:     func(l loading, _ Trace) Trace { return Trace{{"loads", l.TiesProbe == l.Predicts}} },
 			Driver: func(_ context.Context, l loading, observe Observe) error {
 				observe("loads", loads(l))

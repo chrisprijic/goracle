@@ -38,16 +38,6 @@ const (
 	timesOutLate event = "the unit's time runs out after its check"
 )
 
-// These events are about a price that can come from a cache. The answer is the
-// same either way, so only a probe in the code tells.
-const (
-	asksAgain   event = "asks for the same price again, so the model expects the cache"
-	hitsCache   event = "the probe says that the price came from the cache"
-	missesCache event = "the probe says that it did not"
-	claimsCache event = "the test itself says that the price came from the cache"
-	usesNetwork event = "a probe that no state is tied to is called"
-)
-
 var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, usesUpBudget, misspellsState, stopsEarly, driverFails, recordsNonData, timesOut, timesOutLate}
 
 const mostEvents = 5
@@ -59,8 +49,6 @@ var anyEvents = gen.Slice(gen.ConstantFrom(slices.Concat(everyEvent, slices.Repe
 // declares the one that misspellsState enters.
 var bothStates = []string{"refunded", "used up"}
 
-const cacheProbe = "prices#from cache"
-
 // A pretendProperty is what the tests of one pretend property share.
 type pretendProperty struct {
 	// StrictModel says that the model panics on a trace that is cut short.
@@ -68,9 +56,9 @@ type pretendProperty struct {
 	// NamesReach says that the property names the states in Reached. The
 	// driver records them otherwise.
 	NamesReach bool
-	// TiesCache says that the property also declares the state "from cache",
-	// ties it to cacheProbe, and predicts it.
-	TiesCache bool
+	// TiesProbes says that the property also declares tiedStates, and
+	// predicts them.
+	TiesProbes bool
 	// Holds names the value in heldValues that each history carries.
 	Holds string
 }
@@ -85,22 +73,23 @@ var anyProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map")),
 )
 
-func (p pretendProperty) states() []string {
-	if p.TiesCache {
-		return append(slices.Clip(bothStates), "from cache")
-	}
-	return bothStates
-}
-
 func (p pretendProperty) measured() (states []State) {
-	for _, name := range p.states() {
-		state := State{Name: name}
-		if name == "from cache" {
-			state.Probe = cacheProbe
+	for _, name := range bothStates {
+		states = append(states, State{Name: name})
+	}
+	if p.TiesProbes {
+		for _, s := range tiedStates {
+			states = append(states, State{Name: s.name, Probe: s.probe})
 		}
-		states = append(states, state)
 	}
 	return states
+}
+
+func (p pretendProperty) states() (names []string) {
+	for _, state := range p.measured() {
+		names = append(names, state.Name)
+	}
+	return names
 }
 
 // A blame is what the runner reports about a pretend test.
@@ -128,12 +117,15 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 			break // No later event happens.
 		}
 	}
-	called, hit := happened[hitsCache] || happened[missesCache], happened[hitsCache]
-	expectsCache := slices.Contains(events, asksAgain) // The plan says so, whatever the driver does.
-	if p.TiesCache {
-		entered = slices.DeleteFunc(entered, func(state string) bool { return state == "from cache" })
-		if expectsCache && hit {
-			entered = append(entered, "from cache")
+	disagreement := ""
+	if p.TiesProbes {
+		for _, s := range tiedStates {
+			entered = slices.DeleteFunc(entered, func(state string) bool { return state == s.name })
+			why := s.disagreement(events, happened)
+			if why == "" && happened[s.entered] {
+				entered = append(entered, s.name)
+			}
+			disagreement = cmp.Or(disagreement, why)
 		}
 	}
 	undeclared := declared != nil && slices.ContainsFunc(entered, func(state string) bool { return !slices.Contains(declared, state) })
@@ -154,12 +146,8 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		return blame{On: "undeclared state"}, entered
 	case brokenLaw != "":
 		return blame{On: brokenLaw, DriverToo: happened[driverFails]}, entered
-	case p.TiesCache && expectsCache && !called:
-		return blame{On: "reach agreement: never reached"}, entered
-	case p.TiesCache && expectsCache && !hit:
-		return blame{On: "reach agreement: reached with a false condition"}, entered
-	case p.TiesCache && hit && !expectsCache:
-		return blame{On: "reach agreement: not predicted"}, entered
+	case disagreement != "":
+		return blame{On: disagreement}, entered
 	}
 	return blame{On: "nothing"}, entered
 }
@@ -236,30 +224,31 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 				default:
 					observe(r.property.checkpoint(e), cmp.Or(stateOf[e], "right"))
 				}
-				switch e {
-				case hitsCache, missesCache:
-					probe.Report(ctx, cacheProbe, e == hitsCache)
-				case usesNetwork:
-					probe.Report(ctx, "prices#network", true)
+				if name, entered, ok := probeCall(e); ok {
+					probe.Report(ctx, name, entered)
 				}
 				late = late || e == timesOutLate
 				if e == timesOut {
-					r.timeOut()
+					r.unit.timeOut()
 				}
 			}
 			return nil
 		},
 		Check: Exact[pretendHistory],
 	}
-	if r.property.TiesCache {
+	if r.property.TiesProbes {
 		p.Predict = func(h pretendHistory) map[string]bool {
-			return map[string]bool{"from cache": slices.Contains(r.tests[h.Test], asksAgain)}
+			predicted := make(map[string]bool)
+			for _, s := range tiedStates {
+				predicted[s.name] = slices.Contains(r.tests[h.Test], s.expected)
+			}
+			return predicted
 		}
 	}
 	if r.property.NamesReach {
 		p.Reached = func(_ pretendHistory, trace, _ Trace) []string {
 			if late {
-				r.timeOut()
+				r.unit.timeOut()
 			}
 			return Observed[string](trace, "state")
 		}
@@ -268,10 +257,10 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 }
 
 // timeOut takes the running unit past its deadline.
-func (r *pretendRun) timeOut() {
-	r.unit.limit.Lock()
-	defer r.unit.limit.Unlock()
-	r.unit.past = true
+func (u *unitState) timeOut() {
+	u.limit.Lock()
+	defer u.limit.Unlock()
+	u.past = true
 }
 
 // units compiles the pretend property.
@@ -325,12 +314,7 @@ func blamed(report error) blame {
 	case errors.Is(report, context.DeadlineExceeded):
 		return blame{On: "timeout"}
 	case errors.As(report, &broken) && broken.Violation.Law == "reach agreement" && broken.Violation.Checkpoint == "states":
-		for _, why := range []string{"never reached", "reached with a false condition"} {
-			if strings.HasSuffix(broken.Violation.Difference, "but probe "+cacheProbe+" was "+why) {
-				return blame{"reach agreement: " + why, broken.Violation.Cause != nil}
-			}
-		}
-		return blame{"reach agreement: not predicted", broken.Violation.Cause != nil}
+		return blame{disagreementIn(broken.Violation.Difference), broken.Violation.Cause != nil}
 	case errors.As(report, &broken):
 		return blame{broken.Violation.Law, broken.Violation.Cause == errDriver}
 	case errors.As(report, &model):

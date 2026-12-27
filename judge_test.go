@@ -273,14 +273,15 @@ func TestReachInPlainGo(t *testing.T) {
 // TestAgreementInPlainGo checks what TestAgreement does, but compares in
 // plain Go.
 func TestAgreementInPlainGo(t *testing.T) {
-	lists := slices.Collect(listsOf(2, cacheEvents))
-	for list := range listsOf(3, cacheEvents[:5]) {
+	pairs := slices.Collect(listsOf(2, cacheEvents))
+	lists := slices.Clone(pairs)
+	for list := range listsOf(3, []event{asksAgain, hitsCache, missesCache, claimsCache}) {
 		if len(list) == 3 {
-			lists = append(lists, list)
+			lists = append(lists, list, slices.Concat(list, []event{asksNextDay, refreshesPrice}), append(list, asksNextDay))
 		}
 	}
 	for property := range pretendProperties {
-		property.TiesCache = true
+		property.TiesProbes = true
 		for _, events := range lists {
 			for _, promises := range [][]string{nil, {"from cache"}} {
 				c := pretendCampaign{property, [][]event{events}, promises}
@@ -288,15 +289,19 @@ func TestAgreementInPlainGo(t *testing.T) {
 					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
 				}
 			}
+		}
+	}
+	for i, events := range pairs {
+		for state := range tiedStates {
 			for _, entered := range []bool{false, true} {
-				c := forcedControl{property, [][]event{events, {asksAgain, hitsCache}}, entered}
+				c := forcedControl{pretendProperty{StrictModel: i%2 == 0, TiesProbes: true, Holds: "nothing"}, [][]event{events, {asksAgain, hitsCache}}, state, entered}
 				if got, err := controlOf(t, c); err != nil || got != expectedControl(c) {
 					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedControl(c))
 				}
 			}
 		}
 	}
-	calls := slices.Collect(listsOf(2, []event{hitsCache, missesCache, usesNetwork}))
+	calls := slices.Collect(listsOf(2, []event{hitsCache, missesCache, refreshesPrice, keepsPrice, usesNetwork}))
 	for _, first := range calls {
 		for _, second := range calls {
 			runs := twoRuns{first, second}
