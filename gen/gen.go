@@ -58,6 +58,11 @@
 //	fc.ipV6()                      IPv6()
 //	fc.domain()                    Domain()
 //	fc.emailAddress()              EmailAddress()
+//	fc.webUrl({...})               WebURL(WebURLOptions{...})
+//	fc.webAuthority({...})         WebAuthority(WebAuthorityOptions{...})
+//	fc.webPath(), fc.webSegment()  WebPath(), WebSegment()
+//	fc.webQueryParameters()        WebQueryParameters()
+//	fc.webFragments()              WebFragments()
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

@@ -4,7 +4,8 @@ import "strings"
 
 const (
 	letter   = "abcdefghijklmnopqrstuvwxyz"
-	alphanum = letter + "0123456789"
+	digit    = "0123456789"
+	alphanum = letter + digit
 )
 
 // Domain draws domain names such as ab3.x-9.org, in lower case: one or two
