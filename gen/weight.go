@@ -6,10 +6,13 @@ import (
 	"strconv"
 )
 
-// Weight makes OneOf or Commands choose a n times as often as a part without
-// a weight, which counts as 1. This draws nine reads for each delete:
+// Weight makes OneOf choose a n times as often as a part without a weight,
+// which counts as 1. This draws nine reads for each delete:
 //
 //	gen.OneOf(gen.Weight(9, gen.Constant("read")), gen.Constant("delete"))
+//
+// Commands tries a first that much more often, but still draws only commands
+// that Check accepts.
 //
 // Only a direct part of OneOf or Commands may have a weight. Every other
 // function of this package panics on one, because it would be ignored.
