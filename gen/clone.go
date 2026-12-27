@@ -3,6 +3,7 @@ package gen
 import (
 	"iter"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 
 	"github.com/chrisprijic/goracle/internal/data"
@@ -36,7 +37,7 @@ func Clone[T any](a Arbitrary[T], n int) Arbitrary[[]T] {
 			if n == 0 {
 				return leaf(v), nil
 			}
-			copies := make([]Tree[T], n)
+			var one Tree[T]
 			for i, x := range v {
 				eq, err := data.EqualChecked(v[0], x)
 				if err != nil {
@@ -45,16 +46,13 @@ func Clone[T any](a Arbitrary[T], n int) Arbitrary[[]T] {
 				if !eq {
 					return Tree[[]T]{}, refuse("gen.Clone", "values 0 and "+strconv.Itoa(i)+" differ")
 				}
-				if _, err := a.back(x); err != nil {
+				if one, err = a.back(x); err != nil {
 					return Tree[[]T]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}
-				// Equal values can still shrink apart, such as two NaNs with other
-				// bits, so every tree is that of the first.
-				if copies[i], err = a.back(v[0]); err != nil {
-					return Tree[[]T]{}, err
-				}
 			}
-			t := cloneTree(copies)
+			// Equal values can still shrink apart, such as two NaNs with other
+			// bits, so all copies share one tree.
+			t := cloneTree(slices.Repeat([]Tree[T]{one}, n))
 			t.value = v
 			return t, nil
 		},
