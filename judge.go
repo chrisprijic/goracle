@@ -120,7 +120,7 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 	tr, driverErr := rec.trace, rec.driverErr
 	expected, err := callback(u, "model", func() E { return p.spec.Model(plan, cloneTrace(tr)) })
 	if err != nil {
-		if _, panicked := err.(*PanicError); panicked && driverErr != nil {
+		if driverErr != nil && err != context.DeadlineExceeded {
 			return judged{kind: kindModel, err: &ModelError{Cut: "a driver error", Observations: len(tr), Cause: err, DriverError: driverErr}}
 		}
 		return judged{kind: kindSetup, err: err}
@@ -131,9 +131,9 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 		predicted, err = callback(u, "predict", func() map[string]bool { return p.spec.Predict(plan) })
 	}
 	if err != nil {
-		// A trace cut short that the check cannot read leaves the driver's
-		// error to decide; a codec limit is the framework's and stays.
-		if _, panicked := err.(*PanicError); panicked && driverErr != nil {
+		// A trace cut short that the check cannot read, or that holds a value
+		// past the encoding limit, leaves the driver's error to decide.
+		if driverErr != nil && err != context.DeadlineExceeded {
 			return judged{kind: u.driverKind(driverErr), err: driverErr}
 		}
 		return judged{kind: kindSetup, err: err}

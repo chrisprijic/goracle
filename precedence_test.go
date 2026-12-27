@@ -102,6 +102,26 @@ func TestRunOneFailsAValuePastTheEncodingLimitAsTheFramework(t *testing.T) {
 	}
 }
 
+func TestRunOneKeepsTheDriversErrorOverTheEncodingLimit(t *testing.T) {
+	reset := errors.New("connection reset")
+	fails := prop()
+	fails.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
+		observe("x", 1)
+		return reset
+	}
+	tooDeep := func() *goracle.Violation { return goracle.Differs("x", "x", deep(10002), deep(10002)) }
+
+	fails.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { return tooDeep() }
+	if err := fails.RunOne(t, 0); err != reset {
+		t.Errorf("in the check: got %v, want the driver's error", err)
+	}
+	fails.Model = func(int, goracle.Trace) goracle.Trace { tooDeep(); return nil }
+	var e *goracle.ModelError
+	if err := fails.RunOne(t, 0); !errors.As(err, &e) || e.DriverError != reset || !errors.Is(e.Cause, data.ErrLimit) {
+		t.Errorf("in the model: got %v, want a model error over the driver's error", err)
+	}
+}
+
 // Past its Timeout a unit starts no callback. Each run makes one callback
 // return after the Timeout and expects none of the later ones to start.
 func TestRunOneStartsNoCallbackPastTheTimeout(t *testing.T) {
