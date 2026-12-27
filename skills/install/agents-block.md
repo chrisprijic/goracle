@@ -37,8 +37,8 @@ module.
   run it in the background with `goracle gaps start` (it prints the path of
   the run's own log) and wait with `goracle gaps watch --log <log>`, which
   blocks until a line to act on arrives (a failing oracle of the baseline,
-  the baseline's verdict, `blocked`, a `gap`, or `done`) or the run ends. Act
-  on a failure first. Never poll the log on a timer, and do not wake for
+  the baseline's failing verdict, `blocked`, a `gap`, or `done`) or the run
+  ends. Act on a failure first. Never poll the log on a timer, and do not wake for
   `progress` or `busy` lines. Stop a run only with
   `goracle gaps stop --log <log>`, never by name.
 - **Separate the results.** Report failures on unchanged code, injected

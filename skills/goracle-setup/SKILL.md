@@ -189,8 +189,8 @@ go run github.com/chrisprijic/goracle/cmd/goracle gaps watch --log <log>
 ```
 
 `start` takes every option of a check. `watch` blocks until a line to act on
-arrives: a failing oracle of the baseline, the baseline's verdict, `blocked`,
-a `gap`, or `done`. Call it again for the lines after those, until it prints
+arrives: a failing oracle of the baseline, the baseline's failing verdict,
+`blocked`, a `gap`, or `done`. Call it again for the lines after those, until it prints
 the `goracle gaps: done` line or exits 1, which means that the run has ended.
 Never poll the log on a timer, and do not wake for `progress` or `busy`
 lines. Act on a failing baseline first: a failing or unstable test decides

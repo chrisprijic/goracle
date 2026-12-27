@@ -32,8 +32,7 @@ type background struct {
 	pid int
 }
 
-// gaps is goracle gaps: start, watch or stop, or else a check. A check that
-// start launched is told its log.
+// gaps is goracle gaps: start, watch or stop, or else a check.
 func gaps(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -44,13 +43,6 @@ func gaps(args []string, stdout, stderr io.Writer) int {
 		case "stop":
 			return stopRun(args[1:], stdout, stderr)
 		}
-	}
-	if log := os.Getenv(string(protocol.GapsRun)); log != "" {
-		release, err := background{log: log}.join()
-		if err != nil {
-			return end(stdout, stderr, "", err)
-		}
-		defer release()
 	}
 	return runGaps(args, stdout, stderr)
 }
@@ -123,7 +115,10 @@ func launch(args []string) (bg background, err error) {
 }
 
 // join makes this process the run that start launched, by taking its lock.
-func (bg background) join() (release func(), err error) {
+// The caller handles signals by then, since start returns once the process
+// ID is there, and a stop can follow at once. leave ends what the run's
+// commands left running, then gives up the lock.
+func (bg background) join() (leave func(), err error) {
 	// The variable is this process's alone: the tests it runs do not see it.
 	if err := os.Unsetenv(string(protocol.GapsRun)); err != nil {
 		return nil, err
@@ -143,7 +138,10 @@ func (bg background) join() (release func(), err error) {
 		lock.Close()
 		return nil, err
 	}
-	return func() { lock.Close() }, nil
+	return func() {
+		endGroup()
+		lock.Close()
+	}, nil
 }
 
 // find reads the process ID that the run wrote when it joined.
@@ -170,8 +168,10 @@ func (bg background) running() (bool, error) {
 }
 
 // process returns the run's process, or nil once the run has ended. The lock
-// proves that the recorded process ID is still the run's, so it is checked
-// after the process is found.
+// is checked after the process is found, so it proves that the process found
+// is the run. On Linux and Windows a later signal then reaches that process
+// or none. Other systems find it by its ID alone, so there the ID must not
+// pass to another process between this check and the signal.
 func (bg background) process() (*os.Process, error) {
 	p, notFound := os.FindProcess(bg.pid)
 	if running, err := bg.running(); err != nil || !running {

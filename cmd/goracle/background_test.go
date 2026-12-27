@@ -28,7 +28,13 @@ func startCheck(t *testing.T, env []string, args ...string) background {
 		t.Fatalf("start: exit %d\n%s", code, out)
 	}
 	pid, _ := strconv.Atoi(started[1])
-	return background{log: filepath.FromSlash(started[2]), pid: pid}
+	bg := background{log: filepath.FromSlash(started[2]), pid: pid}
+	t.Cleanup(func() {
+		if p, err := bg.process(); err == nil && p != nil {
+			p.Kill()
+		}
+	})
+	return bg
 }
 
 // Each watch returns the lines that no watch before it did, and together
@@ -64,12 +70,11 @@ func TestBackground(t *testing.T) {
 	}
 }
 
-// A stop ends the run and the tests it runs, and the watch that waits for it
-// returns. So does the watch of a run that something else kills, which could
-// write no done line.
-func TestBackgroundEnds(t *testing.T) {
-	t.Parallel()
-	pkg := module(t, map[string]string{
+// hanging is a package whose test never gets to run. Each process of it adds
+// its ID, and the GORACLE_GAPS_RUN it sees, to the file HANG_PIDS names.
+func hanging(t *testing.T) string {
+	t.Helper()
+	return module(t, map[string]string{
 		"hang.go": "package hang\n\nfunc Double(n int) int { return n + n }\n",
 		"hang_test.go": `package hang
 
@@ -97,6 +102,14 @@ func TestDouble(t *testing.T) {
 }
 `,
 	})
+}
+
+// A stop ends the run and the tests it runs, and the watch that waits for it
+// returns. So does the watch of a run that something else kills, which could
+// write no done line.
+func TestBackgroundEnds(t *testing.T) {
+	t.Parallel()
+	pkg := hanging(t)
 	for _, how := range []string{"stop", "kill"} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
@@ -106,7 +119,6 @@ func TestDouble(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { run.Kill() })
 			var test int
 			for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
 				b, _ := os.ReadFile(pids)

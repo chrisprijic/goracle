@@ -24,6 +24,9 @@ func terminate(p *os.Process) error {
 // processes it started to it.
 func reap(*exec.Cmd) {}
 
+// endGroup does nothing: Windows has no process groups to signal.
+func endGroup() {}
+
 // alive reports whether a process with this pid may run. Where the system
 // cannot tell, it answers yes, so a claim is never taken over.
 func alive(pid int) bool {
