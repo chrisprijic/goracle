@@ -3,6 +3,8 @@ package gen_test
 import (
 	"encoding/base64"
 	"fmt"
+	"iter"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -117,11 +119,24 @@ func TestMixedCaseChangesNothingButCase(t *testing.T) {
 
 // The strings of a need not be valid UTF-8. Their other bytes stay.
 func TestMixedCaseKeepsInvalidBytes(t *testing.T) {
-	raw := "a\xffb"
-	a := gen.MixedCase(gen.Constant(raw))
-	for i := range 50 {
-		if s := a.Draw(stream(1, i), i).Value(); len(s) != 3 || s[1] != 0xff {
-			t.Fatalf("drew %q", s)
+	raw := "a\xff\ufffdb"
+	roundTrips(t, gen.MixedCase(gen.Constant(raw)), func(s string) error {
+		if len(s) != len(raw) || s[1:5] != raw[1:5] {
+			return fmt.Errorf("its middle changed")
+		}
+		return nil
+	})
+}
+
+// A string without letters is the same in every case, so a judges it once.
+func TestMixedCaseAsksOnlyOnceAboutOneString(t *testing.T) {
+	asked := 0
+	a := gen.Custom(func(*rand.Rand) string { return "1" }, func(string) iter.Seq[string] { return func(func(string) bool) {} },
+		func(string) bool { asked++; return false })
+	for s, want := range map[string]int{"12": 1, "ab": 2, "aB": 3} {
+		asked = 0
+		if _, err := gen.MixedCase(a).TakeBack(s); err == nil || asked != want {
+			t.Errorf("taking back %q asks %d times and gives %v, want %d and an error", s, asked, err, want)
 		}
 	}
 }
