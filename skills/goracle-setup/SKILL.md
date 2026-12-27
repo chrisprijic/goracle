@@ -180,27 +180,25 @@ internal error: report it as a CLI bug with the report directory's logs.
 explains selection, authored mutants, reuse, and each result class.
 
 **Act on results as they arrive.** A run can take minutes, and your shell may
-hand you output only when it ends. Start it in the background with output to
-a log of its own, record its process ID, and every few seconds read the
-lines that are new since you last looked:
+hand you output only when it ends. Start it in the background, then wait for
+the lines to act on, with the log path that `start` prints:
 
 ```sh
-LOG=$(mktemp "${TMPDIR:-/tmp}/oracle-gaps-$(basename "$PWD").XXXXXX")
-go run github.com/chrisprijic/goracle/cmd/goracle gaps --package ./ring --source ring.go > "$LOG" 2>&1 &
-PID=$!
-grep -n '^goracle gaps: ' "$LOG" | grep -v ': progress'
+go run github.com/chrisprijic/goracle/cmd/goracle gaps start --package ./ring --source ring.go
+go run github.com/chrisprijic/goracle/cmd/goracle gaps watch --log <log>
 ```
 
-The run is over when the `goracle gaps: done` line appears, or the process
-exits with a refusal in the log. Act on a failing baseline first: a failing
-or unstable test decides nothing and makes the report provisional, so fix
-that oracle before trusting the gaps it owns. Then start on the first
-gaps while the run goes on. Stop a run early only when it is clearly wrong,
-and only with `kill "$PID"`; never by name (`pkill`, `killall`), which stops
-other people's and other agents' runs. Other agents may run gap checks on
-the same machine, so never use a fixed log path under `/tmp`. If your shell
-keeps no variables between commands, write the log path and PID to a file in
-your own `mktemp -d` directory.
+`start` takes every option of a check. `watch` blocks until a line to act on
+arrives: a failing oracle of the baseline, the baseline's failing verdict,
+`blocked`, a `gap`, or `done`. Call it again for the lines after those, until it prints
+the `goracle gaps: done` line or exits 1, which means that the run has ended.
+Never poll the log on a timer, and do not wake for `progress` or `busy`
+lines. Act on a failing baseline first: a failing or unstable test decides
+nothing and makes the report provisional, so fix that oracle before trusting
+the gaps it owns. Then start on the first gaps while the run goes on. Stop a
+run early only when it is clearly wrong, and only with
+`goracle gaps stop --log <log>`; never by name (`pkill`, `killall`), which
+stops other people's and other agents' runs.
 
 - `--only <id,id>` (IDs from the report) reruns chosen mutants.
   `--gaps-of <dir>` reruns every gap of an earlier report. Both are

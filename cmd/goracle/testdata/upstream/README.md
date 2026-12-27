@@ -1,10 +1,12 @@
 # Comparing the gap check with upstream
 
-Read when: changing how `goracle gaps` judges a mutant, porting a change to upstream's judge, changing where the check keeps its results, or moving the pinned upstream commit.
+Read when: changing how `goracle gaps` judges a mutant, porting a change to upstream's judge, changing where the check keeps its results, changing what `goracle gaps watch` returns, or moving the pinned upstream commit.
 
 `TestUpstreamJudging` in [`upstream_test.go`](../../upstream_test.go) fetches upstream TanStack Oracles at `upstreamCommit`, has it judge 10,000 generated mutants through `judge.mjs`, and compares every field of its decisions with the Go judge's. The judge imports no package, so nothing is installed.
 
 `TestUpstreamStore` in [`upstream_store_test.go`](../../upstream_store_test.go) makes Git repositories with and without an origin, has `store.mjs` print the folder in which upstream stores the results of a package in each, and checks that Go stores them there.
+
+`TestUpstreamWatch` in [`upstream_watch_test.go`](../../upstream_watch_test.go) writes 3,000 logs, and cursors and arguments, has `watch.mjs` read them with upstream's functions, and checks that `goracle gaps watch` returns the same lines, starts at the same line, and accepts the same options.
 
 The first run at a commit needs the network. The checkout then stays in `goracle-upstream` in your user cache directory. Without Node, Git or a checkout the test skips, except in CI, where it fails.
 
@@ -12,7 +14,7 @@ This pin is newer than the runner's, [`ef99779`](../../../../testdata/upstream/R
 
 ## Move the pin
 
-[A daily job](../../../../.github/workflows/upstream.yml) runs both tests against upstream's `main`. When one fails, upstream has changed. Run the same comparison:
+[A daily job](../../../../.github/workflows/upstream.yml) runs these tests against upstream's `main`. When one fails, upstream has changed. Run the same comparison:
 
 ```sh
 GORACLE_UPSTREAM=main go test -count=1 -v -run TestUpstream ./cmd/goracle
@@ -54,5 +56,6 @@ A mutant that no owner reached gets no run, as in upstream's check. Every case h
 
 - Which tests a mutant's run selects, and the order they run in.
 - A mutant's shared work budget being passed. `limits` compares its size, and `TestWorkBudget` covers the cut.
-- Ownership, arguments, printed lines, and how a run is captured.
+- Ownership, a check's arguments, printed lines, and how a run is captured.
+- How a background run starts and ends. `TestBackground` and `TestBackgroundEnds` run the commands. Upstream also accepts an option without its dashes, such as `log x`, which Go refuses, and Go accepts `-log`.
 - A failure outside every unit, and a test that wrote no record.

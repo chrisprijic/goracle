@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/chrisprijic/goracle/internal/protocol"
 	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
@@ -63,6 +64,14 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 			cancel()
 		}
 	}()
+	// A check that start launched is told its log.
+	if log := os.Getenv(string(protocol.GapsRun)); log != "" {
+		leave, err := background{log: log}.join()
+		if err != nil {
+			return end(stdout, stderr, "", err)
+		}
+		defer leave()
+	}
 	if o.out == "" {
 		if o.out, err = reuse.NewReport(o.pkg); err != nil {
 			return end(stdout, stderr, "", err)

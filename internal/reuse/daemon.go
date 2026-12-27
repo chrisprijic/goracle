@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chrisprijic/goracle/internal/process"
 	"github.com/chrisprijic/goracle/internal/protocol"
 )
 
@@ -198,7 +199,7 @@ func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer)
 func (st state) acquire() (*os.File, error) {
 	deadline := time.Now().Add(startWait)
 	for {
-		lock, err := tryLock(st.path("daemon.lock"))
+		lock, err := process.Lock(st.path("daemon.lock"))
 		if lock != nil || err != nil {
 			return lock, err
 		}

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chrisprijic/goracle/internal/process"
 )
 
 // Stopped is the code of a check that a stop ended before it began its
@@ -38,7 +40,7 @@ func Dispatch(ctx context.Context, pkg string, args []string, stdout, stderr io.
 	o := outcome{kind: unserved, why: "this platform has no daemon support"}
 	if err != nil {
 		o.why = err.Error()
-	} else if daemonSupported {
+	} else if process.Supported {
 		o = st.dispatch(ctx, args, stdout, stderr)
 	}
 	if o.kind == served {
@@ -178,7 +180,7 @@ func (st state) connect(spawn bool) (net.Conn, error) {
 					return nil, err
 				}
 			}
-			startup, err = tryLock(st.path("startup.lock"))
+			startup, err = process.Lock(st.path("startup.lock"))
 			if !spawn && os.IsNotExist(err) {
 				return nil, errAbsent
 			}
@@ -236,7 +238,7 @@ func (st state) lockHeld() bool {
 	if _, err := os.Stat(st.dir); err != nil {
 		return false
 	}
-	lock, err := tryLock(st.path("daemon.lock"))
+	lock, err := process.Lock(st.path("daemon.lock"))
 	if lock != nil {
 		lock.Close()
 	}
@@ -256,7 +258,7 @@ func (st state) waitGone() bool {
 // clearStale removes the socket a dead daemon left. It holds the
 // lock meanwhile, as a daemon does, so it never removes a live daemon's.
 func (st state) clearStale() {
-	lock, _ := tryLock(st.path("daemon.lock"))
+	lock, _ := process.Lock(st.path("daemon.lock"))
 	if lock == nil {
 		return
 	}
@@ -285,7 +287,7 @@ func (st state) spawn() (<-chan struct{}, error) {
 	cmd.Env = append(os.Environ(), daemonEnv+"="+st.pkg)
 	cmd.Dir = st.dir
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	detach(cmd)
+	process.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -299,7 +301,7 @@ func (st state) spawn() (<-chan struct{}, error) {
 
 // stop asks the daemon to stop and waits until it has released its lock.
 func (st state) stop(w io.Writer) error {
-	if !daemonSupported {
+	if !process.Supported {
 		note(w, "no daemon runs for %s", st.pkg)
 		return nil
 	}
