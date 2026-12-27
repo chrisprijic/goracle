@@ -7,6 +7,7 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/route"
@@ -34,6 +35,11 @@ type execution struct {
 	Untracked bool
 	// Asked holds the environment variables that the run read by name.
 	Asked []string
+	// Times holds how long each test took, as the test binary prints it.
+	Times map[string]time.Duration
+	// Spent is how long the run's tests took, from the first one's start to
+	// the run's end.
+	Spent time.Duration
 }
 
 // production are the routes on which a rise in work is a verdict.
@@ -430,13 +436,16 @@ func (m mutation) survivorClass(infected bool) outcome {
 		return classOutsideAnnotation
 	case unmeasured[m.Operator] || m.Operator == "binary-swap" && !comparison:
 		return classNotDistinguished
-	case (m.Operator == "if-true" || m.Operator == "if-false") && !infected:
+	case m.forced() && !infected:
 		return classBranchNeverTaken
 	case comparison && !infected:
 		return classNotInfected
 	}
 	return classNotObserved
 }
+
+// forced reports whether the mutant forces the outcome of a condition.
+func (m mutation) forced() bool { return m.Operator == "if-true" || m.Operator == "if-false" }
 
 // The operators whose infection no site measures, since each changes a value
 // only on some inputs: upstream's loop-false, value-undefined, field-drop,

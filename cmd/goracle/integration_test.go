@@ -342,12 +342,15 @@ func TestCustomCredit(t *testing.T) {
 	}
 }
 
-// A mutant's run runs every test of its owners' files when those alone
-// reproduce the baseline, and every test otherwise. TestAllowed and TestStep
-// read state that TestPrime sets, and a run without it made mutants look
-// killed. A check that names its mutants runs every test of their owners'
-// files, and no other file's, and a check of some files runs the owners of
-// their code: TestLimit, which owns limit.go, runs only for limit.go.
+// A mutant runs the units that reached it. TestStep reads state that
+// TestPrime sets, so its chunk fails with no mutant active too, the kill
+// does not stand, and a whole run decides: every test of the owners' files
+// when those alone reproduce the baseline, and every test otherwise.
+// TestAllowed reads that state only once a mutant makes Allowed(0) true, so
+// its chunk passes alone and the kill stands. A check that names its mutants
+// runs every test of their owners' files, and no other file's, in the
+// baseline, and a check of some files runs the owners of their code:
+// TestLimit, which owns limit.go, runs only for limit.go.
 func TestMutantRunKeepsTheBaseline(t *testing.T) {
 	var dir string
 	check := func(flags ...string) report {
@@ -376,7 +379,7 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 		root, _, _ := strings.Cut(rec.Test, "/")
 		ran[root] = true
 	}
-	if len(r.Results) != 1 || r.Results[0].Outcome != "survived" || !maps.Equal(ran, map[string]bool{"TestAllowed": true, "TestPrime": true}) {
+	if len(r.Results) != 1 || r.Results[0].Outcome != "killed" || r.Results[0].Test != "TestAllowed/allowed/zero" || !maps.Equal(ran, map[string]bool{"TestAllowed": true, "TestPrime": true}) {
 		t.Errorf("alone: ran %v: %+v", ran, r.Results)
 	}
 	// An authored edit reaches the test binary from a file that holds nothing
@@ -394,12 +397,18 @@ func TestMutantRunKeepsTheBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range r.Results {
-		schedule := map[string]string{"state.go": "^(TestAllowed|TestPrime)$", "step.go": "^(TestAllowed|TestPrime|TestStep|TestTwice)$", "twice.go": "^(TestTwice)$"}[v.File]
-		if (v.Outcome == "killed") != (v.File == "twice.go") {
+		runs := map[string][]string{
+			"state.go": {"^TestAllowed$/^allowed$/^zero$"},
+			"step.go":  {"^TestStep$/^step$/^zero$", "^(TestAllowed|TestPrime|TestStep|TestTwice)$"},
+			"twice.go": {"^TestTwice$/^twice$/^one$"},
+		}[v.File]
+		if (v.Outcome == "killed") != (v.File == "twice.go" || v.ID == "state.go:3:37") {
 			t.Errorf("%s %s is %s by %s: %s", v.ID, v.Replacement, v.Outcome, v.Test, v.Detail)
 		}
-		if run := "=== " + v.ID + " " + schedule + "\n"; !strings.Contains(string(log), run) {
-			t.Errorf("no run %q", run)
+		for _, filter := range runs {
+			if run := "=== " + v.ID + " " + filter + "\n"; !strings.Contains(string(log), run) {
+				t.Errorf("no run %q", run)
+			}
 		}
 	}
 }

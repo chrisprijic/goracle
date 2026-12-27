@@ -32,7 +32,7 @@ type runner struct {
 	output, logs io.Writer
 	mu           sync.Mutex
 	backstop     time.Duration
-	spare        time.Duration // the mutant limit, which the baseline's time sets
+	spare        time.Duration // an authored mutant's limit, which the baseline's time sets
 	omitted      []string
 	judgedOnly   string       // the --diff-base note, which summary.md repeats
 	reads        reuse.Inputs // what the tests can depend on, unless --no-store
@@ -94,7 +94,7 @@ func (r *runner) compile(changed map[string][]byte) (string, error) {
 // replayName is the replay variable for k under prefix.
 func replayName(prefix string, k protocol.Key) string { return prefix + "_" + string(k) }
 
-func (r *runner) env(dir, mutant string, limit uint64) []string {
+func (r *runner) env(dir, mutant string, work uint64) []string {
 	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
@@ -112,7 +112,7 @@ func (r *runner) env(dir, mutant string, limit uint64) []string {
 		string(protocol.RunningPrefix)+"="+r.prefix,
 		replayName(r.prefix, protocol.Seed)+"="+strconv.FormatUint(r.seed, 10),
 		string(protocol.Mutant)+"="+mutant,
-		string(protocol.WorkLimit)+"="+strconv.FormatUint(limit, 10))
+		string(protocol.WorkLimit)+"="+strconv.FormatUint(work, 10))
 }
 
 func rootsOf(tests []string) string {
@@ -131,6 +131,10 @@ func rootsOf(tests []string) string {
 var testEvent = regexp.MustCompile(`\x16(?:(=== (?:RUN|CONT))|--- (?:PASS|FAIL|SKIP):) +(\S+)`)
 var testFailed = regexp.MustCompile(`\x16--- FAIL: ([^ ]+) `)
 
+// testEnded matches the end of a test, and names the test and how long it
+// took.
+var testEnded = regexp.MustCompile(`\x16--- (?:PASS|FAIL|SKIP): (\S+) \(([0-9.]+)s\)`)
+
 // testStart matches a line that names the test whose output follows.
 var testStart = regexp.MustCompile(`^\x16=== (?:RUN|CONT|NAME) +(\S*)`)
 
@@ -139,23 +143,33 @@ var testStart = regexp.MustCompile(`^\x16=== (?:RUN|CONT|NAME) +(\S*)`)
 var markers = strings.NewReplacer("\x16", "", "\x0e", "", "\x0f", "")
 var fatal = regexp.MustCompile(`(?m)^(panic|fatal error): .*`)
 
-// mutantLimit is how long the tests of a mutant's run may take: 10 seconds,
-// or five times their unmutated time when that is longer, so a slow suite
-// still runs to its end under a mutant that changes nothing.
+// operatorLimit is how long the tests of an operator mutant's runs may take
+// together.
+const operatorLimit = 10 * time.Second
+
+// mutantLimit is how long the tests of an authored mutant's run may take:
+// 10 seconds, or five times their unmutated time when that is longer, so a
+// slow suite still runs to its end under an edit that changes nothing. The
+// run is one whole run, since no baseline run shows what the edit reaches.
 func mutantLimit(unmutated time.Duration) time.Duration {
-	return max(10*time.Second, 5*unmutated)
+	return max(operatorLimit, 5*unmutated)
 }
 
 // backstop is where a mutant's whole run ends: the hang limit plus 300 times
 // the unmutated time.
 func backstop(hang, unmutated time.Duration) time.Duration { return hang + 300*unmutated }
 
-// errOutOfTime cancels a run whose tests passed the mutant limit.
+// errOutOfTime cancels a run whose tests passed their time limit.
 var errOutOfTime = errors.New("out of time")
 
-// execute runs the tests of binary that filter selects. A work limit, which
-// only a judged mutant's run has, brings the mutant limit with it.
-func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution, error) {
+// limits bound a run. Zero means no limit.
+type limits struct {
+	work  uint64        // where each unit stops
+	tests time.Duration // how long its tests may take together
+}
+
+// execute runs the tests of binary that filter selects.
+func (r *runner) execute(binary, mutant, filter string, lim limits) (execution, error) {
 	dir, err := os.MkdirTemp(r.work, "run-")
 	if err != nil {
 		return execution{}, err
@@ -183,12 +197,16 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 		cmd.Args = append(cmd.Args, "-test.testlogfile="+actions)
 	}
 	cmd.Dir = r.pkg
-	cmd.Env = r.env(dir, mutant, limit)
+	cmd.Env = r.env(dir, mutant, lim.work)
 	cmd.WaitDelay = 2 * time.Second
 	supervise(cmd)
 	w := &watch{limit: time.AfterFunc(r.hang, func() { stop(nil) }), every: r.timeout}
-	if limit > 0 {
-		w.begin = func() { time.AfterFunc(r.spare, func() { stop(errOutOfTime) }) }
+	var began time.Time
+	w.begin = func() {
+		began = time.Now()
+		if lim.tests > 0 {
+			time.AfterFunc(lim.tests, func() { stop(errOutOfTime) })
+		}
 	}
 	cmd.Stdout, cmd.Stderr = w, w
 	start := time.Now()
@@ -209,6 +227,7 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 		}
 	}()
 	runErr := cmd.Run()
+	ended := time.Now()
 	reap(cmd)
 	w.limit.Stop()
 	close(done)
@@ -228,7 +247,16 @@ func (r *runner) execute(binary, mutant, filter string, limit uint64) (execution
 	if err != nil {
 		return execution{}, err
 	}
-	run := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Startup: startup.Hits}
+	run := execution{Records: records{}, Verdicts: map[string][]evidence.Record{}, Startup: startup.Hits, Times: map[string]time.Duration{}}
+	w.mu.Lock()
+	if !began.IsZero() {
+		run.Spent = ended.Sub(began)
+	}
+	w.mu.Unlock()
+	for _, match := range testEnded.FindAllSubmatch(w.out.Bytes(), -1) {
+		seconds, _ := strconv.ParseFloat(string(match[2]), 64)
+		run.Times[string(match[1])] = time.Duration(seconds * float64(time.Second))
+	}
 	if !r.noStore {
 		asked, ok := r.tracked(actions, dir)
 		run.Asked, run.Untracked = asked, !ok

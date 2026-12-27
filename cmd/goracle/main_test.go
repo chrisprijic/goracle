@@ -16,14 +16,10 @@ import (
 var commandPath string
 
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "goracle-test-")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	commandPath = filepath.Join(dir, "goracle")
 	code := m.Run()
-	os.RemoveAll(dir)
+	if commandPath != "" {
+		os.RemoveAll(filepath.Dir(commandPath))
+	}
 	os.Exit(code)
 }
 
@@ -32,6 +28,11 @@ func TestMain(m *testing.M) {
 var buildFlags = []string{"build"}
 
 var build = sync.OnceValue(func() error {
+	dir, err := os.MkdirTemp("", "goracle-test-")
+	if err != nil {
+		return err
+	}
+	commandPath = filepath.Join(dir, "goracle")
 	if out, err := exec.Command("go", append(buildFlags, "-o", filepath.Dir(commandPath), ".")...).CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %v\n%s", err, out)
 	}
