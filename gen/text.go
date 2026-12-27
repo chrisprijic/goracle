@@ -49,7 +49,7 @@ func named[T any](who string, a Arbitrary[T]) Arbitrary[T] {
 
 // MixedCase draws the strings of a with the case of some letters changed,
 // each with even odds. It makes a letter upper case, or lower case when it
-// already is upper, one character at a time.
+// already is upper, one character at a time, so ß stays ß.
 //
 //	gen.MixedCase(gen.ConstantFrom("content-type", "accept"))
 //
@@ -69,9 +69,10 @@ func MixedCase(a Arbitrary[string]) Arbitrary[string] {
 		},
 		back: func(s string) (Tree[string], error) {
 			var refusal error
-			for _, raw := range []string{s, strings.ToLower(s), strings.ToUpper(s)} {
+			lower, upper := mapRunes(s, unicode.ToLower), mapRunes(s, unicode.ToUpper)
+			for i, raw := range []string{s, lower, upper} {
 				changed, ok := changes(raw, s)
-				if !ok {
+				if !ok || i > 0 && raw == s { // a takes one string back once
 					continue
 				}
 				t, err := a.back(raw)
@@ -140,16 +141,27 @@ func letters(s string) int {
 
 // recase is s with the case of its letters changed as caseTree says.
 func recase(s string, changed []bool) string {
-	var b strings.Builder
-	for k := len(changed); len(s) > 0; {
-		c, size := utf8.DecodeRuneInString(s)
-		part := s[:size] // which c is not, when s is not valid UTF-8
+	k := len(changed)
+	return mapRunes(s, func(c rune) rune {
 		if other := otherCase(c); other != c {
 			if k--; changed[k] {
-				part = string(other)
+				return other
 			}
 		}
-		b.WriteString(part)
+		return c
+	})
+}
+
+// mapRunes is strings.Map, but it keeps the bytes that are not UTF-8.
+func mapRunes(s string, to func(rune) rune) string {
+	var b strings.Builder
+	for len(s) > 0 {
+		c, size := utf8.DecodeRuneInString(s)
+		if c == utf8.RuneError && size == 1 {
+			b.WriteByte(s[0])
+		} else {
+			b.WriteRune(to(c))
+		}
 		s = s[size:]
 	}
 	return b.String()

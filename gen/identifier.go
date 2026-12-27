@@ -12,10 +12,11 @@ import (
 //
 //	gen.UUID(4, 7)
 //
-// Every version is as likely as another, and all but its digit and the
-// variant is random: a time in a drawn UUID can be any time. It shrinks
-// toward zeros and the first of versions. Map it to a UUID library's own
-// type with that library's parser.
+// All but the digit of the version and the variant is random: a time in a
+// drawn UUID can be any time. The first and the last of versions come up
+// more often than those between them, because edge draws choose them, as in
+// fast-check. It shrinks toward zeros and the first of versions. Map it to a
+// UUID library's own type with that library's parser.
 //
 // It takes back a UUID that it can draw, in lower case. It panics when a
 // version is not in [1, 15] or is there twice.
