@@ -92,16 +92,17 @@ func statistics[T any, L string | []string](w io.Writer, n int, values iter.Seq[
 		widest = max(widest, utf8.RuneCountInString(label))
 	}
 	percent := func(label string) string {
-		return strconv.FormatFloat(math.Round(10_000*float64(counts[label])/float64(n))/100, 'f', 2, 64) + "%"
-	}
-	var lines strings.Builder
-	for _, label := range labels {
-		dots := widest - utf8.RuneCountInString(label) + 2 + len(percent(labels[0])) - len(percent(label))
-		lines.WriteString(label + strings.Repeat(".", dots) + percent(label) + "\n")
+		share := float64(counts[label]) * 100 / float64(n)
+		return strconv.FormatFloat(math.Round(share*100)/100, 'f', 2, 64) + "%"
 	}
 	if w == nil {
 		w = os.Stdout
 	}
-	_, err := io.WriteString(w, lines.String())
-	return err
+	for _, label := range labels {
+		dots := widest - utf8.RuneCountInString(label) + 2 + len(percent(labels[0])) - len(percent(label))
+		if _, err := io.WriteString(w, label+strings.Repeat(".", dots)+percent(label)+"\n"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
