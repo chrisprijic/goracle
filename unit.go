@@ -31,8 +31,8 @@ type unitState struct {
 	// property's and the one that called Run, or the one that RunOne was
 	// given.
 	owners []*testing.T
-	// out is where the unit prints how often its histories entered each
-	// state.
+	// out is where the unit prints its seed, and how often its histories
+	// entered each state.
 	out            io.Writer
 	property, name string
 	timeout        time.Duration // zero for the default, negative for none

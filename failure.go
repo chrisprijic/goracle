@@ -91,7 +91,7 @@ type ModelError struct {
 	Cut string
 	// Observations counts the prefix the model received.
 	Observations int
-	// Cause is the model's failure, a *PanicError.
+	// Cause is the model's failure: a *PanicError, or the encoding limit.
 	Cause error
 	// DriverError is the driver's error, often production's own, or nil.
 	DriverError error
