@@ -175,7 +175,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.Base64String` draws what an encoder writes for some bytes. `base64String` also draws strings such as `PN==`, whose stray bits a strict decoder rejects.
 - `gen.InfiniteStream` starts again from the same first value each time it is read, as Go sequences usually do. An `infiniteStream` goes on from where it stopped.
 - `gen.JSON` takes back only the form it writes, where `json` takes back any text of a value it can draw. An array or object has up to 5 parts, where `jsonValue` draws up to 10 at the top and fewer deeper down. The values come out about as large.
-- `gen.LoremSentences` writes 1 to 12 words in a sentence and takes back no longer one. `lorem` draws about as many, and takes back any number.
+- `gen.LoremSentences` writes 1 to 12 words in a sentence and takes back no longer one. `lorem` draws about as many, and takes back any number. A word of either function can shrink to a simpler one, such as `dolor` to `ipsum`. A word of `lorem` stays.
 - `gen.MixedCase` restores the case of letters until the fewest differ. It changes one character for another, so `ß` stays, where `mixedCase` can write `SS`. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
 - `gen.WebURL` and its parts write every percent-encoded digit in upper case, as RFC 3986 asks. fast-check writes `%2a` for a character that needs no encoding, and `%C3` for one that does.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.

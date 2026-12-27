@@ -7,8 +7,9 @@ import (
 
 // Lorem draws 1 to max words of the Lorem ipsum filler text, with a space
 // between them, such as "sed amet aliquam". A word is drawn as often as the
-// text holds it. It shrinks to fewer words and takes back any string of
-// that many of these words. It panics when max is below 1.
+// text holds it. It shrinks to fewer words, and a word to a common one. It
+// takes back any string of that many of these words. It panics when max is
+// below 1.
 func Lorem(max int) Arbitrary[string] {
 	lengths(1, max, "gen.Lorem")
 	words, holds := lorem()
