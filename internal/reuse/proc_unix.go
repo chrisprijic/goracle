@@ -7,32 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"syscall"
 )
-
-// tryLock takes an exclusive lock on the file without waiting. The kernel
-// releases it when the holder dies, so a lock is never left stale. It
-// returns nil when another process holds the lock.
-func tryLock(name string) (*os.File, error) {
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return f, nil
-}
-
-// detach starts the daemon in its own session, so a signal to the client's
-// terminal or process group does not reach it, and its process group holds
-// the processes it starts.
-func detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 
 // killTree kills a daemon and the processes in its group.
 func killTree(pid int) {
@@ -73,5 +49,3 @@ func ownedByUs(info fs.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && int(st.Uid) == os.Getuid()
 }
-
-const daemonSupported = true
