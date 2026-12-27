@@ -30,7 +30,7 @@ type campaigns[H, P, E any] struct {
 	first uint64
 	// runSeed selects the run seed and logs its line, once, to the first
 	// unit that needs it.
-	runSeed func(t *testing.T) uint64
+	runSeed func(u *unitState) uint64
 }
 
 // stream is the generator of draw i of the stream seeded s. Each draw has
@@ -130,8 +130,8 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 	}
 	var once sync.Once
 	var runSeed uint64
-	c.runSeed = func(t *testing.T) uint64 {
-		once.Do(func() { runSeed = selectSeed(t, id, col.config.replay.Seed) })
+	c.runSeed = func(u *unitState) uint64 {
+		once.Do(func() { runSeed = selectSeed(u.out, id, col.config.replay.Seed) })
 		return runSeed
 	}
 	names = append(names, "generated")
@@ -152,7 +152,7 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 			raw:   "random seed: " + name,
 			route: random,
 			run: func(t *testing.T, u *unitState) error {
-				return c.campaign(t, u, name, k, c.runSeed(t), false)
+				return c.campaign(t, u, name, k, c.runSeed(u), false)
 			},
 			replay: func(t *testing.T, u *unitState) error { return c.replay(t, u, name, k) },
 		})
