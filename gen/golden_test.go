@@ -188,6 +188,33 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`"[deposit(4) withdraw(1) deposit(75) withdraw(75) withdraw(3) deposit(67) deposit(25)]" [3 10 17] "[deposit(66) deposit(67) deposit(22)]"`,
 			`"[deposit(24) withdraw(17) deposit(71) deposit(77) withdraw(56)]" [4 11 18] "[deposit(23) deposit(71) deposit(68) withdraw(56)]"`,
 		}},
+		{"OneOf weighted", walk(gen.OneOf(gen.Integer(100, 200), gen.Weight(3, gen.Integer(-50, -10)), gen.Weight(2, gen.Constant(0)))), []string{
+			`-50 [1 0 0] -15`,
+			`-12 [0] -10`,
+			`-16 [0] -10`,
+			`0 [] 0`,
+		}},
+		{"Commands weighted", func(seed uint64, i int) string {
+			steps := gen.Commands(0, 8, gen.StructOf[deposit](gen.Integer(1, 100)), gen.Weight(4, gen.StructOf[withdraw](gen.Integer(1, 100))))
+			return walk(gen.Map(steps, func(v []command) string { return fmt.Sprint(v) }))(seed, i)
+		}, []string{
+			`"[]" [] "[]"`,
+			`"[]" [] "[]"`,
+			`"[deposit(80) withdraw(48) withdraw(1) withdraw(8) deposit(7) deposit(26) withdraw(38)]" [3 10 3] "[deposit(1) deposit(25)]"`,
+			`"[deposit(60) deposit(71) deposit(55) withdraw(38) withdraw(89)]" [4 11 18] "[deposit(60) deposit(28) withdraw(36)]"`,
+		}},
+		{"Subset", walk(gen.Subset([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, 2, 8)), []string{
+			`[5,6] [] [5,6]`,
+			`[6,9] [] [6,9]`,
+			`[1,4,5,7] [3 1] [1,7]`,
+			`[0,1,4,5,7,9] [4 5 0] [5,7]`,
+		}},
+		{"Shuffle", walk(gen.Shuffle([]int{0, 1, 2, 3, 4, 5, 6, 7}, 5, 8)), []string{
+			`[6,3,1,5,7,4,0] [1 1 0] [0,3,4,6,7]`,
+			`[7,5,4,1,6,2,3] [2 2 1] [1,4,7,5,3]`,
+			`[6,1,5,7,2] [3 4 2] [1,5,6,2,7]`,
+			`[3,1,0,6,5,4,7] [4 11 6] [0,3,4,5,6,7]`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

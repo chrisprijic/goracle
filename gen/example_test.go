@@ -80,3 +80,43 @@ func ExampleCommands() {
 	// []
 	// [deposit(77) deposit(34)]
 }
+
+func ExampleWeight() {
+	requests := gen.OneOf(
+		gen.Weight(9, gen.Constant("read")),
+		gen.Constant("delete"),
+	)
+	deletes := 0
+	for i := range 1000 {
+		if requests.Draw(stream(1, i), i).Value() == "delete" {
+			deletes++
+		}
+	}
+	fmt.Println(deletes, "of 1000")
+	// Output:
+	// 111 of 1000
+}
+
+func ExampleSubset() {
+	permissions := gen.Subset([]string{"read", "write", "admin"}, 0, 3)
+	for i := range 5 {
+		fmt.Println(permissions.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// [read write]
+	// [write]
+	// []
+	// [write]
+	// [read write admin]
+}
+
+func ExampleShuffle() {
+	events := gen.Shuffle([]string{"created", "paid", "shipped"}, 3, 3)
+	for i := range 3 {
+		fmt.Println(events.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// [paid shipped created]
+	// [paid shipped created]
+	// [shipped created paid]
+}

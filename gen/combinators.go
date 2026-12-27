@@ -9,19 +9,23 @@ import (
 	"github.com/chrisprijic/goracle/internal/data"
 )
 
-// OneOf draws from one of a copy of arbs chosen uniformly, and shrinks
-// within the branch that drew. It takes a value back through the first
-// branch that can. It panics when arbs is empty or a branch is invalid.
+// OneOf draws from one of a copy of arbs, and shrinks within the branch that
+// drew. Every branch is as likely as another, unless Weight says otherwise.
+// It takes a value back through the first branch that can. It panics when
+// arbs is empty or a branch is invalid.
 func OneOf[T any](arbs ...Arbitrary[T]) Arbitrary[T] {
 	if len(arbs) == 0 {
 		panic("gen.OneOf: no branches")
 	}
 	arbs = slices.Clone(arbs)
+	shares := make([]int, len(arbs))
 	for i, a := range arbs {
-		panicIfZero(a, "gen.OneOf: branch "+strconv.Itoa(i))
+		shares[i], a.weight = a.share(), 0
+		panicIfUnfit(a, "gen.OneOf: branch "+strconv.Itoa(i))
 	}
+	panicIfHuge(shares, "gen.OneOf")
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand, bias int) Tree[T] { return arbs[r.IntN(len(arbs))].draw(r, bias) },
+		draw: func(r *rand.Rand, bias int) Tree[T] { return arbs[choose(r, shares)].draw(r, bias) },
 		back: func(x T) (Tree[T], error) { return backThroughFirst(arbs, x, "gen.OneOf", "branch") },
 	}
 }
@@ -49,7 +53,7 @@ func backThroughFirst[T any](arbs []Arbitrary[T], x T, who, noun string) (Tree[T
 // such as another Ptr, it draws non-nil pointers to nil, which are not
 // data: a history holding one is replayed by path but never saved.
 func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
-	panicIfZero(elem, "gen.Ptr: elem")
+	panicIfUnfit(elem, "gen.Ptr: elem")
 	var node func(Tree[T]) Tree[*T]
 	node = func(t Tree[T]) Tree[*T] {
 		v := t.value
@@ -88,7 +92,7 @@ func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
 // values. Draw panics after 100 rejections in a row: legality belongs in the
 // grammar or in Resolve. It takes back a value keep accepts and a takes back.
 func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
-	panicIfZero(a, "gen.Filter: a")
+	panicIfUnfit(a, "gen.Filter: a")
 	if keep == nil {
 		panic("gen.Filter: nil keep")
 	}
@@ -117,7 +121,7 @@ func Filter[T any](a Arbitrary[T], keep func(T) bool) Arbitrary[T] {
 // Map draws to(a's value) and shrinks through the drawn tree. It cannot take
 // a value back, so a source with fixed or constructed histories uses MapBack.
 func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
-	panicIfZero(a, "gen.Map: a")
+	panicIfUnfit(a, "gen.Map: a")
 	if to == nil {
 		panic("gen.Map: nil to")
 	}
@@ -133,7 +137,7 @@ func Map[A, B any](a Arbitrary[A], to func(A) B) Arbitrary[B] {
 // draws and shrinks as Map does. It takes back b when from(b) returns a
 // value that a takes back and that to maps to a value data-equal to b.
 func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arbitrary[B] {
-	panicIfZero(a, "gen.MapBack: a")
+	panicIfUnfit(a, "gen.MapBack: a")
 	if to == nil || from == nil {
 		panic("gen.MapBack: nil function")
 	}
@@ -171,14 +175,14 @@ func MapBack[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, bool)) Arb
 // cannot take a value back. It panics when next returns the zero
 // Arbitrary.
 func Chain[A, B any](a Arbitrary[A], next func(A) Arbitrary[B]) Arbitrary[B] {
-	panicIfZero(a, "gen.Chain: a")
+	panicIfUnfit(a, "gen.Chain: a")
 	if next == nil {
 		panic("gen.Chain: nil next")
 	}
 	var node func(ta Tree[A], seed uint64, bias int) Tree[B]
 	node = func(ta Tree[A], seed uint64, bias int) Tree[B] {
 		b := next(ta.value)
-		panicIfZero(b, "gen.Chain: next's result")
+		panicIfUnfit(b, "gen.Chain: next's result")
 		// stream(seed, 0), the seeding convention of every goracle stream.
 		tb := b.draw(rand.New(rand.NewPCG(seed, 0)), bias)
 		return Tree[B]{value: tb.value, selves: joined(ta.selves, tb.selves), children: func(yield func(Tree[B]) bool) {

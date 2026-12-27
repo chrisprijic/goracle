@@ -11,6 +11,8 @@ import (
 type source interface {
 	drawn() reflect.Type
 	valid() bool
+	plain() bool
+	share() int
 	open(who string) Arbitrary[any]
 }
 
@@ -45,6 +47,9 @@ func StructOf[T any](parts ...source) Arbitrary[T] {
 		f := t.Field(i)
 		if p == nil || !p.valid() {
 			panic(who + ": part " + strconv.Itoa(i) + " is nil or the zero Arbitrary")
+		}
+		if !p.plain() {
+			panic(who + ": part " + strconv.Itoa(i) + weighted)
 		}
 		if !assignable(f.Type, p.drawn()) {
 			panic(fmt.Sprintf("%s: part %d draws %v, but %v.%s is %v", who, i, p.drawn(), t, f.Name, f.Type))

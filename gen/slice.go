@@ -19,7 +19,7 @@ import (
 // slice of legal length whose elements elem takes back; nil only when min
 // is 0, as nil. It panics when min is negative or above max.
 func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
-	panicIfZero(elem, "gen.Slice: elem")
+	panicIfUnfit(elem, "gen.Slice: elem")
 	lengths(min, max, "gen.Slice")
 	return Arbitrary[[]T]{
 		draw: func(r *rand.Rand, bias int) Tree[[]T] {
@@ -52,7 +52,7 @@ func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 // back; a path in its error is a byte offset. It panics when min is
 // negative or above max.
 func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
-	panicIfZero(runes, "gen.String: runes")
+	panicIfUnfit(runes, "gen.String: runes")
 	lengths(min, max, "gen.String")
 	scalar := func(r *rand.Rand, bias int) Tree[rune] {
 		t := runes.draw(r, bias)
@@ -106,10 +106,14 @@ func length(r *rand.Rand, bias, min, max int) (n, each int) {
 	case r.IntN(bias) != 0:
 		each = 0
 	case r.IntN(bias) == 0:
-		top = min + bits.Len(uint(max-min)) - 1
+		top = shortest(min, max)
 	}
 	return min + int(r.Uint64N(uint64(top-min)+1)), each
 }
+
+// shortest is the top of the lengths that a short draw takes from
+// [min, max]: log2(max-min) above min, for a min below max.
+func shortest(min, max int) int { return min + bits.Len(uint(max-min)) - 1 }
 
 // drawn draws a length, then that many elements, in order.
 func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], min, max int) []Tree[T] {
@@ -127,12 +131,9 @@ func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], mi
 func sliceTree[T any](elems []Tree[T], min int, fits func([]Tree[T]) func(int, T) bool) Tree[[]T] {
 	value, selves := gathered(elems)
 	return Tree[[]T]{value: value, selves: selves, children: func(yield func(Tree[[]T]) bool) {
-		n := len(elems)
-		for size := n - min; size > 0; size /= 2 {
-			for start := 0; start+size <= n; start += size {
-				if !yield(sliceTree(slices.Delete(slices.Clone(elems), start, start+size), min, fits)) {
-					return
-				}
+		for from, to := range spans(len(elems), min) {
+			if !yield(sliceTree(slices.Delete(slices.Clone(elems), from, to), min, fits)) {
+				return
 			}
 		}
 		var ok func(int, T) bool
@@ -152,6 +153,20 @@ func sliceTree[T any](elems []Tree[T], min int, fits func([]Tree[T]) func(int, T
 			}
 		}
 	}}
+}
+
+// spans yields each span to delete from n elements that must keep at least
+// min: the largest first, then those of half its length, down to one.
+func spans(n, min int) iter.Seq2[int, int] {
+	return func(yield func(from, to int) bool) {
+		for size := n - min; size > 0; size /= 2 {
+			for from := 0; from+size <= n; from += size {
+				if !yield(from, from+size) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // gathered returns the values of elems and what Recursives drew inside them.
