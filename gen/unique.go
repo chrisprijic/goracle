@@ -175,7 +175,7 @@ type entry[K comparable, V any] struct {
 
 // entryTree is the tree of an entry: its key shrinks first, then its value.
 func entryTree[K comparable, V any](k Tree[K], v Tree[V]) Tree[entry[K, V]] {
-	return Tree[entry[K, V]]{value: entry[K, V]{k.value, v.value}, children: func(yield func(Tree[entry[K, V]]) bool) {
+	return Tree[entry[K, V]]{value: entry[K, V]{k.value, v.value}, selves: joined(k.selves, v.selves), children: func(yield func(Tree[entry[K, V]]) bool) {
 		for c := range k.Shrinks() {
 			if !yield(entryTree(c, v)) {
 				return

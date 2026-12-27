@@ -33,6 +33,8 @@
 //	fc.set(a)                      MapOf(a, Constant(struct{}{}), min, max)
 //	fc.option(a)                   Ptr(a)
 //	fc.record({...})               Struct(Field(...), ...)
+//	fc.tuple(...arbs)              StructOf[T](arbs...)
+//	fc.letrec(tie => ...)          Recursive(base, extend, depth)
 //	a.map(f)                       Map(a, f)
 //	a.map(f, unmap)                MapBack(a, f, unmap)
 //	a.filter(p)                    Filter(a, p)
@@ -69,6 +71,7 @@ import (
 type Tree[T any] struct {
 	value    T
 	children iter.Seq[Tree[T]]
+	selves   *[]self // the subtrees Recursives drew inside value, or nil
 }
 
 // leaf is a tree without children.
@@ -96,7 +99,7 @@ func (t Tree[T]) Shrinks() iter.Seq[Tree[T]] {
 
 // mapTree applies to to every value of t, lazily.
 func mapTree[A, B any](t Tree[A], to func(A) B) Tree[B] {
-	return Tree[B]{value: to(t.value), children: func(yield func(Tree[B]) bool) {
+	return Tree[B]{value: to(t.value), selves: t.selves, children: func(yield func(Tree[B]) bool) {
 		for c := range t.Shrinks() {
 			if !yield(mapTree(c, to)) {
 				return
@@ -107,7 +110,7 @@ func mapTree[A, B any](t Tree[A], to func(A) B) Tree[B] {
 
 // filterTree drops every child of t, with its subtree, that keep rejects.
 func filterTree[T any](t Tree[T], keep func(T) bool) Tree[T] {
-	return Tree[T]{value: t.value, children: func(yield func(Tree[T]) bool) {
+	return Tree[T]{value: t.value, selves: t.selves, children: func(yield func(Tree[T]) bool) {
 		for c := range t.Shrinks() {
 			if keep(c.value) && !yield(filterTree(c, keep)) {
 				return

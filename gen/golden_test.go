@@ -174,6 +174,12 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`{"Tags":["dd","ca","d",""],"Size":8,"Fast":false,"Count":415} [3 10 17] {"Tags":["ca","a",""],"Size":8,"Fast":false,"Count":312}`,
 			`{"Tags":["be","d",""],"Size":-6,"Fast":true,"Count":768} [4 11 18] {"Tags":["","d",""],"Size":-6,"Fast":false,"Count":762}`,
 		}},
+		{"Recursive", walk(nodes(2, 3)), []string{
+			`{"Value":6,"Kids":[{"Value":1,"Kids":null}]} [1 0 0] {"Value":0,"Kids":null}`,
+			`{"Value":3,"Kids":null} [0] {"Value":0,"Kids":null}`,
+			`{"Value":8,"Kids":null} [3 0 2] {"Value":5,"Kids":null}`,
+			`{"Value":3,"Kids":[{"Value":5,"Kids":[{"Value":2,"Kids":null}]},{"Value":8,"Kids":null},{"Value":7,"Kids":[{"Value":2,"Kids":null},{"Value":8,"Kids":null}]}]} [4 11 18] {"Value":2,"Kids":[{"Value":4,"Kids":[{"Value":2,"Kids":null}]},{"Value":8,"Kids":null},{"Value":0,"Kids":[{"Value":2,"Kids":null},{"Value":8,"Kids":null}]}]}`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

@@ -24,6 +24,7 @@ type StructField[T any] struct {
 type fieldTree[T any] struct {
 	set      func(*T)
 	children iter.Seq[fieldTree[T]]
+	selves   *[]self
 }
 
 // Field binds the field of T that get points into to the arbitrary a:
@@ -42,10 +43,16 @@ func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
 		panic("gen.Field: nil get")
 	}
 	p, at := place(get)
+	return bind(p, a, func(dst *T, v F) { *at(dst) = v }, func(v *T) F { return *at(v) })
+}
+
+// bind is the field at p, which set writes and get reads, drawn from a.
+func bind[T, F any](p part, a Arbitrary[F], set func(*T, F), get func(*T) F) StructField[T] {
 	var conv func(Tree[F]) fieldTree[T]
 	conv = func(t Tree[F]) fieldTree[T] {
 		return fieldTree[T]{
-			set: func(dst *T) { *at(dst) = t.value },
+			set:    func(dst *T) { set(dst, t.value) },
+			selves: t.selves,
 			children: func(yield func(fieldTree[T]) bool) {
 				for c := range t.Shrinks() {
 					if !yield(conv(c)) {
@@ -59,7 +66,7 @@ func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
 		part: p,
 		draw: func(r *rand.Rand, bias int) fieldTree[T] { return conv(a.draw(r, bias)) },
 		back: func(v *T) (fieldTree[T], error) {
-			t, err := a.TakeBack(*at(v))
+			t, err := a.TakeBack(get(v))
 			if err != nil {
 				return fieldTree[T]{}, within(err, p.name)
 			}
@@ -91,10 +98,12 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 	var node func([]fieldTree[T]) Tree[T]
 	node = func(fs []fieldTree[T]) Tree[T] {
 		var v T
+		var in []self
 		for _, f := range fs {
 			f.set(&v)
+			in = appendSelves(in, f.selves)
 		}
-		return Tree[T]{value: v, children: func(yield func(Tree[T]) bool) {
+		return Tree[T]{value: v, selves: listed(in), children: func(yield func(Tree[T]) bool) {
 			for i := range fs {
 				for c := range fs[i].children {
 					next := slices.Clone(fs)

@@ -125,10 +125,12 @@ func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], mi
 // for which fits(elems)(i, v) is true.
 func sliceTree[T any](elems []Tree[T], min int, fits func([]Tree[T]) func(int, T) bool) Tree[[]T] {
 	value := make([]T, len(elems))
+	var in []self
 	for i, e := range elems {
 		value[i] = e.value
+		in = appendSelves(in, e.selves)
 	}
-	return Tree[[]T]{value: value, children: func(yield func(Tree[[]T]) bool) {
+	return Tree[[]T]{value: value, selves: listed(in), children: func(yield func(Tree[[]T]) bool) {
 		n := len(elems)
 		for size := n - min; size > 0; size /= 2 {
 			for start := 0; start+size <= n; start += size {
