@@ -3,6 +3,7 @@ package gen_test
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -193,6 +194,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`-12 [0] -10`,
 			`-16 [0] -10`,
 			`0 [] 0`,
+		}},
+		{"StringMatching", walk(gen.StringMatching(regexp.MustCompile(`v(\d+\.){1,2}[a-f]*$|^(?i)ox.$`), 16)), []string{
+			`"OXc" [1 3 0] "OX?"`,
+			`"oX#" [2 1 0] "OX!"`,
+			`"P\"fe3^+v9050." [3 10 17] "!f 3^+v9050."`,
+			`"Cbv81.deeccfebf" [4 11 18] "2^v81.deecf"`,
+		}},
+		{"Rune", walk(gen.Rune()), []string{
+			`101146 [1 8 3] 49447`,
+			`22199 [2 9 0] 16643`,
+			`1114108 [3 10 5] 975033`,
+			`737333 [4 11 0] 691362`,
 		}},
 		{"Commands weighted", func(seed uint64, i int) string {
 			steps := gen.Commands(0, 8, gen.StructOf[deposit](gen.Integer(1, 100)), gen.Weight(4, gen.StructOf[withdraw](gen.Integer(1, 100))))

@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 19 |
+| covered | 20 |
 | equivalent | 22 |
-| gap | 36 |
+| gap | 35 |
 | not needed | 45 |
 | total | 122 |
 
@@ -126,8 +126,8 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `sparseArray` | not needed | | JavaScript arrays with holes. |
 | `statistics` | gap | `gen.Arbitrary` drawn in a loop and counted. A property's reach counts measure states. | |
 | `stream` | equivalent | `iter.Seq` | |
-| `string` | covered | `gen.String(runes, min, max)` | Its ready units are gaps, below. |
-| `stringMatching` | gap | `gen.Map` over a `gen.Struct` of the parts, or `gen.Custom` | |
+| `string` | covered | `gen.String(runes, min, max)` | Three of its units are `gen.PrintableASCII()` (its default), `gen.ASCII()` and `gen.Rune()`. The grapheme units are gaps, below. |
+| `stringMatching` | covered | `gen.StringMatching(re, max)` | `max` stands for `maxLength`, and is required. |
 | `stringify` | not needed | | Printing values. The root package prints histories through its data codec. |
 | `subarray` | covered | `gen.Subset(values, min, max)` | |
 | `timeout` | not needed | | Runner time limits: a property's `Timeout`. |
@@ -156,7 +156,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 | --- | --- |
 | `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws a uniform limit on the depth of each value and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
 | `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with a `gen.Weight` on either. |
-| `string` units: graphemes, ASCII, printable and full Unicode | `gen.Integer[rune](0x20, 0x7E)` for printable ASCII, and `gen.OneOf(gen.Integer[rune](0, 0xD7FF), gen.Integer[rune](0xE000, 0x10FFFF))` for every Unicode scalar value. |
+| `string` units `grapheme` and `grapheme-composite` | `gen.Map` over a `gen.Slice` of `gen.ConstantFrom` of the graphemes, joined |
 | `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
 | `double` and `float` `minExcluded` and `maxExcluded` | The next value inside the bound: `math.Nextafter(lo, hi)` and `math.Nextafter(hi, lo)`, or `math.Nextafter32` for `float32`. |
 | `record` `requiredKeys` | A pointer field with `gen.Ptr`, where nil stands for a missing key. |
@@ -168,6 +168,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.Commands` calls `Check` while it draws, so every command of a history runs, and a fixed history with one out of turn is refused. fast-check's `commands` draws without the model, and `modelRun` skips each command whose `check` fails.
 - `gen.Weight` works on the parts of `gen.Commands` too, where fast-check's `commands` takes no weights. A weight is at least 1: leave out a branch that should never be drawn. Anywhere else a weight panics when the generator is built.
 - `gen.Shuffle` shrinks toward the order of the values it was given. `shuffledSubarray` only drops elements, so a permutation does not shrink at all.
+- `gen.StringMatching` draws only strings that match. It ignores case with `(?i)`, where `stringMatching` throws. A `^` or `$` that is not at an end panics, where `stringMatching` ignores it and draws strings that do not match `a^b`. Lookaheads and backreferences are not part of Go's `regexp`, and neither draws `\b`.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.

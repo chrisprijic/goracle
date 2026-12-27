@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"unicode"
 
 	"github.com/chrisprijic/goracle/internal/data"
 )
@@ -244,4 +245,28 @@ func Custom[T any](draw func(r *rand.Rand) T, shrink func(T) iter.Seq[T], contai
 			return node(v), nil
 		},
 	}
+}
+
+// ASCII draws the characters 0 to 127, control characters too, for String.
+func ASCII() Arbitrary[rune] { return Integer[rune](0, unicode.MaxASCII) }
+
+// PrintableASCII draws the characters from space to ~, for String. These are
+// the ones that fast-check's string draws unless told otherwise.
+func PrintableASCII() Arbitrary[rune] { return Integer(' ', '~') }
+
+// Rune draws every Unicode character, for String: any code point that is not
+// a surrogate. Most have no meaning yet or do not print.
+func Rune() Arbitrary[rune] {
+	const first, count = 0xD800, 0xE000 - 0xD800 // the surrogates
+	return MapBack(Integer[rune](0, unicode.MaxRune-count), func(n rune) rune {
+		if n >= first {
+			n += count
+		}
+		return n
+	}, func(c rune) (rune, bool) {
+		if c >= first+count {
+			c -= count
+		}
+		return c, true // MapBack refuses a surrogate: it does not map back to itself
+	})
 }

@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"fmt"
+	"regexp"
 
 	"github.com/chrisprijic/goracle/gen"
 )
@@ -119,4 +120,18 @@ func ExampleShuffle() {
 	// [paid shipped created]
 	// [paid shipped created]
 	// [shipped created paid]
+}
+
+func ExampleStringMatching() {
+	version := regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+	versions := gen.StringMatching(version, 12)
+	for i := range 5 {
+		fmt.Println(versions.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// v14.183.8
+	// v7332621.5.0
+	// v1349.8.2006
+	// v9328235.2.5
+	// v3.649165.75
 }

@@ -258,3 +258,36 @@ func TestVariadicArgumentsAreCopied(t *testing.T) {
 		t.Fatalf("ConstantFrom drew %d after its argument slice changed", got)
 	}
 }
+
+func TestCharacterSets(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		set      gen.Arbitrary[rune]
+		in, out  []rune // the first of in is where the others shrink to
+		distinct int    // the fewest different characters of 3,000 draws
+	}{
+		{"ASCII", gen.ASCII(), []rune{0, '\n', 'a', 127}, []rune{-1, 128}, 128},
+		{"PrintableASCII", gen.PrintableASCII(), []rune{' ', 'a', '~'}, []rune{'\n', 127}, 95},
+		{"Rune", gen.Rune(), []rune{0, 'a', 0xD7FF, 0xE000, 0x10FFFF}, []rune{-1, 0xD800, 0xDFFF, 0x110000}, 2000},
+	} {
+		seen := map[rune]bool{}
+		for i := range 3000 {
+			v := c.set.Draw(stream(1, i), i).Value()
+			seen[v] = true
+			mustBack(t, c.set, v)
+		}
+		if len(seen) < c.distinct {
+			t.Errorf("%s drew only %d characters", c.name, len(seen))
+		}
+		for _, v := range c.in {
+			if tree, _ := shrink(mustBack(t, c.set, v), func(rune) bool { return true }); tree.Value() != c.in[0] {
+				t.Errorf("%s: %#x shrinks to %#x", c.name, v, tree.Value())
+			}
+		}
+		for _, v := range c.out {
+			if _, err := c.set.TakeBack(v); err == nil {
+				t.Errorf("%s took back %#x", c.name, v)
+			}
+		}
+	}
+}
