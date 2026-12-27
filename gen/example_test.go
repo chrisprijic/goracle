@@ -3,6 +3,7 @@ package gen_test
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -12,79 +13,15 @@ import (
 	"github.com/chrisprijic/goracle/gen"
 )
 
-// operation joins two inputs of a calculator.
-type operation struct {
-	Left  any // int or operation
-	Op    rune
-	Right any // int or operation
-}
-
-func (o operation) String() string { return fmt.Sprintf("(%v %c %v)", o.Left, o.Op, o.Right) }
-
-func calculator(depth int) gen.Arbitrary[any] {
-	return gen.Recursive(gen.Integer(0, 9), func(self gen.Arbitrary[any]) gen.Arbitrary[operation] {
-		return gen.StructOf[operation](self, gen.ConstantFrom('+', '-'), self)
-	}, depth)
-}
-
-// A calculator's input is a number, or an operation on two inputs.
-func ExampleRecursive() {
-	inputs := calculator(3)
-	for i := range 6 {
-		fmt.Println(inputs.Draw(stream(1, i), i).Value())
-	}
-	// Output:
-	// (0 + (1 - 3))
-	// 8
-	// 8
-	// ((0 - 6) + 2)
-	// (1 + ((0 + 2) + (7 + 3)))
-	// 9
-}
-
 func ExampleStructOf() {
 	type size struct {
 		Width, Height int
 		Unit          string
 	}
 	sizes := gen.StructOf[size](gen.Integer(1, 100), gen.Integer(1, 100), gen.ConstantFrom("px", "em"))
-	fmt.Printf("%+v\n", sizes.Draw(stream(1, 0), 0).Value())
+	fmt.Printf("%+v\n", gen.SampleSeed(sizes, 1, 1)[0])
 	// Output:
 	// {Width:9 Height:5 Unit:px}
-}
-
-// deposit and withdraw are steps on a budget. The int is the money left.
-type deposit struct{ Amount int }
-
-func (d deposit) Check(left int) bool { return true }
-func (d deposit) Run(left int) int    { return left + d.Amount }
-func (d deposit) String() string      { return fmt.Sprintf("deposit(%d)", d.Amount) }
-
-type withdraw struct{ Amount int }
-
-func (w withdraw) Check(left int) bool { return w.Amount <= left }
-func (w withdraw) Run(left int) int    { return left - w.Amount }
-func (w withdraw) String() string      { return fmt.Sprintf("withdraw(%d)", w.Amount) }
-
-func budgetSteps(max int) gen.Arbitrary[[]gen.Command[int]] {
-	return gen.Commands(0, max,
-		gen.StructOf[deposit](gen.Integer(1, 100)),
-		gen.StructOf[withdraw](gen.Integer(1, 100)))
-}
-
-// A budget never pays out more than it holds, so a withdrawal comes only
-// after the deposits that cover it.
-func ExampleCommands() {
-	steps := budgetSteps(5)
-	for i := range 5 {
-		fmt.Println(steps.Draw(stream(2, i), i).Value())
-	}
-	// Output:
-	// [deposit(18) deposit(51) deposit(72) withdraw(35) withdraw(13)]
-	// [deposit(74) deposit(30)]
-	// [deposit(94) withdraw(93) deposit(11) withdraw(1) deposit(96)]
-	// []
-	// [deposit(77) deposit(34)]
 }
 
 func ExampleWeight() {
@@ -93,8 +30,8 @@ func ExampleWeight() {
 		gen.Constant("delete"),
 	)
 	deletes := 0
-	for i := range 1000 {
-		if requests.Draw(stream(1, i), i).Value() == "delete" {
+	for _, r := range gen.SampleSeed(requests, 1, 1000) {
+		if r == "delete" {
 			deletes++
 		}
 	}
@@ -105,8 +42,8 @@ func ExampleWeight() {
 
 func ExampleSubset() {
 	permissions := gen.Subset([]string{"read", "write", "admin"}, 0, 3)
-	for i := range 5 {
-		fmt.Println(permissions.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(permissions, 1, 5) {
+		fmt.Println(v)
 	}
 	// Output:
 	// [read write]
@@ -118,8 +55,8 @@ func ExampleSubset() {
 
 func ExampleShuffle() {
 	events := gen.Shuffle([]string{"created", "paid", "shipped"}, 3, 3)
-	for i := range 3 {
-		fmt.Println(events.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(events, 1, 3) {
+		fmt.Println(v)
 	}
 	// Output:
 	// [paid shipped created]
@@ -130,8 +67,8 @@ func ExampleShuffle() {
 func ExampleStringMatching() {
 	version := regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
 	versions := gen.StringMatching(version, 12)
-	for i := range 5 {
-		fmt.Println(versions.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(versions, 1, 5) {
+		fmt.Println(v)
 	}
 	// Output:
 	// v5.4.27
@@ -152,7 +89,7 @@ func ExampleNoShrink() {
 		gen.NoShrink(gen.Integer[uint32](0, math.MaxUint32)),
 		gen.Integer(0, 100),
 	)
-	drawn := jobs.Draw(stream(1, 0), 0)
+	drawn := jobs.Draw(rand.New(rand.NewPCG(1, 0)), 0)
 	fmt.Println(drawn.Value())
 	for smaller := range drawn.Shrinks() {
 		fmt.Println("  or", smaller.Value())
@@ -167,8 +104,8 @@ func ExampleNoShrink() {
 // HTTP header names ignore case, so a server must find each of these.
 func ExampleMixedCase() {
 	headers := gen.MixedCase(gen.ConstantFrom("content-type", "etag"))
-	for i := range 4 {
-		fmt.Println(headers.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(headers, 1, 4) {
+		fmt.Println(v)
 	}
 	// Output:
 	// etag
@@ -179,8 +116,8 @@ func ExampleMixedCase() {
 
 func ExampleUUID() {
 	ids := gen.UUID(4, 7)
-	for i := range 4 {
-		fmt.Println(ids.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(ids, 1, 4) {
+		fmt.Println(v)
 	}
 	// Output:
 	// 4a605356-0014-4000-bfff-fff3d284df9c
@@ -191,8 +128,7 @@ func ExampleUUID() {
 
 // One address has many spellings. A filter that compares text misses some.
 func ExampleIPv6() {
-	for i := range 5 {
-		s := gen.IPv6().Draw(stream(1, i), i).Value()
+	for _, s := range gen.SampleSeed(gen.IPv6(), 1, 5) {
 		fmt.Println(s, "is", netip.MustParseAddr(s))
 	}
 	// Output:
@@ -204,8 +140,8 @@ func ExampleIPv6() {
 }
 
 func ExampleEmailAddress() {
-	for i := range 4 {
-		fmt.Println(gen.EmailAddress().Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(gen.EmailAddress(), 1, 4) {
+		fmt.Println(v)
 	}
 	// Output:
 	// b$4-6qh1@3r5.ewd
@@ -219,8 +155,8 @@ func ExampleWebURL() {
 		Authority:           gen.WebAuthorityOptions{WithPort: true},
 		WithQueryParameters: true,
 	})
-	for i := range 5 {
-		fmt.Println(links.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(links, 1, 5) {
+		fmt.Println(v)
 	}
 	// Output:
 	// https://e.ze:55610?'
@@ -231,8 +167,8 @@ func ExampleWebURL() {
 }
 
 func ExampleJSON() {
-	for i := range 5 {
-		fmt.Println(gen.JSON(2).Draw(stream(3, i), i).Value())
+	for _, v := range gen.SampleSeed(gen.JSON(2), 3, 5) {
+		fmt.Println(v)
 	}
 	// Output:
 	// null
@@ -253,8 +189,8 @@ func ExampleDate() {
 		y, m, d := t.In(newYork).Date()
 		return time.Date(y, m, d, 9, 0, 0, 0, newYork)
 	})
-	for i := range 4 {
-		fmt.Println(days.Draw(stream(1, i), i).Value())
+	for _, v := range gen.SampleSeed(days, 1, 4) {
+		fmt.Println(v)
 	}
 	// Output:
 	// 2024-03-15 09:00:00 -0400 EDT
@@ -265,10 +201,9 @@ func ExampleDate() {
 
 // A sort must keep every element, whatever the order it is given.
 func ExampleCompareFunc() {
-	orders := gen.CompareFunc[string]()
-	for i := range 3 {
+	for _, compare := range gen.SampleSeed(gen.CompareFunc[string](), 1, 3) {
 		names := []string{"ann", "bob", "cid", "dee"}
-		slices.SortFunc(names, orders.Draw(stream(1, i), i).Value())
+		slices.SortFunc(names, compare)
 		fmt.Println(names)
 	}
 	// Output:
@@ -278,16 +213,14 @@ func ExampleCompareFunc() {
 }
 
 func ExampleLorem() {
-	words, sentences := gen.Lorem(5), gen.LoremSentences(2)
-	for i := range 2 {
-		fmt.Println(words.Draw(stream(1, i), i).Value())
-		fmt.Println(sentences.Draw(stream(1, i), i).Value())
+	for _, text := range gen.SampleSeed(gen.Lorem(5), 1, 4) {
+		fmt.Println(text)
 	}
 	// Output:
 	// lorem
-	// Tellus, integer mi ut, iaculis, sem aliquam, rhoncus iaculis.
 	// augue enim nibh nisl non
-	// Sit mi tincidunt congue vulputate mi, varius nibh sit suscipit pellentesque dolor.
+	// sed ut sed
+	// enim cursus in in et
 }
 
 // Statistics shows whether a generator reaches the cases that matter. A

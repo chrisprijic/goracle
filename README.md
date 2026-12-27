@@ -120,7 +120,7 @@ Run `go test -count=1 .` in the package directory. If a law fails, run the print
 
 If zero and one cover the whole domain, use `Histories: goracle.Enumerated[int]{Cases: []int{0, 1}}`. Here, `Fixed` checks both boundaries on every run and `Arbitrary` draws more inputs. The [query IDs example](examples/queryids/queryids_oracle_test.go) shows both forms.
 
-`Arbitrary` takes a grammar from package [gen](gen/gen.go), which stands in for fast-check. [The catalogue](docs/catalogue.md) lists its generators, with an example of each and whole programs that combine them. [The fast-check coverage report](docs/fast-check.md) finds one by its fast-check name. [Generators for your own types](docs/generators.md) shows how to write one and publish it with a library.
+`Arbitrary` takes a generator from package [gen](gen), which stands in for fast-check. [Its documentation](gen/doc.go), which `go doc ./gen` prints, lists the generators by what they draw, with an example of each, and shows how to write your own and publish them with a library. [The fast-check coverage report](docs/fast-check.md) finds one by its fast-check name.
 
 To check whether the property catches faults, run the gap command in the same directory.
 

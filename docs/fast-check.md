@@ -2,7 +2,7 @@
 
 Read when choosing a `gen` grammar for something fast-check offers, when an oracle needs a generator `gen` lacks, or when a new fast-check release comes out.
 
-Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzzz/fast-check) 4.10.2, the generator library upstream oracles use. Every runtime export has a Go form or a reason that it needs none. Some [settings](#settings-not-covered-yet) are still missing. [The catalogue](catalogue.md) lists the generators of `gen` by what they draw.
+Package [gen](../gen) stands in for [fast-check](https://github.com/dubzzz/fast-check) 4.10.2, the generator library upstream oracles use. Every runtime export has a Go form or a reason that it needs none. Some [settings](#settings-not-covered-yet) are still missing. The [package documentation](../gen/doc.go), which `go doc ./gen` prints, lists the generators by what they draw.
 
 | Status | Exports |
 | --- | --- |
