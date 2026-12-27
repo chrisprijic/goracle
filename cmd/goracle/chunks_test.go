@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -146,5 +147,139 @@ func TestChunks(t *testing.T) {
 	}
 	if r.Evidence.Unchanged != 2 || r.Evidence.Computed != 6 {
 		t.Errorf("evidence %+v", r.Evidence)
+	}
+}
+
+// primed is a package whose TestReady reads what TestPrime set. A chunk
+// leaves TestPrime out, and with no mutant active TestReady then reads the
+// file SETUP and fails outside its unit, unless the file says "pass".
+var primed = map[string]string{
+	"p.go": `package p
+
+var set bool
+
+func Prime() { set = true }
+
+func Ready() bool { return set && true }
+`,
+	"p_test.go": `package p
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+)
+
+func check(t *testing.T, id string, model, driver func() bool) {
+	goracle.Run(t, goracle.Property[bool, goracle.Trace]{
+		ID: id, Law: goracle.Law{Statement: "The value is right.", Authority: "chunks fixture", Limits: "One call."}, Owns: []string{"p.go"},
+		Histories: goracle.Enumerated[bool]{Cases: []bool{true}},
+		Model:     func(bool, goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "value", Value: model()}} },
+		Driver: func(_ context.Context, _ bool, observe goracle.Observe) error {
+			observe("value", driver())
+			return nil
+		},
+		Check: goracle.Exact[bool],
+	})
+}
+
+func TestPrime(t *testing.T) {
+	check(t, "prime", func() bool { return true }, func() bool { Prime(); return set })
+}
+
+func TestReady(t *testing.T) {
+	check(t, "ready", func() bool { return set }, func() bool {
+		ready := Ready()
+		if !set && !ready {
+			if b, _ := os.ReadFile(SETUP); string(b) != "pass" {
+				t.Error("not set up")
+			}
+		}
+		return ready
+	})
+}
+`,
+}
+
+// A chunk's kill does not stand when a test fails outside its units in the
+// chunk's run with no mutant active. That run decides the result, so a file
+// that only it reads, and that no input names, keeps the result out of the
+// store.
+func TestChunkConfirmation(t *testing.T) {
+	t.Parallel()
+	temp := t.TempDir()
+	setup := filepath.Join(temp, "setup")
+	dir := module(t, map[string]string{"p.go": primed["p.go"], "p_test.go": strings.ReplaceAll(primed["p_test.go"], "SETUP", strconv.Quote(setup))})
+	for _, tc := range []struct {
+		setup string
+		want  outcome
+	}{{"pass", outcomeKilled}, {"fail", outcomeSurvived}} {
+		if err := os.WriteFile(setup, []byte(tc.setup), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, output, r, _ := gapsIn(t, filepath.Join(temp, tc.setup), []string{"GORACLE_GAPS_CACHE=" + filepath.Join(temp, "cache")}, "--no-store=false", "--package", dir, "--only", "p.go:7:32")
+		if code != 0 || len(r.Results) != 1 || r.Results[0].Outcome != tc.want || r.Evidence.Reused != 0 {
+			t.Errorf("setup %s: exit %d, %+v, %+v\n%s", tc.setup, code, r.Evidence, r.Results, output)
+		}
+	}
+}
+
+// A test that fails with no mutant active and that the mutant sends into an
+// endless loop blocks the mutant, and no later chunk runs, though one would
+// kill it.
+func TestChunksStopAtABlocker(t *testing.T) {
+	t.Parallel()
+	dir := module(t, map[string]string{
+		"p.go": `package p
+
+func Next(n int) int {
+	if n > 0 {
+		for n == 0 {
+		}
+		return n + 1
+	}
+	return 0
+}
+`,
+		"p_test.go": `package p
+
+import (
+	"context"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
+)
+
+func check(t *testing.T, id string, want int, histories goracle.Histories[int]) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID: id, Law: goracle.Law{Statement: "Next is right.", Authority: "chunks fixture", Limits: "One number."}, Owns: []string{"p.go"},
+		Histories: histories,
+		Model:     func(int, goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "next", Value: want}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("next", Next(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
+
+func TestFails(t *testing.T) { check(t, "fails", 1, goracle.Enumerated[int]{Cases: []int{0}}) }
+
+func TestJudges(t *testing.T) {
+	check(t, "judges", 0, goracle.Generated[int]{Arbitrary: gen.Constant(-2), Runs: 1, FixedSeeds: []uint64{1}})
+}
+`,
+	})
+	out := filepath.Join(t.TempDir(), "out")
+	code, output, r, _ := gapsIn(t, out, nil, "--package", dir, "--only", "p.go:4:5")
+	b, err := os.ReadFile(filepath.Join(out, "test-output.log"))
+	if code != 0 || err != nil || len(r.Results) != 1 {
+		t.Fatalf("exit %d, %v, %+v\n%s", code, err, r.Results, output)
+	}
+	if row := r.Results[0]; row.Outcome != outcomeBlocked || strings.Count(string(b), "=== p.go:4:5 ") != 1 {
+		t.Errorf("%+v\n%s", row, b)
 	}
 }

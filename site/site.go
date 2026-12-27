@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"crypto/sha1"
 	"fmt"
+	"math"
 	"reflect"
 
 	"github.com/chrisprijic/goracle/internal/meter"
@@ -135,13 +136,30 @@ type number interface {
 // Arithmetic computes x + y or x - y, swapped when id is the active mutant.
 // It infects where the swap changes the value.
 func Arithmetic[T number](id string, add bool, x, y T) T {
-	if meter.Hit(id, x+y != x-y, 0, nil) {
+	if meter.Hit(id, !identical(x+y, x-y), 0, nil) {
 		add = !add
 	}
 	if add {
 		return x + y
 	}
 	return x - y
+}
+
+// identical reports whether x and y are the same value. Zero and negative
+// zero compare equal and are not.
+func identical[T number](x, y T) bool {
+	if x != y {
+		return false
+	}
+	v, w := reflect.ValueOf(x), reflect.ValueOf(y)
+	switch {
+	case v.CanFloat():
+		return math.Signbit(v.Float()) == math.Signbit(w.Float())
+	case v.CanComplex():
+		a, b := v.Complex(), w.Complex()
+		return math.Signbit(real(a)) == math.Signbit(real(b)) && math.Signbit(imag(a)) == math.Signbit(imag(b))
+	}
+	return true
 }
 
 // Step increments or decrements *p, the other way when id is the active

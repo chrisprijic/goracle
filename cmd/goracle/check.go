@@ -21,6 +21,13 @@ import (
 	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
+// A schedule is the tests of a whole run. untracked says the run that chose
+// them has unknown inputs, which then decide the mutant's result too.
+type schedule struct {
+	filter    string
+	untracked bool
+}
+
 type job struct {
 	row     result
 	reached []string
@@ -31,7 +38,7 @@ type job struct {
 	// whole run is its first.
 	chunks []chunk
 	// schedule gives the tests the mutant's whole run runs.
-	schedule func() (string, error)
+	schedule func() (schedule, error)
 	key      string
 	cached   *result
 	audit    bool
@@ -193,8 +200,8 @@ func (r *runner) check() (report, error) {
 		baseKey = r.baseKey(b, overlay, ordinary)
 	}
 	// The whole schedule needs no check that it reproduces the baseline.
-	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
-	stands := map[string]func() (bool, error){}
+	schedules := map[string]func() (schedule, error){b.schedule: func() (schedule, error) { return schedule{filter: b.schedule}, nil }}
+	unmutated := map[string]func() (execution, error){}
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
@@ -205,17 +212,17 @@ func (r *runner) check() (report, error) {
 		if j.unchanged = b.unchanged(j.row, j.reached); j.unchanged {
 			continue
 		}
-		j.chunks = r.plan(compiled, b, j.row, j.reached, stands)
+		j.chunks = r.plan(compiled, b, j.row, j.reached, unmutated)
 		j.schedule = schedules[b.schedule]
 		if kept := b.selection(g, j.row); kept != nil {
 			filter := rootsOf(kept)
 			if schedules[filter] == nil {
-				schedules[filter] = sync.OnceValues(func() (string, error) {
+				schedules[filter] = sync.OnceValues(func() (schedule, error) {
 					run, err := r.execute(compiled, "", filter, limits{})
 					if err != nil || !b.reproduces(kept, run) {
-						return b.schedule, err
+						return schedule{b.schedule, r.untracked(run)}, err
 					}
-					return filter, nil
+					return schedule{filter, r.untracked(run)}, nil
 				})
 			}
 			j.schedule = schedules[filter]

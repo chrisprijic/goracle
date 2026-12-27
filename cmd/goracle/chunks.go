@@ -118,9 +118,10 @@ func unitFilter(units []string) string {
 type chunk struct {
 	units  []string // in the order they run
 	filter string
-	// stands reports whether a kill in the chunk stands, or is nil for the
-	// mutant's whole run, whose kill always does.
-	stands func() (bool, error)
+	// unmutated runs the chunk with no mutant active, which decides whether
+	// a kill in it stands, or is nil for the mutant's whole run, whose kill
+	// always does.
+	unmutated func() (execution, error)
 }
 
 // longestFilter is the longest filter a chunk can have. Windows limits a
@@ -129,8 +130,8 @@ const longestFilter = 30000
 
 // plan returns the mutant's chunks, or nil when one whole run judges it, as
 // it does when a chunk's filter would be too long. Mutants with the same
-// chunk share its run with no mutant active, through stands.
-func (r *runner) plan(binary string, b baseline, row result, reached []string, stands map[string]func() (bool, error)) []chunk {
+// chunk share its run with no mutant active, through unmutated.
+func (r *runner) plan(binary string, b baseline, row result, reached []string, unmutated map[string]func() (execution, error)) []chunk {
 	units := b.chunks(row, reached)
 	if units == nil {
 		return nil
@@ -141,28 +142,26 @@ func (r *runner) plan(binary string, b baseline, row result, reached []string, s
 		if len(filter) > longestFilter {
 			return nil
 		}
-		if stands[filter] == nil {
-			stands[filter] = sync.OnceValues(func() (bool, error) {
-				run, err := r.execute(binary, "", filter, limits{})
-				return err == nil && b.stands(run), err
-			})
+		if unmutated[filter] == nil {
+			unmutated[filter] = sync.OnceValues(func() (execution, error) { return r.execute(binary, "", filter, limits{}) })
 		}
-		chunks[i] = chunk{c, filter, stands[filter]}
+		chunks[i] = chunk{c, filter, unmutated[filter]}
 	}
 	return chunks
 }
 
 // stands reports whether a kill in a chunk stands, given run, the chunk run
-// with no mutant active: it ended, and no unit that judges failed. A unit
-// fails there when a test that the chunk leaves out set state that it
-// reads, and then the mutant did not kill it.
+// with no mutant active: it ended, no unit that judges failed, and no test
+// failed outside its units that did not in the baseline. A test fails there
+// when one that the chunk leaves out set state that it reads, and then the
+// mutant did not kill it.
 func (b baseline) stands(run execution) bool {
 	for name, rec := range run.Records {
 		if rec.Kind != "" && b.excluded[name] == "" {
 			return false
 		}
 	}
-	return run.Status == ""
+	return run.Status == "" && !slices.ContainsFunc(run.failedOutside(b.rows), func(test string) bool { return !slices.Contains(b.first.Failed, test) })
 }
 
 // unchanged reports whether the mutant runs as the unmutated code does, so
@@ -183,9 +182,12 @@ func (b baseline) unchanged(row result, reached []string) bool {
 
 // runs classifies the mutant by its runs, one test process each. A mutant
 // that changes nothing has none, and the first pass stands for its run. The
-// chunks run in order until the row so far is killed or a timeout. A kill
-// that its chunk does not confirm, and a mutant with no chunks, get one
-// whole run instead, which alone decides. The runs share the mutant's time.
+// chunks run in order until the row so far is killed or a timeout, or a
+// failing unit ended short, which blocks the mutant. A kill that its chunk
+// does not confirm, and a mutant with no chunks, get one whole run instead,
+// which alone decides. The runs share the mutant's time. A run with no
+// mutant active that chose a run or confirmed a kill counts toward whether
+// the row's inputs are known.
 func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 	if j.unchanged {
 		return b.classify(j.row, j.reached, b.first), nil
@@ -194,9 +196,11 @@ func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 	if j.row.authored() {
 		limit = r.spare
 	}
+	var run execution
 	whole := func() ([]chunk, error) {
-		filter, err := j.schedule()
-		return []chunk{{units: b.inRunOrder(j.reached), filter: filter}}, err
+		s, err := j.schedule()
+		run = execution{Spent: run.Spent, Untracked: run.Untracked || s.untracked}
+		return []chunk{{units: b.inRunOrder(j.reached), filter: s.filter}}, err
 	}
 	chunks, units := j.chunks, j.reached
 	if chunks == nil {
@@ -210,7 +214,6 @@ func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 			units = append(units, c.units...)
 		}
 	}
-	var run execution
 	row := b.classify(j.row, units, run)
 	for len(chunks) > 0 {
 		c := chunks[0]
@@ -225,20 +228,22 @@ func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 		}
 		run.add(next)
 		row = b.classify(j.row, units, run)
-		if row.Outcome == outcomeKilled && c.stands != nil {
-			stands, err := c.stands()
+		if row.Outcome == outcomeKilled && c.unmutated != nil {
+			clean, err := c.unmutated()
 			if err != nil {
 				return j.row, err
 			}
-			if !stands {
+			run.Untracked = run.Untracked || r.untracked(clean)
+			if !b.stands(clean) {
 				if chunks, err = whole(); err != nil {
 					return j.row, err
 				}
-				units, run = j.reached, execution{Spent: run.Spent, Untracked: run.Untracked}
+				units = j.reached
 				continue
 			}
 		}
-		if row.Outcome == outcomeKilled || row.Outcome == outcomeTimeout || run.Status == "timeout" {
+		blocked := slices.ContainsFunc(c.units, func(name string) bool { return b.excluded[name].failing() && endedShort(next.Records[name]) })
+		if row.Outcome == outcomeKilled || row.Outcome == outcomeTimeout || run.Status == "timeout" || blocked {
 			break
 		}
 	}

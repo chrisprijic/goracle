@@ -253,7 +253,7 @@ func (b baseline) collectFailures(failures verdicts, m mutation, owners, reached
 			case !ok:
 			case rec.Kind == "timeout":
 				failures.add(rec, rec)
-			case rec.Cut || rec.Kind == "violation" && rec.Law == "no progress":
+			case endedShort(rec):
 				failures.addInconclusive(rec)
 				if why.failing() {
 					blockers = append(blockers, name)
@@ -281,6 +281,11 @@ func (b baseline) collectFailures(failures verdicts, m mutation, owners, reached
 		}
 	}
 	return blockers
+}
+
+// endedShort reports whether a cut or a deadlock ended the unit.
+func endedShort(rec evidence.Record) bool {
+	return rec.Cut || rec.Kind == "violation" && rec.Law == "no progress"
 }
 
 // earlyVerdicts returns the verdicts that base's unit wrote as it accepted

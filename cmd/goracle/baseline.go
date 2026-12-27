@@ -267,10 +267,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// the units of its top-level test, which still judge, as upstream's
 	// passing tests beside a failing one do (classify.mjs lines 280 to 316).
 	for _, pass := range []execution{all, passes[0], passes[1]} {
-		for _, test := range pass.Failed {
-			if _, unit := b.rows[test]; unit || slices.ContainsFunc(pass.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
-				continue
-			}
+		for _, test := range pass.failedOutside(b.rows) {
 			root, _, _ := strings.Cut(test, "/")
 			held, beside := false, ""
 			for _, name := range names(b.rows) {
@@ -319,6 +316,16 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		return b, nil, refuse("Make at least one owning property run to its end with no mutant active, then check again.", "no completed property: %s", passes[0].Log)
 	}
 	return b, ordinary, nil
+}
+
+// failedOutside returns the tests of the run that failed on their own,
+// outside every unit: none is a unit of units, and none of its subtests
+// failed.
+func (run execution) failedOutside(units records) []string {
+	return slices.DeleteFunc(slices.Clone(run.Failed), func(test string) bool {
+		_, unit := units[test]
+		return unit || slices.ContainsFunc(run.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") })
+	})
 }
 
 // workFloor is the least work limit and work budget.

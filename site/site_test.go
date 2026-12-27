@@ -1,6 +1,8 @@
 package site
 
 import (
+	"maps"
+	"math"
 	"strings"
 	"testing"
 
@@ -16,15 +18,20 @@ func unit(f func()) meter.Stats {
 }
 
 // A reached arithmetic swap records an infection where it changes the value,
-// as upstream's m(id) does (mutation-switch.cjs).
+// as upstream's m(id) does (mutation-switch.cjs). Zero and negative zero are
+// two values.
 func TestArithmeticInfects(t *testing.T) {
 	s := unit(func() {
 		Arithmetic("changes", true, 1, 2)
 		Arithmetic("same", true, 1, 0)
+		type celsius float64
+		Arithmetic("sign", true, celsius(math.Copysign(0, -1)), 0)
+		Arithmetic("same float", true, celsius(1), 0)
+		Arithmetic("part's sign", true, complex(1, math.Copysign(0, -1)), 0)
 		n := 1
 		Step("step", true, &n)
 	})
-	if !s.Infected["changes"] || s.Infected["same"] || !s.Infected["step"] || !s.Hits["same"] {
+	if want := map[string]bool{"changes": true, "sign": true, "part's sign": true, "step": true}; !maps.Equal(s.Infected, want) || !s.Hits["same"] {
 		t.Fatalf("%+v", s)
 	}
 }
