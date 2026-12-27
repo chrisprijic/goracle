@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/data"
@@ -134,7 +135,7 @@ func (w *window) observe(checkpoint string, value any) {
 // report records a call of a bound probe and ignores any other, which no
 // law of the property reads. A bound call after the driver returned is
 // ignored when the unit timed out, as late ignores it. Otherwise it fails
-// the unit's owner, and production goes on.
+// the unit's first owner that still runs, and production goes on.
 func (w *window) report(probe string, entered bool) {
 	if !slices.ContainsFunc(w.bound, func(b boundState) bool { return b.probe == probe }) {
 		return
@@ -151,19 +152,24 @@ func (w *window) report(probe string, entered bool) {
 	text := fmt.Sprintf("goracle: probe %s was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.\nThe late call:\n%s", probe, debug.Stack())
 	reported := make(chan struct{})
 	go func() {
-		// Error panics when the owner has ended. No other test is to blame,
-		// so that ends the process. On a goroutine of its own, production's
-		// recover cannot hide it, and production stays blocked, so it cannot
-		// exit first.
-		defer func() {
-			if recover() != nil {
-				panic(text)
-			}
-		}()
-		w.unit.owner.Error(text)
+		// Once every owner has ended, no test is to blame, so the call ends
+		// the process. On a goroutine of its own, production's recover cannot
+		// hide it, and production stays blocked, so it cannot exit first.
+		if !slices.ContainsFunc(w.unit.owners, func(t *testing.T) bool { return fails(t, text) }) {
+			panic(text)
+		}
 		close(reported)
 	}()
 	<-reported
+}
+
+// fails fails t with text, or reports that t has ended. Fail panics then, and
+// comes first, since Log would give text to a parent that still runs.
+func fails(t *testing.T, text string) (failed bool) {
+	defer func() { failed = recover() == nil }()
+	t.Fail()
+	t.Log(text)
+	return
 }
 
 // late reports whether call came after the driver returned. Such a call

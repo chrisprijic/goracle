@@ -81,6 +81,20 @@ func TestLateAfterTheTest(t *testing.T) {
 	var work func()
 	t.Run("ended", func(t *testing.T) { work = late(t) })
 	work()
+	fmt.Println("production went on")
+}
+
+// TestLateAfterTheProperty finishes the work that a property left behind once
+// that property has ended.
+func TestLateAfterTheProperty(t *testing.T) {
+	var leftBehind context.Context
+	goracle.Run(t, big(func(ctx context.Context, x int, observe goracle.Observe) error {
+		leftBehind = ctx
+		observe("size", Size(ctx, x))
+		return nil
+	}))
+	Guarded(leftBehind, 9)
+	fmt.Println("production went on")
 }
 
 // TestNext runs after a late call that did not end the process.

@@ -26,10 +26,11 @@ const defaultTimeout = 120 * time.Second
 type unitState struct {
 	// t is the test the unit runs as, which UseClock's bubbles belong to.
 	t *testing.T
-	// owner is the test that a probe call fails when it comes after its
-	// history's driver returned: the property's, which runs longer than the
-	// unit, or the one that RunOne was given.
-	owner *testing.T
+	// owners are the tests that a probe call can fail when it comes after its
+	// history's driver returned, and the first that still runs fails: the
+	// property's and the one that called Run, or the one that RunOne was
+	// given.
+	owners []*testing.T
 	// out is where the unit prints how often its histories entered each
 	// state.
 	out            io.Writer

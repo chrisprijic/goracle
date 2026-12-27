@@ -44,13 +44,19 @@
     "Once": ["goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history."]
   },
   {
+    "Args": ["-run", "^Test(LateAfterTheProperty|Next)$"],
+    "Output": ["production went on", "--- FAIL: TestLateAfterTheProperty", "testdata/probes.Guarded("],
+    "Absent": ["production recovered", "panic", "--- FAIL: TestLateAfterTheProperty/big", "--- FAIL: TestNext"],
+    "Once": ["goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history."]
+  },
+  {
     "Args": ["-json", "-run", "^Test(LateAfterTheTest|Next)$"],
     "Output": [
       "panic: goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
       "testdata/probes.Guarded(",
       "FAIL"
     ],
-    "Absent": ["production recovered", "ok  \t"],
+    "Absent": ["production recovered", "production went on", "Fail in goroutine", "ok  \t"],
     "Tests": [
       {"Test": "TestLateAfterTheTest", "Result": "unfinished"},
       {"Test": "TestLateAfterTheTest/ended", "Result": "pass"}
@@ -64,7 +70,7 @@
       "testdata/probes.Guarded(",
       "FAIL"
     ],
-    "Absent": ["production recovered", "ok  \t"],
+    "Absent": ["production recovered", "production went on", "Fail in goroutine", "ok  \t"],
     "Tests": [
       {"Test": "TestLateAfterTheTest", "Result": "unfinished"},
       {"Test": "TestLateAfterTheTest/ended", "Result": "pass"}
