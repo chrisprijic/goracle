@@ -25,6 +25,9 @@ type execution struct {
 	// Running the unit it ended, if one was running.
 	Cause, Running string
 	Failed         []string
+	// Outside are the failures of a mutant's run outside every unit that the
+	// baseline did not have.
+	Outside []verdict
 	// Printed holds the first line each test printed, when the process
 	// failed.
 	Printed map[string]string
@@ -166,8 +169,8 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 	if blockers := b.collectFailures(failures, row.mutation, owners, reached, run); len(blockers) > 0 {
 		row.BlockedBy = blockers
 	}
-	for _, test := range b.failedOnlyHere(run) {
-		failures[outcomeCrashed] = append(failures[outcomeCrashed], verdict{test: test, detail: run.Printed[test]})
+	if len(run.Outside) > 0 {
+		failures[outcomeCrashed] = append(failures[outcomeCrashed], run.Outside...)
 	}
 	row, extra, missing := b.compare(row, reached, run)
 	// The per-test limit is the backstop to the report, and the mutant limit

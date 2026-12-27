@@ -224,11 +224,11 @@ func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 			if next, err = r.execute(binary, j.row.ID, c.filter, limits{work: b.unitLimit(), tests: limit - run.Spent}); err != nil {
 				return j.row, err
 			}
-			next.Untracked = r.untracked(next)
+			next.Untracked, next.Outside = r.untracked(next), b.failedOnlyHere(next)
 		}
 		run.add(next)
 		row = b.classify(j.row, units, run)
-		if (row.Outcome == outcomeKilled || len(b.failedOnlyHere(next)) > 0) && c.unmutated != nil {
+		if (row.Outcome == outcomeKilled || len(next.Outside) > 0) && c.unmutated != nil {
 			clean, err := c.unmutated()
 			if err != nil {
 				return j.row, err
@@ -264,7 +264,7 @@ func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 // replaces run's.
 func (run *execution) add(next execution) {
 	if run.Records == nil {
-		run.Records, run.Verdicts, run.Printed = records{}, map[string][]evidence.Record{}, map[string]string{}
+		run.Records, run.Verdicts = records{}, map[string][]evidence.Record{}
 	}
 	last := uint64(0)
 	for _, rec := range run.Records {
@@ -275,8 +275,7 @@ func (run *execution) add(next execution) {
 		run.Records[name] = rec
 	}
 	maps.Copy(run.Verdicts, next.Verdicts)
-	run.Failed = append(run.Failed, next.Failed...)
-	maps.Copy(run.Printed, next.Printed)
+	run.Outside = append(run.Outside, next.Outside...)
 	if next.Status != "" {
 		run.Status, run.Log, run.Cause, run.Running = next.Status, next.Log, next.Cause, next.Running
 	}

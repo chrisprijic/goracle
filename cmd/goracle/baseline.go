@@ -43,7 +43,9 @@ type baseline struct {
 	schedule string
 	// first is the first instrumented pass, which a mutant's selection of
 	// tests must reproduce.
-	first     execution
+	first execution
+	// failed are the tests that failed in any run of the baseline.
+	failed    []string
 	untracked bool
 	asked     []string   // the environment variables its runs read by name
 	seconds   [2]float64 // each instrumented pass's time
@@ -194,6 +196,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	b := compareRuns(passes[0], passes[1])
 	b.schedule = schedule
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
+	b.failed = slices.Concat(all.Failed, passes[0].Failed, passes[1].Failed)
 	b.asked = slices.Concat(all.Asked, passes[0].Asked, passes[1].Asked)
 	b.seconds = seconds
 	for name := range b.rows {
@@ -319,19 +322,25 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 }
 
 // failedOutside returns the tests of the run that failed on their own,
-// outside every unit: none is a unit of units, and none of its subtests
-// failed.
+// outside every unit: none is a unit of units or of the run, and none of its
+// subtests failed.
 func (run execution) failedOutside(units records) []string {
 	return slices.DeleteFunc(slices.Clone(run.Failed), func(test string) bool {
-		_, unit := units[test]
-		return unit || slices.ContainsFunc(run.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") })
+		_, known := units[test]
+		_, ran := run.Records[test]
+		return known || ran || slices.ContainsFunc(run.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") })
 	})
 }
 
 // failedOnlyHere returns the tests of the run that failed on their own and
-// did not fail in the baseline.
-func (b baseline) failedOnlyHere(run execution) []string {
-	return slices.DeleteFunc(run.failedOutside(b.rows), func(test string) bool { return slices.Contains(b.first.Failed, test) })
+// failed in no run of the baseline.
+func (b baseline) failedOnlyHere(run execution) (failures []verdict) {
+	for _, test := range run.failedOutside(b.rows) {
+		if !slices.Contains(b.failed, test) {
+			failures = append(failures, verdict{test: test, detail: run.Printed[test]})
+		}
+	}
+	return failures
 }
 
 // workFloor is the least work limit and work budget.
@@ -392,7 +401,8 @@ func (b baseline) selection(g *ownership.Graph, row result) []string {
 // and infections of the first pass (check.mjs lines 3147 to 3159). A test
 // left out may have set state that a kept one reads. The state can leave
 // the observations alone and still decide whether a mutant changes a
-// value, as an input of -1 or 0 does for n > 0 and n >= 0.
+// value, as an input of -1 or 0 does for n > 0 and n >= 0. A kept test that
+// reads it outside its units fails there.
 func (b baseline) reproduces(kept []string, run execution) bool {
 	for name, want := range b.first.Records {
 		root, _, _ := strings.Cut(name, "/")
@@ -402,5 +412,5 @@ func (b baseline) reproduces(kept []string, run execution) bool {
 			return false
 		}
 	}
-	return run.Status == ""
+	return run.Status == "" && len(b.failedOnlyHere(run)) == 0
 }
