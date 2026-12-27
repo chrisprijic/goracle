@@ -125,15 +125,8 @@ func drawn[T any](r *rand.Rand, bias int, draw func(*rand.Rand, int) Tree[T], mi
 // fall below min. When fits is not nil, element i shrinks only to a value v
 // for which fits(elems)(i, v) is true.
 func sliceTree[T any](elems []Tree[T], min int, fits func([]Tree[T]) func(int, T) bool) Tree[[]T] {
-	value := make([]T, len(elems))
-	var in []iter.Seq[self]
-	for i, e := range elems {
-		value[i] = e.value
-		if e.selves != nil {
-			in = append(in, e.selves)
-		}
-	}
-	return Tree[[]T]{value: value, selves: joined(in...), children: func(yield func(Tree[[]T]) bool) {
+	value, selves := gathered(elems)
+	return Tree[[]T]{value: value, selves: selves, children: func(yield func(Tree[[]T]) bool) {
 		n := len(elems)
 		for size := n - min; size > 0; size /= 2 {
 			for start := 0; start+size <= n; start += size {
@@ -159,4 +152,17 @@ func sliceTree[T any](elems []Tree[T], min int, fits func([]Tree[T]) func(int, T
 			}
 		}
 	}}
+}
+
+// gathered returns the values of elems and what Recursives drew inside them.
+func gathered[T any](elems []Tree[T]) ([]T, iter.Seq[self]) {
+	value := make([]T, len(elems))
+	var in []iter.Seq[self]
+	for i, e := range elems {
+		value[i] = e.value
+		if e.selves != nil {
+			in = append(in, e.selves)
+		}
+	}
+	return value, joined(in...)
 }

@@ -180,6 +180,14 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`{"Value":8,"Kids":null} [3 0 2] {"Value":5,"Kids":null}`,
 			`{"Value":3,"Kids":[{"Value":5,"Kids":[{"Value":2,"Kids":null}]},{"Value":8,"Kids":null},{"Value":7,"Kids":[{"Value":2,"Kids":null},{"Value":8,"Kids":null}]}]} [4 11 18] {"Value":2,"Kids":[{"Value":4,"Kids":[{"Value":2,"Kids":null}]},{"Value":8,"Kids":null},{"Value":0,"Kids":[{"Value":2,"Kids":null},{"Value":8,"Kids":null}]}]}`,
 		}},
+		{"Commands", func(seed uint64, i int) string {
+			return walk(gen.Map(budgetSteps(8), func(v []command) string { return fmt.Sprint(v) }))(seed, i)
+		}, []string{
+			`"[]" [] "[]"`,
+			`"[]" [] "[]"`,
+			`"[deposit(4) withdraw(1) deposit(75) withdraw(75) withdraw(3) deposit(67) deposit(25)]" [3 10 17] "[deposit(66) deposit(67) deposit(22)]"`,
+			`"[deposit(24) withdraw(17) deposit(71) deposit(77) withdraw(56)]" [4 11 18] "[deposit(23) deposit(71) deposit(68) withdraw(56)]"`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

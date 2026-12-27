@@ -186,6 +186,12 @@ func linkLength(l *link) int {
 	return 1 + linkLength(l.Next)
 }
 
+// holding is a command that holds any value.
+type holding struct{ Value any }
+
+func (holding) Check(int) bool { return true }
+func (holding) Run(n int) int  { return n }
+
 // Whatever holds self, a value shrinks to each value self drew inside it.
 func TestRecursiveFindsSubtreesInsideEveryCombinator(t *testing.T) {
 	type wrapped = gen.Arbitrary[any]
@@ -216,6 +222,14 @@ func TestRecursiveFindsSubtreesInsideEveryCombinator(t *testing.T) {
 		"Filter": func(self wrapped) wrapped {
 			return gen.Filter(gen.Map(self, func(v any) any { return []any{v} }), func(any) bool { return true })
 		},
+		"Commands": func(self wrapped) wrapped {
+			return gen.Map(gen.Commands(0, 1, gen.StructOf[holding](self)), func(v []gen.Command[int]) any {
+				if len(v) == 0 {
+					return 0
+				}
+				return v
+			})
+		},
 		"Chain from self": func(self wrapped) wrapped {
 			return gen.Chain(self, func(v any) wrapped { return gen.Constant[any]([]any{v}) })
 		},
@@ -223,7 +237,7 @@ func TestRecursiveFindsSubtreesInsideEveryCombinator(t *testing.T) {
 			return gen.Chain(gen.Bool(), func(bool) wrapped { return gen.Map(self, func(v any) any { return []any{v} }) })
 		},
 	} {
-		// self draws only 7. OneOf and Ptr may draw a bare 0 instead.
+		// self draws only 7. OneOf, Ptr and Commands may draw a bare 0 instead.
 		values := gen.Recursive(gen.Constant(7), extend, 1)
 		tree, _ := failing(t, values, func(v any) bool { return v != any(7) && v != any(0) })
 		if first := children(tree); len(first) == 0 || first[0] != any(7) {
