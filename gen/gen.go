@@ -53,6 +53,9 @@
 //	fc.mixedCase(a)                MixedCase(a)
 //	fc.uuid({version})             UUID(versions...)
 //	fc.ulid()                      ULID()
+//	fc.ipV4()                      IPv4()
+//	fc.ipV4Extended()              IPv4Extended()
+//	fc.ipV6()                      IPv6()
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

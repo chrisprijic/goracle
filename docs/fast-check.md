@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 27 |
+| covered | 30 |
 | equivalent | 22 |
-| gap | 28 |
+| gap | 25 |
 | not needed | 45 |
 | total | 122 |
 
@@ -90,9 +90,9 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `int8Array` | equivalent | `gen.Slice(gen.Integer[int8](math.MinInt8, math.MaxInt8), min, max)` | |
 | `integer` | covered | `gen.Integer(min, max)` | For every integer type, so it covers the sized integers too. |
 | `interruptAfterTimeLimit` | not needed | | Runner time limits: a property's `Timeout`. |
-| `ipV4` | gap | `gen.Map(gen.Slice(gen.Integer[byte](0, 255), 4, 4), ...)` that formats with `netip.AddrFrom4` | |
-| `ipV4Extended` | gap | The `ipV4` stand-in, with `gen.OneOf` over the written forms | |
-| `ipV6` | gap | `gen.Map(gen.Slice(gen.Integer[byte](0, 255), 16, 16), ...)` that formats with `netip.AddrFrom16` | |
+| `ipV4` | covered | `gen.IPv4()` | A string, as in fast-check. `gen.Map(gen.IPv4(), netip.MustParseAddr)` makes it a `netip.Addr`. |
+| `ipV4Extended` | covered | `gen.IPv4Extended()` | Browsers accept these forms, but `net/netip` does not. |
+| `ipV6` | covered | `gen.IPv6()` | `netip.ParseAddr` accepts every one. |
 | `json` | gap | `gen.Map` of the `jsonValue` stand-in through `json.Marshal` | |
 | `jsonValue` | gap | `gen.Recursive` over `any`, with a `gen.OneOf` of `gen.Map`s to `any`: of `gen.Bool`, `gen.Float` and `gen.String` as its base, and of `gen.Slice` and `gen.MapOf` to extend it | |
 | `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`, and only the outer kind shrinks to a smaller one of its own through the other. |

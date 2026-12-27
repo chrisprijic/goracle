@@ -15,18 +15,22 @@ import (
 // fails when one is not legal or does not come back as itself.
 func roundTrips(t *testing.T, a gen.Arbitrary[string], legal func(string) error) {
 	t.Helper()
-	check := func(s string) {
+	check := func(s string) gen.Tree[string] {
 		t.Helper()
 		if err := legal(s); err != nil {
 			t.Fatalf("drew %q: %v", s, err)
 		}
-		if got := mustBack(t, a, s).Value(); got != s {
-			t.Fatalf("%q comes back as %q", s, got)
+		back := mustBack(t, a, s)
+		if back.Value() != s {
+			t.Fatalf("%q comes back as %q", s, back.Value())
 		}
+		return back
 	}
 	for i := range 500 {
 		tree := a.Draw(stream(1, i), i)
-		check(tree.Value())
+		for c := range check(tree.Value()).Shrinks() {
+			check(c.Value())
+		}
 		for c := range tree.Shrinks() {
 			check(c.Value())
 		}
