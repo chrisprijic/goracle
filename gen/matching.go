@@ -32,8 +32,8 @@ const matching = "gen.StringMatching"
 // every shrink matches too. It takes back any valid UTF-8 of at most max
 // runes that re matches.
 //
-// A saved path can name another string after a Go release that updates
-// Unicode, when re has a class such as \p{L}.
+// A saved path can name another string after a Go release that reads re
+// differently, such as one that updates Unicode when re has \p{L}.
 //
 // It panics when no string of max runes or fewer matches, and when re has
 // something it cannot draw: \b, \B, or a ^ or $ that is not at an end of re

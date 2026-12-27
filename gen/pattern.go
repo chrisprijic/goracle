@@ -47,7 +47,7 @@ func split(r *rand.Rand, n int, limits []int) []int {
 		var open, cuts []int
 		for i, limit := range limits {
 			if shares[i] < limit {
-				open, cuts = append(open, i), append(cuts, r.IntN(n+1))
+				open, cuts = append(open, i), append(cuts, int(r.Uint64N(uint64(n)+1)))
 			}
 		}
 		if len(open) == 0 {
@@ -279,15 +279,21 @@ func (p *repeat) draw(r *rand.Rand, bias, room int, full bool) Tree[string] {
 }
 
 func (p *repeat) link(m *matcher, next int) int {
-	first := next
+	first, needed := next, p.low
 	if p.high < 0 {
 		first = m.add(step{})
 		m.steps[first].next = []int{p.piece.link(m, first), next}
+		if needed > 0 {
+			// The last needed turn is the loop's own piece. Linking it once
+			// more would double the steps of every nested repeat.
+			first = m.steps[first].next[0]
+			needed--
+		}
 	}
 	for range p.high - p.low {
 		first = m.add(step{next: []int{p.piece.link(m, first), next}})
 	}
-	for range p.low {
+	for range needed {
 		first = p.piece.link(m, first)
 	}
 	return first

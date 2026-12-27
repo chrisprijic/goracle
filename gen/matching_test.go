@@ -2,7 +2,9 @@ package gen_test
 
 import (
 	"fmt"
+	"math"
 	"math/big"
+	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strings"
@@ -84,28 +86,65 @@ func TestStringMatchingTakesBackTheTreeItDrew(t *testing.T) {
 	}
 }
 
-// The time to take a string back grows with its length times the size of the
-// pattern. Trying every split, or every count of turns, would never end here.
-func TestStringMatchingTakesBackALongStringSoon(t *testing.T) {
-	long := strings.Repeat("a", 1000)
-	for _, p := range []string{`^(a|aa)+$`, `^((a?){0,1000})*$`, `^(((a+)+)+)+$`} {
-		mustBack(t, matching(p, 1000), long)
+// Building a generator and taking a string back must stay cheap: nested
+// repeats must not multiply, nor the ways to split a string, nor the counts
+// of turns.
+func TestStringMatchingTakesBackWithLittleWork(t *testing.T) {
+	long := strings.Repeat("a", 200)
+	for _, c := range []struct {
+		pattern string
+		matches bool
+	}{
+		{"^" + strings.Repeat("(", 14) + "a" + strings.Repeat(")+", 14) + "$", true},
+		{`^(a|aa)+$`, true},
+		{`^((a?){0,200})*$`, true},
+		{`^((((a*)*)*)*)*b$`, false},
+	} {
+		allocs := testing.AllocsPerRun(1, func() {
+			if _, err := matching(c.pattern, 200).TakeBack(long); (err == nil) != c.matches {
+				t.Errorf("%s: %v", c.pattern, err)
+			}
+		})
+		if allocs > 10_000 {
+			t.Errorf("%s: %v allocations", c.pattern, allocs)
+		}
 	}
-	if _, err := matching(`^((((a*)*)*)*)*b$`, 1000).TakeBack(long); err == nil {
-		t.Error("took back a string that does not match")
+}
+
+// limited is a random source that panics after so many draws.
+type limited struct {
+	rand.Source
+	left int
+}
+
+func (l *limited) Uint64() uint64 {
+	if l.left--; l.left < 0 {
+		panic("too many random draws")
 	}
+	return l.Source.Uint64()
 }
 
 // An empty turn of a repeat uses no room. If a draw made any, each level
 // here would double its work or more.
-func TestStringMatchingDrawsNestedRepeatsSoon(t *testing.T) {
+func TestStringMatchingDrawsNestedRepeatsWithLittleWork(t *testing.T) {
 	for _, c := range []struct{ open, inner, end string }{
-		{"(", "()", ")*"}, {"(", "()", ")+"}, {"(", "a|", ")*"}, {"(", "a?", ")+"}, {"(b?", "a?", "c?)*"},
+		{"(", "()", ")*"}, {"(", "()", ")+"}, {"(", "a|", ")*"}, {"(", "a?", ")+"}, {"(b?", "a?", "c?)*"}, {"(", "a", ")+"},
 	} {
-		p := "^" + strings.Repeat(c.open, 30) + c.inner + strings.Repeat(c.end, 30) + "$"
-		if counts := spread(matching(p, 5)); c.inner != "()" && len(counts) < 2 {
-			t.Errorf("%s drew only %v", p, counts)
+		p := "^" + strings.Repeat(c.open, 14) + c.inner + strings.Repeat(c.end, 14) + "$"
+		a := matching(p, 5)
+		for i := range 300 {
+			r := rand.New(&limited{rand.NewPCG(1, uint64(i)), 2000})
+			if got := panics(func() { a.Draw(r, i) }); got != nil {
+				t.Fatalf("%s: draw %d: %v", p, i, got)
+			}
 		}
+	}
+}
+
+// Room without end is no trouble for a pattern that cannot use it.
+func TestStringMatchingDrawsWithTheLargestMax(t *testing.T) {
+	if counts := spread(matching(`^a?(b|kk)?$`, math.MaxInt)); len(counts) != 6 {
+		t.Errorf("drew %v", counts)
 	}
 }
 
@@ -163,7 +202,8 @@ func TestStringMatchingChoosesAlike(t *testing.T) {
 		{`^[ac-d]$`, []string{"a", "c", "d"}},
 		{`^(?i)k$`, []string{"K", "k", "\u212A"}},
 		{`^(a|b|kkkkkkk)$`, []string{"a", "b"}},            // the last has no room
-		{`^(a?(bbbb)?)*$`, []string{"", "a", "aa", "aaa"}}, // nor has bbbb
+		{`^(a?(bbbb)?)+$`, []string{"", "a", "aa", "aaa"}}, // nor has bbbb
+		{`^(k|bbbb)*$`, []string{"", "k", "kk", "kkk"}},
 	} {
 		counts := spread(matching(c.pattern, 3))
 		for _, s := range c.want {
