@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -180,15 +181,10 @@ func (r *runner) check() (report, error) {
 	if out.Provisional {
 		store = nil
 	}
-	// The key holds the left out tests by name only, since a
-	// nondeterministic test's records differ from run to run. Their work
-	// still sets the most work of their files, which sets each unit's work
-	// limit and each mutant's budget.
-	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
 	baseKey := ""
 	if store != nil {
 		r.reads.Ask(b.asked)
-		baseKey = digest(r.reads.Digest, r.reads.Variables(), overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
+		baseKey = r.baseKey(b, overlay, ordinary)
 	}
 	// The whole schedule needs no check that it reproduces the baseline.
 	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
@@ -365,6 +361,21 @@ func (r *runner) check() (report, error) {
 		r.say("note", "%s", audit)
 	}
 	return out, nil
+}
+
+// baseKey digests what decides the run of every mutant. A field that can
+// change a result and is missing here lets a stale one be reused.
+func (r *runner) baseKey(b baseline, overlay map[string][]byte, ordinary []string) string {
+	// The left out tests count by name only, since a nondeterministic test's
+	// records differ from run to run. Their work still sets the most work of
+	// their files, which sets each unit's work limit and each mutant's budget.
+	kept := maps.Clone(b.rows)
+	maps.DeleteFunc(kept, func(name string, _ evidence.Record) bool { return b.excluded[name] != "" })
+	return digest(
+		r.reads.Digest, r.reads.Variables(), overlay, // the code and what it reads
+		r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, // the options
+		ordinary, kept, b.excluded, b.work, b.most, // the unmodified runs
+	)
 }
 
 // audited reports whether --audit-reuse fraction judges the stored mutant
