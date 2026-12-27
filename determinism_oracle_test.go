@@ -18,7 +18,8 @@
 // the two without the runner's help.
 //
 // Limits: which probes each run called belongs to TestAgreement, and which
-// cases of a list run twice to TestDeterminismInPlainGo. No controlled clock.
+// cases of a long list run twice to TestDeterminismOfAList. No controlled
+// clock.
 package goracle
 
 import (
@@ -31,6 +32,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -59,7 +61,12 @@ var seenValues = map[string]seenValue{
 	"zero":                      {make: func() any { return 0.0 }, data: "0"},
 	"minus zero":                {make: func() any { return math.Copysign(0, -1) }, data: "-0"},
 	"not a number":              {make: func() any { return math.NaN() }, data: "NaN"},
+	"infinity":                  {make: func() any { return math.Inf(1) }, data: "inf"},
+	"minus infinity":            {make: func() any { return math.Inf(-1) }, data: "-inf"},
 	"nothing":                   {make: func() any { return nil }, data: "nil"},
+	"tea":                       {make: func() any { return "tea" }, data: "tea"},
+	"a basket, tea at 4":        {make: func() any { return basket{[]string{"tea"}, pricesOf("tea", 4)} }, data: "tea; tea: 4"},
+	"a basket, tea at 5":        {make: func() any { return basket{[]string{"tea"}, pricesOf("tea", 5)} }, data: "tea; tea: 5"},
 	"tea, then milk":            {make: func() any { return []string{"tea", "milk"} }, data: "tea, milk"},
 	"milk, then tea":            {make: func() any { return []string{"milk", "tea"} }, data: "milk, tea"},
 	"tea 4 and milk 2":          {make: func() any { return pricesOf("tea", 4, "milk", 2) }, data: "milk: 2, tea: 4"},
@@ -75,6 +82,11 @@ var seenValues = map[string]seenValue{
 	"an order, since 2 failed":  {make: func() any { return fmt.Errorf("order: %w", &requestError{2}) }, data: "order, 2"},
 	"something that is no data": {make: func() any { return func() {} }, rejected: "non-data"},
 	"something too deep":        {make: func() any { return tooDeep }, rejected: "the encoding limit"},
+}
+
+type basket struct {
+	Items  []string
+	Prices map[string]int
 }
 
 // pricesOf adds the prices to a map in the order given.
@@ -100,18 +112,22 @@ type repeatedTest struct {
 	First, Second recordedRun
 	// How is the way in which a run fails, a name in driverFailures.
 	How string
-	// Listed says that the history is the only case of a list.
-	Listed bool
+	// Before counts the cases before this one in a list, which record the same
+	// in both runs. It is negative for a fixed history of a generated source.
+	Before int
 }
 
 type repeatReport struct {
 	Says string
-	// Resolved, Driven and Judged count the calls of Resolve and the driver,
-	// and those of the model and the check together.
-	Resolved, Driven, Judged int
+	// Of is the history that a difference names.
+	Of string
+	// Resolved and Driven count the calls of Resolve and the driver.
+	Resolved, Driven int
 }
 
 func expectedRepeat(test repeatedTest) repeatReport {
+	before := max(0, test.Before)
+	report := repeatReport{Says: "the same", Resolved: before + 1, Driven: 2*before + 2}
 	for i, run := range []recordedRun{test.First, test.Second} {
 		ended := ""
 		for _, seen := range run.Readings {
@@ -121,20 +137,25 @@ func expectedRepeat(test repeatedTest) repeatReport {
 			ended = cmp.Or(ended, "driver")
 		}
 		if ended != "" {
-			return repeatReport{Says: ended, Resolved: 1, Driven: i + 1}
+			report.Says, report.Driven = ended, 2*before+i+1
+			return report
 		}
 	}
-	report := repeatReport{Says: "the same", Resolved: 1, Driven: 2}
 	first, second := test.First.Readings, test.Second.Readings
 	for i := range max(len(first), len(second)) {
 		if i >= min(len(first), len(second)) || first[i].Checkpoint != second[i].Checkpoint ||
 			seenValues[first[i].Value].data != seenValues[second[i].Value].data {
-			report.Says = fmt.Sprint("different at ", i)
+			report.Says, report.Of = fmt.Sprint("different at ", i), "fixed history: test"
+			if test.Before >= 0 {
+				report.Of = fmt.Sprint("case ", test.Before)
+			}
 			break
 		}
 	}
 	return report
 }
+
+var differentTraces = regexp.MustCompile(`two runs of "(.*)" recorded different traces at observation (\d+)`)
 
 func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) {
 	r := &pretendRun{property: pretendProperty{Fails: test.How}, tests: [][]event{nil}}
@@ -143,26 +164,44 @@ func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) 
 		Runs:      1,
 		Fixed:     []FixedHistory[pretendHistory]{{Name: "test"}},
 	})
-	if test.Listed {
-		name, histories = "determinism", Enumerated[pretendHistory]{Cases: []pretendHistory{{}}}
+	if test.Before >= 0 {
+		var list Enumerated[pretendHistory]
+		for i := range test.Before + 1 {
+			list.Cases = append(list.Cases, pretendHistory{Test: i})
+		}
+		name, histories = "determinism", list
 	}
 	p := r.declare(histories)
-	p.Resolve = func(h pretendHistory) pretendHistory { report.Resolved++; return h }
-	p.Model = func(pretendHistory, Trace) Trace { report.Judged++; return nil }
-	p.Check = func(pretendHistory, Trace, Trace) *Violation { report.Judged++; return nil }
-	p.Driver = func(_ context.Context, _ pretendHistory, observe Observe) error {
+	p.Label = func(h pretendHistory) string { return fmt.Sprint("case ", h.Test) }
+	p.Resolve = func(h pretendHistory) pretendHistory {
+		report.Resolved++
+		h.Value = "resolved"
+		return h
+	}
+	p.Driver = func(_ context.Context, h pretendHistory, observe Observe) error {
+		report.Driven++
+		if h.Value != "resolved" {
+			return errors.New("the driver got a history that was not resolved")
+		}
+		if h.Test < test.Before {
+			observe("price", 4)
+			return nil
+		}
 		now := test.First
-		if report.Driven++; report.Driven > 1 {
+		if report.Driven > 2*max(0, test.Before)+1 {
 			now = test.Second
 		}
 		for _, seen := range now.Readings {
 			value := seenValues[seen.Value].make()
 			observe(seen.Checkpoint, value)
-			switch value := value.(type) { // What changes later was seen as it was.
+			switch value := value.(type) { // The runner must keep it as it was when observed.
 			case []string:
 				clear(value)
 			case map[string]int:
 				clear(value)
+			case basket:
+				clear(value.Items)
+				clear(value.Prices)
 			}
 		}
 		if now.Fails {
@@ -176,10 +215,11 @@ func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) 
 	}
 	report = repeatReport{}
 	report.Says = r.run(t, units, name).On
-	if _, at, ok := strings.Cut(report.Says, "recorded different traces at observation "); ok {
-		report.Says = "different at " + at[:strings.IndexAny(at, " .")]
-	} else if report.Says == "nothing" {
+	if report.Says == "nothing" {
 		report.Says = "the same"
+	}
+	if match := differentTraces.FindStringSubmatch(report.Says); match != nil {
+		report.Of, report.Says = match[1], "different at "+match[2]
 	}
 	return report, nil
 }
@@ -326,9 +366,9 @@ func TestDeterminism(t *testing.T) {
 				Statement: "A determinism unit runs its history twice and fails if the trace changes, compared by its data encoding. " +
 					"Minus zero is not zero, and the order of a list counts. " +
 					"A map is encoded with its keys in sorted order, so every key and value counts, but not their order. " +
-					"A driver's error ends the unit with that error.",
+					"Both runs use one plan. A driver's error ends the unit with that error.",
 				Authority: authority,
-				Limits:    "Up to three values in each run. No probe or controlled clock.",
+				Limits:    "Up to three values in each run, of a fixed history or of the last of up to four cases. No probe or controlled clock.",
 			},
 			Owns: []string{"determinism.go#property.determinism", "determinism.go#compareRuns"},
 			Histories: Generated[repeatedTest]{
@@ -336,7 +376,7 @@ func TestDeterminism(t *testing.T) {
 					gen.Field(func(test *repeatedTest) *recordedRun { return &test.First }, anyRun),
 					gen.Field(func(test *repeatedTest) *recordedRun { return &test.Second }, anyRun),
 					gen.Field(func(test *repeatedTest) *string { return &test.How }, anyFailure),
-					gen.Field(func(test *repeatedTest) *bool { return &test.Listed }, gen.Bool()),
+					gen.Field(func(test *repeatedTest) *int { return &test.Before }, gen.Integer(-1, 3)),
 				),
 				FixedSeeds:  []uint64{1},
 				Runs:        200,
@@ -366,7 +406,7 @@ func TestDeterminism(t *testing.T) {
 				says("the values in a map do not count", "only a value in a map differs", "the same"),
 				says("the keys of a map do not count", "only a key in a map differs", "the same"),
 				says("the second run may fail", "only the second run fails", "the same"),
-				{Name: "the driver runs once", History: Constructed("the runs agree"), Law: "repeat", Fault: alwaysReports[repeatedTest](repeatReport{Says: "the same", Resolved: 1, Driven: 1})},
+				{Name: "the driver runs once", History: Constructed("the runs agree"), Law: "repeat", Fault: misreports(func(report *repeatReport) { report.Driven-- })},
 			},
 		},
 		Property[repeatedSource, Trace]{
@@ -375,17 +415,11 @@ func TestDeterminism(t *testing.T) {
 				Statement: "Every fixed, constructed and sampled generated history has its own determinism unit, which runs it twice. " +
 					"The constructed ones are built from the first fixed seed, and three are sampled at that seed.",
 				Authority: authority,
-				Limits:    "Up to three fixed and three constructed histories.",
+				Limits:    "Up to three fixed and three constructed histories, and at least one fixed seed.",
 			},
 			Owns: []string{"generated.go#property.generatedUnits"},
 			Histories: Enumerated[repeatedSource]{
-				Cases: slices.Collect(func(yield func(repeatedSource) bool) {
-					for i := range 16 {
-						if !yield(repeatedSource{Fixed: i / 4, Built: i % 4}) {
-							return
-						}
-					}
-				}),
+				Cases: everySource(),
 			},
 			Model: func(source repeatedSource, _ Trace) Trace { return Trace{{"units", expectedUnits(source)}} },
 			Driver: func(_ context.Context, source repeatedSource, observe Observe) error {
@@ -406,7 +440,26 @@ func TestDeterminism(t *testing.T) {
 	)
 }
 
+func everySource() (sources []repeatedSource) {
+	for fixed := range 4 {
+		for built := range 4 {
+			sources = append(sources, repeatedSource{fixed, built})
+		}
+	}
+	return sources
+}
+
 // says is a runner that ran the history as it should and says this of it.
 func says(name, history, what string) Calibration[repeatedTest] {
-	return Calibration[repeatedTest]{Name: name, History: Constructed(history), Law: "repeat", Fault: alwaysReports[repeatedTest](repeatReport{Says: what, Resolved: 1, Driven: 2})}
+	return Calibration[repeatedTest]{Name: name, History: Constructed(history), Law: "repeat", Fault: misreports(func(report *repeatReport) { report.Says = what })}
+}
+
+// misreports is a runner whose right report is changed.
+func misreports(change func(*repeatReport)) Fault[repeatedTest] {
+	return Corrupt(func(trace Trace, _ repeatedTest) (Trace, bool) {
+		report := trace[0].Value.(repeatReport)
+		change(&report)
+		trace[0].Value = report
+		return trace, true
+	})
 }

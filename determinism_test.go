@@ -2,9 +2,11 @@ package goracle
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,8 +103,7 @@ func TestDeterminismSaysWhereTheRunsDiffer(t *testing.T) {
 }
 
 // TestDeterminismInPlainGo checks what TestDeterminism does, but compares in
-// plain Go. It also checks which cases of a list run twice: up to eight, evenly
-// spaced.
+// plain Go.
 func TestDeterminismInPlainGo(t *testing.T) {
 	compare := func(test repeatedTest) {
 		t.Helper()
@@ -112,57 +113,106 @@ func TestDeterminismInPlainGo(t *testing.T) {
 	}
 	for first := range maps.Keys(seenValues) {
 		for second := range maps.Keys(seenValues) {
-			compare(repeatedTest{First: ran("price", first), Second: ran("price", second)})
+			compare(repeatedTest{First: ran("price", first), Second: ran("price", second), Before: -1})
 		}
 	}
 	lists := slices.Collect(listsOf(3, []reading{{"price", "4"}, {"price", "5"}, {"order", "4"}}))
 	for _, first := range lists {
 		for _, second := range lists {
-			compare(repeatedTest{First: recordedRun{Readings: first}, Second: recordedRun{Readings: second}})
+			for before := -1; before < 4; before++ {
+				compare(repeatedTest{First: recordedRun{Readings: first}, Second: recordedRun{Readings: second}, Before: before})
+			}
 		}
 	}
 	for how := range driverFailures {
 		for _, value := range []string{"4", "5", "something that is no data"} {
-			for _, listed := range []bool{false, true} {
+			for before := -1; before < 4; before++ {
 				good, bad := ran("price", "4"), recordedRun{ran("price", value).Readings, true}
-				compare(repeatedTest{First: bad, Second: good, How: how, Listed: listed})
-				compare(repeatedTest{First: good, Second: bad, How: how, Listed: listed})
-				compare(repeatedTest{First: bad, Second: bad, How: how, Listed: listed})
+				compare(repeatedTest{First: bad, Second: good, How: how, Before: before})
+				compare(repeatedTest{First: good, Second: bad, How: how, Before: before})
+				compare(repeatedTest{First: bad, Second: bad, How: how, Before: before})
 			}
 		}
 	}
-	for fixed := range 4 {
-		for built := range 4 {
-			source := repeatedSource{fixed, built}
-			if got, err := unitsOf(t, source); err != nil || !reflect.DeepEqual(got, expectedUnits(source)) {
-				t.Fatalf("%+v: got %v (%v), want %v", source, got, err, expectedUnits(source))
-			}
+	for _, source := range everySource() {
+		if got, err := unitsOf(t, source); err != nil || !reflect.DeepEqual(got, expectedUnits(source)) {
+			t.Fatalf("%+v: got %v (%v), want %v", source, got, err, expectedUnits(source))
 		}
 	}
-	for cases, want := range map[int][]int{
-		1: {0}, 8: {0, 1, 2, 3, 4, 5, 6, 7}, 9: {0, 2, 4, 6, 8}, 16: {0, 2, 4, 6, 8, 10, 12, 14}, 20: {0, 3, 6, 9, 12, 15, 18},
+}
+
+// TestDeterminismOfAList checks which cases of a list run twice: up to eight,
+// evenly spaced, until one differs.
+func TestDeterminismOfAList(t *testing.T) {
+	const never = 100
+	for _, c := range []struct {
+		cases, from int   // The driver counts its runs from case from on.
+		want        []int // the cases that run
+	}{
+		{1, never, []int{0}},
+		{8, never, []int{0, 1, 2, 3, 4, 5, 6, 7}},
+		{9, never, []int{0, 2, 4, 6, 8}},
+		{16, never, []int{0, 2, 4, 6, 8, 10, 12, 14}},
+		{20, never, []int{0, 3, 6, 9, 12, 15, 18}},
+		{4, 2, []int{0, 1, 2}},
+		{20, 4, []int{0, 3, 6}},
 	} {
-		var drove []int
+		var drove, twice []int
+		var list Enumerated[int]
+		for i := range c.cases {
+			list.Cases = append(list.Cases, i)
+		}
+		for _, i := range c.want {
+			twice = append(twice, i, i)
+		}
 		p := base()
-		p.Histories = Enumerated[int]{Cases: slices.Collect(func(yield func(int) bool) {
-			for i := 0; i < cases && yield(i); i++ {
+		p.Histories, p.Label = list, strconv.Itoa
+		p.Model = func(int, Trace) Trace { t.Error("the model ran"); return nil }
+		p.Check = func(int, Trace, Trace) *Violation { t.Error("the check ran"); return nil }
+		p.Driver = func(_ context.Context, h int, observe Observe) error {
+			drove = append(drove, h)
+			if h >= c.from {
+				observe("runs", len(drove))
 			}
-		})}
-		p.Driver = func(_ context.Context, h int, _ Observe) error { drove = append(drove, h); return nil }
-		err := run(t, p, func(c *property[int, int, Trace], u *unitState) error {
-			units, err := c.enumeratedUnits(&collection{t: t})
+			return nil
+		}
+		err := run(t, p, func(p *property[int, int, Trace], u *unitState) error {
+			units, err := p.enumeratedUnits(&collection{t: t})
 			if err != nil {
 				return err
 			}
-			drove = nil
 			return units[len(units)-1].run(t, u)
 		})
-		var twice []int
-		for _, i := range want {
-			twice = append(twice, i, i)
+		if !slices.Equal(drove, twice) {
+			t.Errorf("%+v: ran %v, want %v", c, drove, twice)
 		}
-		if err != nil || !slices.Equal(drove, twice) {
-			t.Errorf("a list of %d: ran %v (%v), want %v", cases, drove, err, twice)
+		if last := fmt.Sprintf("two runs of %q", fmt.Sprint(c.want[len(c.want)-1])); (err != nil) != (c.from < never) || err != nil && !strings.Contains(err.Error(), last) {
+			t.Errorf("%+v: got %v, want %s to differ, if any", c, err, last)
+		}
+	}
+}
+
+// TestDeterminismNamesTheHistory checks the name in each unit's failure.
+func TestDeterminismNamesTheHistory(t *testing.T) {
+	r := &pretendRun{tests: [][]event{nil}}
+	p := r.declare(Generated[pretendHistory]{
+		Arbitrary:   r.inOrder(new(int)),
+		Runs:        1,
+		Fixed:       []FixedHistory[pretendHistory]{{Name: "tea"}},
+		Constructed: []ConstructedHistory[pretendHistory]{{Name: "milk", Build: func(base pretendHistory) pretendHistory { return base }}},
+	})
+	p.Driver = func(_ context.Context, _ pretendHistory, observe Observe) error {
+		r.ran++
+		observe("runs", r.ran)
+		return nil
+	}
+	units, err := r.units(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fixed history: tea", "constructed history: milk", "generated 0", "generated 1", "generated 2"} {
+		if got := r.run(t, units, "determinism: "+name).On; !strings.Contains(got, fmt.Sprintf("two runs of %q", name)) {
+			t.Errorf("%s: got %s", name, got)
 		}
 	}
 }
