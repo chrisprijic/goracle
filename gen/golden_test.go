@@ -264,6 +264,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`"ANCKaDny" [3 10 17] "BKaDHY"`,
 			`"kHSynC" [4 11 18] "JSxnC"`,
 		}},
+		{"UUID", walk(gen.UUID(4, 7)), []string{
+			`"4a605356-0014-4000-bfff-fff3d284df9c" [1 8 15] "251d9185-0014-4000-bfff-fff3d284df9c"`,
+			`"f2f3b096-000b-4000-8000-0012cb243025" [2 9 16] "b627952f-000b-4000-8000-0012cb243025"`,
+			`"fffffff3-a7aa-4756-b01e-aebf00000002" [3 10 17] "dffbfff5-a7aa-4756-b01e-aebf00000002"`,
+			`"b3fa4cda-2ec7-4b4e-bd86-78b1a07c4d60" [4 11 18] "a8b9f413-68ef-49e4-bd86-78b1a07c4d60"`,
+		}},
+		{"ULID", walk(gen.ULID()), []string{
+			`"07HH560MTP0000000WZZZZZZZF" [1 8 15] "03RH11QBM50000000WZZZZZZZF"`,
+			`"21WQSF7C4P0000000G0000000R" [2 9 16] "1HD1BXB1G70000000G0000000R"`,
+			`"7ZZZZZZZZRC5KND9XANMR1XBNZ" [3 10 17] "6ZZFZZXZZTC5KND9XANMR1XBNZ"`,
+			`"62C2SZMK6TA8NMWBP762YRCY5H" [4 11 18] "5P77K5KPY7A8NMWBP762YRCY5H"`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

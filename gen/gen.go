@@ -51,6 +51,8 @@
 //	fc.noBias(a)                   NoBias(a)
 //	fc.base64String({min, max})    Base64String(min, max)
 //	fc.mixedCase(a)                MixedCase(a)
+//	fc.uuid({version})             UUID(versions...)
+//	fc.ulid()                      ULID()
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

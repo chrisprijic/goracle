@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 25 |
+| covered | 27 |
 | equivalent | 22 |
-| gap | 30 |
+| gap | 28 |
 | not needed | 45 |
 | total | 122 |
 
@@ -137,10 +137,10 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `uint32Array` | equivalent | `gen.Slice(gen.Integer[uint32](0, math.MaxUint32), min, max)` | |
 | `uint8Array` | equivalent | `gen.Slice(gen.Integer[byte](0, 255), min, max)` | |
 | `uint8ClampedArray` | equivalent | `gen.Slice(gen.Integer[byte](0, 255), min, max)` | Clamping is a JavaScript conversion rule. |
-| `ulid` | gap | `gen.Map(gen.String(gen.ConstantFrom([]rune("0123456789ABCDEFGHJKMNPQRSTVWXYZ")...), 25, 25), ...)` that puts `0` first | |
+| `ulid` | covered | `gen.ULID()` | |
 | `unbiased` | not needed | | A runner plugin. `noBias` is its form for one grammar. |
 | `uniqueArray` | covered | `gen.UniqueSlice(a, key, min, max)` | A selector or comparator becomes a key compared with `==`. |
-| `uuid` | gap | `gen.Map(gen.Slice(gen.Integer[byte](0, 255), 16, 16), ...)` that sets the version and variant bits in a copy | |
+| `uuid` | covered | `gen.UUID(versions...)` | A string, as in fast-check. `gen.Map` with a library's parser makes it that library's type. |
 | `webAuthority` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
 | `webFragments` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
 | `webPath` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
