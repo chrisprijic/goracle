@@ -14,6 +14,13 @@ import (
 	"github.com/chrisprijic/goracle/gen"
 )
 
+const (
+	// mixesUpLaws breaks the refund law at a checkpoint that is named like the
+	// payment law.
+	mixesUpLaws  event = "breaks the refund law where payments are recorded"
+	cannotBeRead event = "records something that makes the check panic"
+)
+
 // A plantedAnswer is a calibration of a pretend property.
 type plantedAnswer struct {
 	Property pretendProperty
@@ -84,6 +91,8 @@ type calibrationReport struct {
 	// Built is the base of each build of the chosen construction, numbered in
 	// the order in which it was first drawn.
 	Built []int
+	// Plans counts how often a history was resolved.
+	Plans int
 }
 
 // expectedCalibration follows the calibration from one candidate to the next.
@@ -96,7 +105,11 @@ func expectedCalibration(c plantedAnswer) (report calibrationReport) {
 		if c.Choice == byConstruction {
 			report.Built = append(report.Built, 0)
 		}
-		says, cause := c.expectedClean(events)
+		expectedClean := c.expectedClean
+		if c.Choice.searches() {
+			expectedClean = c.expectedSearched
+		}
+		says, cause := expectedClean(events)
 		if says == "try the next" {
 			continue
 		}
@@ -115,19 +128,19 @@ func expectedCalibration(c plantedAnswer) (report calibrationReport) {
 		if says != "caught" && says != "timeout" {
 			report.On = name
 		}
-		if says == "timeout" {
-			report.Built = nil // The unit reports nothing else, whatever it still built.
+		report.Says, report.Cause, report.Plans = says, cause, len(report.Ran)+len(report.RanWrong)
+		if says == "timeout" { // The unit reports nothing else, whatever it still did.
+			report.Built, report.Plans = nil, 0
 		}
-		report.Says, report.Cause = says, cause
 		return report
 	}
-	report.Says = "no history"
+	report.Says, report.Plans = "no history", len(report.Ran)+len(report.RanWrong)
 	return report
 }
 
 // candidates are the histories that the calibration may run, in order. A
-// search of a generated source takes the fixed histories, the built one, and
-// 100 drawn ones. Building took the first draw.
+// search of a generated source takes the fixed histories, the two built ones, and
+// 100 drawn ones. Building took the first two draws.
 func (c plantedAnswer) candidates() (names []string, tests []int) {
 	add := func(name string, test int) { names, tests = append(names, name), append(tests, test) }
 	switch c.Choice {
@@ -146,8 +159,9 @@ func (c plantedAnswer) candidates() (names []string, tests []int) {
 			add(fmt.Sprint("fixed history: ", i), i)
 		}
 		add("constructed history: built", c.Chosen)
+		add("constructed history: second", (c.Chosen+1)%len(c.Tests))
 		for i := range 100 {
-			add(fmt.Sprint("sample ", i), (i+1)%len(c.Tests))
+			add(fmt.Sprint("sample ", i), (i+2)%len(c.Tests))
 		}
 	}
 	return names, tests
@@ -160,26 +174,27 @@ func (c plantedAnswer) changes(events []event) bool {
 // expectedClean is why the calibration ends before its wrong answer is judged,
 // or empty.
 func (c plantedAnswer) expectedClean(events []event) (says string, cause blame) {
-	corruptionFails := !c.WrongDriver && c.changes(events) && slices.Contains(c.Adds, driverFails)
-	if !c.Choice.searches() {
-		clean, entered := expectedOutcome(c.Property, c.Property.states(), events)
-		switch {
-		case clean.On == "timeout":
-			return "timeout", blame{}
-		case clean.On == "driver", clean.DriverToo: // Nothing is judged after a driver's error.
-			return "the clean run failed", blame{On: "driver"}
-		case clean.On != "nothing":
-			return "the clean run failed", clean
-		case slices.ContainsFunc(c.Promises, func(state string) bool { return !slices.Contains(entered, state) }):
-			return "missed a state", blame{}
-		case !c.WrongDriver && !c.changes(events):
-			return "did not apply", blame{}
-		case corruptionFails:
-			return "the wrong answer failed", blame{On: "a panic of the corruption"}
-		}
-		return "", blame{}
+	clean, entered := expectedOutcome(c.Property, c.Property.states(), events)
+	switch {
+	case clean.On == "timeout":
+		return "timeout", blame{}
+	case clean.On == "driver", clean.DriverToo: // Nothing is judged after a driver's error.
+		return "the clean run failed", blame{On: "driver"}
+	case clean.On != "nothing":
+		return "the clean run failed", clean
+	case slices.ContainsFunc(c.Promises, func(state string) bool { return !slices.Contains(entered, state) }):
+		return "missed a state", blame{}
+	case !c.WrongDriver && !c.changes(events):
+		return "did not apply", blame{}
+	case c.corruptionFails(events):
+		return "the wrong answer failed", blame{On: "a panic in corrupt"}
 	}
-	// A search does not mind a state that nobody declared.
+	return "", blame{}
+}
+
+// expectedSearched is expectedClean for a candidate of a search, which does not
+// mind a state that nobody declared.
+func (c plantedAnswer) expectedSearched(events []event) (says string, cause blame) {
 	clean, _ := expectedOutcome(c.Property, nil, events)
 	ranOut := clean.On == "timeout" && !(c.Property.NamesReach && happensLate(events))
 	switch {
@@ -187,8 +202,8 @@ func (c plantedAnswer) expectedClean(events []event) (says string, cause blame) 
 		return "timeout", blame{}
 	case clean.On == "non-data":
 		return "failed", clean
-	case corruptionFails:
-		return "failed", blame{On: "a panic of the corruption"}
+	case c.corruptionFails(events):
+		return "failed", blame{On: "a panic in corrupt"}
 	case !c.WrongDriver && !c.changes(events), clean.On == "driver", clean.DriverToo:
 		return "try the next", blame{}
 	case clean.On == "timeout":
@@ -199,6 +214,10 @@ func (c plantedAnswer) expectedClean(events []event) (says string, cause blame) 
 		return "try the next", blame{}
 	}
 	return "", blame{}
+}
+
+func (c plantedAnswer) corruptionFails(events []event) bool {
+	return !c.WrongDriver && c.changes(events) && slices.Contains(c.Adds, driverFails)
 }
 
 // happensLate says that the unit's time runs out only once the test is judged.
@@ -217,14 +236,18 @@ func (c plantedAnswer) expectedJudgment(events []event) (says string, cause blam
 	if c.Choice.searches() {
 		failed = "failed"
 	}
-	broken := ""
+	broken, readable := "", true
 	if c.changes(events) {
 		for _, e := range c.Adds {
 			switch {
 			case e == recordsNonData:
 				return failed, blame{On: "non-data"}
-			case e == driverFails && broken == "":
+			case e == driverFails && (broken == "" || !readable):
 				return failed, blame{On: "driver"}
+			case e == cannotBeRead:
+				readable = false
+			case e == mixesUpLaws && broken == "":
+				broken = "refund law"
 			case e != driverFails && broken == "":
 				broken = c.Property.checkpoint(e)
 			}
@@ -235,6 +258,8 @@ func (c plantedAnswer) expectedJudgment(events []event) (says string, cause blam
 	}
 	isAboutSecond := len(events) == 1 // The value comes first, then one observation for each event.
 	switch {
+	case !readable:
+		return failed, blame{On: "a panic in check"}
 	case broken == "":
 		return "passed", blame{}
 	case broken != c.Law:
@@ -270,11 +295,17 @@ func calibrationOf(t *testing.T, c plantedAnswer) (report calibrationReport, err
 	for i := range c.Tests {
 		source.Fixed = append(source.Fixed, FixedHistory[pretendHistory]{Name: fmt.Sprint(i), History: r.history(i)})
 	}
+	building := func(name string, test int) ConstructedHistory[pretendHistory] {
+		return ConstructedHistory[pretendHistory]{Name: name, Build: func(pretendHistory) pretendHistory { return r.history(test) }}
+	}
 	calibration := Calibration[pretendHistory]{Name: "planted", Law: c.Law, Difference: requiredDifferences[c.Difference]}
 	switch c.Choice {
 	case byName:
 		calibration.History = Fixed(fmt.Sprint(c.Chosen))
 		source.Fixed[c.Chosen].Enters = c.Promises
+		// It has equal data, but another name, and names another state.
+		twin := FixedHistory[pretendHistory]{Name: "twin", History: r.history(c.Chosen), Enters: []string{"used up"}}
+		source.Fixed = slices.Insert(source.Fixed, 0, twin)
 	case byConstruction:
 		calibration.History = Constructed("built")
 		source.Constructed[0].Enters = c.Promises
@@ -282,6 +313,9 @@ func calibrationOf(t *testing.T, c plantedAnswer) (report calibrationReport, err
 		promised := func(state State) bool { return slices.Contains(c.Promises, state.Name) }
 		source.States = slices.DeleteFunc(c.Property.measured(), func(state State) bool { return !promised(state) })
 		source.Measured = slices.DeleteFunc(source.Measured, promised)
+		source.Constructed = slices.Insert(source.Constructed, 0, building("twin", c.Chosen))
+	case searches:
+		source.Constructed = append(source.Constructed, building("second", (c.Chosen+1)%len(c.Tests)))
 	case byIndex:
 		calibration.History = At(c.Chosen)
 	case byLabel:
@@ -301,8 +335,27 @@ func calibrationOf(t *testing.T, c plantedAnswer) (report calibrationReport, err
 		report.Ran = append(report.Ran, h.Test)
 		return right(ctx, h, observe)
 	}
+	p.Resolve = func(h pretendHistory) pretendHistory { report.Plans++; return h }
+	exact := p.Check
+	p.Check = func(h pretendHistory, trace, expected Trace) *Violation {
+		v := exact(h, trace, expected)
+		if slices.ContainsFunc(trace, func(o Observation) bool { return o.Value == string(cannotBeRead) }) {
+			panic("the check cannot read this")
+		}
+		first := slices.IndexFunc(trace, func(o Observation) bool { return o.Value == "wrong" || o.Value == string(mixesUpLaws) })
+		if first >= 0 && trace[first].Value == string(mixesUpLaws) {
+			v.Law = "refund law"
+		}
+		return v
+	}
 	calibration.Fault = c.fault(right, &report.RanWrong)
 	other := Calibration[pretendHistory]{Name: "other", Law: "another law", Fault: calibration.Fault}
+	switch c.Choice { // The others search when this one does not, and the reverse.
+	case searches:
+		other.History = Fixed("0")
+	case searchesCases:
+		other.History = At(0)
+	}
 	last := other
 	last.Name = "last"
 	p.Calibrations = []Calibration[pretendHistory]{other, calibration, last}
@@ -310,7 +363,7 @@ func calibrationOf(t *testing.T, c plantedAnswer) (report calibrationReport, err
 	if err != nil {
 		return report, err
 	}
-	next, bases, report.Built = 0, nil, nil // Registration built a history too.
+	next, bases, report.Built, report.Plans = 0, nil, nil, 0 // Registration built a history too.
 	r.runCalibration(t, units, "planted", &report)
 	return report, nil
 }
@@ -331,8 +384,11 @@ func (r *pretendRun) drawing(next *int, drawn *uint64) gen.Arbitrary[pretendHist
 // fault is the wrong answer. A wrong driver does what right does first.
 func (c plantedAnswer) fault(right Driver[pretendHistory], ran *[]int) Fault[pretendHistory] {
 	added := func(e event) Observation {
-		if e == recordsNonData {
+		switch e {
+		case recordsNonData:
 			return Observation{c.Property.checkpoint(e), func() {}}
+		case mixesUpLaws, cannotBeRead:
+			return Observation{c.Property.checkpoint(e), string(e)}
 		}
 		return Observation{c.Property.checkpoint(e), "wrong"}
 	}
@@ -399,7 +455,7 @@ func (r *pretendRun) runCalibration(t *testing.T, units []unit, name string, rep
 		return
 	}
 	if blamed(err).On == "timeout" {
-		report.Says, report.Built = "timeout", nil
+		report.Says, report.Built, report.Plans = "timeout", nil, 0
 		return
 	}
 	text, named := strings.CutPrefix(err.Error(), fmt.Sprintf("pretend: calibration %q", name))
@@ -414,8 +470,8 @@ func (r *pretendRun) runCalibration(t *testing.T, units []unit, name string, rep
 	}
 	if strings.HasSuffix(report.Says, "failed") {
 		report.Cause = blamed(err)
-		if panicked := (*PanicError)(nil); errors.As(err, &panicked) && panicked.Phase == "corrupt" {
-			report.Cause = blame{On: "a panic of the corruption"}
+		if panicked := (*PanicError)(nil); errors.As(err, &panicked) && panicked.Phase != "model" {
+			report.Cause = blame{On: "a panic in " + panicked.Phase}
 		}
 	}
 }

@@ -42,7 +42,7 @@ var anyPlantedAnswer = gen.Struct(
 	gen.Field(func(c *plantedAnswer) *int { return &c.Chosen }, gen.Integer(0, 2)),
 	gen.Field(func(c *plantedAnswer) *[]string { return &c.Promises }, gen.Slice(gen.ConstantFrom("refunded", "from cache"), 0, 1)),
 	gen.Field(func(c *plantedAnswer) *bool { return &c.WrongDriver }, gen.Bool()),
-	gen.Field(func(c *plantedAnswer) *[]event { return &c.Adds }, gen.Slice(gen.ConstantFrom(breaksPaymentLaw, breaksPaymentLaw, breaksPaymentLaw, breaksRefundLaw, driverFails, recordsNonData), 0, 2)),
+	gen.Field(func(c *plantedAnswer) *[]event { return &c.Adds }, gen.Slice(gen.ConstantFrom(breaksPaymentLaw, breaksPaymentLaw, breaksPaymentLaw, breaksRefundLaw, mixesUpLaws, cannotBeRead, driverFails, recordsNonData), 0, 2)),
 	gen.Field(func(c *plantedAnswer) *bool { return &c.OnlyRefunds }, gen.Bool()),
 	gen.Field(func(c *plantedAnswer) *string { return &c.Law }, gen.Constant("payment law")),
 	gen.Field(func(c *plantedAnswer) *string { return &c.Difference }, gen.ConstantFrom("none", "text that it has", "text that it lacks", "a pattern that it matches", "a pattern that it misses", "that it is about the second")),
@@ -60,6 +60,8 @@ var calibrationSituations = []situation[plantedAnswer]{
 	planted("the check passes the wrong answer", plantedAnswer{Tests: paid, Choice: byName}),
 	planted("a changed trace keeps the probes", plantedAnswer{Property: pretendProperty{TiesProbes: true}, Tests: [][]event{{asksAgain, hitsCache}}, Choice: byName}),
 	planted("the check reports another law", plantedAnswer{Tests: paid, Choice: byIndex, Adds: []event{breaksRefundLaw}}),
+	planted("the check reports another law at the same place", plantedAnswer{Tests: paid, Choice: byName, Adds: []event{mixesUpLaws}}),
+	planted("the check panics on the wrong answer", plantedAnswer{Tests: paid, Choice: byName, WrongDriver: true, Adds: []event{cannotBeRead}}),
 	planted("the check reports another difference", plantedAnswer{Tests: paid, Choice: byLabel, Adds: wronglyPaid, Difference: "text that it lacks"}),
 	planted("the clean run fails", plantedAnswer{Tests: [][]event{{breaksPaymentLaw}}, Choice: byName, Adds: wronglyPaid}),
 	planted("the chosen history misses its state", plantedAnswer{Tests: paid, Choice: byName, Promises: []string{"refunded"}, Adds: wronglyPaid}),
@@ -71,16 +73,25 @@ var calibrationSituations = []situation[plantedAnswer]{
 	planted("a search finds nothing", plantedAnswer{Tests: [][]event{{breaksPaymentLaw}}, Choice: searchesCases, WrongDriver: true, Adds: wronglyPaid}),
 }
 
-// planted holds for every answer that ends as c does, by the same means.
+// planted holds for every answer that ends as c does, by the same means: the
+// choice, the kind of fault, probes, and as many histories.
 func planted(name string, c plantedAnswer) situation[plantedAnswer] {
 	c.Property.Holds, c.Law, c.Difference = "nothing", "payment law", cmp.Or(c.Difference, "none")
 	return situation[plantedAnswer]{
 		name: name,
 		holds: func(other plantedAnswer) bool {
-			return other.Choice.searches() == c.Choice.searches() && other.WrongDriver == c.WrongDriver && expectedCalibration(other).Says == expectedCalibration(c).Says
+			got, want := expectedCalibration(other), expectedCalibration(c)
+			return other.Choice == c.Choice && other.WrongDriver == c.WrongDriver && other.probed() == c.probed() && got.Says == want.Says &&
+				min(len(got.Ran), 2) == min(len(want.Ran), 2) && min(len(got.RanWrong), 2) == min(len(want.RanWrong), 2)
 		},
 		build: func(plantedAnswer) plantedAnswer { return c },
 	}
+}
+
+// probed says that the chosen history calls the probe of a state.
+func (c plantedAnswer) probed() bool {
+	c = c.possible()
+	return c.Property.TiesProbes && slices.Contains(c.Tests[c.Chosen], asksAgain)
 }
 
 func TestCalibration(t *testing.T) {
@@ -91,7 +102,7 @@ func TestCalibration(t *testing.T) {
 				"The clean run must pass and enter the states that the history names. " +
 				"The wrong answer must then apply, and the check must report exactly the named law, with the named difference if there is one. " +
 				"A changed trace reuses the clean run and its probes. " +
-				"A wrong driver gets one run of its own, on a copy that is built again from the same base, and a law that it breaks before it fails still counts. " +
+				"A wrong driver gets one run of its own, on a copy that is built and resolved again from the same base, and a law that it breaks before it fails still counts. " +
 				"With no chosen history, a changed trace is judged on the first history that passes and that it applies to. " +
 				"A wrong driver is judged on each that passes, until one is caught. " +
 				"A search takes the cases, or the fixed histories, one of each construction and 100 drawn ones, in this order. " +
@@ -120,6 +131,9 @@ func TestCalibration(t *testing.T) {
 		Calibrations: []Calibration[plantedAnswer]{
 			reports("a check that passes will do", "the check passes the wrong answer", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),
 			reports("any law will do", "the check reports another law", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),
+			reports("a checkpoint named like the law will do", "the check reports another law at the same place", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),
+			reports("a panic counts as caught", "the check panics on the wrong answer", func(r *calibrationReport) { r.Says, r.On, r.Cause = "caught", "", blame{} }),
+			reports("the wrong driver gets the same plan", "the check catches a wrong driver on a fresh copy", func(r *calibrationReport) { r.Plans = 1 }),
 			reports("any difference will do", "the check reports another difference", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),
 			reports("the clean run may fail", "the clean run fails", func(r *calibrationReport) { r.Says, r.On, r.Cause = "caught", "", blame{} }),
 			reports("a missed state is ignored", "the chosen history misses its state", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),

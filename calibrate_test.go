@@ -51,18 +51,25 @@ func TestOwedDifference(t *testing.T) {
 // plain Go.
 func TestCalibrationInPlainGo(t *testing.T) {
 	events := []event{goesWell, refunds, breaksPaymentLaw, driverFails, misspellsState, asksAgain, hitsCache, recordsNonData, stopsEarly, timesOut, timesOutLate}
-	added := [][]event{nil, {breaksPaymentLaw}, {breaksRefundLaw}, {breaksRefundLaw, breaksPaymentLaw}, {breaksPaymentLaw, driverFails}, {driverFails}, {recordsNonData}}
+	added := [][]event{nil, {breaksPaymentLaw}, {breaksRefundLaw}, {breaksRefundLaw, breaksPaymentLaw}, {breaksPaymentLaw, driverFails}, {driverFails}, {recordsNonData}, {mixesUpLaws}, {cannotBeRead}, {cannotBeRead, driverFails}}
 	differences := slices.Sorted(maps.Keys(requiredDifferences))
-	promises := [][]string{nil, {"refunded"}}
 	random := rand.New(rand.NewPCG(1, 1))
 	oneIn := func(n int) bool { return random.IntN(n) == 0 }
 	for first := range listsOf(2, events) {
 		for _, choice := range everyChoice {
 			for _, adds := range added {
 				for _, wrongDriver := range []bool{false, true} {
+					var promises []string
+					if oneIn(5) {
+						promises = []string{"refunded"}
+					}
+					chosen := 1
+					if oneIn(7) {
+						chosen = 0
+					}
 					c := plantedAnswer{
 						Property: pretendProperty{StrictModel: oneIn(2), NamesReach: oneIn(3), TiesProbes: slices.Contains(first, asksAgain) || oneIn(5), Holds: "nothing"},
-						Tests:    [][]event{{goesWell}, first, {refunds, goesWell}}, Choice: choice, Chosen: 1 - random.IntN(7)/6, Promises: promises[random.IntN(5)/4],
+						Tests:    [][]event{{goesWell}, first, {refunds, goesWell}}, Choice: choice, Chosen: chosen, Promises: promises,
 						WrongDriver: wrongDriver, Adds: adds, OnlyRefunds: oneIn(4), Law: "payment law", Difference: differences[random.IntN(len(differences))],
 					}.possible()
 					want := expectedCalibration(c)
@@ -120,62 +127,88 @@ func TestCalibrationChoiceInPlainGo(t *testing.T) {
 	}
 }
 
-// Whichever callback panics, the failure says which calibration and history
-// it was, and keeps the panic.
+// Whichever callback panics, in the clean run or while the wrong answer is
+// judged, the failure says which calibration and history it was, and keeps the
+// panic.
 func TestCalibrationKeepsPanics(t *testing.T) {
-	phases := []string{"build", "resolve", "driver", "model", "check", "predict", "reached", "corrupt"}
-	for on, history := range map[string]Selector{"fixed history: 0": Fixed("0"), "constructed history: built (seed ": Constructed("built")} {
-		for _, phase := range phases {
-			if phase == "build" && history == Fixed("0") {
-				continue
-			}
-			r := &pretendRun{property: pretendProperty{NamesReach: true, TiesProbes: true, Holds: "nothing"}, tests: [][]event{nil}}
-			running := false
-			failsIn := func(callback string) {
-				if running && callback == phase {
-					panic("no reason")
+	built, search := Constructed("built"), Selector{}
+	for on, history := range map[string]Selector{"fixed history: 0": Fixed("0"), "constructed history: built (seed ": built, `"fixed history: 0"`: search} {
+		for _, corrupts := range []bool{false, true} {
+			for _, phase := range []string{"build", "resolve", "driver", "model", "check", "predict", "reached", "corrupt"} {
+				calls := 2 // of the callback that panics
+				switch {
+				case phase == "corrupt" && !corrupts, phase == "build" && history != built:
+					calls = 0
+				case phase == "corrupt", corrupts && slices.Contains([]string{"build", "resolve", "driver"}, phase):
+					calls = 1
 				}
-			}
-			p := r.declare(Generated[pretendHistory]{
-				Arbitrary: r.inOrder(new(int)), Runs: 1, Measured: r.property.measured(),
-				Fixed:       []FixedHistory[pretendHistory]{{Name: "0", History: r.history(0)}},
-				Constructed: []ConstructedHistory[pretendHistory]{{Name: "built", Build: func(h pretendHistory) pretendHistory { failsIn("build"); return h }}},
-			})
-			right := p
-			p.Resolve = func(h pretendHistory) pretendHistory { failsIn("resolve"); return h }
-			p.Driver = func(ctx context.Context, h pretendHistory, observe Observe) error {
-				failsIn("driver")
-				return right.Driver(ctx, h, observe)
-			}
-			p.Model = func(h pretendHistory, trace Trace) Trace { failsIn("model"); return right.Model(h, trace) }
-			p.Check = func(h pretendHistory, trace, expected Trace) *Violation {
-				failsIn("check")
-				return right.Check(h, trace, expected)
-			}
-			p.Predict = func(h pretendHistory) map[string]bool { failsIn("predict"); return right.Predict(h) }
-			p.Reached = func(h pretendHistory, trace, expected Trace) []string {
-				failsIn("reached")
-				return right.Reached(h, trace, expected)
-			}
-			p.Calibrations = []Calibration[pretendHistory]{{Name: "a (b) [c]", History: history, Law: "payment law", Fault: Corrupt(func(trace Trace, _ pretendHistory) (Trace, bool) {
-				failsIn("corrupt")
-				return trace, true
-			})}}
-			units, err := r.units(t, p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			running = true
-			state := &unitState{t: t, out: &r.printed, property: "pretend"}
-			at := slices.IndexFunc(units, func(u unit) bool { return u.raw == "calibration: a (b) [c]" })
-			err = state.run(func(u *unitState) error { return units[at].run(t, u) })
-			var panicked *PanicError
-			if !errors.As(err, &panicked) || panicked.Phase != phase || panicked.Value != "no reason" {
-				t.Errorf("%s on %s: the panic is not in %v", phase, history.text(), err)
-			}
-			if err == nil || !strings.HasPrefix(err.Error(), `pretend: calibration "a (b) [c]" on `+on) {
-				t.Errorf("%s on %s: the failure does not say where it is from: %v", phase, history.text(), err)
+				for call := range calls {
+					if history == search && phase == "driver" && call == 0 {
+						continue // The search goes on to the next history.
+					}
+					err := panicIn(t, phase, call, history, corrupts)
+					var panicked *PanicError
+					if !errors.As(err, &panicked) || panicked.Phase != phase || panicked.Value != "no reason" {
+						t.Errorf("%s, call %d, on %s: the panic is not in %v", phase, call, on, err)
+					}
+					if err == nil || !strings.HasPrefix(err.Error(), `pretend: calibration "a (b) [c]" on `+on) {
+						t.Errorf("%s, call %d, on %s: the failure does not say where it is from: %v", phase, call, on, err)
+					}
+				}
 			}
 		}
 	}
+}
+
+// panicIn runs a calibration in which one call of a callback panics.
+func panicIn(t *testing.T, phase string, call int, history Selector, corrupts bool) error {
+	r := &pretendRun{property: pretendProperty{NamesReach: true, TiesProbes: true, Holds: "nothing"}, tests: [][]event{nil}}
+	calls := 0
+	enter := func(callback string) {
+		if callback == phase {
+			if calls++; calls == call+1 {
+				panic("no reason")
+			}
+		}
+	}
+	building := false // Registration builds too.
+	p := r.declare(Generated[pretendHistory]{
+		Arbitrary: r.inOrder(new(int)), Runs: 1, Measured: r.property.measured(),
+		Fixed: []FixedHistory[pretendHistory]{{Name: "0", History: r.history(0)}},
+		Constructed: []ConstructedHistory[pretendHistory]{{Name: "built", Build: func(h pretendHistory) pretendHistory {
+			if building {
+				enter("build")
+			}
+			return h
+		}}},
+	})
+	right := p
+	p.Resolve = func(h pretendHistory) pretendHistory { enter("resolve"); return h }
+	p.Driver = func(ctx context.Context, h pretendHistory, observe Observe) error {
+		enter("driver")
+		return right.Driver(ctx, h, observe)
+	}
+	p.Model = func(h pretendHistory, trace Trace) Trace { enter("model"); return right.Model(h, trace) }
+	p.Check = func(h pretendHistory, trace, expected Trace) *Violation {
+		enter("check")
+		return right.Check(h, trace, expected)
+	}
+	p.Predict = func(h pretendHistory) map[string]bool { enter("predict"); return right.Predict(h) }
+	p.Reached = func(h pretendHistory, trace, expected Trace) []string {
+		enter("reached")
+		return right.Reached(h, trace, expected)
+	}
+	fault := Mutant(p.Driver)
+	if corrupts {
+		fault = Corrupt(func(trace Trace, _ pretendHistory) (Trace, bool) { enter("corrupt"); return trace, true })
+	}
+	p.Calibrations = []Calibration[pretendHistory]{{Name: "a (b) [c]", History: history, Law: "payment law", Fault: fault}}
+	units, err := r.units(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	building = true
+	at := slices.IndexFunc(units, func(u unit) bool { return u.raw == "calibration: a (b) [c]" })
+	r.unit = &unitState{t: t, out: &r.printed, property: "pretend"}
+	return r.unit.run(func(state *unitState) error { return units[at].run(t, state) })
 }
