@@ -216,9 +216,15 @@ func TestVerdictInPlainGo(t *testing.T) {
 	for events := range listsOf(3, everyEvent) {
 		for property := range pretendProperties {
 			for promises := range listsOf(2, bothStates) {
-				test := pretendTest{property, events, promises}
-				if got, err := blameOf(t, test); err != nil || got != expectedBlame(test) {
-					t.Fatalf("%+v: got %+v (%v), want %+v", test, got, err, expectedBlame(test))
+				for fails := range driverFailures {
+					if fails != "" && !slices.Contains(events, driverFails) {
+						continue
+					}
+					property.Fails = fails
+					test := pretendTest{property, events, promises}
+					if got, err := blameOf(t, test); err != nil || got != expectedBlame(test) {
+						t.Fatalf("%+v: got %+v (%v), want %+v", test, got, err, expectedBlame(test))
+					}
 				}
 			}
 		}
@@ -236,7 +242,7 @@ func TestCampaignInPlainGo(t *testing.T) {
 		}
 		for property := range pretendProperties {
 			for promises := range listsOf(2, bothStates) {
-				c := pretendCampaign{property, tests, promises}
+				c := pretendCampaign{property, tests, promises, len(tests) == 2}
 				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
 					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
 				}
@@ -284,7 +290,7 @@ func TestAgreementInPlainGo(t *testing.T) {
 		property.TiesProbes = true
 		for _, events := range lists {
 			for _, promises := range [][]string{nil, {"from cache"}} {
-				c := pretendCampaign{property, [][]event{events}, promises}
+				c := pretendCampaign{property, [][]event{events}, promises, false}
 				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
 					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
 				}

@@ -25,8 +25,8 @@
 // compares the runner with the same model without its help.
 //
 // Limits: every pretend test uses Exact as its check. Panics other than the
-// model's, probes, controlled clocks, values past the encoding limit and
-// shrinking change the verdict as well, and have no history here.
+// model's and the driver's, probes, controlled clocks and shrinking change the
+// verdict as well, and have no history here.
 package goracle
 
 import (
@@ -43,6 +43,8 @@ var verdictSituations = []situation[pretendTest]{
 	startsWith("the driver fails before a broken law", false, goesWell, driverFails, breaksPaymentLaw),
 	startsWith("two broken laws", false, breaksPaymentLaw, breaksRefundLaw),
 	startsWith("a broken law, then non-data", false, breaksPaymentLaw, recordsNonData),
+	startsWith("the driver fails after a value past the encoding limit", false, breaksPaymentLaw, recordsTooMuch, driverFails),
+	startsWith("a broken law, then a value past the encoding limit", false, breaksPaymentLaw, recordsTooMuch, goesWell),
 	startsWith("the driver stops early", false, goesWell, stopsEarly),
 	startsWith("the model panics on a trace cut short", true, breaksPaymentLaw, driverFails),
 	{
@@ -80,12 +82,13 @@ func TestVerdict(t *testing.T) {
 			ID: "runner.verdict",
 			Law: Law{
 				Statement: "A history that breaks a law fails with a violation of the first law it breaks, whatever values the history holds, unless something here decides before it. " +
-					"A driver's error decides before a later broken law, and a broken law before a state that the history names and never enters. " +
+					"A driver's error decides before a later broken law and before a value past the encoding limit, and a broken law before a state that the history names and never enters. " +
 					"A driver's error after a broken law becomes its cause. " +
 					"A model must accept any prefix of a trace: one that panics on a trace that the driver's error cut short fails the history with a ModelError. " +
-					"An observation that is not data, a state that nobody declared, and a unit that runs out of time each decide before a broken law.",
+					"A driver fails when it returns an error, panics, or ends its goroutine. " +
+					"An observation that is not data, a value past the encoding limit, a state that nobody declared, and a unit that runs out of time each decide before a broken law.",
 				Authority: "docs/reference.md#what-gets-judged",
-				Limits:    "Up to five events, two laws, and two states that a fixed history may name. The check is Exact. No probe, controlled clock or value past the encoding limit.",
+				Limits:    "Up to five events, two laws, and two states that a fixed history may name. The check is Exact. No probe or controlled clock.",
 			},
 			Owns: []string{"judge.go#property.exec", "judge.go#property.judge", "judge.go#property.decide", "judge.go#recordedViolation", "campaign.go#property.try"},
 			Histories: Generated[pretendTest]{
@@ -115,6 +118,8 @@ func TestVerdict(t *testing.T) {
 				{Name: "the last broken law is blamed", History: Constructed("two broken laws"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "refund law"})},
 				{Name: "the driver hides the law before it", History: Constructed("a broken law, then the driver fails"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "driver"})},
 				{Name: "the driver's later error is left out", History: Constructed("a broken law, then the driver fails"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "payment law"})},
+				{Name: "the encoding limit hides the driver's error", History: Constructed("the driver fails after a value past the encoding limit"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "the encoding limit"})},
+				{Name: "a broken law decides before the encoding limit", History: Constructed("a broken law, then a value past the encoding limit"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "payment law"})},
 				{Name: "the driver hides the model's panic", History: Constructed("the model panics on a trace cut short"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "driver"})},
 			},
 		},
@@ -123,7 +128,7 @@ func TestVerdict(t *testing.T) {
 			Law: Law{
 				Statement: "A campaign runs its histories in order, and its first failing history decides its verdict.",
 				Authority: "docs/reference.md#what-gets-judged",
-				Limits:    "One to four histories that never shrink, on one fixed seed.",
+				Limits:    "One to four histories that never shrink, on one fixed seed and then a random one.",
 			},
 			Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#property.try"},
 			Histories: Generated[pretendCampaign]{

@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/internal/data"
 	"github.com/chrisprijic/goracle/probe"
 )
 
@@ -33,12 +35,14 @@ const (
 	stopsEarly       event = "the driver stops without an error"
 	driverFails      event = "the driver fails"
 	recordsNonData   event = "records something that is not data"
-	timesOut         event = "the unit's time runs out"
+	// recordsTooMuch makes the check compare a value past the encoding limit.
+	recordsTooMuch event = "records something too deep to compare"
+	timesOut       event = "the unit's time runs out"
 	// timesOutLate happens in Reached, the last thing that the unit calls.
 	timesOutLate event = "the unit's time runs out after its check"
 )
 
-var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, usesUpBudget, misspellsState, stopsEarly, driverFails, recordsNonData, timesOut, timesOutLate}
+var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, usesUpBudget, misspellsState, stopsEarly, driverFails, recordsNonData, recordsTooMuch, timesOut, timesOutLate}
 
 const mostEvents = 5
 
@@ -59,18 +63,28 @@ type pretendProperty struct {
 	// TiesProbes says that the property also declares tiedStates, and
 	// predicts them.
 	TiesProbes bool
+	// Fails is how the driver fails, a name in driverFailures.
+	Fails string
 	// Holds names the value in heldValues that each history carries.
 	Holds string
 }
 
 var heldValues = map[string]any{
-	"nothing": nil, "NaN": math.NaN(), "negative zero": math.Copysign(0, -1), "a map": map[string]int{"paid": 4},
+	"nothing": nil, "NaN": math.NaN(), "negative zero": math.Copysign(0, -1), "a map": map[string]int{"paid": 4}, "an error": errDriver,
+}
+
+// driverFailures return an error, or end the driver in another way.
+var driverFailures = map[string]func() error{
+	"":                      func() error { return errDriver },
+	"it panics":             func() error { panic(errDriver) },
+	"it ends its goroutine": func() error { runtime.Goexit(); return nil },
 }
 
 var anyProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.StrictModel }, gen.Bool()),
 	gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
-	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map")),
+	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map", "an error")),
+	gen.Field(func(p *pretendProperty) *string { return &p.Fails }, gen.ConstantFrom("", "it panics", "it ends its goroutine")),
 )
 
 func (p pretendProperty) measured() (states []State) {
@@ -138,8 +152,10 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		return blame{On: "a model error", DriverToo: true}, nil
 	case happened[stopsEarly] && p.StrictModel:
 		return blame{On: "a panic of the model"}, nil
-	case happened[driverFails] && brokenLaw == "":
+	case happened[driverFails] && (brokenLaw == "" || happened[recordsTooMuch]):
 		return blame{On: "driver"}, nil
+	case happened[recordsTooMuch]:
+		return blame{On: "the encoding limit"}, nil
 	case happened[timesOutLate] && p.NamesReach:
 		return blame{On: "timeout"}, nil
 	case undeclared: // From here on, the test was judged in time.
@@ -192,7 +208,7 @@ func (r *pretendRun) history(test int) pretendHistory {
 
 // declare is the pretend property, whose driver acts out the events.
 func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[pretendHistory, Trace] {
-	late := false // whether timesOutLate happened in the driver's last run
+	late, deep := false, false // whether timesOutLate and recordsTooMuch happened in the driver's last run
 	p := Property[pretendHistory, Trace]{
 		ID:        "pretend",
 		Histories: histories,
@@ -209,7 +225,7 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 		},
 		Driver: func(ctx context.Context, h pretendHistory, observe Observe) error {
 			r.ran++
-			late = false
+			late, deep = false, false
 			observe("value", h.Value)
 			for _, e := range r.tests[h.Test] {
 				switch e {
@@ -218,7 +234,7 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 				case stopsEarly:
 					return nil
 				case driverFails:
-					return errDriver
+					return driverFailures[r.property.Fails]()
 				case recordsNonData:
 					observe(r.property.checkpoint(e), func() {})
 				default:
@@ -227,14 +243,19 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 				if name, entered, ok := probeCall(e); ok {
 					probe.Report(ctx, name, entered)
 				}
-				late = late || e == timesOutLate
+				late, deep = late || e == timesOutLate, deep || e == recordsTooMuch
 				if e == timesOut {
 					r.unit.timeOut()
 				}
 			}
 			return nil
 		},
-		Check: Exact[pretendHistory],
+		Check: func(h pretendHistory, trace, expected Trace) *Violation {
+			if deep {
+				panic(limitSignal{data.ErrLimit}) // As Differs does.
+			}
+			return Exact(h, trace, expected)
+		},
 	}
 	if r.property.TiesProbes {
 		p.Predict = func(h pretendHistory) map[string]bool {
@@ -316,9 +337,9 @@ func blamed(report error) blame {
 	case errors.As(report, &broken) && broken.Violation.Law == "reach agreement" && broken.Violation.Checkpoint == "states":
 		return blame{disagreementIn(broken.Violation.Difference), broken.Violation.Cause != nil}
 	case errors.As(report, &broken):
-		return blame{broken.Violation.Law, broken.Violation.Cause == errDriver}
+		return blame{broken.Violation.Law, isDriver(broken.Violation.Cause)}
 	case errors.As(report, &model):
-		return blame{"a model error", model.DriverError == errDriver}
+		return blame{"a model error", isDriver(model.DriverError)}
 	case errors.As(report, &panicked) && panicked.Phase == "model":
 		return blame{On: "a panic of the model"}
 	case errors.As(report, &nonData):
@@ -327,12 +348,20 @@ func blamed(report error) blame {
 		return blame{On: "undeclared state"}
 	case errors.As(report, &states):
 		return blame{On: "never " + strings.Join(states.Missing, ", ")}
-	case errors.Is(report, errDriver):
+	case errors.Is(report, data.ErrLimit):
+		return blame{On: "the encoding limit"}
+	case isDriver(report):
 		return blame{On: "driver"}
 	case strings.Contains(report.Error(), "found no history whose clean trace passes"):
 		return blame{On: "no history to force"}
 	}
 	return blame{On: report.Error()}
+}
+
+// isDriver says that err is one of driverFailures.
+func isDriver(err error) bool {
+	var panicked *PanicError
+	return errors.Is(err, errDriver) || errors.Is(err, errDriverExit) || errors.As(err, &panicked) && panicked.Phase == "driver" && panicked.Value == errDriver
 }
 
 // A situation is a state that a law's outcome depends on, and a way to turn
