@@ -14,11 +14,14 @@ reasoning step or a fixed workflow.
 | Should these laws or concepts be merged, split, replaced, or removed?                     | [Law restructuring](law-restructuring.md) | An alternative organization and a check of what it preserves or loses.                                                                |
 | Is this model the smallest one that keeps the law, and what does a simplification change? | [Design grammar](design-grammar.md)       | Parts with jobs and witnesses, open rule conflicts, a reduced model, and a two-way comparison for each simplification.                |
 
+When the developer has to reconstruct a relationship from a trace, use the
+[`goracle-visualize`](../../skills/goracle-visualize/SKILL.md) skill.
+
 These are reasoning aids, not additional oracle conformance requirements. The
-[checklist](../checklist.md) owns testing requirements. Use the
+[checklist](../oracle-checklist.md) owns testing requirements. Use the
 [glossary](../glossary.md) and the relevant architecture and contract sources.
-The `goracle-design` and `goracle-review` skills route oracle work here.
-The cards also help with architecture and other design questions.
+The `goracle-design` and `goracle-review` skills route oracle work here; the cards can also help
+with architecture and other design questions.
 
 Keep these apart: source statements, observed behavior, generated examples,
 hypotheses, and design judgments. An existing contract constrains correctness
@@ -32,5 +35,5 @@ supported tension, and a failed simplification are useful results. A
 reasoning witness is not an executed test. Passing sampled histories is not
 proof.
 
-Ported from the TanStack Oracles instrument cards, which adapt Field Lab
-instruments.
+Adapted from Field Lab instruments. The challenge review card also permits
+criticism of a candidate's standard and concepts. No Field Lab install is needed.

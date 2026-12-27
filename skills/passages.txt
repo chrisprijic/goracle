@@ -1,0 +1,1664 @@
+Where goracle's skills differ from upstream's in more than names. Each entry
+gives upstream's lines, already with Go's names, and the lines that replace
+them, or none when Go has no such thing. Nothing else is edited by hand:
+go generate ./skills compiles the skills from upstream's files and this one.
+
+=== docs/glossary.md
+--- upstream
+| oracle file            | A test file that calls `goracle.Property`, or passes an object with an `Owns` key to a call outside an assertion's arguments, as `github.com/chrisprijic/goracle/declarations` reads it. By convention its name contains `oracle`.                                                                                                                                              |
+--- go
+| oracle file            | A test file with a test that runs a `goracle.Property`, or that writes an `Owns` field, as `github.com/chrisprijic/goracle/declarations` reads it. By convention its name ends in `_oracle_test.go`. |
+--- upstream
+| history grammar        | The values, actions, constraints, and schedules that can form legal histories: the fast-check arbitrary and its resolver.                                                   |
+--- go
+| history grammar        | The values, actions, constraints, and schedules that can form legal histories: the `gen` arbitrary and its resolver. |
+--- upstream
+| state probe         | A production call, `probing && globalThis.__oracleProbe?.(name, condition)`, that reports where production decides to enter a state. Production builds strip it. |
+| probe-only code     | The probe statements and their guard. The gap check does not mutate them.                                                                                        |
+--- go
+| state probe         | A production call, `probe.Report(ctx, "pkg#name", condition)`, that reports where production decides to enter a state. Outside a recorded history it does nothing. |
+| probe-only code     | The probe calls. The gap check does not mutate them. |
+--- upstream
+| failing law       | A test of an oracle file that fails with no mutant active, or a test of a `describe` whose `beforeAll` or `afterAll` fails. It judges nothing: the gap check leaves it out per test, as it leaves out a nondeterministic test, and keeps its reach. The file's passing tests still judge.                                                                                                                                                                                   |
+| broken owner file | An owner file that fails outside its tests: it does not load, or a file-level hook fails. It judges nothing, and another owner file's passing tests still judge the mutants they share.                                                                                                                                                                                                                                                                                     |
+--- go
+| failing law       | A test of an oracle file that fails with no mutant active, or a unit of a test that also fails outside its units. It judges nothing: the gap check leaves it out per test, as it leaves out a nondeterministic test, and keeps its reach. The file's passing tests still judge. |
+| broken owner file | An owner file that fails outside its tests: it does not compile. It judges nothing, and another owner file's passing tests still judge the mutants they share. |
+=== docs/guide.md
+--- upstream
+rule alone. Plain functions and Maps are usually enough.
+--- go
+rule alone. Plain functions and maps are usually enough.
+--- upstream
+`Resolve`, so every shrunk history stays legal; `fc.pre` is banned (B3).
+--- go
+`Resolve`, so every shrunk history stays legal; skipping a generated input is banned (B3).
+--- upstream
+### Control the event, not its returned Promise
+
+An async operation can have several boundaries:
+--- go
+### Control the event, not its return
+
+A concurrent operation can have several boundaries:
+--- upstream
+                                      ↘ returned Promise settles
+--- go
+                                      ↘ call returns
+--- upstream
+If an operation applies its work eagerly, delaying its returned Promise does
+not delay that work. An unconditional `await` can let a queued microtask
+--- go
+If an operation applies its work eagerly, delaying its return does
+not delay that work. An unconditional wait can let a queued goroutine
+--- upstream
+```ts
+// The allowed answer passes; a wrong order and an arbitrary change fail.
+check(plan, [{ checkpoint: 'ids', value: [1, 2] }], { ids: [1, 2] }) // pass
+check(plan, [{ checkpoint: 'ids', value: [2, 1] }], { ids: [1, 2] }) // violation
+check(plan, [{ checkpoint: 'ids', value: [] }], { ids: [1, 2] }) // violation
+--- go
+```go
+// The allowed answer passes; a wrong order and an arbitrary change fail.
+want := goracle.Trace{{Checkpoint: "ids", Value: []int{1, 2}}}
+check(plan, goracle.Trace{{Checkpoint: "ids", Value: []int{1, 2}}}, want) // nil: pass
+check(plan, goracle.Trace{{Checkpoint: "ids", Value: []int{2, 1}}}, want) // violation
+check(plan, goracle.Trace{{Checkpoint: "ids", Value: []int{}}}, want)     // violation
+--- upstream
+- **Await-boundary transitions:** hold each relevant `await`. Change ownership,
+--- go
+- **Blocking-boundary transitions:** hold each relevant blocking call. Change ownership,
+=== docs/instruments/mutant-gap-search.md
+--- upstream
+     parse.
+--- go
+     build.
+=== docs/intro.md
+--- upstream
+a plain `Map`, filters, sorts, and takes ten. The oracle gives the same
+--- go
+a plain map, filters, sorts, and takes ten. The oracle gives the same
+=== docs/model-styles.md
+--- upstream
+Law: "A page holds the rows that match the filter, sorted by `id`, from
+`offset`, at most `limit` rows."
+
+```ts
+type Row = { id: number; tag: string }
+type PagePlan = { rows: Array<Row>; tag: string; offset: number; limit: number }
+
+function expectedPage(plan: PagePlan): Array<number> {
+  return plan.rows
+    .filter((row) => row.tag === plan.tag)
+    .map((row) => row.id)
+    .sort((a, b) => a - b)
+    .slice(plan.offset, plan.offset + plan.limit)
+--- go
+Law: "A page holds the rows that match the filter, sorted by `ID`, from
+`Offset`, at most `Limit` rows."
+
+```go
+type Row struct {
+	ID  int
+	Tag string
+}
+
+type Page struct {
+	Rows          []Row
+	Tag           string
+	Offset, Limit int
+}
+
+func expectedPage(p Page) []int {
+	ids := []int{}
+	for _, r := range p.Rows {
+		if r.Tag == p.Tag {
+			ids = append(ids, r.ID)
+		}
+	}
+	slices.Sort(ids)
+	from := min(p.Offset, len(ids))
+	return ids[from:min(from+p.Limit, len(ids))]
+--- upstream
+A formula like this also forces you to state edge cases: an `offset` past the
+end gives an empty page, and a `limit` of 0 gives an empty page.
+--- go
+A formula like this also forces you to state edge cases: an `Offset` past the
+end gives an empty page, and a `Limit` of 0 gives an empty page.
+--- upstream
+Law: "A cache of capacity `n` keeps the `n` most recently used keys. `get`
+returns the stored value of a kept key, and `undefined` otherwise."
+
+```ts
+type CacheAction =
+  { kind: 'set'; key: string; value: number } | { kind: 'get'; key: string }
+
+function expectedReads(
+  capacity: number,
+  actions: Array<CacheAction>,
+): Array<number | undefined> {
+  // The reference: keys from least to most recently used.
+  const order: Array<string> = []
+  const values = new Map<string, number>()
+  const reads: Array<number | undefined> = []
+  const touch = (key: string) => {
+    order.splice(order.indexOf(key), 1)
+    order.push(key)
+  }
+  for (const action of actions) {
+    if (action.kind === 'set') {
+      if (!values.has(action.key)) order.push(action.key)
+      values.set(action.key, action.value)
+      touch(action.key)
+      if (order.length > capacity) values.delete(order.shift()!)
+    } else {
+      const value = values.get(action.key)
+      if (value !== undefined) touch(action.key)
+      reads.push(value)
+    }
+  }
+  return reads
+--- go
+Law: "A cache of capacity `n` keeps the `n` most recently used keys. `Get`
+returns the stored value of a kept key, and reports a miss otherwise."
+
+```go
+type CacheAction struct {
+	Set   bool
+	Key   string
+	Value int
+}
+
+type Read struct {
+	Value int
+	Hit   bool
+}
+
+func expectedReads(capacity int, actions []CacheAction) []Read {
+	order := []string{} // least to most recently used
+	values := map[string]int{}
+	touch := func(k string) {
+		order = slices.DeleteFunc(order, func(o string) bool { return o == k })
+		order = append(order, k)
+	}
+	reads := []Read{}
+	for _, a := range actions {
+		if a.Set {
+			values[a.Key] = a.Value
+			touch(a.Key)
+			if len(order) > capacity {
+				delete(values, order[0])
+				order = order[1:]
+			}
+			continue
+		}
+		v, ok := values[a.Key]
+		if ok {
+			touch(a.Key)
+		}
+		reads = append(reads, Read{v, ok})
+	}
+	return reads
+--- upstream
+The driver records only what the contract exposes: each `get` result. If the
+--- go
+The driver records only what the contract exposes: each `Get` result. If the
+--- upstream
+```ts
+type Phase = 'idle' | 'connecting' | 'open' | 'closed'
+type ConnEvent = 'connect' | 'connected' | 'fail' | 'close'
+type TableRow = {
+  id: string
+  from: ReadonlyArray<Phase>
+  event: ConnEvent
+  to: Phase
+  authority: string
+}
+
+const rows: ReadonlyArray<TableRow> = [
+  {
+    id: 'connect',
+    from: ['idle'],
+    event: 'connect',
+    to: 'connecting',
+    authority: 'README, Lifecycle',
+  },
+  {
+    id: 'connected',
+    from: ['connecting'],
+    event: 'connected',
+    to: 'open',
+    authority: 'README, Lifecycle',
+  },
+  {
+    id: 'fail',
+    from: ['connecting'],
+    event: 'fail',
+    to: 'idle',
+    authority: 'README, Lifecycle',
+  },
+  {
+    id: 'close',
+    from: ['idle', 'connecting', 'open'],
+    event: 'close',
+    to: 'closed',
+    authority: 'README, Lifecycle',
+  },
+]
+
+function expectedPhases(events: Array<ConnEvent>): {
+  phases: Array<Phase>
+  fired: Array<string>
+} {
+  let phase: Phase = 'idle'
+  const phases: Array<Phase> = []
+  const fired: Array<string> = []
+  for (const event of events) {
+    const row = rows.find((r) => r.event === event && r.from.includes(phase))
+    // No row means the event has no effect in this phase.
+    if (row) {
+      phase = row.to
+      fired.push(row.id)
+    }
+    phases.push(phase)
+  }
+  return { phases, fired }
+--- go
+```go
+type Phase string
+
+type Rule struct {
+	ID        string
+	From      []Phase
+	Event     string
+	To        Phase
+	Authority string
+}
+
+var lifecycle = []Rule{
+	{"connect", []Phase{"idle"}, "connect", "connecting", "README, Lifecycle"},
+	{"connected", []Phase{"connecting"}, "connected", "open", "README, Lifecycle"},
+	{"fail", []Phase{"connecting"}, "fail", "idle", "README, Lifecycle"},
+	{"close", []Phase{"idle", "connecting", "open"}, "close", "closed", "README, Lifecycle"},
+}
+
+func expectedPhases(events []string) (phases []Phase, fired []string) {
+	phase := Phase("idle")
+	for _, e := range events {
+		i := slices.IndexFunc(lifecycle, func(r Rule) bool {
+			return r.Event == e && slices.Contains(r.From, phase)
+		})
+		if i >= 0 { // no row: the event has no effect in this phase
+			phase = lifecycle[i].To
+			fired = append(fired, lifecycle[i].ID)
+		}
+		phases = append(phases, phase)
+	}
+	return phases, fired
+--- upstream
+deposit always succeeds. Each call returns the new balance, or `rejected`."
+
+```ts
+type Account = { balance: number }
+type AccountAction =
+  { kind: 'deposit'; amount: number } | { kind: 'withdraw'; amount: number }
+type AccountResult = number | 'rejected'
+
+function step(
+  state: Account,
+  action: AccountAction,
+): { state: Account; expected: AccountResult } {
+  switch (action.kind) {
+    case 'deposit':
+      return {
+        state: { balance: state.balance + action.amount },
+        expected: state.balance + action.amount,
+      }
+    case 'withdraw':
+      return action.amount <= state.balance
+        ? {
+            state: { balance: state.balance - action.amount },
+            expected: state.balance - action.amount,
+          }
+        : { state, expected: 'rejected' }
+  }
+}
+
+function expectedResults(actions: Array<AccountAction>): Array<AccountResult> {
+  let state: Account = { balance: 0 }
+  return actions.map((action) => {
+    const next = step(state, action)
+    state = next.state
+    return next.expected
+  })
+--- go
+deposit always succeeds. Each call returns the new balance, or a rejection."
+
+```go
+type Op struct {
+	Kind   string // "deposit" or "withdraw"
+	Amount int
+}
+
+type Result struct {
+	Balance  int
+	Rejected bool
+}
+
+func step(balance int, op Op) (int, Result) {
+	switch op.Kind {
+	case "deposit":
+		return balance + op.Amount, Result{Balance: balance + op.Amount}
+	case "withdraw":
+		if op.Amount <= balance {
+			return balance - op.Amount, Result{Balance: balance - op.Amount}
+		}
+	}
+	return balance, Result{Balance: balance, Rejected: true}
+--- upstream
+Law: "`parse(serialize(value))` equals `value` for every value in the domain."
+
+```ts
+type Value = { name: string; tags: Array<string> }
+
+function roundTripHolds(
+  serialize: (value: Value) => string,
+  parse: (text: string) => Value,
+  value: Value,
+): boolean {
+  const back = parse(serialize(value))
+  // Compare element by element. Joining the tags would accept [''] -> [] and
+  // ['a\u0000b'] -> ['a', 'b'], which lose information.
+  return (
+    back.name === value.name &&
+    back.tags.length === value.tags.length &&
+    back.tags.every((tag, i) => tag === value.tags[i])
+  )
+--- go
+Law: "`Parse(Serialize(value))` equals `value` for every value in the domain."
+
+```go
+type Value struct {
+	Name string
+	Tags []string
+}
+
+func roundTripCheck(_ Value, trace goracle.Trace, _ struct{}) *goracle.Violation {
+	original, parsed := goracle.Observed[Value](trace, "original"), goracle.Observed[Value](trace, "parsed")
+	if len(original) != 1 || len(parsed) != 1 {
+		return &goracle.Violation{Checkpoint: "parsed", Difference: "the driver did not record both values"}
+	}
+	return goracle.Differs("parsed", "", parsed[0], original[0])
+--- upstream
+In an oracle, the driver records `value` and `parse(serialize(value))`, and the
+check compares them. A relation can hold for a useless implementation: a
+`serialize` that returns `""` and a `parse` that returns a fixed value
+satisfy many symmetries. So each relation needs a calibration that shows it
+fails. Good calibrations here are traces whose parsed tags lose an empty
+string (`['']` becomes `[]`) or split one tag in two (`['a\u0000b']` becomes
+`['a', 'b']`).
+--- go
+In an oracle, the driver records `value` and `Parse(Serialize(value))`, and the
+check compares them. A relation can hold for a useless implementation: a
+`Serialize` that returns `""` and a `Parse` that returns a fixed value
+satisfy many symmetries. So each relation needs a calibration that shows it
+fails. Good calibrations here are traces whose parsed tags lose an empty
+string (`[""]` becomes `[]`) or split one tag in two (`["a\x00b"]` becomes
+`["a", "b"]`).
+--- upstream
+Law: "After `save`, the store notifies `written` and `indexed`, in either
+order (README, Events: the two listeners are independent)."
+
+```ts
+type Notice = 'written' | 'indexed'
+
+function allowedNotices(): Array<Array<Notice>> {
+  return [
+    ['written', 'indexed'],
+    ['indexed', 'written'],
+  ]
+}
+
+function noticesAllowed(observed: Array<Notice>): boolean {
+  return allowedNotices().some(
+    (allowed) =>
+      allowed.length === observed.length &&
+      allowed.every((notice, i) => notice === observed[i]),
+  )
+--- go
+Law: "After `Save`, the store notifies `written` and `indexed`, in either
+order (README, Events: the two listeners are independent)."
+
+```go
+// README, Events: the two listeners are independent, so both orders hold.
+var allowedNotices = [][]string{
+	{"written", "indexed"},
+	{"indexed", "written"},
+}
+
+// One Save records exactly one notices observation.
+func noticesCheck(_ struct{}, got goracle.Trace, _ struct{}) *goracle.Violation {
+	seen := goracle.Observed[[]string](got, "notices")
+	if len(seen) != 1 || !slices.ContainsFunc(allowedNotices, func(a []string) bool { return slices.Equal(a, seen[0]) }) {
+		return &goracle.Violation{Checkpoint: "notices", Difference: fmt.Sprintf("notices %v", seen)}
+	}
+	return nil
+--- upstream
+```ts
+// A row's guard that is a formula, not more table rows.
+const retiresNow = (
+  unheldSince: number,
+  now: number,
+  gcTime: number,
+): boolean => now > unheldSince + gcTime
+--- go
+```go
+// A guard that is a formula, not more table rows.
+func retiresNow(unheldSince, now, gcAfter time.Duration) bool {
+	return now > unheldSince+gcAfter
+}
+=== docs/oracle-checklist.md
+--- upstream
+- The only exclusions are probe-only code and the `super()` region of a
+  derived constructor.
+--- go
+- The only exclusion is probe-only code.
+--- upstream
+  its history with an `OracleDataError`.
+--- go
+  its history with a data error.
+--- upstream
+- **Author:** Do not work around this with a raw `fc.assert`, `fc.check`, or `.prop`
+  in an oracle file. The `oracle/oracle-property-only` lint rule reports them.
+--- go
+- **Author:** Do not work around this with a raw `quick.Check`, `rapid.Check`, or
+  `f.Fuzz` in an oracle file. The `oracle/oracle-property-only` lint rule reports them.
+--- upstream
+  throws. An `AggregateError` whose `cause` and `errors` keep the distinctions
+--- go
+  panics. An `errors.Join` error that keeps the distinctions
+=== skills/goracle-design/SKILL.md
+--- upstream
+   example: "This oracle owns `slugify`'s promise for titles, checked on the
+   string that `slugify(title)` returns. It owns `src/slugify.ts#slugify`."
+--- go
+   example: "This oracle owns `slug.Make`'s promise for titles, checked on the
+   string that `slug.Make(title)` returns. It owns `slug.go#Make`."
+--- upstream
+   ```ts
+   slugify('Hello, World!') // → 'hello-world': lowercase words joined by '-'
+   typography({ scaleRatio: 2, baseFontSize: '16px' }) // → h1 font size 32px (ratio × base)
+   typography({ scaleRatio: 2, baseFontSize: '15.5px' }) // → h1 font size 31px (open)
+--- go
+   ```go
+   slug.Make("Hello, World!") // → "hello-world": lowercase words joined by "-"
+   typography.New(typography.Options{ScaleRatio: 2, BaseFontSize: "16px"}) // → h1 font size 32px (ratio × base)
+   typography.New(typography.Options{ScaleRatio: 2, BaseFontSize: "15.5px"}) // → h1 font size 31px (open)
+--- upstream
+a limit's reason is about the code ("`slugify` drops every character
+--- go
+a limit's reason is about the code ("`slug.Make` drops every character
+--- upstream
+  For a no-throw law, the observation is that the call returns.
+--- go
+  For a no-panic law, the observation is that the call returns.
+--- upstream
+   structure, such as an array, a Map, or a sorted copy, and compare
+--- go
+   structure, such as a slice, a map, or a sorted copy, and compare
+--- upstream
+| B1: expected values captured from production (`toMatchSnapshot` and similar)      | review (lint pending)              |
+| B2: a raw campaign (`fc.assert`, `fc.check`, `.prop`) in an oracle file           | lint `oracle/oracle-property-only` |
+| B3: `fc.pre` in an oracle file. Legality belongs in the grammar or `Resolve`.     | review (lint pending)              |
+| B4: a model that imports runtime code from production                             | review (lint pending)              |
+| B6: a check whose only assertions are "does not throw", "defined", or "settles"   | review (warning)                   |
+--- go
+| B1: expected values captured from production (a golden file the test rewrites, and similar)      | review (lint pending)              |
+| B2: a raw campaign (`quick.Check`, `rapid.Check`, `f.Fuzz`) in an oracle file           | lint `oracle/oracle-property-only` |
+| B3: `t.Skip` or an early return on a generated input in an oracle file. Legality belongs in the grammar or `Resolve`.     | review (lint pending)              |
+| B4: a model that imports runtime code from production                             | review (lint pending)              |
+| B6: a check whose only assertions are "does not panic", "not nil", or "returns"   | review (warning)                   |
+--- upstream
+| B9: a `goracle.Property` call with no `Owns` list                                  | lint `oracle/owns`, registration   |
+--- go
+| B9: a `goracle.Property` with no `Owns` list                                  | lint `oracle/owns`, registration   |
+--- upstream
+itself "returns without throwing on valid input", its check may assert only
+--- go
+itself "returns without a panic or an error on valid input", its check may assert only
+--- upstream
+- **Grammar.** The fast-check arbitrary and `Resolve` produce only legal
+--- go
+- **Grammar.** The `gen` arbitrary and `Resolve` produce only legal
+--- upstream
+- **Annotate `constructed[].build` when TypeScript widens literals.** Inside
+  an unannotated `oracleProperty(...)` call, TypeScript can widen union
+  string literals or fixed-length tuples returned by `constructed[].build`.
+  Give `build` an explicit return type (`build: (base): History => ({ ... })`)
+  or use `as const` on narrowed literals so the file typechecks cleanly.
+- **Every arbitrary must take its histories back.** Each `Fixed` and
+  constructed history goes back through the arbitrary, and one that cannot
+  fails when the file loads, naming the history. Give each `.map` its inverse
+  (`.map(f, unmap)`, where `unmap` throws on a value it cannot map back), and
+  avoid `.chain`. Build objects with `fc.record` or `fc.tuple` over primitive
+  leaves. `fc.constant` and `fc.constantFrom` take back only primitives, or
+  the same object reference.
+- **Choose the string unit that covers the law's domain.** fast-check's
+  default strings include lone surrogates, and slicing by code unit splits
+  astral characters. `fc.string({ unit: 'binary' })` gives every code point
+  except lone surrogates, control characters included. `unit: 'grapheme'`
+  gives printable graphemes only, so it leaves out control characters, and
+  a `Fixed` history that uses one is refused. When the law is about any
+  JavaScript string, lone surrogates are a boundary condition that the law
+  must decide.
+--- go
+- **Every arbitrary must take its histories back.** Each `Fixed` and
+  constructed history goes back through the arbitrary, and one that cannot
+  fails before any history runs, naming the history. Give each `gen.Map` its
+  inverse (`gen.MapBack(a, f, from)`, where `from` returns false for a value it
+  cannot map back), and avoid `gen.Chain`. Build structs with `gen.Struct` over
+  primitive leaves. `gen.Constant` and `gen.ConstantFrom` take back any value
+  whose data is equal.
+- **Choose the runes that cover the law's domain.** `gen.String` draws the
+  runes of the arbitrary you give it, so a range of printable runes leaves out
+  control characters, and a `Fixed` history that uses one is refused. It draws
+  valid UTF-8 only. When the law is about any Go string, invalid UTF-8 is a
+  boundary condition that the law must decide.
+--- upstream
+  an enumerated source (`histories: { enumerated, states, measured }`), every
+--- go
+  an enumerated source (`goracle.Enumerated{Cases, States, Measured}`), every
+--- upstream
+  for a driver that awaits timers or I/O.
+--- go
+  for a driver that waits on timers or I/O.
+--- upstream
+  - It records production errors, unhandled rejections, and warnings as
+--- go
+  - It records production errors, panics, and warnings as
+--- upstream
+  - It records only data: primitives other than symbols, plain arrays and
+    objects, Maps, Sets, and Errors. A symbol, a Date, a function, or a class
+    instance throws `OracleDataError`. Convert it first, for example to its
+    description or its time value.
+  - It identifies kinds with brand checks (`node:util` `types`, or
+    `Object.prototype.toString`), not `instanceof`, when a law is about
+    prototypes. `instanceof` follows a corrupted prototype chain.
+  - It awaits the work it starts.
+  - It bounds its own run time and work, and throws a structured error when
+    a bound is passed.
+  - It waits on events, never on the wall clock. Control time with fake
+    timers, a virtual clock, or deferred promises, so that load on the
+    machine cannot change a result.
+  - When something else needs the model (a probe, a second oracle, a
+    reconstruction), keep the model in a test-free companion module, such
+    as `parse-model-oracle.ts`. An oracle file registers tests when it is
+    imported.
+--- go
+  - It records only data: booleans, numbers other than complex ones, strings,
+    errors, and pointers, slices, maps, and structs of data. A nonzero
+    `time.Time`, a func, a channel, or a set unexported field fails the
+    history with a data error. Convert it first, for example to its name or
+    its `UnixNano`.
+  - It identifies error kinds with `errors.Is` and `errors.As`, not with a type
+    assertion or a comparison of texts. A wrapped error passes neither.
+  - It waits for the work it starts.
+  - It bounds its own run time and work, and returns a structured error when
+    a bound is passed.
+  - It waits on events, never on the wall clock. Control time and order with
+    `goracle.UseClock`, `goracle.ScheduleFrom`, or channels, so that load on the
+    machine cannot change a result.
+  - When something else needs the model (a probe, a second oracle, a
+    reconstruction), keep the model in a test-free companion file, such
+    as `parse_model_test.go`, or in a package of its own when another
+    package needs it: a test file cannot be imported.
+--- upstream
+  `differs(...) ?? pass`. For an allowed set, accept any member.
+--- go
+  `goracle.Exact` or `goracle.Differs`. For an allowed set, accept any member.
+--- upstream
+  that history: `history: { constructed: 'a name' }`, `{ fixed: 'a name' }`,
+  or `{ enumerated: 0 }`. The selected history must pass clean and reach
+--- go
+  that history: `History: goracle.Constructed("a name")`, `goracle.Fixed("a name")`,
+  or `goracle.At(0)` for an enumerated history. The selected history must pass clean and reach
+--- upstream
+  through the property's `probeHistories`.
+--- go
+  through the state's `Histories`.
+--- upstream
+  a file (`src/x.ts`) or one function (`src/x.ts#run`,
+  `src/x.ts#Class.method`). A whole-file entry lists every function in the
+--- go
+  a file (`x.go`) or one function (`x.go#Run`,
+  `x.go#Type.Method`). A whole-file entry lists every function in the
+--- upstream
+  - A method of an object that a function returns (`createEmitter().emit`)
+    has no name of its own. Own it through the enclosing function
+    (`src/index.ts#createEmitter`).
+    That entry lists every method defined in the enclosing function's text;
+    their survivors are gaps. Static references outside that text earn kill
+    credit without creating obligations.
+  - The tree follows what the TypeScript checker resolves. A call whose
+    target is typed only by an interface or a type parameter (`this.#queue.filter`
+    where `#queue: QueueType`) reaches no function body, so it is not followed.
+    If the law depends on that method, own the implementation too
+    (`source/priority-queue.ts#PriorityQueue.filter`).
+  - An unnamed default export is named `default` (`export default function
+() {}`, `export default () => ...`, `module.exports = fn`):
+    `index.js#default`. A named one keeps its name: `export default function
+pLimit` is `index.js#pLimit`. `exports.name = fn` is named `name`.
+  - Module-level data (`const UNIT_MS = {...}`) is its own unit, named by its
+    variable. A listed function that reads it reaches it and what its
+    initializer refers to, which earns kill credit without listing those
+    units. An entry can list the data directly: `src/index.ts#UNIT_MS`.
+    Methods and function properties defined inside an object literal
+    (`const handlers = { a() {}, b: () => ... }`) are units of their own: a
+    static property read (`handlers.a()`, `handlers['a']()`) reaches only `a`
+    and leaves the sibling methods uncovered. Naming the variable directly in
+    `Owns` (`src/index.ts#handlers`) owns the variable's own non-function
+    sites and no method. Indexing the object dynamically (`handlers[method]()`),
+    passing it as a whole value (`dispatch(handlers)`, `Object.values(handlers)`),
+    or spreading it (`{ ...handlers }`) brings every function defined inside
+    its initializer into the caller's tree, so listing the dispatch entry point
+    (`src/index.ts#handleInputChunk`) reaches the whole dispatch table. Module
+    functions that the initializer names by shorthand (`{ helper }`) are reached
+    whenever the literal is reached, by a static read or an owns entry as well,
+    as `{ helper: helper }` is; the module-data rule in
+    `gap-report-oracle.property.test.mjs` (lines 70-75) is the reason. The
+    dispatch law is judged by `gap-report-static-oracle-dispatch.property.test.mjs`.
+    A destructured declaration (`const { a, b } = ...`) is not a unit: if a law
+    depends on one, own the whole file.
+  - When an entry reaches another contract (a batching API in the same
+    file, or a helper in a default export's call tree that serves another
+--- go
+  - A function literal that a function returns (`NewEmitter`'s `emit`) has no
+    name of its own. Own it through the enclosing function
+    (`emitter.go#NewEmitter`).
+    That entry lists every function literal in the enclosing function's text;
+    their survivors are gaps. Static references outside that text earn kill
+    credit without creating obligations.
+  - The tree follows what `go/types` resolves inside the package. A call
+    through an interface or a type parameter (`q.queue.Filter` where `queue` is
+    a `Queue`) reaches that method on every type of the package that implements
+    it. A call into another package, through reflection, or of a func value
+    that the caller passes in is not followed. If the law depends on that code,
+    own it in an oracle of its own package.
+  - A type is not a unit. `x.go#Type` names nothing: own its methods or the
+    whole file.
+  - Package-level data (`var unitMS = map[string]int{...}`) is its own unit,
+    named by its variable. A listed function that reads it reaches it and what
+    its initializer refers to, which earns kill credit without listing those
+    units. An entry can list the data directly: `x.go#unitMS`. Function
+    literals inside an initializer (`var handlers = map[string]func(){...}`)
+    belong to the variable's unit, and every function that reads the variable
+    reaches them all, with the functions that the initializer names. So listing
+    the dispatch entry point (`x.go#HandleInput`) reaches the whole dispatch
+    table.
+  - When an entry reaches another contract (a batching API in the same
+    file, or a helper in a function's call tree that serves another
+--- upstream
+`goracle.Property`, or through a project helper that forwards a literal `Owns`
+list to it.
+
+The options of `goracle.Property` are typed in
+`node_modules/github.com/chrisprijic/goracle/src/oracle-property.ts`
+(`OraclePropertyOptions`). Read them there.
+
+**Lint and typecheck as you go.** Run the repository's lint on each oracle
+file and each changed production file after you edit it, and again before
+you finish. Fix every report. Do not disable a rule.
+In a first session, the oracles lint plugin is not installed yet: run the
+repository's own lint, if it covers the oracle file, and go on.
+When the repository uses TypeScript 5 or newer, also run its typecheck
+(`tsc --noEmit`) on each oracle file after you edit it: Vitest strips types
+without checking them, so a passing run does not catch type errors. Do not
+hide errors with `@ts-ignore` or `@ts-expect-error`.
+--- go
+`goracle.Run`, or through a project helper that forwards a literal `Owns`
+list to it.
+
+The fields of `goracle.Property` are documented in
+`go doc -all github.com/chrisprijic/goracle`. Read them there.
+
+**Lint and vet as you go.** Run the repository's lint on each oracle
+file and each changed production file after you edit it, and again before
+you finish. Fix every report. Do not disable a rule.
+In a first session, `goracle lint` is not set up yet: run the
+repository's own lint, if it covers the oracle file, and go on.
+Also run `go vet` on the package after you edit an oracle file: `go test` runs
+only some of its checks, so a passing run does not catch the rest.
+--- upstream
+  the law `work bound`. When the saving lives inside a builtin call, which
+--- go
+  the law `work bound`. When the saving lives inside a call to another package, which
+--- upstream
+  that law: merge them, as a law change. The report's "First law to reject,
+  by law" table credits a kill only to the first law that rejects a
+--- go
+  that law: merge them, as a law change. The report's "Kills by law"
+  table credits a kill only to the first law that rejects a
+--- upstream
+- **The only exclusions are probe-only code and the `super()` region of a
+  derived constructor.**
+--- go
+- **The only exclusion is probe-only code.**
+--- upstream
+  original only on inputs that the law's limits leave out (a null-prototype
+  object, say), the gap is open. Report it with that reason, and recommend
+--- go
+  original only on inputs that the law's limits leave out (a nil
+  map, say), the gap is open. Report it with that reason, and recommend
+--- upstream
+  domain that the TypeScript types admit, so `number` includes `-0` and `NaN`.
+--- go
+  domain that the Go types admit, so `float64` includes `-0` and `NaN`.
+--- upstream
+- **Temporary, a known CLI bug:** a gap on a guard that is constant under
+  TypeScript's narrowing is an invalid mutant that the CLI should not have
+  generated. Two forms: a branch after `x satisfies never`, and the test for
+  the last member of an exhaustive union (after the other members' branches
+  return or continue). Record it in your report under CLI limitations, with
+  its line, and keep working. Do not remove the guard and do not change
+  production: the guard protects untyped callers. Every other mutant on that
+  line must still be killed.
+
+--- go
+--- upstream
+`goracle gaps` keeps Vitest workers warm and reuses unchanged unit evidence
+--- go
+`goracle gaps` keeps a daemon for the package and reuses unchanged unit evidence
+=== skills/goracle-evaluate-review/SKILL.md
+--- upstream
+| Async or lifecycle                      | Controlled promises, events, or a controlled clock, not timing alone. |
+--- go
+| Async or lifecycle                      | Controlled channels, events, or a controlled clock, not timing alone. |
+=== skills/goracle-explore/SKILL.md
+--- upstream
+`github.com/chrisprijic/goracle@latest` from npm as a dev dependency, using the
+repository’s package manager. For example, with pnpm:
+
+```sh
+pnpm add -D github.com/chrisprijic/goracle@latest
+```
+
+Use the installed package’s `skills/goracle-explore/` directory as the base
+--- go
+`github.com/chrisprijic/goracle@latest` in the module that holds the code:
+
+```sh
+go get github.com/chrisprijic/goracle@latest
+```
+
+Use the `skills/goracle-explore/` directory of the installed module (`go list -m
+-f '{{.Dir}}' github.com/chrisprijic/goracle` prints where it is) as the base
+--- upstream
+threw on a number parameter. The oracle: 6 of 450 tests failed before, all
+--- go
+panicked on a number parameter. The oracle: 6 of 450 tests failed before, all
+--- upstream
+  line (for example, a lone surrogate is half of a character that takes two
+  UTF-16 units).
+--- go
+  line (for example, invalid UTF-8 is a run of bytes that does not spell a
+  character).
+--- upstream
+- the minimal installs that an oracle needs to run: `github.com/chrisprijic/goracle`,
+  `fast-check`, and `vitest` when `package.json` does not list them
+- a minimal Vitest config that picks up the oracle file, only when the
+  repository's own config does not
+--- go
+- the minimal install that an oracle needs to run: `github.com/chrisprijic/goracle`,
+  when `go.mod` does not require it
+--- upstream
+glanced at the repository's README and `package.json`, and before you
+--- go
+glanced at the repository's README and `go.mod`, and before you
+--- upstream
+- what you will add to the repository: the test packages it needs
+  (`github.com/chrisprijic/goracle`, with Vitest and fast-check if they are not there),
+--- go
+- what you will add to the repository: the test module it needs
+  (`github.com/chrisprijic/goracle`, if it is not there),
+--- upstream
+the repository's own lint: the oracles lint plugin comes with the setup,
+--- go
+the repository's own lint: `goracle lint` comes with the setup,
+--- upstream
+docs (the README, the API docs, the JSDoc), the existing tests, and the git
+--- go
+docs (the README, the API docs, the doc comments), the existing tests, and the git
+--- upstream
+tests do, and run the probe with `node` from a scratch directory against
+the unchanged code. If the import or Node gets in the way, open
+--- go
+tests do, and run the probe with `go run` from a scratch module against
+the unchanged code. If the import or the build gets in the way, open
+--- upstream
+  capacity, time, and odd input (digits, unicode, lone surrogates, keys that
+  shadow prototype names).
+--- go
+  capacity, time, and odd input (digits, unicode, invalid UTF-8, nil
+  against empty).
+--- upstream
+the API docs, the JSDoc, the tests' names and bodies, the changelog, commit messages that state an intent, source
+--- go
+the API docs, the doc comments, the tests' names and bodies, the changelog, commit messages that state an intent, source
+--- upstream
+> ```ts
+> await retry(failTwice, { retries: 3, delay: 100 }) // waits 100 ms, then 50 ms; expected 100, then 200
+--- go
+> ```go
+> retry.Do(failTwice, retry.Options{Retries: 3, Delay: 100 * time.Millisecond}) // waits 100 ms, then 50 ms; expected 100, then 200
+--- upstream
+  ```ts
+  slugify('Hello, World!') // → 'hello-world': lowercase words joined by '-'
+  slugify(slugify(title)) // → slugify(title)
+--- go
+  ```go
+  slug.Make("Hello, World!")   // → "hello-world": lowercase words joined by "-"
+  slug.Make(slug.Make(title)) // → slug.Make(title)
+--- upstream
+  - **No throw on valid input.** When the contract says a call returns a
+    value, it promises not to throw for valid input.
+--- go
+  - **No panic or error on valid input.** When the contract says a call
+    returns a value, it promises not to panic or fail for valid input.
+--- upstream
+  `parseDuration('2 hrs')` is `7200000` (README, Examples). The number, the
+--- go
+  `ParseDuration("2 hrs")` is `2h0m0s` (README, Examples). The number, the
+--- upstream
+  without a space, `parseDuration(n + u)` is `n` times the length of `u`."
+--- go
+  without a space, `ParseDuration(n + u)` is `n` times the length of `u`."
+--- upstream
+  the last item, keys that shadow prototype names, cleanup. A boundary that
+--- go
+  the last item, nil against empty, cleanup. A boundary that
+--- upstream
+1. **Install what is missing**, and nothing more: `fast-check@^4` and
+   `vitest@^4.1` when `package.json` does not list them. Use the
+   repository's own package manager. If the repository's own Vitest config
+   would not pick up the oracle file, add a minimal config for it (or add
+   its glob to the existing `include`). Add no scripts, lint, or other
+   config yet. The `goracle-setup` skill's install and "where oracle files
+   go" sections have the details: take only what these packages and the
+   config need. If the repository uses another test runner or an older
+   Vitest, if npm installed Vitest or fast-check without listing them, or
+   if an install fails, open [Problems you may hit](references/problems.md).
+--- go
+1. **Install what is missing**, and nothing more: `github.com/chrisprijic/goracle`
+   when `go.mod` does not require it. Add no scripts, lint, or other
+   config yet. The `goracle-setup` skill's install and "where oracle files
+   go" sections have the details: take only what the module needs. If an
+   install fails, open [Problems you may hit](references/problems.md).
+--- upstream
+
+   When the repository uses TypeScript 5 or newer, check that the oracle
+   file passes its typecheck (`tsc --noEmit`) as well as runs: Vitest
+   strips types without checking them. Where production files are `.js` or
+   `.mjs` and the package has a typed entry, import through that entry
+   instead of untyped relative paths (see
+   [Problems you may hit](references/problems.md)).
+--- go
+--- upstream
+   with Vitest on its own. It prints each owner file's result first, with a
+--- go
+   with `go test` on its own. It prints each owner file's result first, with a
+--- upstream
+   If the oracle file throws before any test runs, open
+--- go
+   If the oracle file fails before any test runs, open
+--- upstream
+  condition already decides the result (`x && x > 0` becoming
+  `x && x >= 0`), and the code saves no work either, the code it changes
+--- go
+  condition already decides the result (`x != 0 && x > 0` becoming
+  `x != 0 && x >= 0`), and the code saves no work either, the code it changes
+--- upstream
+  fail; or the report shows the change never ran (0 s, "unchanged"). If they
+--- go
+  fail; or the report shows the change never ran. If they
+--- upstream
+  to Kyle Mathews (GitHub KyleAMathews) when they are done
+--- go
+  to the maintainers (an issue on github.com/chrisprijic/goracle) when they are done
+--- upstream
+work (a commit, or a pull request): finishing the repository's setup adds a lint preset
+that keeps oracle files honest, a block in `AGENTS.md` (or `CLAUDE.md`) so
+--- go
+work (a commit, or a pull request): finishing the repository's setup adds `goracle lint`,
+which keeps oracle files honest, a block in `AGENTS.md` (or `CLAUDE.md`) so
+=== skills/goracle-explore/references/problems.md
+--- upstream
+**The repository uses another test runner** (mocha, uvu, Jest, ava,
+`node:test`). Add Vitest for the oracles only, with a config whose `include`
+is only the oracle files. Their own suite and runner stay as they are. Tell
+the developer this in one line as you install.
+
+**The repository runs a Vitest older than 4.1.** This is the developer's
+decision. Tell them that the oracle needs Vitest 4.1 or later, and that
+upgrading changes the runner for their own suite too. Offer to upgrade and
+then run their suite, to show whether it still passes. Do not upgrade until
+they agree.
+
+**npm installed `fast-check` and `vitest` already.** npm installs the peers
+of `github.com/chrisprijic/goracle` without listing them. Check `package.json`, not
+`node_modules`, and add both to the dev dependencies.
+
+**Which Vitest.** Install `vitest@^4.1`. It runs on Node 20 and later, and
+Vitest 5 needs Node 22.12 or later. Which Node versions CI runs is a
+question for when the repository's setup is finished: do not raise it
+now.
+--- go
+**The repository's `go` line is older than the module needs.** `go get` would
+raise it. This is the developer's decision. Tell them that the oracle needs
+the `go` line in `github.com/chrisprijic/goracle`'s own `go.mod`, and that
+raising theirs changes the language version and the toolchain for the whole
+module. Offer to raise it and then run their suite, to show whether it still
+passes. Do not raise it until they agree.
+
+**The repository vendors its dependencies.** Run `go mod vendor` after
+`go get`, or the build ignores the new module. `vendor/` holds only the
+packages that the code imports, so run every goracle command with
+`GOFLAGS=-mod=readonly`. Tell the developer this in one line as you install.
+
+**The repository is a workspace** (`go.work`). Add the module to the `go.mod`
+of the module that holds the code, and run the commands from its directory.
+--- upstream
+**Lint.** The oracles lint plugin comes when the repository's setup is
+--- go
+**Lint.** `goracle lint` comes when the repository's setup is
+--- upstream
+**The repository's other test runner picks up the oracle file.** ava, Jest,
+or mocha may match `*.oracle.test.*` by default. Exclude only the oracle
+folder from that runner (for ava, `files: ['!oracles/**']` in an
+`ava.config.js`), and keep its other defaults, so their suite runs as
+before. Tell the developer in one line.
+
+**Lint autofix changes what an oracle observes.** An autofix can rewrite code
+in ways that change behavior (for example `promise.then(ok, fail)` into
+`promise.catch(fail).then(ok)`). Review each autofix in an oracle file before
+you run it, and undo any that changes what the driver observes.
+
+**The repository's lint picks up the oracle file.** If its lint (xo, ESLint
+over every file) now fails on the oracle file or the Vitest config, tell the
+developer in one line. Leaving them out of that lint is part of finishing
+--- go
+**Lint autofix changes what an oracle observes.** An autofix can rewrite code
+in ways that change behavior (for example a `defer` in a loop into a call at the end of
+its body). Review each autofix in an oracle file before
+you run it, and undo any that changes what the driver observes.
+
+**The repository's lint picks up the oracle file.** If its lint (`golangci-lint`,
+`staticcheck`) now fails on the oracle file, tell the
+developer in one line. Leaving it out of that lint is part of finishing
+--- upstream
+**The oracle file throws before any test runs** (a syntax error, a failed
+import, a generator that throws while it is built). The gap check reports
+--- go
+**The oracle file fails before any test runs** (a build error, a missing
+`Owns`, a generator that panics while it is built). The gap check reports
+--- upstream
+**The gap check dies with "heap out of memory"** on a very large oracle
+suite (thousands of tests). Run it again with
+`NODE_OPTIONS=--max-old-space-size=8192`, or with `--contexts 2`. Keep
+every test and history: do not shrink the oracle to make it fit.
+
+**TypeScript reports untyped imports (`TS7016` / `TS7006`) on `.js` or `.mjs`
+production files.** Import through the package's typed entry where one
+exists instead of an untyped relative `.js` or `.mjs` path. When no typed
+entry covers the module, enable `allowJs` in the test or oracle tsconfig
+instead of hiding errors with `any` or `@ts-ignore`.
+
+**TypeScript rejects `constructed[].build` on a union literal or tuple.**
+Inside an unannotated `oracleProperty(...)` call, TypeScript can widen union
+string literals or fixed-length tuples returned by `build`. Give `build` an
+explicit return type (`build: (generated): History => ({ ... })`) or narrow
+the literal with `as const`.
+
+**The repository's `tsconfig.json` does not cover the oracle file.** Vitest
+strips types without checking them, so an excluded oracle file can pass
+`goracle gaps` while failing `tsc --noEmit`. When the repository uses
+TypeScript 5 or newer, check that the oracle file typechecks under the
+repository's `tsc --noEmit` (or a test tsconfig that extends `tsconfig.json`).
+--- go
+**The gap check runs out of memory** on a very large oracle suite (thousands
+of tests), and the system kills it. Run it again with `--contexts 2`. Keep
+every test and history: do not shrink the oracle to make it fit.
+
+**A build tag or cgo.** An oracle file that the active build leaves out passes
+by not running. Run the gap check with the `GOFLAGS=-tags=…` and `CGO_ENABLED`
+that the repository's own tests use (look in its `Makefile` or CI config).
+--- upstream
+**The tests import a build that is not built yet.** Import the source that
+the build comes from.
+
+**Node warns about the module type.** If the warning names the scratch
+directory, give it a `package.json` with `"type": "module"`. If it names the
+repository's `package.json`, the warning is harmless: run the probe with
+`node --no-warnings`, and do not change their `package.json`.
+
+**Node cannot load the source as it is** (for example, an extensionless ES
+module). Copy it unchanged into the scratch directory, under a name that
+Node can load, such as `index.mjs`, and tell the developer that you did.
+
+**The code is TypeScript.** Run the probe with `npx tsx`.
+
+**A probe needs `fast-check` or another package from the repository.** A
+probe in the scratch directory cannot import the repository's packages by
+name. Load them from the repository with `createRequire`:
+`const require = createRequire('<repo>/package.json')`, then
+`require('fast-check')`.
+--- go
+**The code is in an `internal/` package, or unexported.** A scratch module
+cannot import it. Write the probe as a test file in the scratch directory, and
+add it to the package through an overlay, so the repository stays unchanged:
+
+```sh
+P=$(mktemp -d)
+printf '{"Replace":{"%s/zz_probe_test.go":"%s/probe_test.go"}}' "$PKG_DIR" "$P" > "$P/overlay.json"
+go test -overlay "$P/overlay.json" -run '^TestProbe$' -v -count=1 "$PKG_DIR"
+```
+
+**The scratch module cannot find the code.** In the scratch directory, run
+`go mod init probe`, `go mod edit -replace <module path>=<repo>`, and
+`go get <module path>`. Do not change the repository's `go.mod`.
+
+**A probe needs a helper from the repository's tests.** A `_test.go` file
+cannot be imported. Copy the lines you need unchanged into the probe, and tell
+the developer that you did.
+=== skills/goracle-review/SKILL.md
+--- upstream
+| **Quiet exclusion**               | Any skip, narrowed grammar, added filter or validity predicate, relaxed comparison, or exemption, other than probe-only code and the `super()` region of a derived constructor. Adopters have no exclusion list.                                                                 |
+--- go
+| **Quiet exclusion**               | Any skip, narrowed grammar, added filter or validity predicate, relaxed comparison, or exemption, other than probe-only code. Adopters have no exclusion list.                                                                 |
+--- upstream
+- **An invariant guard without a witness.** A throw for a contradictory
+--- go
+- **An invariant guard without a witness.** A panic or an error for a contradictory
+--- upstream
+- **Unchecked TypeScript in oracle files.** Vitest strips types without
+  checking them, so a passing gap check does not prove that oracle `.ts`
+  files typecheck. When the repository uses TypeScript 5 or newer, check
+  that its `tsconfig.json` (or test/oracle tsconfig) covers the oracle files
+  and that `tsc --noEmit` passes without `@ts-ignore` or `@ts-expect-error`
+  hiding type errors.
+--- go
+=== skills/goracle-setup/SKILL.md
+--- upstream
+description: Finish setting up a repository for oracles with github.com/chrisprijic/goracle. Install the latest releases, add the lint preset and the Vitest config, write the agent instructions, make the oracle skills findable by coding agents, and run the oracle through the gap check. Use when the developer wants to keep the work of a first session (a commit, or a pull request), when a repository adopts github.com/chrisprijic/goracle, or when it upgrades the installed release. Its install and file-placement sections also cover the minimal setup that a first session needs.
+--- go
+description: Finish setting up a repository for oracles with github.com/chrisprijic/goracle. Install the latest release, add the lint command, write the agent instructions, make the oracle skills findable by coding agents, and run the oracle through the gap check. Use when the developer wants to keep the work of a first session (a commit, or a pull request), when a repository adopts github.com/chrisprijic/goracle, or when it upgrades the installed release. Its install and file-placement sections also cover the minimal setup that a first session needs.
+--- upstream
+stated limit does not close a gap. It does not end when the packages are installed.
+--- go
+stated limit does not close a gap. It does not end when the module is installed.
+--- upstream
+- The package manager, and whether the repository is one package or a
+  workspace. For a workspace, ask which package to start in.
+- The test runner. The framework runs on Vitest 4.1 or later, with fast-check 4.
+  If the package uses another runner, oracles run in a separate Vitest config
+  beside it. Do not change the existing suite.
+- Where production source lives (for example `src/`).
+- The lint setup: ESLint 9 or later with a flat config, an older ESLint with
+  `.eslintrc`, or no ESLint (for example Biome only).
+- The Node version that CI and the `engines` field use. The package needs
+  Node 20 or later. If CI runs an older Node, tell the developer, and offer a
+  separate Node 20 job for the oracles. Do not change the existing jobs. With
+  no developer present, do not change CI: report the mismatch.
+- The repository's TypeScript version. Do not change it (step 2).
+- The package manager and its runner for package binaries: `pnpm exec`,
+  `npx`, or `yarn`. Use them wherever this skill shows `pnpm add` or
+  `pnpm exec`.
+--- go
+- The module layout: one module, several, or a `go.work` workspace, and whether
+  it vendors its dependencies. For several modules, ask which one to start in.
+- How the repository runs its tests: the flags (`-race`, `-short`), the build
+  tags, and the script or `make` target. Do not change the existing suite.
+- Where production source lives (for example `internal/`).
+- The lint setup: `go vet` alone, `golangci-lint`, or `staticcheck`, and the
+  formatter (`gofmt`, `gofumpt`).
+- The Go version that CI and the `go` line use. The module needs at least the
+  `go` line of its own `go.mod`. If CI runs an older Go, tell the developer, and
+  offer a separate job for the oracles. Do not change the existing jobs. With
+  no developer present, do not change CI: report the mismatch.
+--- upstream
+## 2. Install the latest releases
+
+Install the latest npm releases of both packages. Tell the developer the
+exact versions installed.
+
+```sh
+pnpm add -D \
+  github.com/chrisprijic/goracle@latest \
+  @tanstack/eslint-plugin-oracles@latest \
+  fast-check@^4 vitest@^4.1
+```
+
+Add `fast-check` and `vitest` beside them. The framework needs Vitest 4.1 or
+later. If the repository already runs an older Vitest, upgrading it is the
+developer's decision: ask, and with no developer present, do not upgrade. Report it as
+a blocker. For lint, also add `eslint@^9`
+if the repository has no ESLint, and `@typescript-eslint/parser@^8` if
+nothing parses TypeScript yet. Name those majors: a package manager can pick
+a prerelease otherwise. If the repository's ESLint is older than 9 (xo
+included), install every package here with `--legacy-peer-deps` (npm), and see
+the fallback in step 3. With that flag, npm skips peers, so check that
+Vitest's own peer `vite` is installed, and add it if it is not.
+
+Never add, upgrade, or downgrade the repository's `typescript` for oracles.
+The gap check uses its own TypeScript and never reads the project's. Oracle files need
+TypeScript 5 or newer. If the repository's `tsc` is older, keep the oracle
+files and the Vitest config out of its run (its `include` or `exclude`).
+Report any typecheck errors that existed before setup as pre-existing.
+
+The gap check ships a private copy of the TypeScript compiler API. It adds no
+`tsc` or `tsserver` command and does not replace the repository's TypeScript.
+After upgrading from Oracles 0.0.3 or earlier, run `npm ci` if an earlier npm
+install redirected the repository's `tsc` to `typescript-for-tanstack-oracles`.
+
+Use the repository's own package manager. With pnpm 11, an install that skips
+a dependency's build script stops every later pnpm command
+(`ERR_PNPM_IGNORED_BUILDS`), and pnpm writes an `allowBuilds` placeholder into
+`pnpm-workspace.yaml`. Answer it, usually `false`, and tell the developer. With
+pnpm 12.18 or later, installing `github.com/chrisprijic/goracle` prints `Agent skills awaiting approval:
+github.com/chrisprijic/goracle` because the package ships `skills/`. The notice is harmless
+and does not block installs; the developer can run `pnpm approve` if they use
+pnpm's built-in skill approval, or leave it and use step 5's pointer files.
+
+For a development install from a local tarball, say which tarball you
+installed, and note that `package.json` now points at a local path that must
+be replaced before anything is committed.
+
+To upgrade, install both packages with `@latest` again. Then do step 4 and
+step 5 again (copy each pointer's `name` and `description` again, since they
+can change), run the lint, and rerun the gap check (step 7). An upgrade can
+add a lint rule or a required option: fix each report and each load error in
+the oracle files, as `goracle-design` says, before the gap check. For
+example, `Owns` became required on `goracle.Property`, and `oracle/law-block`
+requires a contract in each law block.
+--- go
+## 2. Install the latest release
+
+Install the latest release of the module. Tell the developer the exact version
+installed (`go list -m github.com/chrisprijic/goracle`).
+
+```sh
+go get github.com/chrisprijic/goracle@latest
+```
+
+It brings the framework, its generators, and the `goracle` command, which
+`go run github.com/chrisprijic/goracle/cmd/goracle` runs in the version that
+`go.mod` names. Run `go mod tidy` after the first oracle file imports it. If
+the repository vendors, run `go mod vendor` too, and run every goracle command
+with `GOFLAGS=-mod=readonly`: `vendor/` holds only the packages the code
+imports.
+
+If the repository's `go` line is older than the module needs, raising it is the
+developer's decision: ask, and with no developer present, do not raise it.
+Report it as a blocker. Never add, upgrade, or downgrade another dependency for
+oracles.
+
+For a development install from a local checkout (a `replace` in `go.mod`), say
+which checkout you used, and note that `go.mod` now points at a local path that
+must be replaced before anything is committed.
+
+To upgrade, run `go get` with `@latest` again. Then do step 4 and
+step 5 again (the installer copies each pointer's `name` and `description`
+again, since they can change), run the lint, and rerun the gap check (step 7).
+An upgrade can add a lint rule or a required field: fix each report and each
+refusal in the oracle files, as `goracle-design` says, before the gap check.
+For example, `Owns` became required on `goracle.Property`, and
+`oracle/law-block` requires a contract in each law block.
+--- upstream
+**Framework.** The defaults use the `ORACLE` environment-variable prefix and
+accept every property id. Call `configureOracles` only to change that, in a
+Vitest setup file that runs before any oracle module is imported.
+
+A `goracle.Property` id names one law in its file. Two laws in one file can't
+share an id, and two files can. Don't keep a list of ids: a failing unit
+--- go
+**Framework.** The defaults use the `GORACLE` environment-variable prefix and
+accept every property ID. Use a package-level `goracle.Config` and its `Run`
+only to change that.
+
+A `goracle.Property` ID names one law in its test. Two laws in one `Run` can't
+share an ID, and two tests can. Don't keep a list of IDs: a failing unit
+--- upstream
+**Where oracle files go.** Put oracle files in a test directory, named
+`*oracle*.test.ts`, for example `tests/parse.oracle.property.test.ts`. If the
+repository's main runner is not Vitest, check that it does not also pick up
+the oracle files:
+
+- If the runner loads every file in its test directory (uvu, mocha), put the
+  oracle files in their own directory, such as `oracles/`.
+- If its default glob matches `*.test.ts` (better-node-test, Jest), name the
+  oracle files `*.oracle.ts`, and include that name in the Vitest config.
+- If the repository's own Vitest run would also pick them up (a config with
+  no `include`, or one whose setup needs a server), name the oracle files
+  `*.oracle.ts`, and give them their own `vitest.oracle.config.ts`.
+
+The gap check finds oracle files by their `goracle.Property` call, so the name
+only has to match the Vitest config and the lint glob.
+
+- If the repository has no Vitest config, create `vitest.config.ts` for the
+  oracle files. Jest and mocha ignore that name. If its `package.json` has
+  no `"type": "module"`, name it `vitest.config.mts`, so that Vitest loads
+  it without a module-type warning.
+- If another tool would pick up `vitest.config.ts`, name it
+  `vitest.oracle.config.ts`, and pass `--config vitest.oracle.config.ts` to
+  the gap check (step 7) and to the Vitest script.
+- If the repository has a Vitest config, add the oracle glob to its existing
+  `include`. Keep the globs that are there: replacing them drops the
+  existing suite, since an `include` replaces Vitest's default.
+
+```ts
+// vitest.config.ts
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  test: { include: ['tests/**/*oracle*.test.ts'] },
+})
+```
+
+If the production source uses syntax that Vite cannot parse (Flow types,
+for example), add a Vite plugin to the oracle config that strips it, such as
+one built on `flow-remove-types`.
+
+Add a script for it, such as `test:oracles`, that runs the separate config
+(`"test:oracles": "vitest run --config vitest.oracle.config.ts"`). That config
+selects only the oracle files. Vitest treats positional CLI arguments as
+substring file filters, not globs or regexes: a quoted glob such as
+`vitest run 'tests/**/*oracle*.test.ts'` fails with `No test files found`, and
+`vitest run oracle` also runs any file whose path contains "oracle", such as
+`packages/oracles/tests/p.test.ts`. A filter is the only option when the
+config is shared with the existing suite. It selects only the oracle files
+when no other file path contains its substring, and it misses every oracle
+file whose name lacks that substring: `.oracle.test` misses `oracle-x.test.ts`
+and `x-oracle.test.ts`, which step 3's glob also matches. Check the file list
+the script prints before you rely on it. Leave the existing suite unchanged. In a published package, keep the new files out of
+the published package (its `files` field or `.npmignore`): the configs, the
+instruction file, `.agents/`, and `.claude/`.
+
+If the repository's own lint or formatter covers the oracle files (for
+example, an older ESLint with Prettier over `test/`), keep the oracle files
+out of its globs, or match its style. Say which in your report.
+
+**Lint.** Add both presets to the ESLint flat config:
+
+```js
+import oracles from '@tanstack/eslint-plugin-oracles'
+
+export default [
+  // ...the repository's existing config
+  oracles.configs.recommended,
+  oracles.configs.production,
+]
+```
+
+- If you spread a preset and set your own `ignores` on it, merge
+  `...preset.ignores` into them. The presets ignore tool configs
+  (`eslint.config.*`, `vite.config.*`, `vitest.config.*`, `*.oracle.config.*`).
+- `recommended` applies to oracle files and turns off inline directives there,
+  so a disable comment has no effect.
+- `production` checks the probe form in `src/**` and `packages/*/src/**`. If
+  production source lives elsewhere (for example `source/`, or a root-level
+  `index.js`), add
+  the rule with that glob. The config object must register the plugin itself:
+
+  ```js
+  { files: ['index.js'], plugins: { oracle: oracles }, rules: { 'oracle/probe-form': 'error' } }
+  ```
+
+- If the repository lints with xo, keep the oracle files and the new config
+  files out of xo (its `ignores`), and lint them with the oracle ESLint
+  config. Do not install `eslint@^9` as a dev dependency: xo loads ESLint
+  from the hoisted copy, and a second major breaks it. Use the
+  `npx -p eslint@9` fallback below instead, and run it with
+  `--no-inline-config`:
+  xo's own disable comments in production files name rules that this config
+  does not load, and ESLint reports each one.
+- **TypeScript 7:** typescript-eslint does not support TypeScript 7 yet. If the
+  repository's ESLint config cannot parse TypeScript, the oracle lint cannot
+  run. Installing `@typescript-eslint/parser` fails with `ERESOLVE`, since its
+  TypeScript peer range ends before 7. Do not force the install. Report it as
+  an environment limit, with that reason. Do not change the repository's
+  TypeScript.
+- **TypeScript older than 4.8:** `@typescript-eslint/parser` 8 fails to
+  load, and the failure takes down the whole flat config. Treat it the same
+  way: an environment limit, reported, with no parser in the config.
+- The plugin parses the modules an oracle file imports with that file's
+  parser. A `.js` oracle file that imports a TypeScript module gets an
+  `unparsedModule` report: write the oracle file in TypeScript, with a
+  TypeScript parser.
+- If ESLint does not already parse TypeScript, add `@typescript-eslint/parser`
+  as a dev dependency. Set it as `languageOptions.parser` for every TypeScript
+  file that the presets cover: the oracle files, and the production source if
+  it is TypeScript. Otherwise a typed production file fails to parse before
+  the probe rule runs. For JavaScript production source, set the parser for
+  the oracle files only.
+- The plugin decides whether a call registers a test by the package it is
+  imported from. It knows the common test runners (Vitest, Jest, Mocha,
+  `node:test`, AVA, uvu, and others) and the common libraries that never
+  register tests. A test-shaped call (a title and a function) from a package
+  it does not know gets one `unknownTestSource` report per import. For an
+  in-house test helper or a fixture package, map it in
+  `settings.oracles.testPackages` to the framework it wraps
+  (`{ '@acme/test-utils': 'vitest' }`) or to a table of its exports and
+  their roles (`{ authTest: 'test', group: 'suite' }`). List a library that
+  only looks like one in `settings.oracles.nonTestPackages`.
+- Do not add an exemption. There is none.
+
+**An older ESLint (7 or 8, `.eslintrc`).** Do not upgrade the repository's
+lint. Lint the oracle files with a separate ESLint 9:
+
+1. Install the plugin with `--legacy-peer-deps` (npm), or the package
+   manager's equivalent.
+2. Write a flat `eslint.oracle.config.mjs` with both presets and a TypeScript
+   parser for the oracle files and the production source.
+3. Run it with an ESLint 9 that the plugin can find: the plugin loads
+   `eslint` at run time, from where the plugin is installed. `npx -p eslint@9`
+   is not enough, because npx runs the repository's local ESLint when one
+   exists. With pnpm, use `pnpm dlx eslint@9 -c eslint.oracle.config.mjs
+<oracle files> <production source>`. Otherwise, install `eslint@^9` in the
+   workspace package that holds the plugin, if that does not replace the
+   ESLint that the repository's own lint uses. If neither works, lint is an
+   environment limit: report it. Add a `lint:oracles` script.
+
+The config's parser import resolves from the repository, so it uses the
+repository's own `@typescript-eslint/parser`.
+
+Run the linter once and confirm that it loads the rules. Then check that the
+rules are live: a deliberately wrong line in an oracle file must produce an
+error. Use `import fc from 'fast-check'` and then `fc.assert(...)`. The rule
+follows the fast-check import, so an `fc` that is not imported passes.
+Remove the probe again. Before the first oracle file exists, do this check through the linter's `--stdin` with
+an oracle file name, since a glob with no files fails.
+
+**Typecheck.** Vitest strips TypeScript types without checking them, so a
+passing oracle run does not prove that the oracle files typecheck. When the
+repository uses TypeScript 5 or newer:
+
+- Verify that its `tsconfig.json` (or its test tsconfig) includes the oracle
+  files, and run its typecheck (for example `tsc --noEmit`). If the main
+  `tsconfig.json` excludes tests, add the oracle glob to the test tsconfig
+  or add a small `tsconfig.oracles.json` that extends it.
+- When production files are `.js` or `.mjs` without matching `.d.ts` files,
+  import through the package's typed entry where one exists, or enable
+  `allowJs` in the test or oracle tsconfig so TypeScript does not reject
+  untyped relative imports.
+- When the repository uses TypeScript older than 5, or none, keep the oracle
+  files out of its `tsc` run (step 2) and do not add a typecheck that uses
+  the gap check's own `tsc`.
+
+The gap check reports TypeScript errors in oracle files in its output. It
+never blocks a run on them, so a run can finish with type errors in its
+report. Fix each one the report names.
+--- go
+**Where oracle files go.** Put each oracle in the package it tests, named
+`<subject>_oracle_test.go`, for example `parse_oracle_test.go`. The
+repository's own `go test ./...` then runs it with every other test. If the
+gate uses `-short` or build tags, check that the oracle files still run under
+them, and do not hide them behind a tag.
+
+The gap check finds oracle files by their `Owns` lists, so the name only has to
+match the lint.
+
+If the repository's own lint or formatter covers the oracle files, match its
+style, or keep the oracle files out of its paths. Say which in your report.
+
+**Lint.** Add `goracle lint` to the repository's gate, as a script or `make`
+target beside the existing lint:
+
+```sh
+go run github.com/chrisprijic/goracle/cmd/goracle lint ./...
+```
+
+- With no `-config` it runs every rule: the `recommended` ones on oracle files,
+  and `production`, which checks the probe form, on the rest.
+- If the project's `goracle.Config` sets another prefix, pass it with
+  `-env-prefix`.
+- Do not add an exemption. There is none: the rules report a directive that
+  would silence them.
+
+Run the linter once and confirm that it loads the rules (`-rules` prints them).
+Then check that the rules are live: a deliberately wrong line in an oracle file
+must produce an error. Add a plain `TestXxx` that asserts on its own, see
+`oracle/no-unit-test` report it, and remove it again.
+
+**Vet.** `go test` runs only some of `go vet`'s checks, so a passing oracle run
+does not prove that the oracle files pass the rest. Check that the repository's
+gate runs `go vet` over them.
+--- upstream
+of the file.
+--- go
+of the file. The installer does this, and step 5's pointers with it. Show the
+developer what it would write first:
+
+```sh
+go run github.com/chrisprijic/goracle/cmd/goracle init -dry-run
+```
+--- upstream
+- **Never weaken or quarantine an oracle:** no skip, no `test.fails`, no
+--- go
+- **Never weaken or quarantine an oracle:** no skip, no build tag, no
+--- upstream
+- **Run the oracles only through the gap check, never Vitest alone.** It
+--- go
+- **Run the oracles only through the gap check, never `go test` alone.** It
+--- upstream
+watch --log <path> --pid <n>`, which blocks until a line to act on
+--- go
+watch --log <path>`, which blocks until a line to act on
+--- upstream
+  `goracle gaps stop --pid <n>`, the pid `start` printed, never by name.
+--- go
+  `goracle gaps stop --log <path>`, the log `start` printed, never by name.
+--- upstream
+**Skills.**
+--- go
+**Skills.** `<goracle module>` is the directory that
+`go list -mod=readonly -m -f '{{.Dir}}' github.com/chrisprijic/goracle` prints.
+--- upstream
+- Lint each oracle file and each changed production file after you edit it.
+  Fix every report. Do not disable a rule.
+- Typecheck each oracle file after you edit it (Vitest strips types without
+  checking them).
+--- go
+- Lint each oracle file and each changed production file after you edit it:
+  `<lint command>`. Fix every report. Do not disable a rule.
+--- upstream
+If lint is an environment limit (step 3), replace the lint line with "Lint:
+not available here (<the reason>)." If the repository does not use
+TypeScript 5 or newer, omit the typecheck line. Fill in the two placeholders
+--- go
+If lint cannot run here, replace the lint line with "Lint:
+not available here (<the reason>)." Fill in the three placeholders
+--- upstream
+In a workspace with a package-local install, put the block in the package's
+instruction file, where its `node_modules` paths resolve. A root copy must
+use the full paths, such as `packages/<name>/node_modules/github.com/chrisprijic/goracle/...`.
+--- go
+In a repository with several modules, put the block in the instruction file of
+the module that requires goracle, where its `go list` resolves.
+--- upstream
+The skills ship inside the package, so agents normally find them through a
+pointer (on pnpm 12.18 or later, the developer may instead run `pnpm approve` for pnpm's
+built-in skill approval, as noted in step 2). A pointer must read the copy
+that the chosen package installed:
+
+- **One package, or a workspace with a root install:**
+  `<goracle module>/skills/<name>/SKILL.md`.
+- **A package-local install in a workspace:**
+  `<package dir>/<goracle module>/skills/<name>/SKILL.md`,
+  for the package chosen in step 1. Check that the file exists there.
+
+Use that path in the instruction block (step 4) too. Offer the developer these
+--- go
+The skills ship inside the module, so agents normally find them through a
+pointer. A pointer must read the copy that the chosen module requires, which
+`go list -mod=readonly -m -f '{{.Dir}}' github.com/chrisprijic/goracle` finds
+from any directory of that module.
+
+Offer the developer these
+--- upstream
+Write a pointer skill as `<directory>/<name>/SKILL.md` for each of
+--- go
+The installer writes a pointer skill as `<directory>/<name>/SKILL.md` for each of
+--- upstream
+Before you write repository pointers, check that git does not ignore their
+directories (`git check-ignore .claude/skills .agents/skills`). If one is
+--- go
+It writes repository pointers by default. `-into` takes other directories, and
+`-into ~/.agents/skills,~/.claude/skills -instructions none` writes global
+pointers. It warns when git ignores a pointer directory. If one is
+--- upstream
+- Copy `name` and `description` exactly from the package's `SKILL.md`, so the
+  agent selects it for the same requests.
+- The body says only where the real skill is:
+
+```md
+---
+name: goracle-design
+description: <PLACEHOLDER: the description line of the installed goracle-design SKILL.md>
+---
+
+Read `<installed path>/skills/goracle-design/SKILL.md` in full, and follow it.
+It matches the installed version of `github.com/chrisprijic/goracle`. If that file does not
+exist, run the repository's install, then look again. If it is still missing,
+`github.com/chrisprijic/goracle` is not installed there: say so and stop.
+```
+
+- In a **repository pointer**, `<installed path>` is the path above, relative
+  to the repository root, such as `packages/app/node_modules/github.com/chrisprijic/goracle`.
+- In a **global pointer**, write instead: "Find the nearest `package.json` at
+  or above the files you are working on whose dependencies include
+  `github.com/chrisprijic/goracle`. Use the `node_modules/github.com/chrisprijic/goracle` in that
+  package's directory." Then the pointer loads the right version in every
+  workspace package.
+--- go
+Each pointer copies `name` and `description` exactly from the module's
+`SKILL.md`, so the agent selects it for the same requests. The body says only
+how to find the real skill, so one pointer loads the right version in every
+module that requires goracle.
+--- upstream
+- If a skill with the same name exists, show it and ask. Never overwrite it
+  silently.
+--- go
+- If a skill with the same name exists, the installer refuses and changes
+  nothing. Show it and ask. Never overwrite it silently.
+--- upstream
+Put the oracle's `Owns` list on its `goracle.Property` call: it is required, and
+registration fails without it. An entry is a file
+(`src/index.ts`) or one function in it (`src/index.ts#parse`, or
+`src/x.ts#Class.method`). A function entry lists that function and every
+function defined in its text, and reaches its static call tree for kill credit,
+including the module-level data it reads. An unnamed default
+export is `src/index.ts#default`; a named one keeps its name
+(`src/index.ts#pLimit`). For a first oracle, own only the function it covers.
+If the gap check refuses with "no oracle file", the oracle is not
+declared: that is a setup failure.
+
+In an oracle file, only `goracle.Property` registers tests, directly or
+through a project helper that forwards a literal `Owns` list to it. A plain Vitest test
+there is not a kill, and the gap check reports it. Lint also reports an empty test
+there: it checks nothing and looks like coverage. Remove it, or use `it.todo`. The driver records
+--- go
+Put the oracle's `Owns` list on its `goracle.Property`: it is required, and
+registration fails without it. An entry is a file
+(`parse.go`) or one function in it (`parse.go#Parse`, or
+`x.go#Type.Method`). A function entry lists that function and every
+function literal in its text, and reaches its static call tree for kill credit,
+including the package-level data it reads. For a first oracle, own only the function it covers.
+If the gap check refuses with "no test declares an Owns entry", the oracle is not
+declared: that is a setup failure.
+
+In an oracle file, only `goracle.Run` registers tests, directly or
+through a project helper that forwards a literal `Owns` list to it. A plain test
+there is not a kill, and the gap check reports it. Lint also reports an empty test
+there: it checks nothing and looks like coverage. Remove it. The driver records
+--- upstream
+running Vitest on its own, so that every run gives you the test results
+--- go
+running `go test` on its own, so that every run gives you the test results
+--- upstream
+goracle gaps start --package <package dir> --source <src/file.ts> --seed <n>
+--- go
+go run github.com/chrisprijic/goracle/cmd/goracle gaps start --package <package dir> --source <file.go> --seed <n>
+--- upstream
+goracle gaps watch --log "$LOG" --pid "$PID"
+--- go
+go run github.com/chrisprijic/goracle/cmd/goracle gaps watch --log "$LOG"
+--- upstream
+- Stop the run — the whole process tree, on every platform — by the pid
+  `start` printed, or by the log it printed (the pid file `start` recorded
+  beside it names the run, so a copied pid cannot end a stranger's
+--- go
+- Stop the run — the whole process tree, on every platform — by the log
+  `start` printed (the lock file `start` recorded
+  beside it names the run, so a reused pid cannot end a stranger's
+--- upstream
+goracle gaps stop --pid "$PID"
+goracle gaps stop --log "$LOG"
+--- go
+go run github.com/chrisprijic/goracle/cmd/goracle gaps stop --log "$LOG"
+--- upstream
+the pid and the log path to a file in the probe's scratch directory (its
+--- go
+the log path to a file in the probe's scratch directory (its
+--- upstream
+pnpm exec goracle gaps --package <package dir> --source <src/file.ts> \
+  --seed <n>
+```
+
+Add `--config <file>` (relative to the package) when the oracle Vitest config
+is not Vite's default name. The baseline prints which config it used.
+--- go
+go run github.com/chrisprijic/goracle/cmd/goracle gaps --package <package dir> \
+  --source <file.go> --seed <n>
+```
+
+Add `--env-prefix <PREFIX>` when the project's `goracle.Config` sets another
+prefix.
+--- upstream
+  per-package daemon running with warm Vitest workers and a disk evidence
+  store, so repeated checks reuse unchanged unit evidence. The goal is that
+  repeated checks match a cold run, which needs every read to be a daemon
+  input. That waits on PR #133: until it lands, a daemon check can differ
+  from a cold run. The daemon is meant to restart whenever the CLI's
+  environment changes, a rule that PR #133 also builds. If the daemon stops
+--- go
+  per-package daemon running, which queues the package's checks. Every check
+  reuses unchanged unit evidence from a disk store. The goal is that
+  repeated checks match a cold run, which needs every input that a test reads
+  to be known: declare the others under `inputs` in a `--config` file, or pass
+  `--no-store`. If the daemon stops
+--- upstream
+- Read the exit code. **0:** the run completed; work from its report.
+--- go
+- Read the exit code, or the `done` line: `go run` turns every nonzero code
+  into 1. **0:** the run completed; work from its report.
+--- upstream
+  the report shows it never ran (0 s, "unchanged"). Show the developer the
+  evidence. If they agree, record it with that evidence in
+  `oracles-feedback.md` while the package is in preview (or report it to the
+--- go
+  the report shows it never ran. Show the developer the
+  evidence. If they agree, record it with that evidence in
+  `oracles-feedback.md` while the module is in preview (or report it to the
+--- upstream
+Now fill in the two placeholders in the instruction block: the oracle file
+glob and the gap check command you ran.
+--- go
+Now fill in the three placeholders in the instruction block: run the installer
+again with `-oracle-files`, `-gap-check` (the command you ran), and `-lint`.
+--- upstream
+- what was installed (both package versions) and where configuration changed
+--- go
+- what was installed (the module's version) and where configuration changed
+--- upstream
+    infinite loop, or a guard that TypeScript narrowing makes constant)
+--- go
+    infinite loop)

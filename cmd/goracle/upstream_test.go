@@ -2,26 +2,19 @@ package main
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
+	"github.com/chrisprijic/goracle/internal/upstream"
 	"github.com/chrisprijic/goracle/route"
 )
-
-// upstreamCommit is the TanStack Oracles commit that the judge is compared
-// with. To move it, change it here and make the test pass.
-const upstreamCommit = "a554455eb75338eaf9d2fd482b9fdd1b1e9a0711"
 
 // judging is what testdata/upstream/judge.mjs prints, which README.md there
 // describes.
@@ -309,87 +302,20 @@ func (c judgingCase) decide() decision {
 	return d
 }
 
-// upstreamCheckout returns a checkout of upstream's gap check at ref, a
-// commit or a branch. A commit's never changes, so it stays in the user's
-// cache directory for later runs.
-func upstreamCheckout(t *testing.T, ref string) (string, error) {
-	root, commit := t.TempDir(), len(ref) == 40 && strings.Trim(ref, "0123456789abcdef") == ""
-	if commit {
-		user, err := os.UserCacheDir()
-		if err != nil {
-			return "", err
-		}
-		root = filepath.Join(user, "goracle-upstream")
-		if _, err := os.Stat(filepath.Join(root, ref)); err == nil {
-			return filepath.Join(root, ref), nil
-		}
-		if err := os.MkdirAll(root, 0o755); err != nil {
-			return "", err
-		}
-	}
-	fetched, err := os.MkdirTemp(root, "fetch-")
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	for _, args := range [][]string{
-		{"init", "--quiet"},
-		{"remote", "add", "origin", "https://github.com/TanStack/oracles"},
-		{"sparse-checkout", "set", "packages/oracles/oracle-gaps"},
-		{"fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", ref},
-		{"checkout", "--quiet", "FETCH_HEAD"},
-		{"log", "-1", "--format=%H of %cs"},
-	} {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir, cmd.WaitDelay = fetched, time.Second
-		// Under a Git hook, GIT_DIR would point these at this repository.
-		cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-		cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return "", errors.Join(fmt.Errorf("git %s: %w\n%s", args[0], err, out), os.RemoveAll(fetched))
-		}
-		if len(out) > 0 {
-			t.Logf("fetched upstream %s", out)
-		}
-	}
-	if !commit {
-		return fetched, nil
-	}
-	dir := filepath.Join(root, ref)
-	if err := os.Rename(fetched, dir); err != nil {
-		// Another run may have put it there first.
-		if _, missing := os.Stat(dir); missing != nil {
-			return "", errors.Join(err, os.RemoveAll(fetched))
-		}
-		return dir, os.RemoveAll(fetched)
-	}
-	return dir, nil
-}
-
-// upstream returns Node's path and a checkout of upstream. Without either it
-// skips the test, but fails it in CI or when GORACLE_UPSTREAM asks for a
-// commit or branch.
-func upstream(t *testing.T) (node, dir string) {
+// upstreamCheck returns Node's path and a checkout of upstream, or ends the test
+// as upstream.ForTest does.
+func upstreamCheck(t *testing.T) (node, dir string) {
 	t.Helper()
-	ref := os.Getenv("GORACLE_UPSTREAM")
 	node, err := exec.LookPath("node")
-	if err == nil {
-		dir, err = upstreamCheckout(t, cmp.Or(ref, upstreamCommit))
-	}
 	if err != nil {
-		if ref != "" || os.Getenv("CI") != "" {
-			t.Fatal(err)
-		}
-		t.Skipf("not compared with upstream, which needs Node, Git and one fetch: %v", err)
+		upstream.SkipOutsideCI(t, err)
 	}
-	return node, dir
+	return node, upstream.ForTest(t)
 }
 
 // judgeUpstream has upstream judge the generated cases.
 func judgeUpstream(t *testing.T) (file judging) {
-	node, dir := upstream(t)
+	node, dir := upstreamCheck(t)
 	cmd := exec.Command(node, "testdata/upstream/judge.mjs", dir, cmp.Or(os.Getenv("GORACLE_UPSTREAM_CASES"), "10000"))
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()

@@ -40,7 +40,7 @@ promises. A function that always returns `null` would agree with itself under
 reversal and still break the contract. A mutation failure shows that a test
 caught a planted change. Look under **Unchanged code** for actual discrepancies.
 Confirm new expectations with the maintainer before adopting them. See
-[how the agent handles decisions](skills/references/behavior.md).
+[how the agent explains a promise](skills/goracle-explain/SKILL.md).
 
 ## Try the spending example
 
@@ -130,7 +130,7 @@ go run github.com/chrisprijic/goracle/cmd/goracle gaps --source limit.go --fail-
 
 ## Work with a coding agent
 
-Give the agent [the Go oracle workflow](docs/agent-guide.md) and the package you want to check. The guide links the setup, exploration, design, review and evaluation skills.
+Give the agent [the Go oracle workflow](docs/agent-guide.md) and the package you want to check. The guide links the seven skills, which follow TanStack Oracles' own.
 
 [The reference](docs/reference.md) covers replay, configuration, Go-specific limits, and report statuses.
 

@@ -2,7 +2,6 @@ package install
 
 import (
 	"cmp"
-	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,15 +12,15 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strings"
-	"text/template"
 )
-
-//go:embed agents-block.md
-var blockTemplate string
 
 const (
 	beginMarker = "<!-- BEGIN goracle"
 	endMarker   = "<!-- END goracle -->"
+
+	oracleFilesPlaceholder = "<oracle file glob>"
+	gapCheckPlaceholder    = "<gap check command>"
+	lintPlaceholder        = "<lint command>"
 )
 
 type options struct {
@@ -102,12 +101,12 @@ func install(o options, out io.Writer) error {
 		return fmt.Errorf("refusing to overwrite skills this command did not write:\n  %s\nremove them or choose another -into", strings.Join(conflicts, "\n  "))
 	}
 	if o.instructions != "none" {
-		w, err := instructionWrite(o)
+		w, err := instructionWrite(o, filepath.Join(dir, "skills", "goracle-setup", "SKILL.md"))
 		if err != nil {
 			return err
 		}
 		writes = append(writes, w)
-		for _, p := range []string{"<lint command>", "<gap check command>"} {
+		for _, p := range []string{lintPlaceholder, gapCheckPlaceholder} {
 			if strings.Contains(w.content, p) {
 				fmt.Fprintf(out, "placeholder %s left in %s\n", p, w.path)
 			}
@@ -206,7 +205,8 @@ module is not required there, say so and stop.
 `, s.name, s.description, generatedBy(module), module, s.name, module)
 }
 
-func instructionWrite(o options) (write, error) {
+// instructionWrite takes the block from the setup skill, which shows it whole.
+func instructionWrite(o options, setup string) (write, error) {
 	name := o.instructions
 	if name == "" {
 		name = "AGENTS.md"
@@ -230,7 +230,7 @@ func instructionWrite(o options) (write, error) {
 			o.lint, o.oracleFiles, o.gapCheck = cmp.Or(o.lint, m[1]), cmp.Or(o.oracleFiles, m[2]), cmp.Or(o.gapCheck, m[3])
 		}
 	}
-	block, err := renderBlock(o)
+	block, err := renderBlock(o, setup)
 	if err != nil {
 		return write{}, err
 	}
@@ -252,21 +252,23 @@ func instructionWrite(o options) (write, error) {
 
 // heldValues matches the lines of a block that hold the flag values, so a
 // run without a flag keeps what an earlier run wrote.
-var heldValues = regexp.MustCompile("(?m)^it: `(.*)`\\. Fix every report\\.|^Oracle files: `(.*)`\\. Gap check: `(.*)`\\.\r?$")
+var heldValues = regexp.MustCompile("(?m)^(?:it:| ) `(.*)`\\. Fix every report\\.|^(?:- )?Oracle files: `(.*)`\\. Gap check: `(.*)`\\.\r?$")
 
-func renderBlock(o options) (string, error) {
-	t, err := template.New("block").Delims("[[", "]]").Parse(blockTemplate)
+func renderBlock(o options, setup string) (string, error) {
+	b, err := os.ReadFile(setup)
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	err = t.Execute(&b, map[string]string{
-		"Module":      o.module,
-		"OracleFiles": cmp.Or(o.oracleFiles, "*_oracle_test.go"),
-		"GapCheck":    cmp.Or(o.gapCheck, "<gap check command>"),
-		"Lint":        cmp.Or(o.lint, "<lint command>"),
-	})
-	return b.String(), err
+	_, rest, begins := strings.Cut(string(b), beginMarker)
+	block, _, ends := strings.Cut(rest, endMarker)
+	if !begins || !ends {
+		return "", fmt.Errorf("%s has no instruction block", setup)
+	}
+	return strings.NewReplacer(
+		oracleFilesPlaceholder, cmp.Or(o.oracleFiles, "*_oracle_test.go"),
+		gapCheckPlaceholder, cmp.Or(o.gapCheck, gapCheckPlaceholder),
+		lintPlaceholder, cmp.Or(o.lint, lintPlaceholder),
+	).Replace(beginMarker + block + endMarker + "\n"), nil
 }
 
 func apply(w write, dryRun bool, out io.Writer) error {

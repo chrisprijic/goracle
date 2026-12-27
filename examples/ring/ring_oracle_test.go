@@ -1,54 +1,3 @@
-# A worked oracle file
-
-A complete oracle for a small ring buffer: the production file, then the
-oracle file. Copy the shape, not the domain. `goracle-design` explains
-each part; this page shows them together. A test in `skills/` builds both
-files in a scratch module and runs them, so they match the current API.
-
-The production package keeps the most recent values up to a capacity.
-
-```go ring.go
-// Package ring keeps the most recent values up to a fixed capacity.
-package ring
-
-// Buffer holds at most its capacity of values, oldest first.
-type Buffer struct {
-	slots       []int
-	start, size int
-}
-
-// New returns an empty buffer. A zero capacity keeps nothing.
-func New(capacity int) *Buffer { return &Buffer{slots: make([]int, capacity)} }
-
-// Push appends v. When the buffer is full it drops the oldest value.
-func (b *Buffer) Push(v int) {
-	if len(b.slots) == 0 {
-		return
-	}
-	b.slots[(b.start+b.size)%len(b.slots)] = v
-	if b.size < len(b.slots) {
-		b.size++
-	} else {
-		b.start = (b.start + 1) % len(b.slots)
-	}
-}
-
-// Items returns the kept values, oldest first.
-func (b *Buffer) Items() []int {
-	out := make([]int, 0, b.size)
-	for i := range b.size {
-		out = append(out, b.slots[(b.start+i)%len(b.slots)])
-	}
-	return out
-}
-```
-
-The oracle file. Its opening comment is the law block: what it owns, the
-contract block, the hook, the mechanism, the law, how the oracle knows, and
-its limits. The code follows the same order: history, observation, model,
-driver, then the property that binds them.
-
-```go ring_oracle_test.go
 // This oracle owns the ring buffer's promise to keep the most recent values:
 // after every Push, Items returns the last min(n, capacity) pushed values,
 // oldest first. It owns ring.go#Buffer.Push and ring.go#Buffer.Items.
@@ -82,8 +31,8 @@ import (
 	"slices"
 	"testing"
 
-	"example.com/ring"
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/examples/ring"
 	"github.com/chrisprijic/goracle/gen"
 )
 
@@ -195,21 +144,3 @@ var recent = goracle.Property[history, goracle.Trace]{
 }
 
 func TestRecentWindow(t *testing.T) { goracle.Run(t, recent) }
-```
-
-What to notice:
-
-- One property for one law. A second law (say, a `Len` method) would be a
-  second property sharing `history`, `Generated.Arbitrary`, and the driver.
-- The model shares nothing with `Buffer`: no slots, no start index, no
-  modulo. A mutant in the modulo arithmetic cannot fool it.
-- The driver recovers panics into the observation. A mutant that indexes
-  out of range becomes a law violation the gap check can count as a kill,
-  not a crash.
-- Reach is a predicate over the history (`len(h.Pushes) > h.Capacity`),
-  and each declared state has a construction that enters it on every base.
-  The fixed case `slide` is a regression and the calibration's target, not
-  reach.
-- `kept := []int{}` matches `Items`, which never returns nil.
-  The framework tells a nil slice from an empty one, so the model
-  follows the contract's representation.

@@ -15,7 +15,7 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Cache, reuse audits and per-package daemon | [Reuse](reuse.md) | `go test -race ./internal/reuse ./cmd/goracle` |
 | All nine ESLint rules, the `recommended` and `production` configurations, and Go's own `strict` | [goracle lint](lint.md) and [lint.Check](../lint/lint.go) | `go test ./cmd/goracle ./internal/oraclelint` |
 | Snapshot, verify, prefix, private keys, judge modes and scoring | [goracle bug-search](bug-search.md), [upstream's manifests](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac/packages/bug-search/bench) | `go test ./cmd/goracle ./internal/bugsearch` |
-| Exploration, design, review, evaluation and setup workflows | [Five agent skills and installer](agent-guide.md) | `go test ./skills/...` |
+| The seven agent skills and the docs they link to | [Compiled from upstream's](agent-guide.md#how-the-skills-follow-tanstack-oracles), and an installer | `go test ./skills/...` |
 
 ## History sources
 
