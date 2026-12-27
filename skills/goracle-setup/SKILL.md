@@ -51,11 +51,11 @@ Compare the two first:
 
 ```sh
 go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
-go list -m -f '{{.GoVersion}}'
+go list -m -f '{{.Path}} {{.GoVersion}}'
 ```
 
-If the repository's is older, raising it is the developer's decision: ask, and
-with no developer present, do not install. Report it as a blocker. Otherwise:
+The second prints each module of a workspace. If the repository's is older,
+raising it is the developer's decision: ask, and with no developer present, do not install. Report it as a blocker. Otherwise:
 
 ```sh
 go get github.com/chrisprijic/goracle@latest
@@ -64,7 +64,8 @@ go get github.com/chrisprijic/goracle@latest
 It brings the framework, its generators, and the `goracle` command, which
 `go run github.com/chrisprijic/goracle/cmd/goracle` runs in the version that
 `go.mod` names. Run `go mod tidy` after the first oracle file imports it. If
-the repository vendors, run `go mod vendor` too, and run every goracle command
+the repository vendors, run `go mod vendor` too (`go work vendor` in a
+workspace), and run every goracle command
 with `GOFLAGS=-mod=readonly`: `vendor/` holds only the packages the code
 imports.
 

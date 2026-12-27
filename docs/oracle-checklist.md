@@ -54,8 +54,9 @@ No requirement here can be met by declaring something out of reach.
 - **Trigger:** A test computes or constrains an expected product result.
 - **Obligation:** The oracle MUST identify the promised law, its authority,
   and the limits of the claimed result.
-- **Framework:** `Law.Statement`, `Law.Authority`, and `Law.Limits` are
-  required fields.
+- **Framework:** `goracle.Property` has the fields `Law.Statement`,
+  `Law.Authority`, and `Law.Limits`. It runs without them, so a review checks
+  that all three are set.
 - **Acceptance evidence:** A reviewer can trace the expected result to an
   approved API, contract document and section, or a decision with who
   made it (name and GitHub login) and its date,

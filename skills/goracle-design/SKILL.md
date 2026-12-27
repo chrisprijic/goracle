@@ -387,7 +387,7 @@ They do not reach them.
   few seconds in a normal run. Lower `Runs` before you remove a dimension.
 - **Read the reach counts.** If a measured state is rare, add a constructed
   history or change the generator's weights. Do not only add runs.
-- **Run longer sweeps with the run multiplier** (`GORACLE_RUNS_MULTIPLIER`),
+- **Run longer sweeps with the run multiplier** (`<PREFIX>_RUNS_MULTIPLIER`),
   locally or on a schedule, not by raising `Runs` in the file.
 - **Lowering `Runs`, removing a fixed seed, or removing a constructed history
   is a weakening.** Give its reason in the change.
@@ -625,9 +625,10 @@ change the developer decides.
   report.** For a survivor you cannot kill, give the histories you tried and
   what they showed, and follow its directive.
 - **A CLI limitation:** a mutant that makes production loop forever is cut after
-  a count of operations, and the framework's law `bounded work` kills it. The
-  check counts nothing in code it does not instrument, such as another package,
-  so a loop there shows as a timeout. Report it as a known CLI limitation, not an
+  a count of operations, and the framework's law `bounded work` kills it. That
+  needs counts that repeat. In code that reads a clock or starts a goroutine, the
+  mutant can stay `indeterminate`. In code the check does not instrument, such as
+  another package, it shows as a timeout. Report either as a known CLI limitation, not an
   oracle gap. Do not add driver timeouts for it, and keep working.
 - **Few mutants are weak evidence.** If the gap check generates few mutants
   for an owned function, or none on a law's decisions (such as a return

@@ -53,7 +53,6 @@ var names = []string{
 	"`calibrations`", "`Calibrations`",
 	"`corrupt`", "`Corrupt`",
 	"`work: { ratio }`", "`Work.Ratio`",
-	"<PREFIX>_RUNS_MULTIPLIER", "GORACLE_RUNS_MULTIPLIER",
 }
 
 // skillDocs are the docs that the skills link to, beside docs/instruments.

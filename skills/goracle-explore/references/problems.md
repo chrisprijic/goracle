@@ -12,8 +12,8 @@ raising theirs changes the language version and the toolchain for the whole
 module. Offer to raise it and then run their suite, to show whether it still
 passes. Do not raise it until they agree.
 
-**The repository vendors its dependencies.** Run `go mod vendor` after
-`go get`, or the build ignores the new module. `vendor/` holds only the
+**The repository vendors its dependencies.** Run `go mod vendor`
+(`go work vendor` in a workspace) after `go get`, or the build ignores the new module. `vendor/` holds only the
 packages that the code imports, so run every goracle command with
 `GOFLAGS=-mod=readonly`. Tell the developer this in one line as you install.
 

@@ -14,18 +14,18 @@ compare the two first:
 
 ```sh
 go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
-go list -m -f '{{.GoVersion}}'
+go list -m -f '{{.Path}} {{.GoVersion}}'
 ```
 
-If the module's is older, open [Problems you may hit](references/problems.md)
+The second prints each module of a workspace. If the module's is older, open [Problems you may hit](references/problems.md)
 before you install. Otherwise:
 
 ```sh
 go get github.com/chrisprijic/goracle@latest
 ```
 
-Use the `skills/goracle-explore/` directory of the installed module (`go list -m
--f '{{.Dir}}' github.com/chrisprijic/goracle` prints where it is) as the base
+Use the `skills/goracle-explore/` directory of the installed module (`go list
+-mod=readonly -m -f '{{.Dir}}' github.com/chrisprijic/goracle` prints where it is) as the base
 for relative links in this file, even if you downloaded this skill elsewhere.
 The linked skills and docs then match the installed release. Continue below.
 

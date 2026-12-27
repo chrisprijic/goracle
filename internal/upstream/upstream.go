@@ -49,12 +49,7 @@ func Checkout(ctx context.Context, ref string) (string, error) {
 	}
 	dir := filepath.Join(root, ref)
 	if _, err := os.Stat(dir); err == nil {
-		// A cache cleaner, or an edit, may have changed it since.
-		changed, err := git(ctx, dir, "diff", "--name-only", ref, "--")
-		if err != nil || changed != "" {
-			return "", fmt.Errorf("%s is not upstream's commit any more, so delete it: %w", dir, cmp.Or(err, errors.New(changed)))
-		}
-		return dir, nil
+		return dir, unchanged(ctx, dir)
 	}
 	fetched, err := os.MkdirTemp(root, "fetch-")
 	if err != nil {
@@ -82,12 +77,25 @@ func Checkout(ctx context.Context, ref string) (string, error) {
 	return dir, nil
 }
 
+var errChanged = errors.New("the checkout is not upstream's commit any more, so delete it")
+
+// unchanged returns errChanged when a file was edited, added or removed in
+// dir since its checkout.
+func unchanged(ctx context.Context, dir string) error {
+	changes, err := git(ctx, dir, "status", "--porcelain", "--untracked-files=all")
+	if err != nil || changes != "" {
+		return fmt.Errorf("%w: %s\n%s", errChanged, dir, cmp.Or(changes, fmt.Sprint(err)))
+	}
+	return nil
+}
+
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
-	// Under a Git hook, GIT_DIR would point these at this repository.
+	// Under a Git hook, GIT_DIR would point these at this repository. The
+	// ceiling keeps git out of a repository around the cache.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w\n%s", args[0], err, out)
@@ -97,10 +105,13 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 
 // ForTest returns a checkout at Commit, or at the commit or branch that
 // GORACLE_UPSTREAM names. Without one it skips the test, but fails it in CI
-// or when GORACLE_UPSTREAM is set.
+// or when GORACLE_UPSTREAM is set. A checkout that changed always fails it.
 func ForTest(t testing.TB) string {
 	t.Helper()
 	dir, err := Checkout(t.Context(), cmp.Or(os.Getenv("GORACLE_UPSTREAM"), Commit))
+	if errors.Is(err, errChanged) {
+		t.Fatal(err)
+	}
 	if err != nil {
 		SkipOutsideCI(t, err)
 	}

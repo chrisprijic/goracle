@@ -33,7 +33,7 @@ term for one concept. Do not rotate synonyms for style.
 | history grammar        | The values, actions, constraints, and schedules that can form legal histories: the `gen` arbitrary and its resolver. |
 | plan                   | The concrete actions that `Resolve(history)` gives. The driver runs it, and the model and check read it. It never holds expected observations.                              |
 | model                  | The part that gives the expected result of a plan without production. It is pure. It may read the inputs that the driver recorded in the trace, never production's outputs. |
-| driver                 | The part that runs a plan through the real production entry point and records observations. It returns nothing, so it cannot decide a verdict.                              |
+| driver                 | The part that runs a plan through the real production entry point and records observations. It returns only an error of its own setup, so it cannot decide a verdict. |
 | observation            | One recorded public fact, recorded with `observe(checkpoint, value)`. It must be data.                                                                                      |
 | trace                  | The ordered observations of one history.                                                                                                                                    |
 | checkpoint             | The exact point where the contract owes an observation.                                                                                                                     |

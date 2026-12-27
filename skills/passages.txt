@@ -5,6 +5,10 @@ go generate ./skills compiles the skills from upstream's files and this one.
 
 === docs/glossary.md
 --- upstream
+| driver                 | The part that runs a plan through the real production entry point and records observations. It returns nothing, so it cannot decide a verdict.                              |
+--- go
+| driver                 | The part that runs a plan through the real production entry point and records observations. It returns only an error of its own setup, so it cannot decide a verdict. |
+--- upstream
 | oracle file            | A test file that calls `goracle.Property`, or passes an object with an `Owns` key to a call outside an assertion's arguments, as `github.com/chrisprijic/goracle/declarations` reads it. By convention its name contains `oracle`.                                                                                                                                              |
 --- go
 | oracle file            | A test file with a test that runs a `goracle.Property`, or that writes an `Owns` field, as `github.com/chrisprijic/goracle/declarations` reads it. By convention its name ends in `_oracle_test.go`. |
@@ -464,6 +468,13 @@ func retiresNow(unheldSince, now, gcAfter time.Duration) bool {
 --- go
 - The only exclusion is probe-only code.
 --- upstream
+- **Framework:** `Law.Statement`, `Law.Authority`, and `Law.Limits` are
+  required fields.
+--- go
+- **Framework:** `goracle.Property` has the fields `Law.Statement`,
+  `Law.Authority`, and `Law.Limits`. It runs without them, so a review checks
+  that all three are set.
+--- upstream
   its history with an `OracleDataError`.
 --- go
   its history with a data error.
@@ -771,9 +782,10 @@ only some of its checks, so a passing run does not catch the rest.
   oracle gap. Do not add driver timeouts for it, and keep working.
 --- go
 - **A CLI limitation:** a mutant that makes production loop forever is cut after
-  a count of operations, and the framework's law `bounded work` kills it. The
-  check counts nothing in code it does not instrument, such as another package,
-  so a loop there shows as a timeout. Report it as a known CLI limitation, not an
+  a count of operations, and the framework's law `bounded work` kills it. That
+  needs counts that repeat. In code that reads a clock or starts a goroutine, the
+  mutant can stay `indeterminate`. In code the check does not instrument, such as
+  another package, it shows as a timeout. Report either as a known CLI limitation, not an
   oracle gap. Do not add driver timeouts for it, and keep working.
 --- upstream
 `goracle gaps` keeps Vitest workers warm and reuses unchanged unit evidence
@@ -801,18 +813,18 @@ compare the two first:
 
 ```sh
 go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
-go list -m -f '{{.GoVersion}}'
+go list -m -f '{{.Path}} {{.GoVersion}}'
 ```
 
-If the module's is older, open [Problems you may hit](references/problems.md)
+The second prints each module of a workspace. If the module's is older, open [Problems you may hit](references/problems.md)
 before you install. Otherwise:
 
 ```sh
 go get github.com/chrisprijic/goracle@latest
 ```
 
-Use the `skills/goracle-explore/` directory of the installed module (`go list -m
--f '{{.Dir}}' github.com/chrisprijic/goracle` prints where it is) as the base
+Use the `skills/goracle-explore/` directory of the installed module (`go list
+-mod=readonly -m -f '{{.Dir}}' github.com/chrisprijic/goracle` prints where it is) as the base
 --- upstream
 threw on a number parameter. The oracle: 6 of 450 tests failed before, all
 --- go
@@ -980,8 +992,8 @@ raising theirs changes the language version and the toolchain for the whole
 module. Offer to raise it and then run their suite, to show whether it still
 passes. Do not raise it until they agree.
 
-**The repository vendors its dependencies.** Run `go mod vendor` after
-`go get`, or the build ignores the new module. `vendor/` holds only the
+**The repository vendors its dependencies.** Run `go mod vendor`
+(`go work vendor` in a workspace) after `go get`, or the build ignores the new module. `vendor/` holds only the
 packages that the code imports, so run every goracle command with
 `GOFLAGS=-mod=readonly`. Tell the developer this in one line as you install.
 
@@ -1211,11 +1223,11 @@ Compare the two first:
 
 ```sh
 go list -mod=readonly -m -f '{{.GoVersion}}' github.com/chrisprijic/goracle@latest
-go list -m -f '{{.GoVersion}}'
+go list -m -f '{{.Path}} {{.GoVersion}}'
 ```
 
-If the repository's is older, raising it is the developer's decision: ask, and
-with no developer present, do not install. Report it as a blocker. Otherwise:
+The second prints each module of a workspace. If the repository's is older,
+raising it is the developer's decision: ask, and with no developer present, do not install. Report it as a blocker. Otherwise:
 
 ```sh
 go get github.com/chrisprijic/goracle@latest
@@ -1224,7 +1236,8 @@ go get github.com/chrisprijic/goracle@latest
 It brings the framework, its generators, and the `goracle` command, which
 `go run github.com/chrisprijic/goracle/cmd/goracle` runs in the version that
 `go.mod` names. Run `go mod tidy` after the first oracle file imports it. If
-the repository vendors, run `go mod vendor` too, and run every goracle command
+the repository vendors, run `go mod vendor` too (`go work vendor` in a
+workspace), and run every goracle command
 with `GOFLAGS=-mod=readonly`: `vendor/` holds only the packages the code
 imports.
 
