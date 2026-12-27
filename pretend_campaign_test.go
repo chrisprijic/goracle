@@ -18,7 +18,7 @@ type pretendTest struct {
 }
 
 func expectedBlame(test pretendTest) blame {
-	b, entered := expectedOutcome(test.Property, bothStates, test.Events)
+	b, entered := expectedOutcome(test.Property, test.Property.states(), test.Events)
 	missed := slices.DeleteFunc(slices.Clone(test.Promises), func(state string) bool { return slices.Contains(entered, state) })
 	if b.On == "nothing" && len(missed) > 0 {
 		return blame{On: "never " + strings.Join(missed, ", ")}
@@ -32,7 +32,7 @@ func blameOf(t *testing.T, test pretendTest) (blame, error) {
 		Arbitrary: r.inOrder(new(int)),
 		Runs:      1,
 		Fixed:     []FixedHistory[pretendHistory]{{Name: "test", History: r.history(0), Enters: test.Promises}},
-		Measured:  []State{{Name: "refunded"}, {Name: "used up"}},
+		Measured:  test.Property.measured(),
 	}))
 	if err != nil {
 		return blame{}, err
@@ -66,12 +66,15 @@ type campaignReport struct {
 
 // expectedCampaign stops at the first test that fails.
 func expectedCampaign(c pretendCampaign) campaignReport {
-	counts := map[string]int{"refunded": 0, "used up": 0}
+	counts := make(map[string]int)
+	for _, state := range c.Property.states() {
+		counts[state] = 0
+	}
 	for i, events := range c.Tests {
 		if b := expectedBlame(pretendTest{c.Property, events, c.Promises}); b.On != "nothing" {
 			return campaignReport{Ran: i + 1, Blame: b}
 		}
-		_, entered := expectedOutcome(c.Property, bothStates, events)
+		_, entered := expectedOutcome(c.Property, c.Property.states(), events)
 		count(counts, entered)
 	}
 	return campaignReport{len(c.Tests), blame{On: "nothing"}, counts}
@@ -94,7 +97,7 @@ func campaignOf(t *testing.T, c pretendCampaign) (campaignReport, error) {
 		FixedSeeds: []uint64{1},
 		Runs:       len(c.Tests),
 		Bases:      len(c.Tests),
-		Measured:   []State{{Name: "refunded"}, {Name: "used up"}},
+		Measured:   c.Property.measured(),
 	}
 	name := "fixed seed 1: generated"
 	if len(c.Promises) > 0 {

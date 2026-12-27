@@ -2,8 +2,10 @@ package goracle
 
 import (
 	"context"
+	"encoding/json"
 	"iter"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -268,6 +270,48 @@ func TestReachInPlainGo(t *testing.T) {
 	}
 }
 
+// TestAgreementInPlainGo checks what TestAgreement does, but compares in
+// plain Go.
+func TestAgreementInPlainGo(t *testing.T) {
+	pairs := slices.Collect(listsOf(2, cacheEvents))
+	lists := slices.Clone(pairs)
+	for list := range listsOf(3, []event{asksAgain, hitsCache, missesCache, claimsCache}) {
+		if len(list) == 3 {
+			lists = append(lists, list, slices.Concat(list, []event{asksNextDay, refreshesPrice}), append(list, asksNextDay))
+		}
+	}
+	for property := range pretendProperties {
+		property.TiesProbes = true
+		for _, events := range lists {
+			for _, promises := range [][]string{nil, {"from cache"}} {
+				c := pretendCampaign{property, [][]event{events}, promises}
+				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
+					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+				}
+			}
+		}
+	}
+	for i, events := range pairs {
+		for state := range tiedStates {
+			for _, entered := range []bool{false, true} {
+				c := forcedControl{pretendProperty{StrictModel: i%2 == 0, TiesProbes: true, Holds: "nothing"}, [][]event{events, {asksAgain, hitsCache}}, state, entered}
+				if got, err := controlOf(t, c); err != nil || got != expectedControl(c) {
+					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedControl(c))
+				}
+			}
+		}
+	}
+	calls := slices.Collect(listsOf(2, []event{hitsCache, missesCache, refreshesPrice, keepsPrice, usesNetwork}))
+	for _, first := range calls {
+		for _, second := range calls {
+			runs := twoRuns{first, second}
+			if got, err := determinismOf(t, runs); err != nil || got != expectedDeterminism(runs) {
+				t.Fatalf("%+v: the same %t (%v), want %t", runs, got, err, expectedDeterminism(runs))
+			}
+		}
+	}
+}
+
 // pretendProperties yields every pretend property that holds no odd value.
 func pretendProperties(yield func(pretendProperty) bool) {
 	for _, strict := range []bool{false, true} {
@@ -296,4 +340,18 @@ func listsOf[T any](longest int, items []T) iter.Seq[[]T] {
 			}
 		}
 	}
+}
+
+// TestLateCalls makes the calls that TestLateProbeCalls asks for when it runs
+// this test binary again.
+func TestLateCalls(t *testing.T) {
+	asked := os.Getenv(lateCallsEnv)
+	if asked == "" {
+		t.Skip("TestLateProbeCalls runs it")
+	}
+	var calls lateCalls
+	if err := json.Unmarshal([]byte(asked), &calls); err != nil {
+		t.Fatal(err)
+	}
+	makeLateCalls(t, calls)
 }

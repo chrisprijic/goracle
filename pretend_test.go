@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/probe"
 )
 
 // The oracles for goracle's own runner give it pretend tests, whose events
@@ -44,7 +45,7 @@ const mostEvents = 5
 // anyEvents draws the events that fail no test more often than the others.
 var anyEvents = gen.Slice(gen.ConstantFrom(slices.Concat(everyEvent, slices.Repeat([]event{goesWell, refunds, usesUpBudget}, 8))...), 0, mostEvents)
 
-// bothStates are the states that a pretend property declares. No property
+// bothStates are the states that every pretend property declares. No property
 // declares the one that misspellsState enters.
 var bothStates = []string{"refunded", "used up"}
 
@@ -55,6 +56,9 @@ type pretendProperty struct {
 	// NamesReach says that the property names the states in Reached. The
 	// driver records them otherwise.
 	NamesReach bool
+	// TiesProbes says that the property also declares tiedStates, and
+	// predicts them.
+	TiesProbes bool
 	// Holds names the value in heldValues that each history carries.
 	Holds string
 }
@@ -68,6 +72,25 @@ var anyProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map")),
 )
+
+func (p pretendProperty) measured() (states []State) {
+	for _, name := range bothStates {
+		states = append(states, State{Name: name})
+	}
+	if p.TiesProbes {
+		for _, s := range tiedStates {
+			states = append(states, State{Name: s.name, Probe: s.probe})
+		}
+	}
+	return states
+}
+
+func (p pretendProperty) states() (names []string) {
+	for _, state := range p.measured() {
+		names = append(names, state.Name)
+	}
+	return names
+}
 
 // A blame is what the runner reports about a pretend test.
 type blame struct {
@@ -87,11 +110,22 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		switch e {
 		case breaksPaymentLaw, breaksRefundLaw, stopsEarly: // stopsEarly leaves out what it owes.
 			brokenLaw = cmp.Or(brokenLaw, p.checkpoint(e))
-		case refunds, usesUpBudget, misspellsState:
+		case refunds, usesUpBudget, misspellsState, claimsCache:
 			entered = append(entered, stateOf[e])
 		}
 		if e == stopsEarly || e == driverFails {
 			break // No later event happens.
+		}
+	}
+	disagreement := ""
+	if p.TiesProbes {
+		for _, s := range tiedStates {
+			entered = slices.DeleteFunc(entered, func(state string) bool { return state == s.name })
+			why := s.disagreement(events, happened)
+			if why == "" && happened[s.entered] {
+				entered = append(entered, s.name)
+			}
+			disagreement = cmp.Or(disagreement, why)
 		}
 	}
 	undeclared := declared != nil && slices.ContainsFunc(entered, func(state string) bool { return !slices.Contains(declared, state) })
@@ -112,11 +146,13 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		return blame{On: "undeclared state"}, entered
 	case brokenLaw != "":
 		return blame{On: brokenLaw, DriverToo: happened[driverFails]}, entered
+	case disagreement != "":
+		return blame{On: disagreement}, entered
 	}
 	return blame{On: "nothing"}, entered
 }
 
-var stateOf = map[event]string{refunds: "refunded", usesUpBudget: "used up", misspellsState: "refnded"}
+var stateOf = map[event]string{refunds: "refunded", usesUpBudget: "used up", misspellsState: "refnded", claimsCache: "from cache"}
 
 // checkpoint is where an event is observed. Exact names a broken law after
 // its checkpoint.
@@ -171,7 +207,7 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 			}
 			return expected
 		},
-		Driver: func(_ context.Context, h pretendHistory, observe Observe) error {
+		Driver: func(ctx context.Context, h pretendHistory, observe Observe) error {
 			r.ran++
 			late = false
 			observe("value", h.Value)
@@ -188,19 +224,31 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 				default:
 					observe(r.property.checkpoint(e), cmp.Or(stateOf[e], "right"))
 				}
+				if name, entered, ok := probeCall(e); ok {
+					probe.Report(ctx, name, entered)
+				}
 				late = late || e == timesOutLate
 				if e == timesOut {
-					r.timeOut()
+					r.unit.timeOut()
 				}
 			}
 			return nil
 		},
 		Check: Exact[pretendHistory],
 	}
+	if r.property.TiesProbes {
+		p.Predict = func(h pretendHistory) map[string]bool {
+			predicted := make(map[string]bool)
+			for _, s := range tiedStates {
+				predicted[s.name] = slices.Contains(r.tests[h.Test], s.expected)
+			}
+			return predicted
+		}
+	}
 	if r.property.NamesReach {
 		p.Reached = func(_ pretendHistory, trace, _ Trace) []string {
 			if late {
-				r.timeOut()
+				r.unit.timeOut()
 			}
 			return Observed[string](trace, "state")
 		}
@@ -209,10 +257,10 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 }
 
 // timeOut takes the running unit past its deadline.
-func (r *pretendRun) timeOut() {
-	r.unit.limit.Lock()
-	defer r.unit.limit.Unlock()
-	r.unit.past = true
+func (u *unitState) timeOut() {
+	u.limit.Lock()
+	defer u.limit.Unlock()
+	u.past = true
 }
 
 // units compiles the pretend property.
@@ -225,6 +273,7 @@ func (r *pretendRun) units(t *testing.T, p Property[pretendHistory, Trace]) ([]u
 	if err != nil {
 		return nil, err
 	}
+	warnedSearch.Store(p.ID, true) // Its probe controls search for a history on purpose.
 	col := &collection{t: t, config: config}
 	if _, ok := p.Histories.(Enumerated[pretendHistory]); ok {
 		return compiled.enumeratedUnits(col)
@@ -264,6 +313,8 @@ func blamed(report error) blame {
 		return blame{On: "nothing"}
 	case errors.Is(report, context.DeadlineExceeded):
 		return blame{On: "timeout"}
+	case errors.As(report, &broken) && broken.Violation.Law == "reach agreement" && broken.Violation.Checkpoint == "states":
+		return blame{disagreementIn(broken.Violation.Difference), broken.Violation.Cause != nil}
 	case errors.As(report, &broken):
 		return blame{broken.Violation.Law, broken.Violation.Cause == errDriver}
 	case errors.As(report, &model):
@@ -278,6 +329,8 @@ func blamed(report error) blame {
 		return blame{On: "never " + strings.Join(states.Missing, ", ")}
 	case errors.Is(report, errDriver):
 		return blame{On: "driver"}
+	case strings.Contains(report.Error(), "found no history whose clean trace passes"):
+		return blame{On: "no history to force"}
 	}
 	return blame{On: report.Error()}
 }
