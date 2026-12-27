@@ -15,10 +15,10 @@ Start from the generators that `gen` has. The result draws edge values, shrinks 
 | Text that a parser reads | `gen.MapBack(a, print, parse)`, where `a` draws what the text stands for |
 | One of several kinds | `gen.OneOf(kinds...)`. The kinds of an interface need the conversion shown [below](#build-it-from-a-schema), with the interface in place of `any`. |
 | A type that holds itself, such as a tree | `gen.Recursive(base, extend, depth)` |
-| A value whose range depends on another | `gen.Chain(a, next)` |
+| A value whose range depends on another | `gen.Chain(a, next)`, or `gen.Build(body)` for more than one step, such as a loop or things that point at each other |
 | None of these | `gen.Custom(draw, shrink, contains)` |
 
-Prefer `gen.MapBack` to `gen.Map`. Both draw and shrink, but only `gen.MapBack` takes a value back, which a fixed history needs. `gen.Chain` does not take one back either. `gen.Custom` makes no edge draws, so its own `draw` must return the values at the edges often enough.
+Prefer `gen.MapBack` to `gen.Map`. Both draw and shrink, but only `gen.MapBack` takes a value back, which a fixed history needs. `gen.Chain` and `gen.Build` do not take one back either. `gen.Custom` makes no edge draws, so its own `draw` must return the values at the edges often enough.
 
 ## Publish it with a library
 

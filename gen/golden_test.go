@@ -387,6 +387,12 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`[[52,33],[52,33]] [3 1 3] [[25],[25]]`,
 			`[[54,51],[54,51]] [4 11 2] [[27],[27]]`,
 		}},
+		{"Build", walk(gen.Build(rising)), []string{
+			`[9,11,13,21] [1 8 3] [5,11,12]`,
+			`[2,8,10,10,13] [2 1 0] [0]`,
+			`[3,6,8] [3 0 1] [0,0]`,
+			`[5] [1 0 0] [1]`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)
