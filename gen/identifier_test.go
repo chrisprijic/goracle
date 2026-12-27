@@ -33,8 +33,8 @@ func TestUUIDDrawsTheVersionsAskedFor(t *testing.T) {
 			seen[a.Draw(stream(1, i), i).Value()[14]]++
 		}
 		for _, d := range []byte(c.digits) {
-			if want := 2000 / len(c.digits); seen[d] < want/2 {
-				t.Errorf("versions %v: %c drawn %d times, want about %d", c.versions, d, seen[d], want)
+			if least := 2000 / len(c.digits) / 2; seen[d] < least {
+				t.Errorf("versions %v: %c drawn %d times, want %d or more", c.versions, d, seen[d], least)
 			}
 		}
 	}
