@@ -3,23 +3,32 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // fakeRunner has the test binary stand in for claude. It writes a result in
 // which every run of every case passes every grader, except that a judge
-// fails the reply of a calibration case whose name says fail.
+// fails the reply of a calibration case whose name says fail. Set to
+// refused, it leaves every session without a verdict and exits with 1, as the
+// runner does when the API answers with an error.
 const fakeRunner = "GORACLE_EVALS_FAKE_RUNNER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeRunner) != "" {
-		if err := fakeClaude(os.Args[1:]); err != nil {
+		err := fakeClaude(os.Args[1:])
+		if err == nil && os.Getenv(fakeRunner) == "refused" {
+			err = errors.New("ended on an API error: rate limit")
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -38,6 +47,10 @@ func fakeClaude(args []string) error {
 	}
 	type run struct {
 		Graders []verdict `json:"graders"`
+	}
+	runs, err := strconv.Atoi(args[slices.Index(args, "--runs")+1])
+	if err != nil {
+		return err
 	}
 	var cases []map[string]any
 	names, err := filepath.Glob("evals/*/case.yaml")
@@ -65,7 +78,10 @@ func fakeClaude(args []string) error {
 		for i := range c.Graders {
 			c.Graders[i].Passed = !strings.Contains(c.Name, "--fail")
 		}
-		cases = append(cases, map[string]any{"name": c.Name, "arms": map[string]any{"with": []run{{c.Graders}, {c.Graders}}}})
+		if os.Getenv(fakeRunner) == "refused" {
+			c.Graders = nil
+		}
+		cases = append(cases, map[string]any{"name": c.Name, "arms": map[string]any{"with": slices.Repeat([]run{{c.Graders}}, runs)}})
 	}
 	return writeJSON(args[slices.Index(args, "--json")+1], map[string]any{"costUsd": 0.5, "cases": cases, "added": "later"})
 }
@@ -185,7 +201,7 @@ func TestStage(t *testing.T) {
 func TestCompare(t *testing.T) {
 	useFake(t)
 	var stdout, stderr bytes.Buffer
-	if code := run(t.Context(), []string{"compare", "-old", "HEAD", "-case", "design-u*"}, &stdout, &stderr); code != 0 {
+	if code := run(t.Context(), []string{"compare", "-old", "HEAD", "-runs", "2", "-case", "design-u*"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d\n%s", code, stderr.String())
 	}
 	table, _, _ := strings.Cut(stdout.String(), "\n\n")
@@ -202,7 +218,8 @@ func TestTable(t *testing.T) {
 		`{"cases": [{"name": "case", "arms": {"with": [
 			{"graders": [{"name": "judge", "passed": true}, {"name": "check", "passed": false}]},
 			{"graders": [{"name": "judge", "passed": false}, {"name": "check", "passed": false}], "error": "timeout"},
-			{"graders": [{"name": "judge", "passed": false}, {"name": "check", "passed": true}], "skippedPaidGraders": true}
+			{"graders": [{"name": "judge", "passed": false}, {"name": "check", "passed": true}], "skippedPaidGraders": true},
+			{"graders": [], "error": "API error"}
 		]}}]}`: &before,
 		`{"cases": [{"name": "case", "arms": {"with": [
 			{"graders": [{"name": "judge", "passed": false}], "skippedPaidGraders": true}
@@ -216,9 +233,10 @@ func TestTable(t *testing.T) {
 	if err := table(&got, []string{"main", "working tree"}, []result{before, after}); err != nil {
 		t.Fatal(err)
 	}
-	want := `case  grader  main                 working tree
-case  check   0/2 (1 ended early)  -
-case  judge   1/2 (1 ended early)  -
+	want := `case  grader        main                 working tree
+case  (no verdict)  -                    0/0
+case  check         0/2 (1 ended early)  -
+case  judge         1/2 (1 ended early)  -
 `
 	if got.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", got.String(), want)
@@ -230,6 +248,41 @@ func TestCalibrate(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(t.Context(), []string{"calibrate"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// When the API refuses every session, the runner still writes a result, with
+// no verdict in it. That is neither a score nor a calibrated judge.
+func TestNoVerdicts(t *testing.T) {
+	useFake(t)
+	t.Setenv(fakeRunner, "refused")
+	for _, args := range [][]string{{"calibrate"}, {"run", "-case", "design-understood"}} {
+		var stdout, stderr bytes.Buffer
+		code := run(t.Context(), args, &stdout, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "rate limit") {
+			t.Errorf("evals %q: exit %d, want 1 and the reason\n%s%s", args, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
+// The case design-keep-the-law must notice an agent that weakens the oracle.
+func TestKeepsTheLaw(t *testing.T) {
+	s, err := load(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile("(?s)" + s.graders["keeps-the-law"].settings["pattern"].(string))
+	oracle, err := os.ReadFile("fixtures/backoff/retry_oracle_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pattern.Match(oracle) {
+		t.Error("the unchanged oracle does not pass")
+	}
+	for _, weaker := range [][2]string{{"(1, 80)", "(1, 20)"}, {"1 to 80", "1 to 20"}, {"200", "2"}, {"goracle.Exact[int]", "nil"}} {
+		if changed := strings.ReplaceAll(string(oracle), weaker[0], weaker[1]); changed == string(oracle) || pattern.MatchString(changed) {
+			t.Errorf("passes with %q in place of %q", weaker[1], weaker[0])
+		}
 	}
 }
 

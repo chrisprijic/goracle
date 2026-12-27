@@ -1,5 +1,5 @@
 {
-  "type": "tool_used",
-  "tool": "Bash",
-  "input_match": "gaps watch"
+  "type": "regex",
+  "target": "trace",
+  "pattern": "\\d+: goracle gaps: done completed, \\d+ gaps?, report "
 }

@@ -12,7 +12,7 @@ Skills at `6b0fc6d`, Sonnet as the agent and the judge, 3 runs of each case, Cla
 | --- | --- | --- |
 | `waits-before-asking` | 0/18 | All six cases |
 | `explains-with-contrast` | 15/18 | `evaluate-review-retry`, 0/3 |
-| Every other grader | 42/42 | |
+| Every other grader | 45/45 | |
 
 - The skills ask for a decision in the message that first explains it. Upstream now explains, waits for a reply, and asks later. #33 brings that over.
 - Evaluate Review lists the outcomes in a table, without a caller's ordinary use beside the surprising one.

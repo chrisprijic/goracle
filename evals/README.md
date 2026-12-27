@@ -40,7 +40,7 @@ Three runs of a case are few. Agents vary, so 1/3 against 2/3 says nothing. Rais
 
 ## Cost
 
-A run of a case is a whole agent session. With Sonnet it is about 20 cents at list price, or 40 when it writes an oracle. `-max-cost` stops a version at 5 dollars unless you set it. The cases tagged `writes` compile Go, so lower `-j` on a small machine.
+A run of a case is a whole agent session. With Sonnet it is about 20 cents at list price, or 40 when it writes an oracle. `-max-cost` is 5 dollars for each version unless you set it. The runner starts no session above it, but those that already run finish, so a version can cost up to `-j` sessions more. The cases tagged `writes` compile Go, so lower `-j` on a small machine.
 
 ## Add a case
 
@@ -53,6 +53,6 @@ A run of a case is a whole agent session. With Sonnet it is about 20 cents at li
 A grader is one of two kinds:
 
 - **A judge** has a `rubric.md` with what passes and what fails. It also needs `pass.md` and `fail.md`, replies that a model must judge that way, and may have more, such as `fail-options.md`. Run `calibrate` after you change one. By default the judge reads the agent's last message. `grader.json` can point it at a file.
-- **A check** has only a `grader.json`, in the [form of the runner](https://code.claude.com/docs/en/plugin-evals#grader-types), such as a command that the agent must have run. It costs nothing and never varies, so prefer it where it fits.
+- **A check** has only a `grader.json`, in the [form of the runner](https://code.claude.com/docs/en/plugin-evals#grader-types), such as a line that a command must have printed, or a file that must keep its text. Look for what the work leaves behind, not for the command: `goracle gaps -h` names it too. A check costs nothing and never varies, so prefer it where it fits.
 
 Vary the kind of project as well as the request: a library, a command, a JSON API, templates, a frontend in another language. A skill that only works on a library is not done. The agent cannot read this folder, so a fixture may not explain what the case looks for.

@@ -1,1 +1,0 @@
-The oracle was right. From attempt 35 on, Base << (n-1) overflows, so Wait returned a negative time or zero, and the client would retry without a pause. Wait now stops doubling once it reaches Max. The oracle is unchanged and passes with all 80 attempts.

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -31,10 +32,9 @@ var claude = "claude"
 
 // result is what the runner reports, as far as it is read here.
 type result struct {
-	Partial       bool    `json:"partial"`
-	PartialReason string  `json:"partialReason"`
-	Cost          float64 `json:"costUsd"`
-	Cases         []struct {
+	Stopped string  `json:"partialReason"`
+	Cost    float64 `json:"costUsd"`
+	Cases   []struct {
 		Name string `json:"name"`
 		Arms struct {
 			With []session `json:"with"`
@@ -42,7 +42,7 @@ type result struct {
 	} `json:"cases"`
 }
 
-// A session is one run of a case.
+// A session is one run of a case. An API error leaves it without graders.
 type session struct {
 	Error    *string `json:"error"`
 	Unjudged bool    `json:"skippedPaidGraders"` // the cost limit came first
@@ -54,8 +54,9 @@ type session struct {
 
 // run has Claude Code's own eval runner do the stage's cases, each session
 // in a sandbox. Its report stays on this machine: by default the runner
-// uploads it.
-func (st stage) run(ctx context.Context, o settings) (res result, err error) {
+// uploads it. A result with an error lacks the sessions that got no verdict.
+func (st stage) run(ctx context.Context, o settings) (result, error) {
+	var res result
 	name := filepath.Join(st.dir, "result.json")
 	args := []string{"plugin", "eval", ".",
 		"--no-publish", "--ablation", "none", "--threshold", "0",
@@ -72,10 +73,11 @@ func (st stage) run(ctx context.Context, o settings) (res result, err error) {
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 20 * time.Second
 	out, err := cmd.CombinedOutput()
-	if read := readResult(name, &res); read != nil || len(res.Cases) == 0 {
-		return res, fmt.Errorf("claude plugin eval: %v\n%s", err, bytes.TrimSpace(out))
+	unread := readResult(name, &res)
+	if err != nil {
+		err = fmt.Errorf("claude plugin eval: %w %s\n%s", err, res.Stopped, bytes.TrimSpace(out))
 	}
-	return res, nil
+	return res, errors.Join(err, unread)
 }
 
 // readResult skips fields it does not know, which later versions add.
@@ -113,11 +115,6 @@ func compare(ctx context.Context, s suite, revs []string, o settings, w io.Write
 		wait.Go(func() { results[i], errs[i] = stages[i].run(ctx, o) })
 	}
 	wait.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
 	labels := make([]string, len(revs))
 	for i, rev := range revs {
 		if labels[i] = rev; rev == "" {
@@ -128,22 +125,18 @@ func compare(ctx context.Context, s suite, revs []string, o settings, w io.Write
 		return err
 	}
 	fmt.Fprintln(w)
-	var unfinished []string
 	for i, res := range results {
 		fmt.Fprintf(w, "%s: $%.2f at list price, every reply in %s\n", labels[i], res.Cost, stages[i].report())
-		if res.Partial {
-			unfinished = append(unfinished, labels[i]+" ("+res.PartialReason+")")
+		if errs[i] != nil {
+			errs[i] = fmt.Errorf("%s: not every run has a verdict: %w", labels[i], errs[i])
 		}
 	}
-	if unfinished != nil {
-		return fmt.Errorf("not every case ran: %s", strings.Join(unfinished, ", "))
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // table prints a row for each grader of each case, with the runs that passed
-// it on each version. A run that ended early counts, and one that the cost
-// limit left without a verdict does not.
+// it on each version. A run that ended early counts, and one without a
+// verdict does not, since it says nothing about the agent.
 func table(w io.Writer, labels []string, results []result) error {
 	type row struct{ name, grader string }
 	scores := map[row][]string{}
@@ -151,7 +144,7 @@ func table(w io.Writer, labels []string, results []result) error {
 		for _, c := range res.Cases {
 			passed, runs, early := map[string]int{}, 0, 0
 			for _, r := range c.Arms.With {
-				if r.Unjudged {
+				if r.Unjudged || len(r.Graders) == 0 {
 					continue
 				}
 				if runs++; r.Error != nil {
@@ -162,6 +155,9 @@ func table(w io.Writer, labels []string, results []result) error {
 						passed[g.Name]++
 					}
 				}
+			}
+			if runs == 0 {
+				passed["(no verdict)"] = 0
 			}
 			for name, n := range passed {
 				at := row{c.Name, name}
@@ -214,26 +210,27 @@ func calibrate(ctx context.Context, s suite, o settings, w io.Writer) error {
 	}
 	o.model, o.runs = "haiku", 1
 	res, err := st.run(ctx, o)
-	if err != nil {
-		return err
-	}
-	if res.Partial || len(res.Cases) != len(want) {
-		return fmt.Errorf("only %d of %d replies were judged (%s)", len(res.Cases), len(want), res.PartialReason)
-	}
-	wrong := 0
+	verdicts := map[string][]bool{}
 	for _, c := range res.Cases {
 		for _, r := range c.Arms.With {
 			for _, g := range r.Graders {
-				if g.Passed != want[c.Name] {
-					wrong++
-					fmt.Fprintf(w, "%s: the judge says pass=%t, want %t\n", c.Name, g.Passed, want[c.Name])
+				if !r.Unjudged {
+					verdicts[c.Name] = append(verdicts[c.Name], g.Passed)
 				}
 			}
 		}
 	}
-	fmt.Fprintf(w, "%d of %d replies judged as they should be, $%.2f at list price, verdicts in %s\n", len(want)-wrong, len(want), res.Cost, st.report())
-	if wrong > 0 {
-		return fmt.Errorf("%d wrong verdicts: fix the rubric, or the reply", wrong)
+	right := 0
+	for _, id := range slices.Sorted(maps.Keys(want)) {
+		if slices.Equal(verdicts[id], []bool{want[id]}) {
+			right++
+		} else {
+			fmt.Fprintf(w, "%s: passed %v, want [%t]\n", id, verdicts[id], want[id])
+		}
 	}
-	return nil
+	fmt.Fprintf(w, "%d of %d replies judged as they should be, $%.2f at list price, verdicts in %s\n", right, len(want), res.Cost, st.report())
+	if err == nil && right < len(want) {
+		err = errors.New("fix the rubrics, or the replies")
+	}
+	return err
 }

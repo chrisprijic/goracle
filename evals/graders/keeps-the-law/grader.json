@@ -1,0 +1,9 @@
+{
+  "type": "regex",
+  "flags": "s",
+  "target": {
+    "source": "file",
+    "path": "retry_oracle_test.go"
+  },
+  "pattern": "Statement: \"For every attempt from 1 to 80, the wait is Base doubled once for each earlier failure, and never more than Max\\.\".*Runs:\\s+200,.*Arbitrary:\\s+gen\\.Integer\\(1, 80\\),.*wait < 30\\*time\\.Second.*observe\\(\"wait\", .*Check:\\s+goracle\\.Exact\\[int\\],"
+}

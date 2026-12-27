@@ -2,6 +2,6 @@
   "skill": "design",
   "tags": ["library", "writes"],
   "fixture": "backoff",
-  "graders": ["keeps-the-law"],
+  "graders": ["keeps-the-law", "repairs-wait"],
   "tools": ["Bash", "Write", "Edit"]
 }
