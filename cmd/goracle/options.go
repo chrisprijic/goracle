@@ -75,6 +75,8 @@ func parse(args []string, w io.Writer) (options, error) {
 	}
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(w, "Usage: goracle gaps --package DIR [--source NAME.go[,OTHER.go]] [--no-mutants] [options]")
+		fmt.Fprintln(w, "       goracle gaps start [any of these options] | watch --log PATH | stop --log PATH")
+		fmt.Fprintln(w, "start runs the check in the background, watch waits for its next lines to act on, and stop ends it.")
 		fmt.Fprintln(w, "The check runs the oracles, then tests their coverage: it injects mutants into the code they own and reports each mutant no oracle catches, a gap.")
 		fmt.Fprintln(w, "Without --source it runs every test that declares Owns and injects mutants into every file an Owns entry names; --source runs only the tests that own those files' code and injects mutants only there.")
 		fmt.Fprintln(w, "--no-mutants runs the oracles once and does not test their coverage, so --only, --gaps-of, --sample, --diff-base and --mutants select nothing. Ordinary tests run only with --ordinary.")

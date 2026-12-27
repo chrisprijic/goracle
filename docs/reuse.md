@@ -88,7 +88,7 @@ Earlier versions kept a store per folder in `oracle-gaps/<24 hex>` under Go's `o
 
 ## State directory
 
-Each checkout of a package has a state directory of its own, `$TMPDIR/goracle-gaps-<12 hex>`. The digits come from the user ID and the package directory's real path. Upstream's is `oracle-gaps-<12 hex>`. The prefix differs because one folder can hold both a Go and a TypeScript package.
+Each checkout of a package has a state directory of its own, `$TMPDIR/goracle-gaps-<12 hex>`. The digits come from the user ID and the package directory's real path. Upstream's is `oracle-gaps-<12 hex>`. The prefix differs because one folder can hold both a Go and a TypeScript package. The log of a [background run](gaps.md#running-in-the-background) is in a folder of its own, `goracle-gaps-<digits>`.
 
 | Path in the state directory | Holds |
 | --- | --- |

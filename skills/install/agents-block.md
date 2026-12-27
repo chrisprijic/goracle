@@ -1,4 +1,4 @@
-<!-- BEGIN goracle (template 2) -->
+<!-- BEGIN goracle (template 3) -->
 
 ## Oracle tests
 
@@ -33,10 +33,14 @@ module.
   Give each law a calibration: a wrong answer the check must reject.
 - **Run the oracles through the gap check, not `go test` alone.** Every line
   it prints starts with `goracle gaps:`, and a completed run ends with one
-  `goracle gaps: done` line on each output stream. A run can take minutes: start it in the
-  background with output to a log at a path of its own (never a fixed path
-  under `/tmp`), read the new lines every few seconds, and act on a failure
-  first. Stop a run only by the process ID you recorded, never by name.
+  `goracle gaps: done` line on each output stream. A run can take minutes:
+  run it in the background with `goracle gaps start` (it prints the path of
+  the run's own log) and wait with `goracle gaps watch --log <log>`, which
+  blocks until a line to act on arrives (a failing oracle of the baseline,
+  the baseline's verdict, `blocked`, a `gap`, or `done`) or the run ends. Act
+  on a failure first. Never poll the log on a timer, and do not wake for
+  `progress` or `busy` lines. Stop a run only with
+  `goracle gaps stop --log <log>`, never by name.
 - **Separate the results.** Report failures on unchanged code, injected
   changes the oracle caught or missed, and unresolved decisions separately.
   Strengthen checks within the approved scope. A survival shows a gap to

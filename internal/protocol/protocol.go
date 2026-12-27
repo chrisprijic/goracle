@@ -124,10 +124,13 @@ const (
 	// GapsDaemon marks a process goracle gaps started to serve as a
 	// package's daemon. Its value is the package directory.
 	GapsDaemon Tool = "GORACLE_GAPS_DAEMON"
+	// GapsRun marks a check goracle gaps start launched. Its value is the
+	// path of the run's log.
+	GapsRun Tool = "GORACLE_GAPS_RUN"
 )
 
 // Tools lists every tool variable.
-var Tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant, GapsCache, GapsDaemon}
+var Tools = []Tool{Manifest, TargetFile, RunningPrefix, DrawnSeed, WorkLimit, EvidenceDir, Replay, Mutant, GapsCache, GapsDaemon, GapsRun}
 
 // Tag is a fixed tag that starts a line of a unit's test log.
 type Tag string

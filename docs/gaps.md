@@ -121,6 +121,30 @@ Every line a check prints starts with `goracle gaps: ` and its kind, so `grep '^
 
 The summary repeats the baseline lines, then prints the `summary` line, a `legend` line for each gap kind, each function's gaps under a `function` line, and the notes, and ends with `done`.
 
+## Running in the background
+
+```sh
+goracle gaps start --package ./examples/quota --source quota.go
+goracle gaps watch --log <log>
+goracle gaps stop --log <log>
+```
+
+- `start` takes any option of a check but `--stop-daemon`, runs the check apart from the terminal, and prints `goracle gaps: started pid=<n> log=<log>`. The log holds the check's stderr. It is in a new folder of the OS temporary directory, so two runs never share one.
+- `watch` waits until the log holds lines to act on, and prints each as `<line number>: <line>`. Those are a `baseline fail` line, the baseline's verdict when a file failed, `blocked`, `gap` and `done`. It never returns for `progress` or `busy`. The next `watch` goes on after the last line returned, and `--from-line N` starts at line N instead.
+- `stop` ends the run and the tests it runs, and prints `goracle gaps: stopped pid=<n>` once it has ended, or when it had ended before. On Linux and macOS the run's last line is `done stopped (SIGTERM)`. Windows has no such signal, so the run is killed. It writes no `done` line, and leaves its `run.pid` and temporary files.
+
+`--pid N` makes `watch` and `stop` refuse a log of another run.
+
+| Exit | `watch` | `stop` |
+| --- | --- | --- |
+| 0 | It printed lines. | The run has ended. |
+| 1 | The run ended, and no line is left: `watch exited without done` when the run was killed, `watch found nothing after done` otherwise. | The run still runs after 10 seconds. |
+| 2 | The options are refused, or the log is no background run's. | The same. |
+
+Three files beside the log belong to the run. `<log>.pid` holds its process ID, and `<log>.cursor` the line where the next `watch` starts. The run locks `<log>.lock` until its process ends, however it ends. `stop` signals the process only while the lock is held, so it never reaches another program that got the same process ID later. Platforms without file locks, such as Solaris and Plan 9, refuse `start`.
+
+With `--daemon` the lines arrive together, when the daemon replies.
+
 ## Endings and exit codes
 
 The last line of every check is `goracle gaps: done <status>`.
@@ -157,6 +181,7 @@ Where goracle gaps does what upstream `oracle-gaps` does differently, this list 
 - `goracle replay FILE` with no `-run` runs every test of the package and fails when a test of another file fails, where upstream runs the file alone (oracle-replay/index.mjs lines 318 to 362). Go builds every test file of a package into one binary, and a unit that a `Run` call in this file starts can belong to a test declared in another. Every replay line the check prints carries `-run`.
 - `goracle replay` also runs a Saved line, which sets `GORACLE_REPLAY` to a token, and judges it by its witness as it judges a Replay line. `go test -json` names no test file, so a rerun counts a test at the pattern's depth when the file declares its top-level test, or when the test is a declaration or a unit of a `Run` call in the file, which the runner marks with the test attribute `GORACLE_TARGET_FILE`. Upstream reads Vitest's report for the file (oracle-replay/index.mjs lines 318 to 363).
 - The baseline's `replay:` line for a campaign failure sets the seed, path, property and unit under the check's prefix, so it replays the failing history. For any other failure it sets the check's seed under the one prefix the test's `Config` reads outside the check, its `EnvPrefix` or else `GORACLE`, which the evidence record keeps. A rerun then draws what the check drew, and sets no variable that the `Config` lists in `RetiredVariables`. Upstream's line sets none.
+- `stop` and `watch` know whether a run still runs by a lock that it holds, where upstream looks for a process with its ID, which another program can get later. So `stop` needs `--log`, where upstream's also takes `--pid` alone. `watch` always notices that the run ended, where upstream's needs `--pid` for that. A `watch` after `done` says that nothing is left, where upstream's says that the run ended without `done`. `stop` waits 10 seconds, upstream's 3.
 - A go command that cannot start, or a build directory that cannot be written, refuses the check with its cause, where upstream's would end in an internal error. Either way the line names the cause.
 - A panic ends the check with Go's exit 2 and its stack, also in the daemon, which then closes. Upstream ends an uncaught error as an internal error with exit 3.
 - A run's `id` hashes the goracle executable but not the goracle module that the package's tests build with, where upstream's also hashes the framework files it reads. A run with the same executable and another version of the module keeps its `id`.

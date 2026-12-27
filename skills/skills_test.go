@@ -166,20 +166,25 @@ func TestProseStyle(t *testing.T) {
 
 // TestCommandsExist keeps the skills honest about the CLI: every command
 // path they run exists, and every --flag they name is one goracle gaps
-// accepts. The skills write goracle gaps flags with two dashes and all other
-// flags with one.
+// accepts, or its watch or stop when the code runs one. The skills write
+// goracle gaps flags with two dashes and all other flags with one.
 func TestCommandsExist(t *testing.T) {
-	help, _ := exec.Command("go", "run", "../cmd/goracle", "gaps", "-h").CombinedOutput()
-	accepted := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^\s+-([a-z][a-z-]*)`).FindAllStringSubmatch(string(help), -1) {
-		accepted[m[1]] = true
-	}
-	if len(accepted) == 0 {
-		t.Fatalf("goracle gaps -h listed no flags:\n%s", help)
+	accepted := map[string]map[string]bool{}
+	for _, name := range []string{"", "watch", "stop"} {
+		args := append([]string{"run", "../cmd/goracle", "gaps"}, strings.Fields(name+" -h")...)
+		help, _ := exec.Command("go", args...).CombinedOutput()
+		accepted[name] = map[string]bool{}
+		for _, m := range regexp.MustCompile(`(?m)^\s+-([a-z][a-z-]*)`).FindAllStringSubmatch(string(help), -1) {
+			accepted[name][m[1]] = true
+		}
+		if len(accepted[name]) == 0 {
+			t.Fatalf("goracle gaps %s -h listed no flags:\n%s", name, help)
+		}
 	}
 	// A flag belongs to goracle gaps when its code span or code line runs
 	// goracle gaps, or when the span is the bare flag (`--only <id>`).
 	span := regexp.MustCompile("`[^`\n]+`")
+	subcommand := regexp.MustCompile(`goracle gaps (watch|stop)\b`)
 	flagRef := regexp.MustCompile(`(?:^|\s)--([a-z][a-z-]*)`)
 	cmdRef := regexp.MustCompile(regexp.QuoteMeta(module) + `/((?:cmd|skills)/[a-z-]+)`)
 	for _, path := range docs(t) {
@@ -194,9 +199,13 @@ func TestCommandsExist(t *testing.T) {
 			if !strings.Contains(c, "goracle gaps") && !strings.HasPrefix(c, "--") {
 				continue
 			}
+			name := ""
+			if m := subcommand.FindStringSubmatch(c); m != nil {
+				name = m[1]
+			}
 			for _, m := range flagRef.FindAllStringSubmatch(c, -1) {
-				if !accepted[m[1]] {
-					t.Errorf("%s: goracle gaps has no --%s flag (in %q)", path, m[1], c)
+				if !accepted[name][m[1]] {
+					t.Errorf("%s: goracle gaps %s has no --%s flag (in %q)", path, name, m[1], c)
 				}
 			}
 		}
