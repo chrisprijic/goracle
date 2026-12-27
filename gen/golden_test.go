@@ -306,6 +306,24 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`"!m}n0{yv?w.xwt_70zz!_j.%d_b9.z~ymr1tu{z.k+as97jlc.j5!0$lk4e=@z.eqn.xvu" [3 10 17] "sm}nyv?w.xwt_70zz!_j.%d_b9.z~ymr1tu{z@z.eqn.xvu"`,
 			`"q${2e.m0-l*zwl+=9.~rn6ju$g*.4%u_i^.-j\u0026n.0.3=z\u0026xubv8.ba%@qwnd1ba.xk" [4 11 18] "^2e.~rn6ju$g*.4%u_i^.-j\u0026n.0.3=z\u0026xubv8.ba%@qwnd1ba.xk"`,
 		}},
+		{"WebURL", walk(gen.WebURL(everything)), []string{
+			`"https://[c:8b3:6a6:7712:0:8609:7:f829]/N//q/N//%F3%A1%99%B9/b?7_#Ol*Ye8" [1 8 15] "https://[0:7b3:6a:7712:0:8609:7:f829]/N//q/N//%F3%A1%99%B9/b?7_#Ol*Ye8"`,
+			`"https://mwku41wary.wa23fmgc6gc.ze:13?NsOnnZgl3\u0026" [2 9 16] "https://wku41war.ze:13?NsOnnZgl3\u0026"`,
+			`"http://SfTGqc6@[::6d:b51d:6:0e47]:15?/:=.e=#:M" [3 10 17] "http://HfO6@[::6d:b51d:6:0e47]:15?/:=.e=#:M"`,
+			`"http://*g%F1%80%8A%9D@[c5f:ca:99c5:a9ee:b::9]:13527#IGc$e,dgN" [4 11 18] "http://*a@[c5f:ca:99c5:a9ee::9]:13527#IGc$e,dgN"`,
+		}},
+		{"WebPath", walk(gen.WebPath()), []string{
+			`"" [] ""`,
+			`"///7" [2 9 1] "/6"`,
+			`"/SfUHqc6" [3 10 17] "/HfP6"`,
+			`"" [] ""`,
+		}},
+		{"WebSegment", walk(gen.WebSegment()), []string{
+			`"" [] ""`,
+			`"" [] ""`,
+			`"dUieNOKi%E1%B7%97" [3 10 17] "aeLOKi%E1%B7%97"`,
+			`"y+h%F1%80%8A%9D.8F" [4 11 18] "sh%F0%BC%8B%B4.8F"`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

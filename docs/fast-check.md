@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 32 |
+| covered | 38 |
 | equivalent | 22 |
-| gap | 23 |
+| gap | 17 |
 | not needed | 45 |
 | total | 122 |
 
@@ -141,12 +141,12 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `unbiased` | not needed | | A runner plugin. `noBias` is its form for one grammar. |
 | `uniqueArray` | covered | `gen.UniqueSlice(a, key, min, max)` | A selector or comparator becomes a key compared with `==`. |
 | `uuid` | covered | `gen.UUID(versions...)` | A string, as in fast-check. `gen.Map` with a library's parser makes it that library's type. |
-| `webAuthority` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
-| `webFragments` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
-| `webPath` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
-| `webQueryParameters` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
-| `webSegment` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
-| `webUrl` | gap | `gen.Map` over a `gen.Struct` of `gen.String` parts, formatted with `net/url` | |
+| `webAuthority` | covered | `gen.WebAuthority(options)` | The settings are fields of `gen.WebAuthorityOptions`. |
+| `webFragments` | covered | `gen.WebFragments()` | |
+| `webPath` | covered | `gen.WebPath()` | |
+| `webQueryParameters` | covered | `gen.WebQueryParameters()` | |
+| `webSegment` | covered | `gen.WebSegment()` | |
+| `webUrl` | covered | `gen.WebURL(options)` | The settings are fields of `gen.WebURLOptions`. `gen.Map` with a function that calls `url.Parse` makes it a `*url.URL`. |
 
 ## Settings not covered yet
 
@@ -173,6 +173,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.Base64String` draws what an encoder writes for some bytes. `base64String` also draws strings such as `PN==`, whose stray bits a strict decoder rejects.
 - `gen.MixedCase` restores the case of letters until the fewest differ. It changes one character for another, so `ß` stays, where `mixedCase` can write `SS`. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
+- `gen.WebURL` and its parts write every percent-encoded digit in upper case, as RFC 3986 asks. fast-check writes `%2a` for a character that needs no encoding, and `%C3` for one that does.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
 - `gen.String` does not mix in JavaScript property names such as `__proto__`.

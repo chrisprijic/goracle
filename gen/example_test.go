@@ -210,3 +210,19 @@ func ExampleEmailAddress() {
 	// y@q8eo21sc.ayy
 	// ?.dn.`s3.`u29.c^.zlc|69.!pv$!~46v.z4.dfed.bc72a/2m/*.$0m!{7@d.va
 }
+
+func ExampleWebURL() {
+	links := gen.WebURL(gen.WebURLOptions{
+		Authority:           gen.WebAuthorityOptions{WithPort: true},
+		WithQueryParameters: true,
+	})
+	for i := range 5 {
+		fmt.Println(links.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// https://e.ze:55610?'
+	// http://a5efnj.td:65531//?,%F2%9E%AF%B0g@bd
+	// http://gqe9bx.is:16476?%F2%BE%93%A0E&4Z=
+	// http://5dijdnnbb7r.qth:64604//R//&
+	// https://r51.zm:11/k/7//H//-/,?%F4%8F%BF%BFf%F0%AA%86%98%F1%80%81%8E'%F2%8C%A6%BD
+}

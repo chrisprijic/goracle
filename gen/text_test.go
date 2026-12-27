@@ -29,7 +29,9 @@ func roundTrips(t *testing.T, a gen.Arbitrary[string], legal func(string) error)
 	for i := range 150 {
 		tree := a.Draw(stream(1, i), i)
 		for c := range check(tree.Value()).Shrinks() {
-			check(c.Value())
+			if err := legal(c.Value()); err != nil {
+				t.Fatalf("%q, taken back, shrinks to %q: %v", tree.Value(), c.Value(), err)
+			}
 		}
 		for c := range tree.Shrinks() {
 			check(c.Value())
