@@ -252,6 +252,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`[74,85] [3 0] []`,
 			`[66,38,30,69,93,51,8,91,23] [4 11 18] [33,34,93,51,8,91,23]`,
 		}},
+		{"Base64String", walk(gen.Base64String(0, 24)), []string{
+			`"8g==" [1 0] ""`,
+			`"" [] ""`,
+			`"qr8CZAQFEMx89r/9BdbT/g==" [3 10 17] "BAUQfPa//QXW/g=="`,
+			`"qsf6sapg6WQmr4ua" [4 11 18] "lcf66Savi5o="`,
+		}},
+		{"MixedCase", walk(gen.MixedCase(gen.String(gen.Integer('a', 'z'), 0, 9))), []string{
+			`"" [] ""`,
+			`"" [] ""`,
+			`"ANCKaDny" [3 10 17] "BKaDHY"`,
+			`"kHSynC" [4 11 18] "JSxnC"`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)
