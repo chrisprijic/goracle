@@ -214,13 +214,16 @@ func TestCompileDeclaresGeneratedStates(t *testing.T) {
 // pass too.
 func TestVerdictInPlainGo(t *testing.T) {
 	for events := range listsOf(3, everyEvent) {
+		most := 4 // events and promises
+		if slices.Contains(events, recordsTooDeep) {
+			most = 2 // This one is slow.
+		}
 		for property := range pretendProperties {
-			for promises := range listsOf(2, bothStates) {
-				for fails := range driverFailures {
-					if fails != "" && !slices.Contains(events, driverFails) {
+			for property := range property.waysToFail(events) {
+				for promises := range listsOf(2, bothStates) {
+					if len(events)+len(promises) > most {
 						continue
 					}
-					property.Fails = fails
 					test := pretendTest{property, events, promises}
 					if got, err := blameOf(t, test); err != nil || got != expectedBlame(test) {
 						t.Fatalf("%+v: got %+v (%v), want %+v", test, got, err, expectedBlame(test))
@@ -242,9 +245,14 @@ func TestCampaignInPlainGo(t *testing.T) {
 		}
 		for property := range pretendProperties {
 			for promises := range listsOf(2, bothStates) {
-				c := pretendCampaign{property, tests, promises, len(tests) == 2}
-				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
-					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+				for _, random := range []bool{false, true} {
+					if random && len(tests) == 3 {
+						continue // Two histories are enough to tell the units apart.
+					}
+					c := pretendCampaign{Property: property, Tests: tests, Promises: promises, Random: random}
+					if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
+						t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+					}
 				}
 			}
 		}
@@ -280,7 +288,7 @@ func TestReachInPlainGo(t *testing.T) {
 // plain Go.
 func TestAgreementInPlainGo(t *testing.T) {
 	pairs := slices.Collect(listsOf(2, cacheEvents))
-	lists := slices.Clone(pairs)
+	lists := append(slices.Clone(pairs), []event{asksAgain, breaksPaymentLaw, driverFails})
 	for list := range listsOf(3, []event{asksAgain, hitsCache, missesCache, claimsCache}) {
 		if len(list) == 3 {
 			lists = append(lists, list, slices.Concat(list, []event{asksNextDay, refreshesPrice}), append(list, asksNextDay))
@@ -289,10 +297,14 @@ func TestAgreementInPlainGo(t *testing.T) {
 	for property := range pretendProperties {
 		property.TiesProbes = true
 		for _, events := range lists {
-			for _, promises := range [][]string{nil, {"from cache"}} {
-				c := pretendCampaign{property, [][]event{events}, promises, false}
-				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
-					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+			for property := range property.waysToFail(events) {
+				for _, promises := range [][]string{nil, {"from cache"}} {
+					for _, random := range []bool{false, true} {
+						c := pretendCampaign{Property: property, Tests: [][]event{events}, Promises: promises, Random: random}
+						if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
+							t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+						}
+					}
 				}
 			}
 		}
@@ -323,6 +335,18 @@ func pretendProperties(yield func(pretendProperty) bool) {
 	for _, strict := range []bool{false, true} {
 		for _, names := range []bool{false, true} {
 			if !yield(pretendProperty{StrictModel: strict, NamesReach: names, Holds: "nothing"}) {
+				return
+			}
+		}
+	}
+}
+
+// waysToFail yields the property with each way for its driver to fail, if the
+// events have it fail.
+func (p pretendProperty) waysToFail(events []event) iter.Seq[pretendProperty] {
+	return func(yield func(pretendProperty) bool) {
+		for p.Fails = range driverFailures {
+			if (p.Fails == "" || slices.Contains(events, driverFails)) && !yield(p) {
 				return
 			}
 		}

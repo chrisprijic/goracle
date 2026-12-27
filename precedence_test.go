@@ -79,7 +79,12 @@ func TestRunOneFailsAValuePastTheEncodingLimitAsTheFramework(t *testing.T) {
 		return nil
 	}
 	owed.Model = func(int, goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "x", Value: deep(10002)}} }
-	for name, p := range map[string]goracle.Property[int, goracle.Trace]{"observed": observed, "owed": owed} {
+	dropped := prop()
+	dropped.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
+		observe("x", deep(10002))
+		return errors.New("connection reset")
+	}
+	for name, p := range map[string]goracle.Property[int, goracle.Trace]{"observed": observed, "owed": owed, "observed, then the driver fails": dropped} {
 		err := p.RunOne(t, 0)
 		var v *goracle.ViolationError
 		var d *goracle.DataError
@@ -102,6 +107,8 @@ func TestRunOneFailsAValuePastTheEncodingLimitAsTheFramework(t *testing.T) {
 	}
 }
 
+// A driver that fails leaves half a trace. What the callbacks then make of it
+// must not hide why it failed.
 func TestRunOneKeepsTheDriversErrorOverTheEncodingLimit(t *testing.T) {
 	reset := errors.New("connection reset")
 	fails := prop()
@@ -114,6 +121,14 @@ func TestRunOneKeepsTheDriversErrorOverTheEncodingLimit(t *testing.T) {
 	fails.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { return tooDeep() }
 	if err := fails.RunOne(t, 0); err != reset {
 		t.Errorf("in the check: got %v, want the driver's error", err)
+	}
+	predicts := fails
+	predicts.Check = goracle.Exact[int]
+	predicts.Model = func(_ int, tr goracle.Trace) goracle.Trace { return tr }
+	predicts.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 3), States: []goracle.State{{Name: "s", Probe: "p#s"}}}
+	predicts.Predict = func(int) map[string]bool { tooDeep(); return nil }
+	if err := predicts.RunOne(t, 0); err != reset {
+		t.Errorf("in Predict: got %v, want the driver's error", err)
 	}
 	fails.Model = func(int, goracle.Trace) goracle.Trace { tooDeep(); return nil }
 	var e *goracle.ModelError

@@ -43,8 +43,9 @@ var verdictSituations = []situation[pretendTest]{
 	startsWith("the driver fails before a broken law", false, goesWell, driverFails, breaksPaymentLaw),
 	startsWith("two broken laws", false, breaksPaymentLaw, breaksRefundLaw),
 	startsWith("a broken law, then non-data", false, breaksPaymentLaw, recordsNonData),
-	startsWith("the driver fails after a value past the encoding limit", false, breaksPaymentLaw, recordsTooMuch, driverFails),
-	startsWith("a broken law, then a value past the encoding limit", false, breaksPaymentLaw, recordsTooMuch, goesWell),
+	startsWith("a broken law, then a value too deep to record", false, breaksPaymentLaw, recordsTooDeep, driverFails),
+	startsWith("a value too deep to compare, then the driver fails", false, breaksPaymentLaw, comparesTooDeep, driverFails),
+	startsWith("a broken law, and a value too deep to compare", false, breaksPaymentLaw, comparesTooDeep, goesWell),
 	startsWith("the driver stops early", false, goesWell, stopsEarly),
 	startsWith("the model panics on a trace cut short", true, breaksPaymentLaw, driverFails),
 	{
@@ -82,11 +83,13 @@ func TestVerdict(t *testing.T) {
 			ID: "runner.verdict",
 			Law: Law{
 				Statement: "A history that breaks a law fails with a violation of the first law it breaks, whatever values the history holds, unless something here decides before it. " +
-					"A driver's error decides before a later broken law and before a value past the encoding limit, and a broken law before a state that the history names and never enters. " +
+					"A driver's error decides before a later broken law, and a broken law before a state that the history names and never enters. " +
 					"A driver's error after a broken law becomes its cause. " +
 					"A model must accept any prefix of a trace: one that panics on a trace that the driver's error cut short fails the history with a ModelError. " +
 					"A driver fails when it returns an error, panics, or ends its goroutine. " +
-					"An observation that is not data, a value past the encoding limit, a state that nobody declared, and a unit that runs out of time each decide before a broken law.",
+					"An observation that is not data, or too deep to encode, decides before the driver's error and before a broken law. " +
+					"A check that compares a value too deep to encode decides before a broken law, but not before the driver's error. " +
+					"A state that nobody declared, and a unit that runs out of time, each decide before a broken law.",
 				Authority: "docs/reference.md#what-gets-judged",
 				Limits:    "Up to five events, two laws, and two states that a fixed history may name. The check is Exact. No probe or controlled clock.",
 			},
@@ -118,8 +121,9 @@ func TestVerdict(t *testing.T) {
 				{Name: "the last broken law is blamed", History: Constructed("two broken laws"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "refund law"})},
 				{Name: "the driver hides the law before it", History: Constructed("a broken law, then the driver fails"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "driver"})},
 				{Name: "the driver's later error is left out", History: Constructed("a broken law, then the driver fails"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "payment law"})},
-				{Name: "the encoding limit hides the driver's error", History: Constructed("the driver fails after a value past the encoding limit"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "the encoding limit"})},
-				{Name: "a broken law decides before the encoding limit", History: Constructed("a broken law, then a value past the encoding limit"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "payment law"})},
+				{Name: "the encoding limit hides the driver's error", History: Constructed("a value too deep to compare, then the driver fails"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "the encoding limit"})},
+				{Name: "the driver's error hides a value too deep to record", History: Constructed("a broken law, then a value too deep to record"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "payment law", DriverToo: true})},
+				{Name: "a broken law decides before the encoding limit", History: Constructed("a broken law, and a value too deep to compare"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "payment law"})},
 				{Name: "the driver hides the model's panic", History: Constructed("the model panics on a trace cut short"), Law: "verdict", Fault: alwaysReports[pretendTest](blame{On: "driver"})},
 			},
 		},
