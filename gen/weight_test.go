@@ -96,6 +96,9 @@ func TestWeightPanicsWhereItMeansNothing(t *testing.T) {
 		{func() {
 			gen.Recursive(digits, func(self gen.Arbitrary[int]) gen.Arbitrary[int] { return gen.Weight(2, self) }, 1)
 		}, "gen.Recursive: extend's result" + unused},
+		{func() { gen.NoShrink(heavy) }, "gen.NoShrink: a" + unused},
+		{func() { gen.LimitShrink(heavy, 1) }, "gen.LimitShrink: a" + unused},
+		{func() { gen.NoBias(heavy) }, "gen.NoBias: a" + unused},
 		{func() { gen.Weight(3, heavy) }, "gen.Weight: a" + unused},
 		{func() { gen.Weight(0, digits) }, "gen.Weight: weight 0 is below 1"},
 		{func() { gen.Weight(2, gen.Arbitrary[int]{}) }, "gen.Weight: a is the zero Arbitrary"},

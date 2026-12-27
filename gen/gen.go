@@ -46,6 +46,9 @@
 //	a.map(f, unmap)                MapBack(a, f, unmap)
 //	a.filter(p)                    Filter(a, p)
 //	a.chain(f)                     Chain(a, f)
+//	fc.noShrink(a)                 NoShrink(a)
+//	fc.limitShrink(a, max)         LimitShrink(a, max)
+//	fc.noBias(a)                   NoBias(a)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a
@@ -58,7 +61,7 @@
 // repeats of StringMatching sometimes draw a short length. How often depends
 // on the draw's index, which Draw takes beside the random stream.
 // ConstantFrom, Bool and OneOf's choice of branch make no edge draws, as in
-// fast-check.
+// fast-check, and nothing inside NoBias does.
 //
 // Some behavior differs from fast-check's on purpose. String does not mix
 // in JavaScript property names such as __proto__, which mean nothing in
