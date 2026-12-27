@@ -52,12 +52,12 @@ type ownershipGraph interface {
 func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []string) {
 	row.mutation = m
 	if m.authored() && m.patch == nil {
-		row.Outcome = "does-not-apply"
+		row.Outcome = outcomeDoesNotApply
 		return
 	}
 	passing := map[string]bool{}
 	for name, rec := range b.rows {
-		if !failing(b.excluded[name]) {
+		if !b.excluded[name].failing() {
 			passing[rec.File] = true
 		}
 	}
@@ -76,7 +76,7 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 			reached = append(reached, name)
 		}
 		switch {
-		case failing(why):
+		case why.failing():
 			if reaches || !passing[rec.File] {
 				row.BlockedBy = append(row.BlockedBy, name)
 			}
@@ -89,14 +89,14 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 	}
 	switch {
 	case len(row.Owners) == 0:
-		row.Outcome = "uncovered"
+		row.Outcome = outcomeUncovered
 	case judges && len(reached) > 0:
 		return row, reached
 	case len(reached) > 0:
 		// Only owners left out reached it.
-		row.Outcome, row.Class = "survived", "indeterminate"
+		row.Outcome, row.Class = outcomeSurvived, classIndeterminate
 	default:
-		row.Outcome = "unreached"
+		row.Outcome = outcomeUnreached
 	}
 	return row, nil
 }
@@ -108,13 +108,13 @@ func (b baseline) targets(g ownershipGraph, m mutation) (row result, reached []s
 // owners hold is blocked.
 func (row result) settle() result {
 	switch {
-	case row.Outcome == "killed" || len(row.Owners) == 0:
+	case row.Outcome == outcomeKilled || len(row.Owners) == 0:
 		row.BlockedBy = nil
 	case !row.listed:
-		row.Detected, row.Outcome = row.category(), "uncovered"
+		row.Detected, row.Outcome = row.category(), outcomeUncovered
 		row.FailedBy, row.BlockedBy = row.BlockedBy, nil
 	case len(row.BlockedBy) > 0:
-		return result{mutation: row.mutation, Outcome: "blocked", Owners: row.Owners, BlockedBy: row.BlockedBy}
+		return result{mutation: row.mutation, Outcome: outcomeBlocked, Owners: row.Owners, BlockedBy: row.BlockedBy}
 	}
 	return row
 }
@@ -123,7 +123,7 @@ func (row result) settle() result {
 // settled row: a survivor, the only outcome with a class, or an unreached
 // mutant, listed or uncovered.
 func (row result) ordinary() bool {
-	return row.Class != "" || row.Outcome == "unreached" || row.Detected == "unreached"
+	return row.Class != "" || row.Outcome == outcomeUnreached || row.Detected == outcomeUnreached
 }
 
 func above(after, before, ratio uint64) bool {
@@ -136,10 +136,10 @@ func above(after, before, ratio uint64) bool {
 type verdict struct{ test, law, detail string }
 
 // verdicts are the failures of a mutant's run, by the outcome each shows.
-type verdicts map[string][]verdict
+type verdicts map[outcome][]verdict
 
 // ranked are the outcomes a failure can show, the one that decides first.
-var ranked = []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error"}
+var ranked = []outcome{outcomeKilled, outcomeTimeout, outcomeAgreementOnlyKill, outcomeRandomOnlyKill, outcomeUnregisteredKill, outcomeCrashed, outcomeFrameworkError}
 
 // classify decides what happened to a mutant in its run: the first ranked
 // failure, or else evidence the run left out, or else that it survived, with
@@ -162,30 +162,30 @@ func (b baseline) classify(row result, reached []string, run execution) result {
 	// The per-test limit is the backstop to the report, and the mutant limit
 	// is out of time.
 	if run.Status == "timeout" && !spent {
-		failures["timeout"] = append(failures["timeout"], verdict{test: run.Running, detail: run.Cause})
+		failures[outcomeTimeout] = append(failures[outcomeTimeout], verdict{test: run.Running, detail: run.Cause})
 	}
 	switch {
 	case len(failures) > 0:
 		return failures.decide(row)
 	case len(missing) > 0:
-		row.Outcome, row.Detail = "setup-error", "missing evidence from "+strings.Join(missing, ", ")
+		row.Outcome, row.Detail = outcomeSetupError, "missing evidence from "+strings.Join(missing, ", ")
 		return row
 	case run.Status != "":
-		row.Outcome, row.Detail = "crashed", run.Log
+		row.Outcome, row.Detail = outcomeCrashed, run.Log
 		return row
 	}
-	row.Outcome = "survived"
+	row.Outcome = outcomeSurvived
 	switch {
 	case len(row.Changed) > 0:
-		row.Class, row.Test = "not-judged", row.Changed[0]
+		row.Class, row.Test = classNotJudged, row.Changed[0]
 	case !slices.ContainsFunc(reached, func(name string) bool { return b.excluded[name] == "" }):
 		// Only owners left out reached it.
-		row.Class = "indeterminate"
+		row.Class = classIndeterminate
 	case extra != nil:
-		row.Class, row.Work = "extra-work", extra
+		row.Class, row.Work = classExtraWork, extra
 	default:
 		row.Class = row.survivorClass(row.InfectedBy != "")
-		if row.Class == "branch-never-taken" {
+		if row.Class == classBranchNeverTaken {
 			row.Wanted = fmt.Sprint(row.Operator == "if-false")
 		}
 	}
@@ -247,7 +247,7 @@ func (b baseline) collectFailures(failures verdicts, m mutation, owners, reached
 				failures.add(rec, rec)
 			case rec.Cut || rec.Kind == "violation" && rec.Law == "no progress":
 				failures.addInconclusive(rec)
-				if failing(why) {
+				if why.failing() {
 					blockers = append(blockers, name)
 				}
 			}
@@ -348,12 +348,12 @@ func (b baseline) extraWork(m mutation, rec evidence.Record) *work {
 // add records the failure rec under its outcome, given base, the unit's
 // baseline record.
 func (failures verdicts) add(base, rec evidence.Record) {
-	outcome := outcomeOf(base, rec)
-	if outcome == "framework-error" {
+	shown := outcomeOf(base, rec)
+	if shown == outcomeFrameworkError {
 		rec.Law = ""
 	}
 	detail, _, _ := strings.Cut(rec.Detail, "\nreplay:")
-	failures[outcome] = append(failures[outcome], verdict{rec.Test, rec.Law, detail})
+	failures[shown] = append(failures[shown], verdict{rec.Test, rec.Law, detail})
 }
 
 // addInconclusive records a cut or a deadlock that decides nothing, since a
@@ -364,13 +364,13 @@ func (failures verdicts) addInconclusive(rec evidence.Record) {
 	if !rec.Cut {
 		cause = "no progress"
 	}
-	failures["timeout"] = append(failures["timeout"], verdict{rec.Test, rec.Law, cause})
+	failures[outcomeTimeout] = append(failures[outcomeTimeout], verdict{rec.Test, rec.Law, cause})
 }
 
 // decide gives the row the first ranked outcome in failures, which is not
 // empty, with the tests and laws behind it.
 func (failures verdicts) decide(row result) result {
-	i := slices.IndexFunc(ranked, func(outcome string) bool { return len(failures[outcome]) > 0 })
+	i := slices.IndexFunc(ranked, func(o outcome) bool { return len(failures[o]) > 0 })
 	row.Outcome = ranked[i]
 	first := failures[row.Outcome][0]
 	row.Test, row.Law, row.Detail = first.test, first.law, first.detail
@@ -383,10 +383,10 @@ func (failures verdicts) decide(row result) result {
 		}
 	}
 	switch {
-	case row.Outcome == "killed":
-		row.RandomAlso = len(failures["random-only-kill"]) > 0
-	case row.Outcome == "timeout" && first.law != "":
-		row.Outcome, row.Class = "survived", "indeterminate"
+	case row.Outcome == outcomeKilled:
+		row.RandomAlso = len(failures[outcomeRandomOnlyKill]) > 0
+	case row.Outcome == outcomeTimeout && first.law != "":
+		row.Outcome, row.Class = outcomeSurvived, classIndeterminate
 	}
 	return row
 }
@@ -395,45 +395,45 @@ func (failures verdicts) decide(row result) result {
 // keep their routes, so a record of another route than base, the unit's
 // baseline record, is another unit that took its name. A custom unit
 // registers routes as it runs.
-func outcomeOf(base, rec evidence.Record) string {
+func outcomeOf(base, rec evidence.Record) outcome {
 	switch {
 	case base.Comparison != "custom" && rec.Route != base.Route:
-		return "unregistered-kill"
+		return outcomeUnregisteredKill
 	case rec.Kind == "timeout":
-		return "timeout"
+		return outcomeTimeout
 	case rec.Route == route.Calibration:
-		return "framework-error"
+		return outcomeFrameworkError
 	case rec.Kind != "violation":
-		return "crashed"
+		return outcomeCrashed
 	case rec.Route == route.RandomSeed:
-		return "random-only-kill"
+		return outcomeRandomOnlyKill
 	case !slices.Contains(production, rec.Route):
-		return "unregistered-kill"
+		return outcomeUnregisteredKill
 	case rec.Law == "reach agreement":
-		return "agreement-only-kill"
+		return outcomeAgreementOnlyKill
 	}
-	return "killed"
+	return outcomeKilled
 }
 
 // survivorClass says why the mutant survived when no observation or work
 // changed. infected reports whether it changed a value in a unit.
-func (m mutation) survivorClass(infected bool) string {
+func (m mutation) survivorClass(infected bool) outcome {
 	comparison := m.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, m.Original)
 	switch {
 	case m.authored():
-		return "not-observed"
+		return classNotObserved
 	case m.Evidence == "dead code":
-		return "dead-code"
+		return classDeadCode
 	case m.Outside != "":
-		return "outside-annotation"
+		return classOutsideAnnotation
 	case unmeasured[m.Operator] || m.Operator == "binary-swap" && !comparison:
-		return "not-distinguished"
+		return classNotDistinguished
 	case (m.Operator == "if-true" || m.Operator == "if-false") && !infected:
-		return "branch-never-taken"
+		return classBranchNeverTaken
 	case comparison && !infected:
-		return "not-infected"
+		return classNotInfected
 	}
-	return "not-observed"
+	return classNotObserved
 }
 
 // The operators whose infection no site measures, since each changes a value

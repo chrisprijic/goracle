@@ -14,10 +14,22 @@ import (
 	"github.com/chrisprijic/goracle/route"
 )
 
+// exclusion is why a test is left out of judging, or empty when it judges.
+// Reports print it.
+type exclusion string
+
+// nondeterministic is the only exclusion that isn't a failure: the test gave
+// different results in runs of the same code.
+const nondeterministic exclusion = "nondeterministic"
+
+// failing reports whether the reason counts as a failure with no mutant
+// active. Such a test can block a mutant, and makes the report provisional.
+func (e exclusion) failing() bool { return e != "" && e != nondeterministic }
+
 type baseline struct {
 	findings []evidence.Record
 	rows     records
-	excluded map[string]string
+	excluded map[string]exclusion
 	// work is the work of each counted unit: one that ran alike in both
 	// instrumented passes, with no clock.
 	work map[string]uint64
@@ -37,7 +49,7 @@ type baseline struct {
 // pass or ran differently in the second, and keeps the work of each that
 // ran alike with no clock.
 func compareRuns(first, second execution) baseline {
-	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]string{}, work: map[string]uint64{}, most: map[string]uint64{}}
+	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]exclusion{}, work: map[string]uint64{}, most: map[string]uint64{}}
 	for _, run := range []execution{first, second} {
 		for _, rec := range run.Records {
 			b.most[rec.File] = max(b.most[rec.File], rec.Work)
@@ -47,9 +59,9 @@ func compareRuns(first, second execution) baseline {
 		recB, ok := second.Records[name]
 		switch {
 		case recA.Kind != "":
-			b.excluded[name] = "failing " + recA.Kind
+			b.excluded[name] = exclusion("failing " + recA.Kind)
 		case !ok || recB.Key != recA.Key || recB.Kind != "" || recA.Digest != recB.Digest || recA.Route != recB.Route || !slices.Equal(recA.Owns, recB.Owns):
-			b.excluded[name] = "nondeterministic"
+			b.excluded[name] = nondeterministic
 		case recA.Work == recB.Work && !recA.Clocked && !recB.Clocked:
 			b.work[name] = recA.Work
 		}
@@ -57,7 +69,7 @@ func compareRuns(first, second execution) baseline {
 	for name, recB := range second.Records {
 		if _, ok := b.rows[name]; !ok {
 			b.rows[name] = recB
-			b.excluded[name] = "nondeterministic"
+			b.excluded[name] = nondeterministic
 		}
 	}
 	return b
@@ -114,7 +126,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		return !slices.ContainsFunc(owners, func(owner string) bool { return g.SharesFile(root, owner) })
 	})
 	if len(decl) == 0 {
-		return baseline{excluded: map[string]string{}, findings: []evidence.Record{}}, nil, nil
+		return baseline{excluded: map[string]exclusion{}, findings: []evidence.Record{}}, nil, nil
 	}
 	filter := rootsOf(slices.Concat(names(decl), listed))
 	all, err := r.execute(plain, "", filter, 0)
@@ -218,17 +230,17 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		if !varied[name] {
 			return b, nil, refuse("Keep "+name+" independent of the source text of --source files. If it is, report this as a goracle gaps bug.", "instrumentation changed the baseline for %s", name)
 		}
-		if !failing(b.excluded[name]) {
-			b.excluded[name] = "nondeterministic"
+		if !b.excluded[name].failing() {
+			b.excluded[name] = nondeterministic
 		}
 	}
 	// The plain run comes first, and upstream keeps the failure of a first
 	// run whatever the next one gave. The failure stands with what the
 	// instrumented run reached, which the plain one does not record.
 	for name, clean := range all.Records {
-		if got := b.rows[name]; clean.Kind != "" && !failing(b.excluded[name]) {
+		if got := b.rows[name]; clean.Kind != "" && !b.excluded[name].failing() {
 			clean.Work, clean.Hits, clean.Infected, clean.Operands = got.Work, got.Hits, got.Infected, got.Operands
-			b.rows[name], b.excluded[name] = clean, "failing "+clean.Kind
+			b.rows[name], b.excluded[name] = clean, exclusion("failing "+clean.Kind)
 		}
 	}
 	// A record made here for a test that wrote none names the file that
@@ -252,8 +264,8 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 				switch {
 				case strings.HasPrefix(name, test+"/"):
 					held = true
-					if !failing(b.excluded[name]) {
-						b.excluded[name] = test + " failed outside its units"
+					if !b.excluded[name].failing() {
+						b.excluded[name] = exclusion(test + " failed outside its units")
 					}
 				case beside == "" && strings.HasPrefix(name, root+"/"):
 					beside = name

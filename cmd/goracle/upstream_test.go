@@ -76,7 +76,7 @@ type ran struct {
 
 // decision is what a report says of a mutant, as far as both sides have it.
 type decision struct {
-	Outcome, Class, Detected string
+	Outcome, Class, Detected outcome
 	By, Laws                 []string
 	RandomAlso               bool
 	Changed                  []string
@@ -120,7 +120,7 @@ var accepted = []struct {
 		return true
 	}},
 	{"a Go gap names the tests whose timeout or cut left it open", func(c judgingCase, want *decision) bool {
-		if _, ok := c.unjudged(); ok || !slices.Contains([]string{"timeout", "indeterminate"}, cmp.Or(want.Detected, want.Class, want.Outcome)) {
+		if _, ok := c.unjudged(); ok || !slices.Contains([]outcome{"timeout", "indeterminate"}, cmp.Or(want.Detected, want.Class, want.Outcome)) {
 			return false
 		}
 		for _, t := range c.Tests {

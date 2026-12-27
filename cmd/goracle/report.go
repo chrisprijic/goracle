@@ -21,17 +21,17 @@ import (
 // to 3794). Omitted and Findings are Go's own: test files that did not
 // compile, and the law violations of the unchanged code.
 type report struct {
-	Run         identity          `json:"run"`
-	Options     settings          `json:"options"`
-	Provisional bool              `json:"provisional"`
-	Omitted     []string          `json:"omitted,omitempty"`
-	Findings    []evidence.Record `json:"findings"`
-	Baseline    []evidence.Record `json:"baseline"`
-	Excluded    map[string]string `json:"excluded"`
-	Evidence    totals            `json:"evidence"`
-	Results     []result          `json:"results"`
-	judgedOnly  string            // the --diff-base note
-	loadError   string            // why the omitted test files did not compile
+	Run         identity             `json:"run"`
+	Options     settings             `json:"options"`
+	Provisional bool                 `json:"provisional"`
+	Omitted     []string             `json:"omitted,omitempty"`
+	Findings    []evidence.Record    `json:"findings"`
+	Baseline    []evidence.Record    `json:"baseline"`
+	Excluded    map[string]exclusion `json:"excluded"`
+	Evidence    totals               `json:"evidence"`
+	Results     []result             `json:"results"`
+	judgedOnly  string               // the --diff-base note
+	loadError   string               // why the omitted test files did not compile
 }
 
 // An identity names a run by what decides its results, so the same inputs
@@ -141,9 +141,9 @@ func (r *runner) identity(authored []mutation, oracleFiles int) (identity, error
 func (r report) tally() (killed, gaps, uncovered int) {
 	for _, m := range r.Results {
 		switch m.Outcome {
-		case "killed":
+		case outcomeKilled:
 			killed++
-		case "uncovered":
+		case outcomeUncovered:
 			uncovered++
 		default:
 			gaps++
@@ -171,9 +171,9 @@ type Audit struct {
 // differed is a mutant whose stored runs gave another class or outcome than
 // its fresh runs.
 type differed struct {
-	ID       string `json:"id"`
-	Stored   string `json:"stored"`
-	Computed string `json:"computed"`
+	ID       string  `json:"id"`
+	Stored   outcome `json:"stored"`
+	Computed outcome `json:"computed"`
 }
 
 type work struct {
@@ -185,8 +185,8 @@ type work struct {
 
 type result struct {
 	mutation
-	Outcome    string   `json:"outcome"`
-	Class      string   `json:"class,omitempty"`
+	Outcome    outcome  `json:"outcome"`
+	Class      outcome  `json:"class,omitempty"`
 	Owners     []string `json:"owners"`
 	Test       string   `json:"test,omitempty"`
 	Law        string   `json:"law,omitempty"`
@@ -195,7 +195,7 @@ type result struct {
 	RandomAlso bool     `json:"randomAlso,omitempty"`
 	BlockedBy  []string `json:"blockedBy,omitempty"`
 	FailedBy   []string `json:"failedBy,omitempty"`
-	Detected   string   `json:"detectedOutcome,omitempty"`
+	Detected   outcome  `json:"detectedOutcome,omitempty"`
 	Changed    []string `json:"changedTests,omitempty"`
 	Operands   []string `json:"operands,omitempty"`
 	InfectedBy string   `json:"infectedBy,omitempty"`
@@ -210,39 +210,39 @@ type result struct {
 	listed bool
 }
 
-func (m result) gap() bool { return m.Outcome != "killed" && m.Outcome != "uncovered" }
+func (m result) gap() bool { return m.Outcome != outcomeKilled && m.Outcome != outcomeUncovered }
 
 // category is the class of a gap, or else its outcome. An uncovered mutant
 // keeps its class, and reads as uncovered.
-func (m result) category() string {
-	if m.Class != "" && m.Outcome != "uncovered" {
+func (m result) category() outcome {
+	if m.Class != "" && m.Outcome != outcomeUncovered {
 		return m.Class
 	}
 	return m.Outcome
 }
 
-var explanations = map[string]string{
-	"killed":              "A reproducible behavioral law rejected this fault.",
-	"uncovered":           "No oracle property lists this code, and no property that reaches it through a static call tree kills this mutant. This is uncovered design, not an enforcement gap. Decide whether to design its guarantees now; never narrow an `Owns` list to remove a gap.",
-	"unreached":           "Add a history that executes this site.",
-	"blocked":             "Fix the failing baseline before judging the change.",
-	"not-judged":          "An observation changed. Compare it with the model.",
-	"not-infected":        "The operands never distinguished the operators. Try the boundary.",
-	"not-observed":        "The decision changed. Record its public consequence.",
-	"not-distinguished":   "Add a history or observation that distinguishes this edit.",
-	"branch-never-taken":  "Exercise the missing branch.",
-	"indeterminate":       "A stable verdict could not be established. Check determinism.",
-	"outside-annotation":  "Only inputs outside the type contract distinguish the edit.",
-	"dead-code":           "Check whether this code can be removed.",
-	"extra-work":          "The same result required more operations. Review the suggested WorkRatio.",
-	"framework-error":     "Only a self-check failed. Add a behavioral law.",
-	"agreement-only-kill": "A probe prediction changed. Check the public outcome.",
-	"random-only-kill":    "Preserve this counterexample as a fixed case.",
-	"unregistered-kill":   "Register a reproducible route.",
-	"timeout":             "The tests ran past a time limit before a law rejected the change. Give the property a named history that reaches this code sooner, bound the run of the owner tests so that they end, and let a law reject a run that does not end.",
-	"setup-error":         "Inspect setup or compilation errors.",
-	"crashed":             "Record the production error and decide it in the check.",
-	"does-not-apply":      "The authored text must match exactly once.",
+var explanations = map[outcome]string{
+	outcomeKilled:            "A reproducible behavioral law rejected this fault.",
+	outcomeUncovered:         "No oracle property lists this code, and no property that reaches it through a static call tree kills this mutant. This is uncovered design, not an enforcement gap. Decide whether to design its guarantees now; never narrow an `Owns` list to remove a gap.",
+	outcomeUnreached:         "Add a history that executes this site.",
+	outcomeBlocked:           "Fix the failing baseline before judging the change.",
+	classNotJudged:           "An observation changed. Compare it with the model.",
+	classNotInfected:         "The operands never distinguished the operators. Try the boundary.",
+	classNotObserved:         "The decision changed. Record its public consequence.",
+	classNotDistinguished:    "Add a history or observation that distinguishes this edit.",
+	classBranchNeverTaken:    "Exercise the missing branch.",
+	classIndeterminate:       "A stable verdict could not be established. Check determinism.",
+	classOutsideAnnotation:   "Only inputs outside the type contract distinguish the edit.",
+	classDeadCode:            "Check whether this code can be removed.",
+	classExtraWork:           "The same result required more operations. Review the suggested WorkRatio.",
+	outcomeFrameworkError:    "Only a self-check failed. Add a behavioral law.",
+	outcomeAgreementOnlyKill: "A probe prediction changed. Check the public outcome.",
+	outcomeRandomOnlyKill:    "Preserve this counterexample as a fixed case.",
+	outcomeUnregisteredKill:  "Register a reproducible route.",
+	outcomeTimeout:           "The tests ran past a time limit before a law rejected the change. Give the property a named history that reaches this code sooner, bound the run of the owner tests so that they end, and let a law reject a run that does not end.",
+	outcomeSetupError:        "Inspect setup or compilation errors.",
+	outcomeCrashed:           "Record the production error and decide it in the check.",
+	outcomeDoesNotApply:      "The authored text must match exactly once.",
 }
 
 func codeSpan(s string) string {
@@ -293,7 +293,7 @@ func (r report) write(dir string) error {
 		baseline[record.Test] = record
 		state := "pass"
 		if why := r.Excluded[record.Test]; why != "" {
-			state = why
+			state = string(why)
 		}
 		fmt.Fprintf(&md, "\n- `%s` (%s) %s\n", record.Test, record.Route, state)
 		if record.Leaked {
@@ -311,7 +311,7 @@ func (r report) write(dir string) error {
 		if m.Law != "" {
 			fmt.Fprintf(&md, "\nTest `%s`, law `%s`.\n", m.Test, m.Law)
 		}
-		if rec, ok := baseline[m.Test]; ok && (m.Outcome == "timeout" || m.Detected == "timeout") {
+		if rec, ok := baseline[m.Test]; ok && (m.Outcome == outcomeTimeout || m.Detected == outcomeTimeout) {
 			fmt.Fprintf(&md, "\nThe limit ended it in %s. Time that test with no mutant.\n\n```text\n%s\n```\n", codeSpan(m.Test), evidence.NewCommand(nil, evidence.Pattern(m.Test), rec.File).Lines("replay"))
 		}
 		if len(m.Changed) > 0 {
@@ -348,7 +348,7 @@ func (r report) write(dir string) error {
 	}
 	counts := map[string]int{}
 	for _, m := range r.Results {
-		if m.Outcome == "killed" {
+		if m.Outcome == outcomeKilled {
 			for _, law := range m.Laws {
 				counts[law]++
 			}
