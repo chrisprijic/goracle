@@ -168,6 +168,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.Recursive` shrinks a value to the values directly inside it, which `letrec` never does. A sum that fails because of one operand shrinks to that operand.
 - `gen.Commands` calls `Check` while it draws, so every command of a history runs, and a fixed history with one out of turn is refused. fast-check's `commands` draws without the model, and `modelRun` skips each command whose `check` fails.
 - `gen.NoShrink` and `gen.LimitShrink` also hide the values inside a part from a `gen.Recursive` around it, which would shrink to them.
+- `gen.Derive` builds a generator from a Go type, with rules for what the type leaves open. fast-check has no such function, since a JavaScript value carries no type to read.
 - `gen.Weight` works on the parts of `gen.Commands` too, where fast-check's `commands` takes no weights. A weight is at least 1: leave out a branch that should never be drawn. Anywhere else a weight panics when the generator is built.
 - `gen.Shuffle` shrinks toward the order of the values it was given. `shuffledSubarray` only drops elements, so a permutation does not shrink at all.
 - `gen.StringMatching` draws only strings that match. It ignores case with `(?i)`, where `stringMatching` throws. A `^` or `$` that is not at an end panics, where `stringMatching` ignores it and draws strings that do not match `a^b`. Lookaheads and backreferences are not part of Go's `regexp`, and neither draws `\b`.

@@ -81,6 +81,9 @@
 //	fc.clone(a, n)                 Clone(a, n)
 //	fc.gen()                       Build(body), with Draw(d, a)
 //
+// Derive builds a generator for a struct from its type, with rules for the
+// parts that the type leaves open.
+//
 // A type of your own, or of a library, gets its generator from a function
 // that returns an Arbitrary built from these. The library example shows one,
 // and docs/generators.md says how to publish it.
