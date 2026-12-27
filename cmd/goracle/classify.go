@@ -32,6 +32,8 @@ type execution struct {
 	// Untracked means the run read an input outside the fingerprint, or left
 	// no action log to show what it read.
 	Untracked bool
+	// Asked holds the environment variables that the run read by name.
+	Asked []string
 }
 
 // production are the routes on which a rise in work is a verdict.

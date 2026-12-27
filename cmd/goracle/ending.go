@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
 // A refusal is a problem the author can fix: its cause, and the one step
@@ -43,7 +45,7 @@ func end(stdout, stderr io.Writer, out string, err error) int {
 	log := filepath.Join(out, "error.log")
 	results := map[string]string{"status": "internal-error", "message": err.Error()}
 	if !writeEnding(out, results, fmt.Sprintf("Internal error: %s\n", err), err.Error()+"\n") {
-		log = filepath.Join(os.TempDir(), fmt.Sprintf("goracle-gaps-error-%d.log", os.Getpid()))
+		log = filepath.Join(os.TempDir(), fmt.Sprintf("%serror-%d.log", reuse.StatePrefix, os.Getpid()))
 		_ = os.WriteFile(log, []byte(err.Error()+"\n"), 0o600)
 	}
 	done := "goracle gaps: done error, log " + oneLine(log)

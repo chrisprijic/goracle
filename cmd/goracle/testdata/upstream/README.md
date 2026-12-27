@@ -1,8 +1,10 @@
-# Comparing the gap check's judge with upstream
+# Comparing the gap check with upstream
 
-Read when: changing how `goracle gaps` judges a mutant, porting a change to upstream's judge, or moving the pinned upstream commit.
+Read when: changing how `goracle gaps` judges a mutant, porting a change to upstream's judge, changing where the check keeps its results, or moving the pinned upstream commit.
 
 `TestUpstreamJudging` in [`upstream_test.go`](../../upstream_test.go) fetches upstream TanStack Oracles at `upstreamCommit`, has it judge 10,000 generated mutants through `judge.mjs`, and compares every field of its decisions with the Go judge's. The judge imports no package, so nothing is installed.
+
+`TestUpstreamStore` in [`upstream_store_test.go`](../../upstream_store_test.go) makes Git repositories with and without an origin, has `store.mjs` print the folder in which upstream stores the results of a package in each, and checks that Go stores them there.
 
 The first run at a commit needs the network. The checkout then stays in `goracle-upstream` in your user cache directory. Without Node, Git or a checkout the test skips, except in CI, where it fails.
 
@@ -10,10 +12,10 @@ This pin is newer than the runner's, [`ef99779`](../../../../testdata/upstream/R
 
 ## Move the pin
 
-[A daily job](../../../../.github/workflows/upstream.yml) runs the test against upstream's `main`. When it fails, upstream's judge has changed. Run the same comparison:
+[A daily job](../../../../.github/workflows/upstream.yml) runs both tests against upstream's `main`. When one fails, upstream has changed. Run the same comparison:
 
 ```sh
-GORACLE_UPSTREAM=main go test -count=1 -v -run TestUpstreamJudging ./cmd/goracle
+GORACLE_UPSTREAM=main go test -count=1 -v -run TestUpstream ./cmd/goracle
 ```
 
 Port the change, or add it to `accepted` with its reason, then set `upstreamCommit` to the commit that the test printed. `GORACLE_UPSTREAM` takes a branch or a full commit SHA.

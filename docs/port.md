@@ -89,6 +89,7 @@ Read when comparing a Go function with the upstream code it follows. Comments in
 
 - `TestUpstream` compares the runner with [a recording](../testdata/upstream/README.md) of upstream at `ef99779`, and needs no Node.
 - `TestUpstreamJudging` compares the gap check's judge with [upstream itself](../cmd/goracle/testdata/upstream/README.md), at the commit in `upstreamCommit`. It needs Node and Git, and fetches upstream once. A daily job runs it against upstream's `main`.
+- `TestUpstreamStore` compares the folder that holds a package's results with the one upstream uses, in repositories with and without an origin.
 
 Each test lists the differences the port keeps on purpose, and fails on any other. A change that ports upstream behavior adds a case for it. Its comments explain the behavior and cite no upstream file or line.
 

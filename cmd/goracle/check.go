@@ -45,14 +45,15 @@ func (r *runner) check() (report, error) {
 	out := report{Results: []result{}}
 	r.say("config", "%s", cmp.Or(r.config, "none"))
 	var store *reuse.Store
-	var fp string
 	var err error
 	if !r.noStore {
-		if fp, err = reuse.Fingerprint(r.ctx, r.pkg, r.inputs); err == nil {
-			store, err = reuse.Open(r.pkg)
+		if r.reads, err = reuse.ReadInputs(r.ctx, r.pkg, r.inputs); err == nil {
+			store, err = reuse.Open(r.ctx, r.pkg)
 		}
 		if err != nil {
 			r.say("note", "reuse disabled: %v", err)
+		} else if r.reads.All != "" {
+			r.say("note", "a change to any environment variable runs every mutant again: %s can read them all", r.reads.All)
 		}
 	}
 	g, err := ownership.Analyze(r.ctx, r.pkg)
@@ -184,7 +185,11 @@ func (r *runner) check() (report, error) {
 	// still sets the most work of their files, which sets each unit's work
 	// limit and each mutant's budget.
 	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
-	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
+	baseKey := ""
+	if store != nil {
+		r.reads.Ask(b.asked)
+		baseKey = digest(r.reads.Digest, r.reads.Variables(), overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
+	}
 	// The whole schedule needs no check that it reproduces the baseline.
 	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
 	jobs := make([]job, len(mutations))
@@ -216,6 +221,7 @@ func (r *runner) check() (report, error) {
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
+			v.Detail = r.reads.Local(v.Detail)
 			j.cached = &v
 			j.audit = audited(j.key, r.audit)
 		}
@@ -297,8 +303,8 @@ func (r *runner) check() (report, error) {
 	}
 	r.say("progress", "mutant phase: %s in %.1fs", counted(len(jobs), "mutant"), time.Since(began).Seconds())
 	if store != nil {
-		now, err := reuse.Fingerprint(r.ctx, r.pkg, r.inputs)
-		if err != nil || now != fp {
+		now, err := reuse.ReadInputs(r.ctx, r.pkg, r.inputs)
+		if err != nil || now.Digest != r.reads.Digest {
 			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}
 	}
@@ -319,7 +325,9 @@ func (r *runner) check() (report, error) {
 			}
 			switch {
 			case j.key != "" && !v.untracked && (cacheable(v) || j.audit):
-				buf, err := json.Marshal(v)
+				stored := v
+				stored.Detail = r.reads.Portable(v.Detail)
+				buf, err := json.Marshal(stored)
 				if err != nil {
 					return out, err
 				}
@@ -396,7 +404,7 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 		if err != nil {
 			return row, err
 		}
-		row.untracked = run.Untracked
+		row.untracked = r.untracked(run)
 		row = b.classify(row, reached, run)
 	}
 	if row = row.settle(); row.ordinary() && len(ordinary) > 0 {
@@ -410,7 +418,7 @@ func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (
 	if err != nil {
 		return row, err
 	}
-	row.untracked = row.untracked || run.Untracked
+	row.untracked = row.untracked || r.untracked(run)
 	row.Ordinary = run.Failed
 	return row, nil
 }

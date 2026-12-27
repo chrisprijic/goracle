@@ -64,7 +64,7 @@ func runGaps(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 	if o.out == "" {
-		if o.out, err = os.MkdirTemp("", "goracle-gaps-"); err != nil {
+		if o.out, err = reuse.NewReport(o.pkg); err != nil {
 			return end(stdout, stderr, "", err)
 		}
 	}

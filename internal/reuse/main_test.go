@@ -139,7 +139,7 @@ func demoRun(ctx context.Context, args []string, w io.Writer) int {
 	}
 	mark("end")
 	if *store != "" {
-		s, err := Open(*store)
+		s, err := Open(ctx, *store)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
@@ -252,10 +252,10 @@ func (c *cli) state() state {
 }
 
 // cleanup stops the package's daemon and fails the test if one survives. It
-// removes what a daemon the test killed left.
+// removes the package's state directory.
 func (c *cli) cleanup() {
 	st := c.state()
-	defer st.clearStale()
+	defer os.RemoveAll(st.dir)
 	if !st.lockHeld() {
 		return
 	}

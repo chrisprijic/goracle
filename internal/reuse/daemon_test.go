@@ -38,8 +38,7 @@ func TestDaemonStartsOnDemandMatchesColdAndStops(t *testing.T) {
 	if pa, pb := daemonPID(t, a.stdout), daemonPID(t, b.stdout); pa == a.pid || pa != pb {
 		t.Fatalf("want both runs in one daemon, got pids %d and %d (clients %d, %d)", pa, pb, a.pid, b.pid)
 	}
-	addr, err := os.ReadFile(st.path("daemon.addr"))
-	if err != nil {
+	if _, err := os.Lstat(st.path("daemon.sock")); err != nil {
 		t.Fatal(err)
 	}
 	stop := c.run("stop", nil)
@@ -49,10 +48,8 @@ func TestDaemonStartsOnDemandMatchesColdAndStops(t *testing.T) {
 	if st.lockHeld() {
 		t.Fatal("the lock is held after the stop returned")
 	}
-	for _, name := range []string{string(addr), st.path("daemon.addr")} {
-		if _, err := os.Lstat(name); err == nil {
-			t.Fatalf("%s is left after the stop", name)
-		}
+	if _, err := os.Lstat(st.path("daemon.sock")); err == nil {
+		t.Fatal("the socket is left after the stop")
 	}
 	again := c.run("stop", nil)
 	if again.code != 0 || !strings.Contains(again.stderr, "no daemon runs") {

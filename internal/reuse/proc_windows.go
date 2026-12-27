@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -54,11 +53,9 @@ func killTree(pid int) {
 	}
 }
 
-// socketDir is under the user's own temporary directory.
-func socketDir() (string, error) {
-	dir := filepath.Join(os.TempDir(), "oracle-gaps")
-	return dir, os.MkdirAll(dir, 0o700)
-}
+// privateDir makes a directory. It is under the user's own temporary
+// directory.
+func privateDir(dir string) error { return os.MkdirAll(dir, 0o700) }
 
 func checkSocket(name string) error {
 	_, err := os.Lstat(name)

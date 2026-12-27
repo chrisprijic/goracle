@@ -11,7 +11,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -123,7 +122,7 @@ type daemon struct {
 	waiting int // requests queued or running
 	idle    *time.Timer
 	stops   []*peer       // clients that asked the daemon to stop
-	stopped chan struct{} // closed once the socket, address, and lock are released
+	stopped chan struct{} // closed once the socket and lock are released
 }
 
 func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer) int, logger *log.Logger) error {
@@ -154,11 +153,7 @@ func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer)
 	if _, err := lock.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0); err != nil {
 		return err
 	}
-	dir, err := socketDir()
-	if err != nil {
-		return err
-	}
-	socket := filepath.Join(dir, digest(st.dir)[:16]+".sock")
+	socket := st.path("daemon.sock")
 	// A dead daemon's socket. This daemon holds the lock, so no live one owns it.
 	os.Remove(socket)
 	ln, err := net.Listen("unix", socket)
@@ -166,9 +161,6 @@ func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer)
 		return err
 	}
 	defer ln.Close()
-	if err := writeAtomic(st.path("daemon.addr"), []byte(socket)); err != nil {
-		return err
-	}
 	d := &daemon{
 		st: st, socket: socket, code: code, run: run, log: logger,
 		turn: make(chan struct{}, 1), done: make(chan struct{}), stopped: make(chan struct{}),
@@ -189,9 +181,6 @@ func serve(pkg string, run func(context.Context, []string, io.Writer, io.Writer)
 	d.idle.Stop()
 	ln.Close()
 	d.turn <- struct{}{} // the running request, if any, ends first
-	if b, err := os.ReadFile(st.path("daemon.addr")); err == nil && string(b) == socket {
-		os.Remove(st.path("daemon.addr"))
-	}
 	release()
 	d.mu.Lock()
 	for _, p := range d.stops {
@@ -242,8 +231,8 @@ func (d *daemon) closing() bool {
 	}
 }
 
-// watch closes a daemon that no client can reach: its socket was removed, or
-// the address names another socket.
+// watch closes a daemon that no client can reach, since its socket was
+// removed.
 func (d *daemon) watch() {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
@@ -252,9 +241,8 @@ func (d *daemon) watch() {
 		case <-d.done:
 			return
 		case <-t.C:
-			b, err := os.ReadFile(d.st.path("daemon.addr"))
-			if _, serr := os.Lstat(d.socket); serr != nil || err != nil || string(b) != d.socket {
-				d.close("its socket or address is gone")
+			if _, err := os.Lstat(d.socket); err != nil {
+				d.close("its socket is gone")
 			}
 		}
 	}

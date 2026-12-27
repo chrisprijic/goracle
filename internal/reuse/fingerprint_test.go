@@ -21,7 +21,7 @@ func newFixture(t *testing.T) fixture {
 	for name, text := range map[string]string{
 		"go.mod":          "module example.com/fp\n\ngo 1.23\n",
 		"pkg/a.go":        "package pkg\n\nimport \"example.com/fp/dep\"\n\nfunc A() int { return dep.B() }\n",
-		"pkg/a_test.go":   "package pkg\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+		"pkg/a_test.go":   "package pkg\n\nimport \"testing\"\n\nvar input = \"GORACLE_REUSE_TEST_INPUT\"\n\nfunc TestA(t *testing.T) {}\n",
 		"pkg/notes.txt":   "read by a test\n",
 		"pkg/testdata/in": "fixture\n",
 		"dep/b.go":        "package dep\n\nfunc B() int { return 1 }\n",
@@ -34,13 +34,19 @@ func newFixture(t *testing.T) fixture {
 	return f
 }
 
-func (f fixture) fingerprint(t *testing.T) string {
+func (f fixture) inputs(t *testing.T) Inputs {
 	t.Helper()
-	fp, err := Fingerprint(t.Context(), f.pkg, []string{filepath.Join(f.outside, "data.txt"), "../../outside/absent"})
+	in, err := ReadInputs(t.Context(), f.pkg, []string{filepath.Join(f.outside, "data.txt"), "../../outside/absent"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fp
+	return in
+}
+
+func (f fixture) fingerprint(t *testing.T) string {
+	t.Helper()
+	in := f.inputs(t)
+	return in.Digest + in.Variables()
 }
 
 func TestFingerprintSeesEveryInput(t *testing.T) {
@@ -130,11 +136,11 @@ func TestFingerprintSeesTargetInsideModuleCache(t *testing.T) {
 
 func TestFingerprintRefusesWhatItCannotRead(t *testing.T) {
 	f := newFixture(t)
-	if _, err := Fingerprint(t.Context(), "relative/pkg", nil); err == nil {
+	if _, err := ReadInputs(t.Context(), "relative/pkg", nil); err == nil {
 		t.Fatal("accepted a relative package directory")
 	}
 	mustWrite(t, filepath.Join(f.pkg, "a.go"), "not go\n")
-	if _, err := Fingerprint(t.Context(), f.pkg, nil); err == nil {
+	if _, err := ReadInputs(t.Context(), f.pkg, nil); err == nil {
 		t.Fatal("fingerprinted a package go list rejects")
 	}
 }
