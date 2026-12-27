@@ -26,8 +26,11 @@
 //	fc.constant(v)                 Constant(v)
 //	fc.constantFrom(...vs)         ConstantFrom(vs...)
 //	fc.oneof(...arbs)              OneOf(arbs...)
+//	{arbitrary: a, weight: n}      Weight(n, a), in OneOf and Commands
 //	fc.array(a, {min, max})        Slice(a, min, max)
 //	fc.uniqueArray(a, {selector})  UniqueSlice(a, key, min, max)
+//	fc.subarray(vs, {min, max})    Subset(vs, min, max)
+//	fc.shuffledSubarray(vs, ...)   Shuffle(vs, min, max)
 //	fc.string({unit, min, max})    String(runes, min, max)
 //	fc.dictionary(k, v), fc.map    MapOf(k, v, min, max)
 //	fc.set(a)                      MapOf(a, Constant(struct{}{}), min, max)
@@ -48,10 +51,10 @@
 // Draws lean toward the edges of their ranges as fast-check's do, so a
 // campaign meets boundary values that uniform draws would almost never
 // reach. Integer and Float sometimes draw next to zero, min or max, and
-// Slice, String, UniqueSlice and MapOf sometimes draw a short length. How
-// often depends on the draw's index, which Draw takes beside the random
-// stream. ConstantFrom, Bool and OneOf's choice of branch stay uniform, as
-// in fast-check.
+// Slice, String, UniqueSlice, MapOf, Commands, Subset and Shuffle sometimes
+// draw a short length. How often depends on the draw's index, which Draw
+// takes beside the random stream. ConstantFrom, Bool and OneOf's choice of
+// branch make no edge draws, as in fast-check.
 //
 // Some behavior differs from fast-check's on purpose. String does not mix
 // in JavaScript property names such as __proto__, which mean nothing in
@@ -130,6 +133,8 @@ type Arbitrary[T any] struct {
 	// bias is 0.
 	draw func(r *rand.Rand, bias int) Tree[T]
 	back func(T) (Tree[T], error)
+	// weight is what Weight set, or 0.
+	weight int
 }
 
 // Draw draws one value and its shrink tree, consuming only r. i is the
@@ -153,10 +158,14 @@ func (a Arbitrary[T]) Draw(r *rand.Rand, i int) Tree[T] {
 // is returned as is, and wraps the codec's limit error.
 func (a Arbitrary[T]) TakeBack(value T) (Tree[T], error) { return a.back(value) }
 
-// panicIfZero panics when a is the zero Arbitrary.
-func panicIfZero[T any](a Arbitrary[T], who string) {
+// panicIfUnfit panics when a is the zero Arbitrary or has a weight, which the
+// caller would ignore.
+func panicIfUnfit[T any](a Arbitrary[T], who string) {
 	if a.draw == nil {
 		panic(who + " is the zero Arbitrary")
+	}
+	if !a.plain() {
+		panic(who + weighted)
 	}
 }
 

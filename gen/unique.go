@@ -30,7 +30,7 @@ import (
 // nil only when min is 0, as nil. It panics when key is nil, or min is
 // negative or above max.
 func UniqueSlice[T any, K comparable](elem Arbitrary[T], key func(T) K, min, max int) Arbitrary[[]T] {
-	panicIfZero(elem, "gen.UniqueSlice: elem")
+	panicIfUnfit(elem, "gen.UniqueSlice: elem")
 	if key == nil {
 		panic("gen.UniqueSlice: nil key")
 	}
@@ -125,8 +125,8 @@ func distinctBy[T any, K comparable](key func(T) K) func([]Tree[T]) func(int, T)
 //
 // It panics when min is negative or above max.
 func MapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max int) Arbitrary[map[K]V] {
-	panicIfZero(keys, "gen.MapOf: keys")
-	panicIfZero(values, "gen.MapOf: values")
+	panicIfUnfit(keys, "gen.MapOf: keys")
+	panicIfUnfit(values, "gen.MapOf: values")
 	lengths(min, max, "gen.MapOf")
 	key := func(e entry[K, V]) K { return e.key }
 	fits := distinctBy(key)

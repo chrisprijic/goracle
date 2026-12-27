@@ -35,9 +35,10 @@ type Command[M any] interface {
 //
 // A length is drawn as Slice draws it. For each step the parts take turns in
 // random order, and a part has 20 draws to find a command that Check
-// accepts. The sequence ends early when no part finds one, as in a final
-// state. A command that Check accepts one time in hundreds seldom appears,
-// so keep the range of a part close to what Check accepts.
+// accepts. Weight makes a part more likely to go early. The sequence ends
+// early when no part finds a command, as in a final state. A command that
+// Check accepts one time in hundreds seldom appears, so keep the range of a
+// part close to what Check accepts.
 //
 // Every shrink is legal too. It deletes spans of steps, largest first, or
 // shrinks one step, and then drops each later step that Check no longer
@@ -61,7 +62,7 @@ func Commands[M any](start M, max int, parts ...source) Arbitrary[[]Command[M]] 
 	if len(parts) == 0 {
 		panic(who + ": no parts")
 	}
-	kinds := make([]Arbitrary[Command[M]], len(parts))
+	kinds, shares := make([]Arbitrary[Command[M]], len(parts)), make([]int, len(parts))
 	for i, p := range parts {
 		if p == nil || !p.valid() {
 			panic(who + ": part " + strconv.Itoa(i) + " is nil or the zero Arbitrary")
@@ -69,15 +70,16 @@ func Commands[M any](start M, max int, parts ...source) Arbitrary[[]Command[M]] 
 		if want := reflect.TypeFor[Command[M]](); !assignable(want, p.drawn()) {
 			panic(fmt.Sprintf("%s: part %d draws %v, which is not a %v", who, i, p.drawn(), want))
 		}
-		kinds[i] = widen[Command[M]](p.open(who), who)
+		kinds[i], shares[i] = widen[Command[M]](p.open(who), who), p.share()
 	}
+	panicIfHuge(shares, who)
 	return Arbitrary[[]Command[M]]{
 		draw: func(r *rand.Rand, bias int) Tree[[]Command[M]] {
 			n, each := length(r, bias, 0, max)
 			cmds := make([]Tree[Command[M]], 0, n)
 			state := start
 			for len(cmds) < n {
-				c, ok := allowed(r, each, kinds, state)
+				c, ok := allowed(r, each, kinds, shares, state)
 				if !ok {
 					break
 				}
@@ -111,8 +113,8 @@ func Commands[M any](start M, max int, parts ...source) Arbitrary[[]Command[M]] 
 
 // allowed draws a command that Check accepts in state, and reports whether
 // it found one.
-func allowed[M any](r *rand.Rand, bias int, kinds []Arbitrary[Command[M]], state M) (Tree[Command[M]], bool) {
-	for _, k := range r.Perm(len(kinds)) {
+func allowed[M any](r *rand.Rand, bias int, kinds []Arbitrary[Command[M]], shares []int, state M) (Tree[Command[M]], bool) {
+	for _, k := range turns(r, shares) {
 		for range 20 {
 			if c := kinds[k].draw(r, bias); c.value.Check(state) {
 				return c, true
@@ -138,12 +140,9 @@ func commandTree[M any](start M, cmds []Tree[Command[M]]) Tree[[]Command[M]] {
 		return commandTree(start, kept)
 	}
 	return Tree[[]Command[M]]{value: value, selves: selves, children: func(yield func(Tree[[]Command[M]]) bool) {
-		n := len(cmds)
-		for size := n; size > 0; size /= 2 {
-			for at := 0; at+size <= n; at += size {
-				if !yield(legal(slices.Delete(slices.Clone(cmds), at, at+size))) {
-					return
-				}
+		for from, to := range spans(len(cmds), 0) {
+			if !yield(legal(slices.Delete(slices.Clone(cmds), from, to))) {
+				return
 			}
 		}
 		state := start

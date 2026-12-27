@@ -38,7 +38,7 @@ type fieldTree[T any] struct {
 // anywhere else, and when several zero-sized fields of one type share the
 // address it returns.
 func Field[T, F any](get func(*T) *F, a Arbitrary[F]) StructField[T] {
-	panicIfZero(a, "gen.Field: a")
+	panicIfUnfit(a, "gen.Field: a")
 	if get == nil {
 		panic("gen.Field: nil get")
 	}

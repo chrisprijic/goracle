@@ -51,7 +51,7 @@ import (
 // zero Arbitrary, or base or extend draws a type that self cannot hold.
 func Recursive[B, T, E any](base Arbitrary[B], extend func(self Arbitrary[T]) Arbitrary[E], depth int) Arbitrary[T] {
 	const who = "gen.Recursive"
-	panicIfZero(base, who+": base")
+	panicIfUnfit(base, who+": base")
 	if extend == nil {
 		panic(who + ": nil extend")
 	}
@@ -84,7 +84,7 @@ func Recursive[B, T, E any](base Arbitrary[B], extend func(self Arbitrary[T]) Ar
 	}
 	for k := range depth {
 		next := extend(upTo(k))
-		panicIfZero(next, who+": extend's result")
+		panicIfUnfit(next, who+": extend's result")
 		levels = append(levels, widen[T](next, who))
 	}
 	return upTo(depth)

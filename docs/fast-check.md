@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 17 |
+| covered | 19 |
 | equivalent | 22 |
-| gap | 38 |
+| gap | 36 |
 | not needed | 45 |
 | total | 122 |
 
@@ -109,7 +109,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `noBias` | gap | `gen.Custom`, whose draw makes no edge draws | |
 | `noShrink` | gap | `gen.Custom(func(r *rand.Rand) T { return a.Draw(r, 0).Value() }, none, contains)`, where `none` yields no values | |
 | `object` | not needed | | JavaScript objects of any shape. |
-| `oneof` | covered | `gen.OneOf(arbs...)` | Its weights and depth are gaps, below. |
+| `oneof` | covered | `gen.OneOf(arbs...)` | `gen.Weight(n, a)` stands for `{ arbitrary: a, weight: n }`. Its depth settings are gaps, below. |
 | `option` | covered | `gen.Ptr(a)` | Its frequency and nil value are gaps, below. |
 | `pre` | not needed | | A precondition. A `goracle.Generated` grammar draws only legal histories, and the root package owns running them. |
 | `property` | not needed | `goracle.Property` | The root package runs properties. |
@@ -121,7 +121,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `scheduler` | not needed | `goracle.ScheduleFrom` | The root package owns scheduling: a Driver runs tasks on its scheduler. |
 | `schedulerFor` | not needed | `goracle.ScheduleFrom` | As for `scheduler`. |
 | `set` | equivalent | `gen.MapOf(a, gen.Constant(struct{}{}), min, max)` | |
-| `shuffledSubarray` | gap | `gen.Map` over `gen.UniqueSlice(gen.Integer(0, len(xs)-1), key, min, max)` of indexes into `xs` | `key` returns the index itself. For an empty `xs`, use `gen.Constant` of an empty slice. |
+| `shuffledSubarray` | covered | `gen.Shuffle(values, min, max)` | With both bounds `len(values)` it draws permutations. |
 | `skipEqualValues` | not needed | | A runner plugin, as for `ignoreEqualValues`. |
 | `sparseArray` | not needed | | JavaScript arrays with holes. |
 | `statistics` | gap | `gen.Arbitrary` drawn in a loop and counted. A property's reach counts measure states. | |
@@ -129,7 +129,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `string` | covered | `gen.String(runes, min, max)` | Its ready units are gaps, below. |
 | `stringMatching` | gap | `gen.Map` over a `gen.Struct` of the parts, or `gen.Custom` | |
 | `stringify` | not needed | | Printing values. The root package prints histories through its data codec. |
-| `subarray` | gap | The `shuffledSubarray` stand-in with the indexes sorted | |
+| `subarray` | covered | `gen.Subset(values, min, max)` | |
 | `timeout` | not needed | | Runner time limits: a property's `Timeout`. |
 | `toStringMethod` | not needed | | A JavaScript printing hook. |
 | `tuple` | equivalent | `gen.StructOf[T](arbs...)` | A struct with one field for each position. |
@@ -154,9 +154,8 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 
 | Setting | Use until then |
 | --- | --- |
-| `oneof` weights | Repeat a branch in `gen.OneOf` to weight it. |
 | `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws a uniform limit on the depth of each value and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
-| `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with branches repeated to weight them. |
+| `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with a `gen.Weight` on either. |
 | `string` units: graphemes, ASCII, printable and full Unicode | `gen.Integer[rune](0x20, 0x7E)` for printable ASCII, and `gen.OneOf(gen.Integer[rune](0, 0xD7FF), gen.Integer[rune](0xE000, 0x10FFFF))` for every Unicode scalar value. |
 | `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
 | `double` and `float` `minExcluded` and `maxExcluded` | The next value inside the bound: `math.Nextafter(lo, hi)` and `math.Nextafter(hi, lo)`, or `math.Nextafter32` for `float32`. |
@@ -167,6 +166,8 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 
 - `gen.Recursive` shrinks a value to the values directly inside it, which `letrec` never does. A sum that fails because of one operand shrinks to that operand.
 - `gen.Commands` calls `Check` while it draws, so every command of a history runs, and a fixed history with one out of turn is refused. fast-check's `commands` draws without the model, and `modelRun` skips each command whose `check` fails.
+- `gen.Weight` works on the parts of `gen.Commands` too, where fast-check's `commands` takes no weights. A weight is at least 1: leave out a branch that should never be drawn. Anywhere else a weight panics when the generator is built.
+- `gen.Shuffle` shrinks toward the order of the values it was given. `shuffledSubarray` only drops elements, so a permutation does not shrink at all.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
