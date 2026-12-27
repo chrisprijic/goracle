@@ -15,7 +15,7 @@
 // and reads what it printed.
 //
 // Limits: up to three calls, one after the other, from the test's own
-// goroutine.
+// goroutine, after a history that RunOne ran.
 package goracle
 
 import (
@@ -157,7 +157,7 @@ func TestLateProbeCalls(t *testing.T) {
 				"When that test has ended, the first such call stops the process with the report. " +
 				"A call of another probe, and any call after the history timed out, changes nothing.",
 			Authority: "docs/reference.md#histories-and-reach",
-			Limits:    "Up to three calls, one after the other, from the test's own goroutine.",
+			Limits:    "Up to three calls, one after the other, from the test's own goroutine, after a history that RunOne ran.",
 		},
 		Owns:      []string{"window.go#window.report"},
 		Histories: Enumerated[lateCalls]{Cases: everyLateCalls()},
