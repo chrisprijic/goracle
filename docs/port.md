@@ -40,7 +40,7 @@ goracle checks its own runner with oracles. Each one states a law of upstream's 
 
 ## Where the runtimes differ
 
-Go subtests replace Vitest tasks. The gen package stands in for fast-check but does not cover all of it yet: [the fast-check coverage report](fast-check.md) lists each export with its Go form or the gap that remains, and the goal of eventual equivalence. Replay tokens, shrink paths and mutation keys belong to the Go suite. A JavaScript path or corpus cannot be loaded into a Go generator. A Go driver receives an explicit probe context. It must arrange for the code under test to use it. Where time matters it runs that code inside `UseClock`, which makes package `time` virtual instead of replacing timers.
+Go subtests replace Vitest tasks. The gen package stands in for fast-check: [the coverage report](fast-check.md) lists each export with its Go form, and the settings that are still missing. Replay tokens, shrink paths and mutation keys belong to the Go suite. A JavaScript path or corpus cannot be loaded into a Go generator. A Go driver receives an explicit probe context. It must arrange for the code under test to use it. Where time matters it runs that code inside `UseClock`, which makes package `time` virtual instead of replacing timers.
 
 The gap checker targets one pure Go package per invocation. It uses Go build constraints and type information in place of a TypeScript config, Vite plugins and JavaScript loaders. Both pool names isolate test binaries in processes. The [operators and measurement boundaries](instrument.md) cover Go syntax. A gap report concerns the chosen code and inputs only. The [linter](lint.md) reads Go syntax, with Go-specific checks for test registration and build constraints.
 

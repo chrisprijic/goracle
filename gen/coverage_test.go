@@ -82,6 +82,45 @@ func TestFastCheckCoverage(t *testing.T) {
 	}
 }
 
+// Each function of the package has one row in the catalogue and an example that
+// go doc shows with it, and the catalogue names only what exists.
+func TestCatalogueListsEveryGenerator(t *testing.T) {
+	page := readFile(t, "../docs/catalogue.md")
+	rows, functions := map[string]int{}, map[string]bool{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `gen\\.(\\w+)").FindAllStringSubmatch(page, -1) {
+		rows[m[1]]++
+	}
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	examples := ""
+	for _, p := range sources {
+		text := readFile(t, p)
+		if strings.HasSuffix(p, "_test.go") {
+			examples += text
+			continue
+		}
+		for _, m := range regexp.MustCompile(`(?m)^func ([A-Z]\w*)`).FindAllStringSubmatch(text, -1) {
+			functions[m[1]] = true
+		}
+	}
+	for name := range functions {
+		if rows[name] != 1 {
+			t.Errorf("docs/catalogue.md has %d rows for gen.%s", rows[name], name)
+		}
+		if !strings.Contains(examples, "\nfunc Example"+name+"() {") {
+			t.Errorf("gen.%s has no example", name)
+		}
+	}
+	names := exported(t, ".")
+	for _, m := range regexp.MustCompile(`\bgen\.([A-Z]\w*)`).FindAllStringSubmatch(page, -1) {
+		if !names[m[1]] {
+			t.Errorf("docs/catalogue.md names gen.%s, which does not exist", m[1])
+		}
+	}
+}
+
 // pinnedExports reads the export names and the version they come from.
 func pinnedExports(t *testing.T) (names []string, version string) {
 	t.Helper()

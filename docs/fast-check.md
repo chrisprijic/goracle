@@ -2,18 +2,18 @@
 
 Read when choosing a `gen` grammar for something fast-check offers, when an oracle needs a generator `gen` lacks, or when a new fast-check release comes out.
 
-Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzzz/fast-check) 4.10.2, the generator library upstream oracles use. It does not cover all of it yet. The goal is eventual equivalence with fast-check: every runtime export that makes sense in Go gets a `gen` form or a reason it needs none. The gaps are still to be built, and each gap row says what to use until then.
+Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzzz/fast-check) 4.10.2, the generator library upstream oracles use. Every runtime export has a Go form or a reason that it needs none. Some [settings](#settings-not-covered-yet) are still missing. [The catalogue](catalogue.md) lists the generators of `gen` by what they draw.
 
 | Status | Exports |
 | --- | --- |
 | covered | 51 |
-| equivalent | 24 |
-| gap | 1 |
+| equivalent | 25 |
+| gap | 0 |
 | not needed | 46 |
 | total | 122 |
 
 - **covered:** `gen` has a function for the export.
-- **equivalent:** another `gen` form, or the Go standard library, does the same job.
+- **equivalent:** another `gen` form, the root package or the Go standard library does the same job.
 - **gap:** `gen` lacks it for now. The row names what works until then.
 - **not needed:** a JavaScript notion with no meaning in Go, or a part of running tests that the root package owns, such as `assert` or `scheduler`. The row says which.
 
@@ -117,7 +117,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `record` | covered | `gen.Struct(gen.Field(get, a), ...)` | |
 | `resetConfigureGlobal` | not needed | `goracle.Config` | Runner configuration. |
 | `sample` | covered | `gen.Sample(a, n)`, `gen.SampleSeed(a, seed, n)` | It draws from a generator only, not from a property. |
-| `scheduledModelRun` | gap | A `gen.Slice` of `uint64` choices in the history, which the Driver passes to `goracle.ScheduleFrom` | |
+| `scheduledModelRun` | equivalent | `goracle.ScheduleFrom(ctx, choices)` | The choices are a `gen.Slice` of `uint64` beside the `gen.Commands` in the history. [A sale with many buyers](../gen/example_schedule_test.go) is a whole program. |
 | `scheduler` | not needed | `goracle.ScheduleFrom` | The root package owns scheduling: a Driver runs tasks on its scheduler. |
 | `schedulerFor` | not needed | `goracle.ScheduleFrom` | As for `scheduler`. |
 | `set` | equivalent | `gen.MapOf(a, gen.Constant(struct{}{}), min, max)` | |
