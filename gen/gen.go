@@ -32,6 +32,9 @@
 //	fc.subarray(vs, {min, max})    Subset(vs, min, max)
 //	fc.shuffledSubarray(vs, ...)   Shuffle(vs, min, max)
 //	fc.string({unit, min, max})    String(runes, min, max)
+//	unit: 'grapheme-ascii'         PrintableASCII()
+//	unit: 'binary-ascii', 'binary' ASCII(), Rune()
+//	fc.stringMatching(re, {max})   StringMatching(re, max)
 //	fc.dictionary(k, v), fc.map    MapOf(k, v, min, max)
 //	fc.set(a)                      MapOf(a, Constant(struct{}{}), min, max)
 //	fc.option(a)                   Ptr(a)
@@ -51,10 +54,11 @@
 // Draws lean toward the edges of their ranges as fast-check's do, so a
 // campaign meets boundary values that uniform draws would almost never
 // reach. Integer and Float sometimes draw next to zero, min or max, and
-// Slice, String, UniqueSlice, MapOf, Commands, Subset and Shuffle sometimes
-// draw a short length. How often depends on the draw's index, which Draw
-// takes beside the random stream. ConstantFrom, Bool and OneOf's choice of
-// branch make no edge draws, as in fast-check.
+// Slice, String, UniqueSlice, MapOf, Commands, Subset, Shuffle and the
+// repeats of StringMatching sometimes draw a short length. How often depends
+// on the draw's index, which Draw takes beside the random stream.
+// ConstantFrom, Bool and OneOf's choice of branch make no edge draws, as in
+// fast-check.
 //
 // Some behavior differs from fast-check's on purpose. String does not mix
 // in JavaScript property names such as __proto__, which mean nothing in
