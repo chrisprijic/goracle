@@ -88,8 +88,8 @@ func Commands[M any](start M, max int, parts ...source) Arbitrary[[]Command[M]] 
 			return commandTree(start, cmds)
 		},
 		back: func(v []Command[M]) (Tree[[]Command[M]], error) {
-			if len(v) > max {
-				return Tree[[]Command[M]]{}, refuse(who, "length "+strconv.Itoa(len(v))+" is outside "+span(0, max))
+			if err := misfit(who, "length", len(v), 0, max); err != nil {
+				return Tree[[]Command[M]]{}, err
 			}
 			if v == nil {
 				return leaf[[]Command[M]](nil), nil

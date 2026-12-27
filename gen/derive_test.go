@@ -137,6 +137,7 @@ func TestDeriveTakesBackNilAndNamesThePlaceOfARefusal(t *testing.T) {
 		{func(k *kit) { k.Pieces = []piece{{Grade: "a", Count: 10}} }, "gen.Integer at Pieces[0].Count: 10 is outside [1, 9]"},
 		{func(k *kit) { k.Pair[1].Count = 0 }, "gen.Integer at Pair[1].Count: 0 is outside [1, 9]"},
 		{func(k *kit) { k.Pieces = make([]piece, 6) }, "gen.Slice at Pieces: length 6 is outside [0, 5]"},
+		{func(k *kit) { k.Stock = map[grade]uint8{"a": 0, "b": 0, "c": 0, "d": 0, "e": 0, "f": 0} }, "gen.MapOf at Stock: size 6 is outside [0, 5]"},
 		{func(k *kit) { k.Cut = nil }, "gen.Override at Cut: the value is <nil>, not gen_test.square"},
 		{func(k *kit) { k.Stock = map[grade]uint8{"z": 1} }, `gen.ConstantFrom at Stock["z"]: the value is none of the 3 constants`},
 	} {
@@ -145,6 +146,17 @@ func TestDeriveTakesBackNilAndNamesThePlaceOfARefusal(t *testing.T) {
 		if _, err := derived.TakeBack(bad); err == nil || err.Error() != c.want {
 			t.Errorf("got %v, want %s", err, c.want)
 		}
+	}
+}
+
+// An empty struct takes no memory, so a slice of them can be longer than any
+// slice that a generator could copy it to.
+func TestDeriveRefusesAHugeSlice(t *testing.T) {
+	const huge = math.MaxInt
+	_, got := gen.Derive[[]struct{}]().TakeBack(make([]struct{}, huge))
+	_, want := gen.Slice(gen.Constant(struct{}{}), 0, 5).TakeBack(make([]struct{}, huge))
+	if got == nil || got.Error() != want.Error() {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

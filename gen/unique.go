@@ -41,8 +41,8 @@ func UniqueSlice[T any, K comparable](elem Arbitrary[T], key func(T) K, min, max
 			return sliceTree(distinct(r, bias, elem.draw, key, min, max, "gen.UniqueSlice"), min, fits)
 		},
 		back: func(v []T) (Tree[[]T], error) {
-			if len(v) < min || len(v) > max {
-				return Tree[[]T]{}, refuse("gen.UniqueSlice", "length "+strconv.Itoa(len(v))+" is outside "+span(min, max))
+			if err := misfit("gen.UniqueSlice", "length", len(v), min, max); err != nil {
+				return Tree[[]T]{}, err
 			}
 			if v == nil {
 				return leaf[[]T](nil), nil
@@ -144,8 +144,8 @@ func mapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max
 			return mapTree(sliceTree(distinct(r, bias, draw, key, min, max, "gen.MapOf"), min, fits), toMap[K, V])
 		},
 		back: func(m map[K]V) (Tree[map[K]V], error) {
-			if len(m) < min || len(m) > max {
-				return Tree[map[K]V]{}, refuse("gen.MapOf", "size "+strconv.Itoa(len(m))+" is outside "+span(min, max))
+			if err := misfit("gen.MapOf", "size", len(m), min, max); err != nil {
+				return Tree[map[K]V]{}, err
 			}
 			if m == nil {
 				return leaf[map[K]V](nil), nil

@@ -54,7 +54,7 @@ func Derive[T any](rules ...Rule) Arbitrary[T] {
 	if len(b.missing) > 0 {
 		panic(fmt.Sprintf("gen.Derive[%v]: no rule for\n\t%s", t, strings.Join(b.missing, "\n\t")))
 	}
-	return recast(a, func(v any) T { x, _ := v.(T); return x }, func(v T) any { return v })
+	return recast(a, func(v any) T { x, _ := v.(T); return x }, func(v T) (any, error) { return v, nil })
 }
 
 // Rule tells Derive how to draw a part of a value. It is an Arbitrary, an
@@ -121,6 +121,9 @@ func basics() Rules {
 	}
 }
 
+// most is how many elements Derive draws for a slice or map.
+const most = 5
+
 // rulebook holds the rules of one Derive, and what it has derived from them.
 type rulebook struct {
 	types   map[reflect.Type]Arbitrary[any]
@@ -170,7 +173,6 @@ func (b *rulebook) find(t reflect.Type, at string) Arbitrary[any] {
 }
 
 func (b *rulebook) derive(t reflect.Type, at string) (a Arbitrary[any], problem string) {
-	const most = 5 // elements of a slice or map
 	kind := t.Kind()
 	if t.PkgPath() != "" && kind != reflect.Struct && kind != reflect.Interface {
 		return a, "a named type may not allow every " + kind.String()
@@ -277,13 +279,13 @@ func pointers(t reflect.Type, elem Arbitrary[any]) Arbitrary[any] {
 		v := reflect.New(t.Elem())
 		v.Elem().Set(as(t.Elem(), *p))
 		return v.Interface()
-	}, func(v any) *any {
+	}, func(v any) (*any, error) {
 		p := reflect.ValueOf(v)
 		if p.IsNil() {
-			return nil
+			return nil, nil
 		}
 		x := p.Elem().Interface()
-		return &x
+		return &x, nil
 	})
 }
 
@@ -298,16 +300,19 @@ func lists(t reflect.Type, a Arbitrary[[]any]) Arbitrary[any] {
 			l.Index(i).Set(as(t.Elem(), v))
 		}
 		return l.Interface()
-	}, func(v any) []any {
+	}, func(v any) ([]any, error) {
 		l := reflect.ValueOf(v)
-		if t.Kind() == reflect.Slice && l.IsNil() {
-			return nil
+		if t.Kind() == reflect.Slice {
+			// Before the copy, which a huge slice has no room for.
+			if err := misfit("gen.Slice", "length", l.Len(), 0, most); err != nil || l.IsNil() {
+				return nil, err
+			}
 		}
 		vs := make([]any, l.Len())
 		for i := range vs {
 			vs[i] = l.Index(i).Interface()
 		}
-		return vs
+		return vs, nil
 	})
 }
 
@@ -321,26 +326,31 @@ func tables(t reflect.Type, a Arbitrary[map[any]any]) Arbitrary[any] {
 			m.SetMapIndex(as(t.Key(), k), as(t.Elem(), v))
 		}
 		return m.Interface()
-	}, func(v any) map[any]any {
+	}, func(v any) (map[any]any, error) {
 		m := reflect.ValueOf(v)
-		if m.IsNil() {
-			return nil
+		if err := misfit("gen.MapOf", "size", m.Len(), 0, most); err != nil || m.IsNil() {
+			return nil, err
 		}
 		vs := make(map[any]any, m.Len())
 		for k, v := range m.Seq2() {
 			vs[k.Interface()] = v.Interface()
 		}
-		return vs
+		return vs, nil
 	})
 }
 
-// recast is MapBack for a from that undoes to, and takes any B. It checks
-// neither, so B need not be data, and an error keeps the place that a names.
-func recast[A, B any](a Arbitrary[A], to func(A) B, from func(B) A) Arbitrary[B] {
+// recast is MapBack for a from that undoes to, unless it returns an error. It
+// checks neither, so B need not be data, and an error keeps the place that a
+// names.
+func recast[A, B any](a Arbitrary[A], to func(A) B, from func(B) (A, error)) Arbitrary[B] {
 	return Arbitrary[B]{
 		draw: func(r *rand.Rand, bias int) Tree[B] { return mapTree(a.draw(r, bias), to) },
 		back: func(v B) (Tree[B], error) {
-			t, err := a.TakeBack(from(v))
+			x, err := from(v)
+			if err != nil {
+				return Tree[B]{}, err
+			}
+			t, err := a.TakeBack(x)
 			if err != nil {
 				return Tree[B]{}, err
 			}
