@@ -43,8 +43,9 @@ type Command[M any] interface {
 // accepts. Two steps never shrink together: a fault that needs a balance of
 // exactly 0 may end at a deposit and a withdrawal of 91.
 //
-// A failing history of an interface C prints no saved token. It replays by
-// seed and path. One of a single concrete type prints both.
+// A failing history replays by seed and path. It also prints a saved token
+// when its commands can be rebuilt from their data, as those of an interface
+// type cannot.
 //
 // It takes back a legal sequence of at most max commands, each of which some
 // part takes back, and nil as nil. To test how code refuses a step out of
@@ -132,6 +133,7 @@ func commandTree[C Command[M], M any](start M, cmds []Tree[C]) Tree[[]C] {
 				kept, state = append(kept, c), c.value.Next(state)
 			}
 		}
+		clear(cmds[len(kept):]) // or the array would keep the dropped trees alive
 		return commandTree(start, kept)
 	}
 	return Tree[[]C]{value: value, selves: selves, children: func(yield func(Tree[[]C]) bool) {

@@ -35,7 +35,7 @@
 //	fc.record({...})               Struct(Field(...), ...)
 //	fc.tuple(...arbs)              StructOf[T](arbs...)
 //	fc.letrec(tie => ...)          Recursive(base, extend, depth)
-//	fc.commands(arbs, {max})       Commands[C](start, max, arbs...)
+//	fc.commands(as, {maxCommands}) Commands[C](start, max, as...)
 //	a.map(f)                       Map(a, f)
 //	a.map(f, unmap)                MapBack(a, f, unmap)
 //	a.filter(p)                    Filter(a, p)
