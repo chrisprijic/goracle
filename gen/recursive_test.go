@@ -223,7 +223,7 @@ func TestRecursiveFindsSubtreesInsideEveryCombinator(t *testing.T) {
 			return gen.Filter(gen.Map(self, func(v any) any { return []any{v} }), func(any) bool { return true })
 		},
 		"Commands": func(self wrapped) wrapped {
-			return gen.Map(gen.Commands[holding](0, 1, gen.StructOf[holding](self)), func(v []holding) any {
+			return gen.Map(gen.Commands(0, 1, gen.StructOf[holding](self)), func(v []gen.Command[int]) any {
 				if len(v) == 0 {
 					return 0
 				}

@@ -55,7 +55,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `clone` | gap | `gen.Map` from one value to a slice or struct that repeats it | Equal copies that shrink together. A value with pointers, slices or maps needs a copy for each place. |
 | `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
 | `cloneMethod` | not needed | | A JavaScript symbol. |
-| `commands` | covered | `gen.Commands[C](start, max, arbs...)` of values with the methods of `gen.Command` | `Check` is fast-check's `check`, and `Run` is the half of its `run` that changes the model. The Driver runs the real thing, with a switch on the type of the command, and the property's Model and Check judge it. No `replayPath` is needed. |
+| `commands` | covered | `gen.Commands(start, max, arbs...)` of values with the methods of `gen.Command` | `Check` is fast-check's `check`, and `Run` is the half of its `run` that changes the model. The Driver runs the real thing, with a switch on the type of the command, and the property's Model and Check judge it. No `replayPath` is needed. |
 | `compareBooleanFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | A func is not data, so a history holds its table. |
 | `compareFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | As for `compareBooleanFunc`. |
 | `configureGlobal` | not needed | `goracle.Config` | Runner configuration. |

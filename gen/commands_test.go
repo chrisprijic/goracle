@@ -23,19 +23,25 @@ var stages = map[step]map[string]string{
 func (s step) Check(stage string) bool { return stages[s][stage] != "" }
 func (s step) Run(stage string) string { return stages[s][stage] }
 
+// moves draws any step, whatever the stage.
+var moves = gen.Map(steps, func(s step) movement { return s })
+
 var steps = gen.ConstantFrom[step]("note", "pay", "cancel", "ship", "deliver", "return")
 
 // orders draws from one part for each step.
-func orders(max int) gen.Arbitrary[[]step] {
-	return gen.Commands[step]("cart", max, gen.Constant[step]("note"), gen.Constant[step]("pay"), gen.Constant[step]("cancel"),
+func orders(max int) gen.Arbitrary[[]movement] {
+	return gen.Commands("cart", max, gen.Constant[step]("note"), gen.Constant[step]("pay"), gen.Constant[step]("cancel"),
 		gen.Constant[step]("ship"), gen.Constant[step]("deliver"), gen.Constant[step]("return"))
 }
 
-type command = gen.Command[int]
+type (
+	command  = gen.Command[int]
+	movement = gen.Command[string]
+)
 
 // shrinksTo shrinks the first failing draw of each of 200 seeds, checks that
 // the path taken replays, and counts the sequences where shrinking ends.
-func shrinksTo[C comparable](t *testing.T, a gen.Arbitrary[[]C], fails func([]C) bool) map[string]int {
+func shrinksTo[M any](t *testing.T, a gen.Arbitrary[[]gen.Command[M]], fails func([]gen.Command[M]) bool) map[string]int {
 	t.Helper()
 	ends := map[string]int{}
 	for seed := range uint64(200) {
@@ -60,7 +66,7 @@ func shrinksTo[C comparable](t *testing.T, a gen.Arbitrary[[]C], fails func([]C)
 
 // A fault that needs three steps shrinks to those three from every draw.
 func TestCommandsShrinkAPlantedFaultToTheSmallestSequence(t *testing.T) {
-	delivered := func(order []step) bool { return slices.Contains(order, "deliver") }
+	delivered := func(order []movement) bool { return slices.Contains(order, movement(step("deliver"))) }
 	if ends := shrinksTo(t, orders(20), delivered); ends["[pay ship deliver]"] != 200 {
 		t.Errorf("orders shrank to %v", ends)
 	}
@@ -114,11 +120,11 @@ func TestCommandsShrinkOneStepAtATime(t *testing.T) {
 // order in two at each of the first two. Independent steps almost never get
 // there.
 func TestCommandsReachDeepStates(t *testing.T) {
-	reached := func(a gen.Arbitrary[[]step]) int {
+	reached := func(a gen.Arbitrary[[]movement]) int {
 		n := 0
 		for i := range 1000 {
 			order := a.Draw(stream(1, i), i).Value()
-			if legal(order, "cart") && slices.Contains(order, "return") {
+			if legal(order, "cart") && slices.Contains(order, movement(step("return"))) {
 				n++
 			}
 		}
@@ -127,15 +133,15 @@ func TestCommandsReachDeepStates(t *testing.T) {
 	if n := reached(orders(20)); n < 100 {
 		t.Errorf("%d of 1000 orders reach a return", n)
 	}
-	if n := reached(gen.Commands[step]("cart", 20, steps)); n < 100 {
+	if n := reached(gen.Commands("cart", 20, steps)); n < 100 {
 		t.Errorf("%d of 1000 orders reach a return when one part draws every step", n)
 	}
-	if n := reached(gen.Slice(steps, 0, 20)); n > 10 {
+	if n := reached(gen.Slice(moves, 0, 20)); n > 10 {
 		t.Errorf("%d of 1000 independent orders reach a return, so this test shows nothing", n)
 	}
 }
 
-func legal[C gen.Command[M], M any](cmds []C, state M) bool {
+func legal[M any](cmds []gen.Command[M], state M) bool {
 	for _, c := range cmds {
 		if !c.Check(state) {
 			return false
@@ -148,7 +154,7 @@ func legal[C gen.Command[M], M any](cmds []C, state M) bool {
 // A kind of command that fits the state only now and then still gets its
 // share of the steps.
 func TestCommandsRetryACommandThatDoesNotFit(t *testing.T) {
-	tight := gen.Commands[command](0, 10, gen.StructOf[deposit](gen.Integer(1, 10)), gen.StructOf[withdraw](gen.Integer(1, 100)))
+	tight := gen.Commands(0, 10, gen.StructOf[deposit](gen.Integer(1, 10)), gen.StructOf[withdraw](gen.Integer(1, 100)))
 	withdrawals, total := 0, 0
 	for i := range 1000 {
 		for _, c := range tight.Draw(stream(1, i), i).Value() {
@@ -212,8 +218,8 @@ func TestCommandsDropTheStepsThatNoLongerFit(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	// A note would shrink to a payment, but the order is paid already.
-	paid := gen.Commands[step]("cart", 2, gen.ConstantFrom[step]("pay", "note"))
-	if got := fmt.Sprint(children(mustBack(t, paid, []step{"pay", "note"}))); got != "[[] [note] [pay]]" {
+	paid := gen.Commands("cart", 2, gen.ConstantFrom[step]("pay", "note"))
+	if got := fmt.Sprint(children(mustBack(t, paid, []movement{step("pay"), step("note")}))); got != "[[] [note] [pay]]" {
 		t.Errorf("a paid order with a note shrinks to %s", got)
 	}
 }
@@ -221,10 +227,10 @@ func TestCommandsDropTheStepsThatNoLongerFit(t *testing.T) {
 // Shrinking needs no way back: the steps after a deleted one stay even when
 // their part cannot take them back.
 func TestCommandsKeepStepsThatCannotBeTakenBack(t *testing.T) {
-	deposits := gen.Commands[deposit](0, 5, gen.Map(gen.Integer(1, 9), func(n int) deposit { return deposit{n} }))
-	two := func(v []deposit) bool { return len(v) >= 2 }
-	tree, _ := failing(t, deposits, func(v []deposit) bool { return len(v) == 5 })
-	if got, _ := shrink(tree, two); !slices.Equal(got.Value(), []deposit{{1}, {1}}) {
+	deposits := gen.Commands(0, 5, gen.Map(gen.Integer(1, 9), func(n int) deposit { return deposit{n} }))
+	two := func(v []command) bool { return len(v) >= 2 }
+	tree, _ := failing(t, deposits, func(v []command) bool { return len(v) == 5 })
+	if got, _ := shrink(tree, two); !slices.Equal(got.Value(), []command{deposit{1}, deposit{1}}) {
 		t.Errorf("%v shrank to %v", tree.Value(), got.Value())
 	}
 }
@@ -267,11 +273,11 @@ func TestCommandsRejectInvalidParts(t *testing.T) {
 		build func()
 		want  string
 	}{
-		{func() { gen.Commands[command](0, 5) }, "gen.Commands: no parts"},
-		{func() { gen.Commands[command](0, -1, deposits) }, "gen.Commands: length range [0, -1] is empty or negative"},
-		{func() { gen.Commands[command](0, 5, deposits, nil) }, "gen.Commands: part 1 is nil or the zero Arbitrary"},
-		{func() { gen.Commands[command](0, 5, gen.Arbitrary[deposit]{}) }, "gen.Commands: part 0 is nil or the zero Arbitrary"},
-		{func() { gen.Commands[command](0, 5, deposits, gen.Integer(1, 9)) }, "gen.Commands: part 1 draws int, which is not a gen.Command[int]"},
+		{func() { gen.Commands(0, 5) }, "gen.Commands: no parts"},
+		{func() { gen.Commands(0, -1, deposits) }, "gen.Commands: length range [0, -1] is empty or negative"},
+		{func() { gen.Commands(0, 5, deposits, nil) }, "gen.Commands: part 1 is nil or the zero Arbitrary"},
+		{func() { gen.Commands(0, 5, gen.Arbitrary[deposit]{}) }, "gen.Commands: part 0 is nil or the zero Arbitrary"},
+		{func() { gen.Commands(0, 5, deposits, gen.Integer(1, 9)) }, "gen.Commands: part 1 draws int, which is not a gen.Command[int]"},
 	} {
 		if got := panics(c.build); got != c.want {
 			t.Errorf("got panic %v, want %s", got, c.want)

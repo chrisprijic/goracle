@@ -26,12 +26,12 @@ type Command[M any] interface {
 // follow the ones before it: Check accepts the state that they lead to from
 // start. Each part draws one kind of command:
 //
-//	gen.Commands[gen.Command[int]](0, 10,
+//	gen.Commands(0, 10,
 //		gen.StructOf[deposit](gen.Integer(1, 100)),
 //		gen.StructOf[withdraw](gen.Integer(1, 100)))
 //
-// C is the type of a step: Command itself, an interface that asks for more
-// methods, or the one type that every part draws.
+// The type of start decides M. Write it out where a constant would give
+// another one, as in Commands[int64](0, ...).
 //
 // A length is drawn as Slice draws it. For each step the parts take turns in
 // random order, and a part has 20 draws to find a command that Check
@@ -44,37 +44,37 @@ type Command[M any] interface {
 // accepts. Two steps never shrink together: a fault that needs a balance of
 // exactly 0 may end at a deposit and a withdrawal of 91.
 //
-// A failing history replays by seed and path. It also prints a saved token
-// when its commands can be rebuilt from their data, as those of an interface
-// type cannot.
+// A failing history replays by seed and path. It prints no saved token,
+// because another process cannot rebuild a Command from its data. When all
+// steps are of one type, MapBack to a slice of that type gives it one.
 //
 // It takes back a legal sequence of at most max commands, each of which some
 // part takes back, and nil as nil. To test how code refuses a step out of
 // turn, draw the steps with Slice and OneOf instead.
 //
 // Go cannot check parts when it compiles, so Commands panics when one draws
-// a type that is not a C, or is nil or the zero Arbitrary. It also panics
-// when there are no parts or max is negative.
-func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[[]C] {
+// a type that is not a Command[M], or is nil or the zero Arbitrary. It also
+// panics when there are no parts or max is negative.
+func Commands[M any](start M, max int, parts ...source) Arbitrary[[]Command[M]] {
 	const who = "gen.Commands"
 	lengths(0, max, who)
 	if len(parts) == 0 {
 		panic(who + ": no parts")
 	}
-	kinds := make([]Arbitrary[C], len(parts))
+	kinds := make([]Arbitrary[Command[M]], len(parts))
 	for i, p := range parts {
 		if p == nil || !p.valid() {
 			panic(who + ": part " + strconv.Itoa(i) + " is nil or the zero Arbitrary")
 		}
-		if want := reflect.TypeFor[C](); !assignable(want, p.drawn()) {
+		if want := reflect.TypeFor[Command[M]](); !assignable(want, p.drawn()) {
 			panic(fmt.Sprintf("%s: part %d draws %v, which is not a %v", who, i, p.drawn(), want))
 		}
-		kinds[i] = widen[C](p.open(who), who)
+		kinds[i] = widen[Command[M]](p.open(who), who)
 	}
-	return Arbitrary[[]C]{
-		draw: func(r *rand.Rand, bias int) Tree[[]C] {
+	return Arbitrary[[]Command[M]]{
+		draw: func(r *rand.Rand, bias int) Tree[[]Command[M]] {
 			n, each := length(r, bias, 0, max)
-			cmds := make([]Tree[C], 0, n)
+			cmds := make([]Tree[Command[M]], 0, n)
 			state := start
 			for len(cmds) < n {
 				c, ok := allowed(r, each, kinds, state)
@@ -85,14 +85,14 @@ func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[
 			}
 			return commandTree(start, cmds)
 		},
-		back: func(v []C) (Tree[[]C], error) {
+		back: func(v []Command[M]) (Tree[[]Command[M]], error) {
 			if len(v) > max {
-				return Tree[[]C]{}, refuse(who, "length "+strconv.Itoa(len(v))+" is outside "+span(0, max))
+				return Tree[[]Command[M]]{}, refuse(who, "length "+strconv.Itoa(len(v))+" is outside "+span(0, max))
 			}
 			if v == nil {
-				return leaf[[]C](nil), nil
+				return leaf[[]Command[M]](nil), nil
 			}
-			cmds := make([]Tree[C], len(v))
+			cmds := make([]Tree[Command[M]], len(v))
 			state := start
 			for i, c := range v {
 				t, err := backThroughFirst(kinds, c, who, "part")
@@ -100,7 +100,7 @@ func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[
 					err = refuse(who, fmt.Sprintf("Check refuses %T after the commands before it", c))
 				}
 				if err != nil {
-					return Tree[[]C]{}, within(err, "["+strconv.Itoa(i)+"]")
+					return Tree[[]Command[M]]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}
 				cmds[i], state = t, t.value.Run(state)
 			}
@@ -111,7 +111,7 @@ func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[
 
 // allowed draws a command that Check accepts in state, and reports whether
 // it found one.
-func allowed[C Command[M], M any](r *rand.Rand, bias int, kinds []Arbitrary[C], state M) (Tree[C], bool) {
+func allowed[M any](r *rand.Rand, bias int, kinds []Arbitrary[Command[M]], state M) (Tree[Command[M]], bool) {
 	for _, k := range r.Perm(len(kinds)) {
 		for range 20 {
 			if c := kinds[k].draw(r, bias); c.value.Check(state) {
@@ -119,15 +119,15 @@ func allowed[C Command[M], M any](r *rand.Rand, bias int, kinds []Arbitrary[C], 
 			}
 		}
 	}
-	return Tree[C]{}, false
+	return Tree[Command[M]]{}, false
 }
 
 // commandTree is the tree of cmds, which are legal from start.
-func commandTree[C Command[M], M any](start M, cmds []Tree[C]) Tree[[]C] {
+func commandTree[M any](start M, cmds []Tree[Command[M]]) Tree[[]Command[M]] {
 	value, selves := gathered(cmds)
 	// legal is the tree of cmds without each command that Check refuses. It
 	// reuses the array of cmds.
-	legal := func(cmds []Tree[C]) Tree[[]C] {
+	legal := func(cmds []Tree[Command[M]]) Tree[[]Command[M]] {
 		state, kept := start, cmds[:0]
 		for _, c := range cmds {
 			if c.value.Check(state) {
@@ -137,7 +137,7 @@ func commandTree[C Command[M], M any](start M, cmds []Tree[C]) Tree[[]C] {
 		clear(cmds[len(kept):]) // or the array would keep the dropped trees alive
 		return commandTree(start, kept)
 	}
-	return Tree[[]C]{value: value, selves: selves, children: func(yield func(Tree[[]C]) bool) {
+	return Tree[[]Command[M]]{value: value, selves: selves, children: func(yield func(Tree[[]Command[M]]) bool) {
 		n := len(cmds)
 		for size := n; size > 0; size /= 2 {
 			for at := 0; at+size <= n; at += size {

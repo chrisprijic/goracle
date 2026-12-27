@@ -61,7 +61,7 @@ func (w withdraw) Run(left int) int    { return left - w.Amount }
 func (w withdraw) String() string      { return fmt.Sprintf("withdraw(%d)", w.Amount) }
 
 func budgetSteps(max int) gen.Arbitrary[[]gen.Command[int]] {
-	return gen.Commands[gen.Command[int]](0, max,
+	return gen.Commands(0, max,
 		gen.StructOf[deposit](gen.Integer(1, 100)),
 		gen.StructOf[withdraw](gen.Integer(1, 100)))
 }
