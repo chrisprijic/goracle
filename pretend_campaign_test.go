@@ -56,6 +56,9 @@ type pretendCampaign struct {
 	// Promises are the states that every test must enter. When there are any,
 	// a constructed history that names them builds the tests.
 	Promises []string
+	// Random says that the unit is the one with a random seed, which runs
+	// after the one with a fixed seed.
+	Random bool
 }
 
 type campaignReport struct {
@@ -99,9 +102,9 @@ func campaignOf(t *testing.T, c pretendCampaign) (campaignReport, error) {
 		Bases:      len(c.Tests),
 		Measured:   c.Property.measured(),
 	}
-	name := "fixed seed 1: generated"
+	unit := "generated"
 	if len(c.Promises) > 0 {
-		name = "fixed seed 1: built"
+		unit = "built"
 		for _, state := range c.Promises {
 			histories.States = append(histories.States, State{Name: state})
 		}
@@ -114,7 +117,11 @@ func campaignOf(t *testing.T, c pretendCampaign) (campaignReport, error) {
 		return campaignReport{}, err
 	}
 	next = 0 // Collecting the property builds its first history.
-	b := r.run(t, units, name)
+	b := r.run(t, units, "fixed seed 1: "+unit)
+	if c.Random {
+		next, r.ran = 0, 0
+		b = r.run(t, units, "random seed: "+unit)
+	}
 	counts, err := r.counts()
 	return campaignReport{r.ran, b, counts}, err
 }
@@ -127,6 +134,7 @@ var anyCampaign = gen.Struct(
 	gen.Field(func(c *pretendCampaign) *pretendProperty { return &c.Property }, anyProperty),
 	gen.Field(func(c *pretendCampaign) *[][]event { return &c.Tests }, gen.Slice(anyEvents, 1, 4)),
 	gen.Field(func(c *pretendCampaign) *[]string { return &c.Promises }, anyPromises),
+	gen.Field(func(c *pretendCampaign) *bool { return &c.Random }, gen.Bool()),
 )
 
 // campaignSituations are what the verdict of a campaign depends on.
