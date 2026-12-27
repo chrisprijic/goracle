@@ -231,6 +231,15 @@ func TestWarnFirst(t *testing.T) { goracle.Run(t, warned()) }
 
 func TestWarnSecond(t *testing.T) { goracle.Run(t, warned()) }
 
+// TestSearchWarning names the calibration that searches and the two
+// controls of the probe, which search too, but not the one with a history.
+func TestSearchWarning(t *testing.T) {
+	goracle.Run(t, probed("mixed", []goracle.State{{Name: "big", Probe: "p#big"}},
+		goracle.Calibration[int]{Name: "chooses", Law: "l", History: goracle.Fixed("high"), Fault: goracle.Corrupt(plusOne)},
+		goracle.Calibration[int]{Name: "searches", Law: "l", Fault: goracle.Corrupt(plusOne)},
+	))
+}
+
 func warned() goracle.Property[int, any] {
 	return enumerated("warned",
 		goracle.Calibration[int]{Name: "a", Law: "l", Fault: goracle.Corrupt(plusOne)},
