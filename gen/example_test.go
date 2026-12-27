@@ -275,3 +275,16 @@ func ExampleCompareFunc() {
 	// [cid ann dee bob]
 	// [bob cid ann dee]
 }
+
+func ExampleLorem() {
+	words, sentences := gen.Lorem(5), gen.LoremSentences(2)
+	for i := range 2 {
+		fmt.Println(words.Draw(stream(1, i), i).Value())
+		fmt.Println(sentences.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// lorem
+	// Tellus, integer mi ut, iaculis, sem aliquam, rhoncus iaculis.
+	// augue enim nibh nisl non
+	// Sit mi tincidunt congue vulputate mi, varius nibh sit suscipit pellentesque dolor.
+}

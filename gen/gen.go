@@ -71,6 +71,8 @@
 //	fc.compareFunc()               CompareFunc[T]()
 //	fc.compareBooleanFunc()        CompareBooleanFunc[T]()
 //	fc.infiniteStream(a)           InfiniteStream(a)
+//	fc.lorem()                     Lorem(max)
+//	fc.lorem(sentences)            LoremSentences(max)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

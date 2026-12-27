@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 46 |
+| covered | 47 |
 | equivalent | 22 |
-| gap | 9 |
+| gap | 8 |
 | not needed | 45 |
 | total | 122 |
 
@@ -97,7 +97,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `jsonValue` | covered | `gen.JSONValue(depth)` | `depth` stands for `maxDepth`, and is required. An `any`, as `encoding/json` decodes it. |
 | `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`, and only the outer kind shrinks to a smaller one of its own through the other. |
 | `limitShrink` | covered | `gen.LimitShrink(a, max)` | |
-| `lorem` | gap | `gen.Map(gen.Slice(gen.ConstantFrom(words...), min, max), ...)` that joins with spaces | |
+| `lorem` | covered | `gen.Lorem(max)`, `gen.LoremSentences(max)` | One function for each `mode`. |
 | `map` | covered | `gen.MapOf(k, v, min, max)` | |
 | `mapToConstant` | equivalent | `gen.Map(gen.Integer(0, n-1), build)` | fast-check builds it the same way. `gen.MapBack` adds take-back. |
 | `maxSafeInteger` | not needed | | JavaScript's limit of 2 to the 53rd. `gen.Integer(math.MinInt, math.MaxInt)` covers the whole `int`. |
@@ -175,6 +175,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.Base64String` draws what an encoder writes for some bytes. `base64String` also draws strings such as `PN==`, whose stray bits a strict decoder rejects.
 - `gen.InfiniteStream` starts again from the same first value each time it is read, as Go sequences usually do. An `infiniteStream` goes on from where it stopped.
 - `gen.JSON` takes back only the form it writes, where `json` takes back any text of a value it can draw. An array or object has up to 5 parts, where `jsonValue` draws up to 10 at the top and fewer deeper down. The values come out about as large.
+- `gen.LoremSentences` writes 1 to 12 words in a sentence and takes back no longer one. `lorem` draws about as many, and takes back any number.
 - `gen.MixedCase` restores the case of letters until the fewest differ. It changes one character for another, so `ß` stays, where `mixedCase` can write `SS`. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
 - `gen.WebURL` and its parts write every percent-encoded digit in upper case, as RFC 3986 asks. fast-check writes `%2a` for a character that needs no encoding, and `%C3` for one that does.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
