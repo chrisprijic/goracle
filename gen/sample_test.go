@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,6 +92,12 @@ func TestStatisticsWritesTheShareOfEachLabel(t *testing.T) {
 			},
 			"z..33.33%\ny..33.33%\nx..33.33%\n",
 		},
+		"a share between two hundredths, rounded up": {
+			func(w io.Writer) error {
+				return gen.Statistics(w, ramp(), func(n int) string { return strconv.FormatBool(n == 0) }, 32)
+			},
+			"false..96.88%\ntrue....3.13%\n",
+		},
 		"no labels": {func(w io.Writer) error { return gen.Statistics(w, ramp(), func(int) []string { return nil }, 5) }, ""},
 		"no values": {func(w io.Writer) error { return gen.Statistics(w, ramp(), small, 0) }, ""},
 	} {
@@ -112,6 +119,17 @@ func TestStatisticsSeedClassifiesTheValuesOfSampleSeed(t *testing.T) {
 	if slices.Equal(first, second) {
 		t.Errorf("Statistics drew the values of seed 7 too")
 	}
+}
+
+func TestStatisticsClassifiesEachValueBeforeItDrawsTheNext(t *testing.T) {
+	drawn, classified := 0, 0
+	counted := gen.Map(gen.Bool(), func(bool) int { drawn++; return drawn })
+	_ = gen.Statistics(io.Discard, counted, func(int) string {
+		if classified++; drawn != classified {
+			t.Fatalf("drew %d values before it classified value %d", drawn, classified)
+		}
+		return ""
+	}, 100)
 }
 
 type broken struct{}
