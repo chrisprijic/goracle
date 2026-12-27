@@ -294,6 +294,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`"::1f8:74c:50:8:6d:253.5.214.211" [3 10 17] "::1f:74:00:8:6d:253.5.214.211"`,
 			`"a1a0:46::106.7.92.155" [4 11 18] "190:46::53.7.92.155"`,
 		}},
+		{"Domain", walk(gen.Domain()), []string{
+			`"azu3vlesc.uvo" [1 8 15] "aleac.uvo"`,
+			`"t.jp" [2 9 2] "p.ao"`,
+			`"u.v.kcf" [3 10 2] "f.v.cf"`,
+			`"lz8sd.mu" [4 11 18] "l0sc.mu"`,
+		}},
+		{"EmailAddress", walk(gen.EmailAddress()), []string{
+			`"b$4-6qh1@3r5.ewd" [1 8 15] "a6ih1@3r5.ewd"`,
+			`"3@wku41.xdb" [2 9 16] "w@wka4.xdb"`,
+			`"!m}n0{yv?w.xwt_70zz!_j.%d_b9.z~ymr1tu{z.k+as97jlc.j5!0$lk4e=@z.eqn.xvu" [3 10 17] "sm}nyv?w.xwt_70zz!_j.%d_b9.z~ymr1tu{z@z.eqn.xvu"`,
+			`"q${2e.m0-l*zwl+=9.~rn6ju$g*.4%u_i^.-j\u0026n.0.3=z\u0026xubv8.ba%@qwnd1ba.xk" [4 11 18] "^2e.~rn6ju$g*.4%u_i^.-j\u0026n.0.3=z\u0026xubv8.ba%@qwnd1ba.xk"`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

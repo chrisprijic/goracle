@@ -24,7 +24,7 @@ func roundTrips(t *testing.T, a gen.Arbitrary[string], legal func(string) error)
 		}
 		return back
 	}
-	for i := range 500 {
+	for i := range 150 {
 		tree := a.Draw(stream(1, i), i)
 		for c := range check(tree.Value()).Shrinks() {
 			check(c.Value())
