@@ -86,6 +86,20 @@
     ]
   },
   {
+    "Args": ["-json", "-run", "^TestSearchWarning$//^calibration:"],
+    "Tests": [
+      {"Test": "TestSearchWarning", "Result": "pass"},
+      {"Test": "TestSearchWarning/mixed", "Result": "pass"},
+      {"Test": "TestSearchWarning/mixed/calibration:_chooses", "Result": "pass"},
+      {"Test": "TestSearchWarning/mixed/calibration:_searches", "Result": "pass"},
+      {"Test": "TestSearchWarning/mixed/calibration:_probe_p%23big_forced_entered_(state_\"big\")", "Result": "pass"},
+      {"Test": "TestSearchWarning/mixed/calibration:_probe_p%23big_forced_not_entered_(state_\"big\")", "Result": "pass"}
+    ],
+    "Once": [
+      "mixed: calibrations \"searches\", \"probe p#big forced entered (state \"big\")\", \"probe p#big forced not entered (state \"big\")\" have no history binding"
+    ]
+  },
+  {
     "Args": ["-json", "-run", "^TestWarn"],
     "Manifest": [
       {"id": "warned", "file": "testdata/calibrations/calibrations_test.go", "test": "TestWarnFirst", "authority": "a", "owns": ["x.go"], "histories": 3},
