@@ -67,6 +67,10 @@
 //	fc.json({maxDepth})            JSON(depth)
 //	fc.bigInt({min, max})          BigInt(min, max)
 //	fc.date({min, max})            Date(min, max)
+//	fc.func(out)                   Func[In](out)
+//	fc.compareFunc()               CompareFunc[T]()
+//	fc.compareBooleanFunc()        CompareBooleanFunc[T]()
+//	fc.infiniteStream(a)           InfiniteStream(a)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

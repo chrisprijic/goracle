@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/netip"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -259,4 +260,18 @@ func ExampleDate() {
 	// 2024-01-01 09:00:00 -0500 EST
 	// 2024-01-01 09:00:00 -0500 EST
 	// 2025-12-31 09:00:00 -0500 EST
+}
+
+// A sort must keep every element, whatever the order it is given.
+func ExampleCompareFunc() {
+	orders := gen.CompareFunc[string]()
+	for i := range 3 {
+		names := []string{"ann", "bob", "cid", "dee"}
+		slices.SortFunc(names, orders.Draw(stream(1, i), i).Value())
+		fmt.Println(names)
+	}
+	// Output:
+	// [cid bob dee ann]
+	// [cid ann dee bob]
+	// [bob cid ann dee]
 }
