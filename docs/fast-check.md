@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 47 |
+| covered | 49 |
 | equivalent | 22 |
-| gap | 8 |
+| gap | 6 |
 | not needed | 45 |
 | total | 122 |
 
@@ -116,7 +116,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `readConfigureGlobal` | not needed | `goracle.Config` | Runner configuration. |
 | `record` | covered | `gen.Struct(gen.Field(get, a), ...)` | |
 | `resetConfigureGlobal` | not needed | `goracle.Config` | Runner configuration. |
-| `sample` | gap | `a.Draw(rand.New(rand.NewPCG(seed, uint64(i))), i).Value()` for each index `i` | |
+| `sample` | covered | `gen.Sample(a, n)`, `gen.SampleSeed(a, seed, n)` | It draws from a generator only, not from a property. |
 | `scheduledModelRun` | gap | A `gen.Slice` of `uint64` choices in the history, which the Driver passes to `goracle.ScheduleFrom` | |
 | `scheduler` | not needed | `goracle.ScheduleFrom` | The root package owns scheduling: a Driver runs tasks on its scheduler. |
 | `schedulerFor` | not needed | `goracle.ScheduleFrom` | As for `scheduler`. |
@@ -124,7 +124,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `shuffledSubarray` | covered | `gen.Shuffle(values, min, max)` | With both bounds `len(values)` it draws permutations. |
 | `skipEqualValues` | not needed | | A runner plugin, as for `ignoreEqualValues`. |
 | `sparseArray` | not needed | | JavaScript arrays with holes. |
-| `statistics` | gap | `gen.Arbitrary` drawn in a loop and counted. A property's reach counts measure states. | |
+| `statistics` | covered | `gen.Statistics(w, a, classify, n)`, `gen.StatisticsSeed(w, a, classify, seed, n)` | `w` stands for `logger`. A nil one writes to the console. |
 | `stream` | equivalent | `iter.Seq` | |
 | `string` | covered | `gen.String(runes, min, max)` | Three of its units are `gen.PrintableASCII()` (its default), `gen.ASCII()` and `gen.Rune()`. The grapheme units are gaps, below. |
 | `stringMatching` | covered | `gen.StringMatching(re, max)` | `max` stands for `maxLength`, and is required. |
