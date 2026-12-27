@@ -172,3 +172,15 @@ func ExampleMixedCase() {
 	// cOnTeNt-type
 	// coNteNt-typE
 }
+
+func ExampleUUID() {
+	ids := gen.UUID(4, 7)
+	for i := range 4 {
+		fmt.Println(ids.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// 4a605356-0014-4000-bfff-fff3d284df9c
+	// 0000000c-001b-4000-8000-00100000000a
+	// 00000008-0001-4000-ab1c-2f8e947094b0
+	// ffffffe8-0002-4000-8294-a9f4ffffffec
+}
