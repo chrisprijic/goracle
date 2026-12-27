@@ -399,6 +399,12 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`"ぁ₿¨⇢ऊΓ^" [3 10 17] "Ȓ ⇢ऊΓ^"`,
 			`"بゑ‒𝟙‣" [4 11 18] "Ѷฦ𝟙‣"`,
 		}},
+		{"Derive", walk(gen.Derive[parcel]()), []string{
+			`{"Tags":[],"Size":2,"Fast":false,"Count":12} [1 2 1] {"Tags":[],"Size":1,"Fast":null,"Count":0}`,
+			`{"Tags":[],"Size":-2,"Fast":true,"Count":5} [2 4 1] {"Tags":[],"Size":-1,"Fast":null,"Count":4}`,
+			`{"Tags":["","¨⇢ऊΓ^","‡🌐𝟸ทऊ😩\u0026","ワピئφןऊ","₺√₶"],"Size":-111,"Fast":true,"Count":12831} [3 10 17] {"Tags":["“ऊΓ^","‡🌐𝟸ทऊ😩\u0026","ワピئφןऊ","₺√₶"],"Size":-111,"Fast":true,"Count":12831}`,
+			`{"Tags":["ע🌐øθ","Ξดφ젋ヺז↢س","パ"],"Size":123,"Fast":true,"Count":7} [4 11 18] {"Tags":["","ङφ젋ヺז↢س","パ"],"Size":123,"Fast":true,"Count":7}`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)

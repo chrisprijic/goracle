@@ -103,6 +103,8 @@ func TestWeightPanicsWhereItMeansNothing(t *testing.T) {
 		{func() {
 			gen.Build(func(d *gen.Draws) int { return gen.Draw(d, heavy) }).Draw(stream(1, 0), 0)
 		}, "gen.Draw: a" + unused},
+		{func() { gen.Derive[int](heavy) }, "gen.Derive: the rule for int" + unused},
+		{func() { gen.Override[deposit]("Amount", heavy) }, "gen.Override: a" + unused},
 		{func() { gen.Weight(3, heavy) }, "gen.Weight: a" + unused},
 		{func() { gen.Weight(0, digits) }, "gen.Weight: weight 0 is below 1"},
 		{func() { gen.Weight(2, gen.Arbitrary[int]{}) }, "gen.Weight: a is the zero Arbitrary"},

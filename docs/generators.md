@@ -11,6 +11,7 @@ Start from the generators that `gen` has. The result draws edge values, shrinks 
 | The type | Build it with |
 | --- | --- |
 | A struct with exported fields | `gen.StructOf[T](parts...)`, or `gen.Struct` with a `gen.Field` for each field |
+| A struct with many fields, or with structs inside it | `gen.Derive[T](rules...)`, shown [below](#derive-it-from-its-type) |
 | A type with unexported fields, or one that only a constructor builds | `gen.MapBack(a, build, split)`, where `a` draws a struct of its parts |
 | Text that a parser reads | `gen.MapBack(a, print, parse)`, where `a` draws what the text stands for |
 | One of several kinds | `gen.OneOf(kinds...)`. The kinds of an interface need the conversion shown [below](#build-it-from-a-schema), with the interface in place of `any`. |
@@ -19,6 +20,35 @@ Start from the generators that `gen` has. The result draws edge values, shrinks 
 | None of these | `gen.Custom(draw, shrink, contains)` |
 
 Prefer `gen.MapBack` to `gen.Map`. Both draw and shrink, but only `gen.MapBack` takes a value back, which a fixed history needs. `gen.Chain` and `gen.Build` do not take one back either. `gen.Custom` makes no edge draws, so its own `draw` must return the values at the edges often enough.
+
+## Derive it from its type
+
+`gen.Derive[T]` draws a struct by its type, however deep. You give it rules only for what the type does not tell:
+
+```go
+var web = gen.Rules{
+	Addrs(),                                 // an Arbitrary[netip.Addr], for every address
+	gen.ConstantFrom[Method]("GET", "POST"), // for every Method
+	gen.Override[Request]("Status", gen.ConstantFrom(200, 404, 500)), // for one field
+}
+
+visits := gen.Derive[Visit](web)
+```
+
+[ExampleDerive](../gen/example_derive_test.go) is the whole program. There are three kinds of rule:
+
+- A `gen.Arbitrary[F]` draws every `F`, at any depth. That is how a type of a library gets its generator.
+- `gen.Override[S](field, a)` draws one field of the struct `S`, wherever `Derive` draws an `S` field by field.
+- `gen.Rules` is a list of rules that several structs share. A rule after it replaces one in it, as in `gen.Derive[Visit](web, gen.Constant[Method]("GET"))`.
+
+`Derive` has rules of its own for `bool`, numbers and strings. It panics when a type needs a rule and has none, and names the type and a place that uses it:
+
+```text
+gen.Derive[web.Visit]: no rule for
+	time.Time at Visit.At: its field wall is unexported
+```
+
+A named type such as `Method` always needs a rule, since most strings are no method. A new field of a known type does not, so nothing tells you that it is drawn over its whole range. Use `gen.StructOf` where each field deserves a decision: it panics when the struct gets another one.
 
 ## Publish it with a library
 
@@ -32,6 +62,8 @@ Users then combine it with any other generator:
 ```go
 releases := gen.StructOf[Release](semvertest.Texts(20), gen.LoremSentences(1), gen.Bool())
 ```
+
+A library with several types can export a `gen.Rules` of their generators too, for `gen.Derive`. Package [badgetest](../gen/internal/badge/badgetest/badgetest.go) does this for a small library, [badge](../gen/internal/badge/badge.go).
 
 ## Build it from a schema
 

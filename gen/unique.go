@@ -41,8 +41,8 @@ func UniqueSlice[T any, K comparable](elem Arbitrary[T], key func(T) K, min, max
 			return sliceTree(distinct(r, bias, elem.draw, key, min, max, "gen.UniqueSlice"), min, fits)
 		},
 		back: func(v []T) (Tree[[]T], error) {
-			if len(v) < min || len(v) > max {
-				return Tree[[]T]{}, refuse("gen.UniqueSlice", "length "+strconv.Itoa(len(v))+" is outside "+span(min, max))
+			if err := misfit("gen.UniqueSlice", "length", len(v), min, max); err != nil {
+				return Tree[[]T]{}, err
 			}
 			if v == nil {
 				return leaf[[]T](nil), nil
@@ -125,6 +125,11 @@ func distinctBy[T any, K comparable](key func(T) K) func([]Tree[T]) func(int, T)
 //
 // It panics when min is negative or above max.
 func MapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max int) Arbitrary[map[K]V] {
+	return mapOf(keys, values, min, max, data.EncodeTyped[K])
+}
+
+// mapOf is MapOf with the encoding of a key that orders a map taken back.
+func mapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max int, encode func(K) ([]byte, error)) Arbitrary[map[K]V] {
 	panicIfUnfit(keys, "gen.MapOf: keys")
 	panicIfUnfit(values, "gen.MapOf: values")
 	lengths(min, max, "gen.MapOf")
@@ -139,13 +144,13 @@ func MapOf[K comparable, V any](keys Arbitrary[K], values Arbitrary[V], min, max
 			return mapTree(sliceTree(distinct(r, bias, draw, key, min, max, "gen.MapOf"), min, fits), toMap[K, V])
 		},
 		back: func(m map[K]V) (Tree[map[K]V], error) {
-			if len(m) < min || len(m) > max {
-				return Tree[map[K]V]{}, refuse("gen.MapOf", "size "+strconv.Itoa(len(m))+" is outside "+span(min, max))
+			if err := misfit("gen.MapOf", "size", len(m), min, max); err != nil {
+				return Tree[map[K]V]{}, err
 			}
 			if m == nil {
 				return leaf[map[K]V](nil), nil
 			}
-			es, err := encoded(m)
+			es, err := encoded(m, encode)
 			if err != nil {
 				return Tree[map[K]V]{}, err
 			}
@@ -207,11 +212,11 @@ type encodedEntry[K comparable, V any] struct {
 // which must differ. When keys fail to encode, the error does not follow
 // Go's map order: a codec limit comes before a key that is not data, and
 // otherwise the error with the first text.
-func encoded[K comparable, V any](m map[K]V) ([]encodedEntry[K, V], error) {
+func encoded[K comparable, V any](m map[K]V, encode func(K) ([]byte, error)) ([]encodedEntry[K, V], error) {
 	es := make([]encodedEntry[K, V], 0, len(m))
 	var bad error
 	for k, v := range m {
-		b, err := data.EncodeTyped(k)
+		b, err := encode(k)
 		if err != nil {
 			limit, worst := errors.Is(err, data.ErrLimit), errors.Is(bad, data.ErrLimit)
 			if bad == nil || limit && !worst || limit == worst && err.Error() < bad.Error() {
