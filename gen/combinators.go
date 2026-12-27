@@ -22,21 +22,25 @@ func OneOf[T any](arbs ...Arbitrary[T]) Arbitrary[T] {
 	}
 	return Arbitrary[T]{
 		draw: func(r *rand.Rand, bias int) Tree[T] { return arbs[r.IntN(len(arbs))].draw(r, bias) },
-		back: func(x T) (Tree[T], error) {
-			reasons := make([]string, len(arbs))
-			for i, a := range arbs {
-				t, err := a.TakeBack(x)
-				if err == nil {
-					return t, nil
-				}
-				if _, ok := err.(*takeBackError); !ok {
-					return Tree[T]{}, err
-				}
-				reasons[i] = "branch " + strconv.Itoa(i) + ": " + err.Error()
-			}
-			return Tree[T]{}, refuse("gen.OneOf", "no branch takes the value back ("+strings.Join(reasons, "; ")+")")
-		},
+		back: func(x T) (Tree[T], error) { return backThroughFirst(arbs, x, "gen.OneOf", "branch") },
 	}
+}
+
+// backThroughFirst takes x back through the first of arbs that can. When
+// none can, the error gives each one's reason, calling it a noun.
+func backThroughFirst[T any](arbs []Arbitrary[T], x T, who, noun string) (Tree[T], error) {
+	reasons := make([]string, len(arbs))
+	for i, a := range arbs {
+		t, err := a.TakeBack(x)
+		if err == nil {
+			return t, nil
+		}
+		if _, ok := err.(*takeBackError); !ok {
+			return Tree[T]{}, err
+		}
+		reasons[i] = noun + " " + strconv.Itoa(i) + ": " + err.Error()
+	}
+	return Tree[T]{}, refuse(who, "no "+noun+" takes the value back ("+strings.Join(reasons, "; ")+")")
 }
 
 // Ptr draws nil one time in six and otherwise a pointer to a fresh value of

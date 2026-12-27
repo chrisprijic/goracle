@@ -1,0 +1,161 @@
+package gen
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"reflect"
+	"slices"
+	"strconv"
+)
+
+// Command is one step of a sequence that Commands draws. M is what a test
+// tracks to know which steps make sense, such as the balance of an account.
+//
+// Commands calls both methods many times while it draws, shrinks and takes
+// back, long before the step runs. So they must depend only on the command
+// and state, and Next must return a new state and leave the old one as it
+// was: a state that is a map or a slice needs a copy.
+type Command[M any] interface {
+	Check(state M) bool // whether the step may come next
+	Next(state M) M     // the state after the step
+}
+
+// Commands draws sequences of at most max commands in which every step may
+// follow the ones before it: Check accepts the state that they lead to from
+// start. Each part draws one kind of command:
+//
+//	gen.Commands[command](0, 10,
+//		gen.StructOf[deposit](gen.Integer(1, 100)),
+//		gen.StructOf[withdraw](gen.Integer(1, 100)))
+//
+// C is the type of a step, usually an interface that every kind implements.
+// Beside Command it may ask for what a Driver needs, such as a method that
+// runs the step on the real thing. Commands never runs a step.
+//
+// A length is drawn as Slice draws it. For each step the parts take turns in
+// random order, and a part has 20 draws to find a command that Check
+// accepts. The sequence ends early when no part finds one, as in a final
+// state. A command that Check accepts one time in hundreds seldom appears,
+// so keep the range of a part close to what Check accepts.
+//
+// Every shrink is legal too. It deletes spans of steps, largest first, or
+// shrinks one step, and then drops each later step that Check no longer
+// accepts. Two steps never shrink together: a fault that needs a balance of
+// exactly 0 may end at a deposit and a withdrawal of 91.
+//
+// A failing history of an interface C prints no saved token. It replays by
+// seed and path. One of a single concrete type prints both.
+//
+// It takes back a legal sequence of at most max commands, each of which some
+// part takes back, and nil as nil. To test how code refuses a step out of
+// turn, draw the steps with Slice and OneOf instead.
+//
+// Go cannot check parts when it compiles, so Commands panics when one draws
+// a type that is not a C, or is nil or the zero Arbitrary. It also panics
+// when there are no parts or max is negative.
+func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[[]C] {
+	const who = "gen.Commands"
+	lengths(0, max, who)
+	if len(parts) == 0 {
+		panic(who + ": no parts")
+	}
+	kinds := make([]Arbitrary[C], len(parts))
+	for i, p := range parts {
+		if p == nil || !p.valid() {
+			panic(who + ": part " + strconv.Itoa(i) + " is nil or the zero Arbitrary")
+		}
+		if want := reflect.TypeFor[C](); !assignable(want, p.drawn()) {
+			panic(fmt.Sprintf("%s: part %d draws %v, which is not a %v", who, i, p.drawn(), want))
+		}
+		kinds[i] = widen[C](p.open(who), who)
+	}
+	return Arbitrary[[]C]{
+		draw: func(r *rand.Rand, bias int) Tree[[]C] {
+			n, each := length(r, bias, 0, max)
+			cmds := make([]Tree[C], 0, n)
+			state := start
+			for len(cmds) < n {
+				c, ok := allowed(r, each, kinds, state)
+				if !ok {
+					break
+				}
+				cmds, state = append(cmds, c), c.value.Next(state)
+			}
+			return commandTree(start, cmds)
+		},
+		back: func(v []C) (Tree[[]C], error) {
+			if len(v) > max {
+				return Tree[[]C]{}, refuse(who, "length "+strconv.Itoa(len(v))+" is outside "+span(0, max))
+			}
+			if v == nil {
+				return leaf[[]C](nil), nil
+			}
+			cmds := make([]Tree[C], len(v))
+			state := start
+			for i, c := range v {
+				t, err := backThroughFirst(kinds, c, who, "part")
+				if err == nil && !t.value.Check(state) {
+					err = refuse(who, fmt.Sprintf("Check refuses %T after the commands before it", c))
+				}
+				if err != nil {
+					return Tree[[]C]{}, within(err, "["+strconv.Itoa(i)+"]")
+				}
+				cmds[i], state = t, t.value.Next(state)
+			}
+			return commandTree(start, cmds), nil
+		},
+	}
+}
+
+// allowed draws a command that Check accepts in state, and reports whether
+// it found one.
+func allowed[C Command[M], M any](r *rand.Rand, bias int, kinds []Arbitrary[C], state M) (Tree[C], bool) {
+	for _, k := range r.Perm(len(kinds)) {
+		for range 20 {
+			if c := kinds[k].draw(r, bias); c.value.Check(state) {
+				return c, true
+			}
+		}
+	}
+	return Tree[C]{}, false
+}
+
+// commandTree is the tree of cmds, which are legal from start.
+func commandTree[C Command[M], M any](start M, cmds []Tree[C]) Tree[[]C] {
+	value, selves := gathered(cmds)
+	// legal is the tree of cmds without each command that Check refuses. It
+	// reuses the array of cmds.
+	legal := func(cmds []Tree[C]) Tree[[]C] {
+		state, kept := start, cmds[:0]
+		for _, c := range cmds {
+			if c.value.Check(state) {
+				kept, state = append(kept, c), c.value.Next(state)
+			}
+		}
+		return commandTree(start, kept)
+	}
+	return Tree[[]C]{value: value, selves: selves, children: func(yield func(Tree[[]C]) bool) {
+		n := len(cmds)
+		for size := n; size > 0; size /= 2 {
+			for at := 0; at+size <= n; at += size {
+				if !yield(legal(slices.Delete(slices.Clone(cmds), at, at+size))) {
+					return
+				}
+			}
+		}
+		state := start
+		for i, cmd := range cmds {
+			for c := range cmd.Shrinks() {
+				if !c.value.Check(state) {
+					continue
+				}
+				next := slices.Clone(cmds)
+				next[i] = c
+				if !yield(legal(next)) {
+					return
+				}
+			}
+			state = cmd.value.Next(state)
+		}
+	}}
+}

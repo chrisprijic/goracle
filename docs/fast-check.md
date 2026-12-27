@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 16 |
+| covered | 17 |
 | equivalent | 22 |
-| gap | 39 |
+| gap | 38 |
 | not needed | 45 |
 | total | 122 |
 
@@ -55,7 +55,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `clone` | gap | `gen.Map` from one value to a slice or struct that repeats it | Equal copies that shrink together. A value with pointers, slices or maps needs a copy for each place. |
 | `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
 | `cloneMethod` | not needed | | A JavaScript symbol. |
-| `commands` | gap | `gen.Slice(gen.OneOf(...), 0, n)` of command values, with the Driver and Model treating a command whose precondition fails as doing nothing, or `gen.Chain` where a command depends on the state | Waits for the command design. |
+| `commands` | covered | `gen.Commands[C](start, max, arbs...)` of values with the methods of `gen.Command` | `Check` is fast-check's `check`, and `Next` is the half of its `run` that changes the model. The Driver runs each command, and the Model and Check judge it. No `replayPath` is needed. |
 | `compareBooleanFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | A func is not data, so a history holds its table. |
 | `compareFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | As for `compareBooleanFunc`. |
 | `configureGlobal` | not needed | `goracle.Config` | Runner configuration. |
@@ -166,6 +166,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 ## Deliberate differences
 
 - `gen.Recursive` shrinks a value to the values directly inside it, which `letrec` never does. A sum that fails because of one operand shrinks to that operand.
+- `gen.Commands` calls `Check` while it draws, so every command of a history runs, and a fixed history with one out of turn is refused. fast-check's `commands` draws without the model, and `modelRun` skips each command whose `check` fails.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
