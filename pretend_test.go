@@ -170,13 +170,13 @@ func (p pretendProperty) checkpoint(e event) string {
 
 var errDriver = errors.New("connection reset")
 
-// A pretendRun runs pretend tests through the real runner, as Run would with
-// no variable set.
+// A pretendRun runs pretend tests through the real runner, as Run would.
 type pretendRun struct {
 	property pretendProperty
 	tests    [][]event
-	unit     *unitState // the one that runs now
-	ran      int        // how many times the driver ran
+	env      map[string]string // the variables that Run reads
+	unit     *unitState        // the one that runs now
+	ran      int               // how many times the driver ran
 	printed  bytes.Buffer
 }
 
@@ -265,7 +265,7 @@ func (u *unitState) timeOut() {
 
 // units compiles the pretend property.
 func (r *pretendRun) units(t *testing.T, p Property[pretendHistory, Trace]) ([]unit, error) {
-	config, err := Config{}.Parse(nil)
+	config, err := Config{}.Parse(r.env)
 	if err != nil {
 		return nil, err
 	}
