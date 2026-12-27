@@ -57,8 +57,8 @@ func choice[T any](values []T, least, most int, shuffled bool, who string) Arbit
 			return choiceTree(values, at, least, shuffled)
 		},
 		back: func(v []T) (Tree[[]T], error) {
-			if len(v) < least || len(v) > most {
-				return Tree[[]T]{}, refuse(who, "length "+strconv.Itoa(len(v))+" is outside "+span(least, most))
+			if err := misfit(who, "length", len(v), least, most); err != nil {
+				return Tree[[]T]{}, err
 			}
 			if v == nil {
 				return leaf[[]T](nil), nil

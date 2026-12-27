@@ -58,8 +58,8 @@ func StringMatching(re *regexp.Regexp, max int) Arbitrary[string] {
 				return Tree[string]{}, refuse(matching, "the value is not valid UTF-8")
 			}
 			text := []rune(s)
-			if len(text) > max {
-				return Tree[string]{}, refuse(matching, "rune count "+strconv.Itoa(len(text))+" is outside "+span(0, max))
+			if err := misfit(matching, "rune count", len(text), 0, max); err != nil {
+				return Tree[string]{}, err
 			}
 			w := m.match(text)
 			if w == nil {

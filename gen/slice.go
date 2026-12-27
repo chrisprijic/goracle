@@ -26,8 +26,8 @@ func Slice[T any](elem Arbitrary[T], min, max int) Arbitrary[[]T] {
 			return sliceTree(drawn(r, bias, elem.draw, min, max), min, nil)
 		},
 		back: func(v []T) (Tree[[]T], error) {
-			if len(v) < min || len(v) > max {
-				return Tree[[]T]{}, refuse("gen.Slice", "length "+strconv.Itoa(len(v))+" is outside "+span(min, max))
+			if err := misfit("gen.Slice", "length", len(v), min, max); err != nil {
+				return Tree[[]T]{}, err
 			}
 			if v == nil {
 				return leaf[[]T](nil), nil
@@ -70,8 +70,8 @@ func String(runes Arbitrary[rune], min, max int) Arbitrary[string] {
 			if !utf8.ValidString(s) {
 				return Tree[string]{}, refuse("gen.String", "the value is not valid UTF-8")
 			}
-			if n := utf8.RuneCountInString(s); n < min || n > max {
-				return Tree[string]{}, refuse("gen.String", "rune count "+strconv.Itoa(n)+" is outside "+span(min, max))
+			if err := misfit("gen.String", "rune count", utf8.RuneCountInString(s), min, max); err != nil {
+				return Tree[string]{}, err
 			}
 			elems := make([]Tree[rune], 0, len(s))
 			for i, c := range s {
@@ -90,6 +90,15 @@ func lengths(min, max int, who string) {
 	if min < 0 || min > max {
 		panic(who + ": length range " + span(min, max) + " is empty or negative")
 	}
+}
+
+// misfit refuses a value with n parts, which what counts, when n is outside
+// [min, max].
+func misfit(who, what string, n, min, max int) error {
+	if min <= n && n <= max {
+		return nil
+	}
+	return refuse(who, what+" "+strconv.Itoa(n)+" is outside "+span(min, max))
 }
 
 func span(min, max int) string { return "[" + strconv.Itoa(min) + ", " + strconv.Itoa(max) + "]" }
