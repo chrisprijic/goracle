@@ -178,7 +178,7 @@ func (c *Campaign) Parameters(base int) (route.Parameters, error) {
 // that one anew, and when the runner built no plan before the failure.
 func (c *Campaign) RandomParameters(runs int, replay Replay) route.Parameters {
 	s := c.state
-	seed := selectSeed(s.u.t, s.id, replay.Seed)
+	seed := selectSeed(s.u.out, s.id, replay.Seed)
 	p := route.Parameters{Seed: &seed, Runs: runs}
 	config := s.col.config
 	env := config.replay.Seed
