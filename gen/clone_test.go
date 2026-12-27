@@ -2,6 +2,10 @@ package gen_test
 
 import (
 	"fmt"
+	"iter"
+	"math"
+	"math/big"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -69,6 +73,9 @@ func TestCloneGivesEachCopyItsOwnMemory(t *testing.T) {
 		}
 		check(tree.Value())
 	}
+	custom := gen.Custom(func(*rand.Rand) []int { return nil }, func([]int) iter.Seq[[]int] { return func(func([]int) bool) {} }, func([]int) bool { return true })
+	given := []int{1, 2}
+	check(mustBack(t, gen.Clone(custom, 2), [][]int{given, given}).Value())
 }
 
 func TestCloneInsideRecursiveShrinksToTheValueInside(t *testing.T) {
@@ -98,6 +105,40 @@ func TestCloneTakesBackOnlyEqualCopies(t *testing.T) {
 	}
 	if v := mustBack(t, none, nil).Value(); v != nil {
 		t.Errorf("nil comes back as %#v", v)
+	}
+}
+
+// equalInputs holds two values that are the same data and yet not alike: NaNs
+// with other bits, and one pointer twice against two pointers.
+type equalInputs struct {
+	Rate float64
+	A, B *int
+}
+
+func TestCloneTakesBackEqualValuesThatShrinkApart(t *testing.T) {
+	odd := gen.Custom(func(*rand.Rand) equalInputs { return equalInputs{} }, func(v equalInputs) iter.Seq[equalInputs] {
+		return func(yield func(equalInputs) bool) {
+			if v.A == nil {
+				return
+			}
+			if v.A != v.B && !yield(equalInputs{Rate: 1}) {
+				return
+			}
+			yield(equalInputs{Rate: float64(math.Float64bits(v.Rate) % 8)})
+		}
+	}, func(equalInputs) bool { return true })
+	n, m := 5, 5
+	first := equalInputs{math.Float64frombits(0x7ff8000000000001), &n, &n}
+	second := equalInputs{math.Float64frombits(0x7ff8000000000002), &n, &m}
+	for _, v := range [][]equalInputs{{first, second}, {second, first}} {
+		for c := range mustBack(t, gen.Clone(odd, 2), v).Shrinks() {
+			if got := c.Value(); got[0] != got[1] {
+				t.Errorf("shrinks to %v", got)
+			}
+		}
+	}
+	if _, err := gen.Clone(gen.Constant(big.NewInt(1)), 1).TakeBack([]*big.Int{big.NewInt(1)}); err == nil || !strings.HasPrefix(err.Error(), "gen.Clone: the value is not data") {
+		t.Errorf("a value that is not data gives the error %v", err)
 	}
 }
 

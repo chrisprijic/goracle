@@ -52,7 +52,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `boolean` | covered | `gen.Bool()` | |
 | `chainUntil` | equivalent | `gen.Chain` in a Go function that calls itself until it returns a `gen.Constant` | |
 | `check` | not needed | `goracle.Run` | The root package runs properties. |
-| `clone` | covered | `gen.Clone(a, n)` | A slice of n equal copies. Each has its own memory. |
+| `clone` | covered | `gen.Clone(a, n)` | A slice of n equal copies. They share no memory, except what `a` itself shares, as `gen.Constant` does. |
 | `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
 | `cloneMethod` | not needed | | A JavaScript symbol. |
 | `commands` | covered | `gen.Commands(start, max, arbs...)` of values with the methods of `gen.Command` | `Check` is fast-check's `check`, and `Run` is the half of its `run` that changes the model. The Driver runs the real thing, with a switch on the type of the command, and the property's Model and Check judge it. No `replayPath` is needed. |
