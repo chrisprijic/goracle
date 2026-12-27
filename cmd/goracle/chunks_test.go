@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/chrisprijic/goracle/internal/evidence"
 )
 
 // chunked is a package whose mutants show how their runs are chosen. Store
@@ -222,6 +224,40 @@ func TestChunkConfirmation(t *testing.T) {
 		code, output, r, _ := gapsIn(t, filepath.Join(temp, tc.setup), []string{"GORACLE_GAPS_CACHE=" + filepath.Join(temp, "cache")}, "--no-store=false", "--package", dir, "--only", "p.go:7:32")
 		if code != 0 || len(r.Results) != 1 || r.Results[0].Outcome != tc.want || r.Evidence.Reused != 0 {
 			t.Errorf("setup %s: exit %d, %+v, %+v\n%s", tc.setup, code, r.Evidence, r.Results, output)
+		}
+	}
+}
+
+// Any failure that the baseline did not have, a nondeterministic unit's too,
+// means that the chunk left out setup, so its kill does not stand. A failure
+// that the baseline had says nothing.
+func TestStands(t *testing.T) {
+	const judges, varies, fails = "TestA/judges", "TestA/varies", "TestB/fails"
+	b := baseline{
+		rows:     records{judges: {}, varies: {}, fails: {Kind: "violation"}},
+		excluded: map[string]exclusion{varies: nondeterministic, fails: "failing violation"},
+		first:    execution{Failed: []string{"TestB", fails, "TestB/setup"}},
+	}
+	for name, tc := range map[string]struct {
+		status string
+		unit   string
+		failed []string
+		want   bool
+	}{
+		"nothing fails":                {want: true},
+		"the run does not end":         {status: "timeout"},
+		"a judging unit fails":         {unit: judges, failed: []string{"TestA", judges}},
+		"a nondeterministic unit does": {unit: varies, failed: []string{"TestA", varies}},
+		"a unit fails as before":       {unit: fails, failed: []string{"TestB", fails}, want: true},
+		"a test fails outside units":   {failed: []string{"TestA"}},
+		"one fails there as before":    {failed: []string{"TestB", "TestB/setup"}, want: true},
+	} {
+		run := execution{Status: tc.status, Records: records{judges: {}, varies: {}}, Failed: tc.failed}
+		if tc.unit != "" {
+			run.Records[tc.unit] = evidence.Record{Kind: "violation"}
+		}
+		if got := b.stands(run); got != tc.want {
+			t.Errorf("%s: stands %t", name, got)
 		}
 	}
 }

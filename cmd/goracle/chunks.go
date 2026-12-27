@@ -151,13 +151,13 @@ func (r *runner) plan(binary string, b baseline, row result, reached []string, u
 }
 
 // stands reports whether a kill in a chunk stands, given run, the chunk run
-// with no mutant active: it ended, no unit that judges failed, and no test
-// failed outside its units that did not in the baseline. A test fails there
-// when one that the chunk leaves out set state that it reads, and then the
-// mutant did not kill it.
+// with no mutant active: it ended, and no unit failed, and no test outside
+// its units, that did not in the baseline. A test fails there when one that
+// the chunk leaves out set state that it reads, and then the mutant did not
+// kill it. That holds for a nondeterministic unit too, since it passed.
 func (b baseline) stands(run execution) bool {
 	for name, rec := range run.Records {
-		if rec.Kind != "" && b.excluded[name] == "" {
+		if rec.Kind != "" && !b.excluded[name].failing() {
 			return false
 		}
 	}
