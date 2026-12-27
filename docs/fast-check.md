@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 42 |
+| covered | 46 |
 | equivalent | 22 |
-| gap | 13 |
+| gap | 9 |
 | not needed | 45 |
 | total | 122 |
 
@@ -56,8 +56,8 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
 | `cloneMethod` | not needed | | A JavaScript symbol. |
 | `commands` | covered | `gen.Commands(start, max, arbs...)` of values with the methods of `gen.Command` | `Check` is fast-check's `check`, and `Run` is the half of its `run` that changes the model. The Driver runs the real thing, with a switch on the type of the command, and the property's Model and Check judge it. No `replayPath` is needed. |
-| `compareBooleanFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | A func is not data, so a history holds its table. |
-| `compareFunc` | gap | `gen.Slice` or `gen.MapOf` of answers, from which the Driver builds the function | As for `compareBooleanFunc`. |
+| `compareBooleanFunc` | covered | `gen.CompareBooleanFunc[T]()` | As for `func`. |
+| `compareFunc` | covered | `gen.CompareFunc[T]()` | As for `func`. |
 | `configureGlobal` | not needed | `goracle.Config` | Runner configuration. |
 | `constant` | covered | `gen.Constant(v)` | |
 | `constantFrom` | covered | `gen.ConstantFrom(vs...)` | |
@@ -75,7 +75,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `float` | covered | `gen.Float[float32](min, max)` | |
 | `float32Array` | equivalent | `gen.Slice(gen.Float[float32](lo, hi), min, max)` | |
 | `float64Array` | equivalent | `gen.Slice(gen.Float(lo, hi), min, max)` | |
-| `func` | gap | `gen.Slice` or `gen.MapOf` of results, from which the Driver builds the function | As for `compareBooleanFunc`. |
+| `func` | covered | `gen.Func[In](out)` | It takes one argument. A struct holds more. A func is not data, so a history that holds one is replayed but not saved. |
 | `gen` | gap | `gen.Chain` for a value that depends on another | Drawing inside the property waits for a decision on take-back. |
 | `getDepthContextFor` | gap | The depth of each `gen.Recursive` | As for `createDepthIdentifier`. |
 | `hasAsyncToStringMethod` | not needed | | A JavaScript printing hook. |
@@ -83,7 +83,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `hasToStringMethod` | not needed | | A JavaScript printing hook. |
 | `hash` | equivalent | `fnv.New32a` from `hash/fnv` | |
 | `ignoreEqualValues` | not needed | | A runner plugin. The root package owns which histories run. |
-| `infiniteStream` | gap | A `gen.Slice` prefix from which the Driver builds an `iter.Seq` | A stream is not data, so a history holds its prefix. |
+| `infiniteStream` | covered | `gen.InfiniteStream(a)` | An `iter.Seq`. A sequence is not data, so a history that holds one is replayed but not saved. |
 | `installGlobalPlugin` | not needed | | Runner plugins. |
 | `int16Array` | equivalent | `gen.Slice(gen.Integer[int16](math.MinInt16, math.MaxInt16), min, max)` | |
 | `int32Array` | equivalent | `gen.Slice(gen.Integer[int32](math.MinInt32, math.MaxInt32), min, max)` | |
@@ -173,6 +173,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.StringMatching` draws only strings that match. It ignores case with `(?i)`, where `stringMatching` throws. A `^` or `$` that is not at an end panics, where `stringMatching` ignores it and draws strings that do not match `a^b`. Lookaheads and backreferences are not part of Go's `regexp`, and neither draws `\b`.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.Base64String` draws what an encoder writes for some bytes. `base64String` also draws strings such as `PN==`, whose stray bits a strict decoder rejects.
+- `gen.InfiniteStream` starts again from the same first value each time it is read, as Go sequences usually do. An `infiniteStream` goes on from where it stopped.
 - `gen.JSON` takes back only the form it writes, where `json` takes back any text of a value it can draw. An array or object has up to 5 parts, where `jsonValue` draws up to 10 at the top and fewer deeper down. The values come out about as large.
 - `gen.MixedCase` restores the case of letters until the fewest differ. It changes one character for another, so `ß` stays, where `mixedCase` can write `SS`. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
 - `gen.WebURL` and its parts write every percent-encoded digit in upper case, as RFC 3986 asks. fast-check writes `%2a` for a character that needs no encoding, and `%C3` for one that does.
