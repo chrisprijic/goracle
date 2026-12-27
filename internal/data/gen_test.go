@@ -2,9 +2,14 @@ package data_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	html "html/template"
 	"math"
 	"slices"
 	"testing"
+	text "text/template"
+	"time"
 
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/internal/data"
@@ -37,15 +42,20 @@ var (
 
 type small int
 
+// crates draws crates that are data, of parts that are easy to mix up.
+func crates() gen.Arbitrary[crate] {
+	leaves := gen.Rules{gen.Integer[int8](-1, 1), gen.ConstantFrom(texts...), gen.ConstantFrom(floats...), gen.ConstantFrom(anys...),
+		gen.ConstantFrom(0, float32(negative), float32(math.NaN())), gen.ConstantFrom([]byte(nil), []byte{}, []byte{1})}
+	badges := gen.Derive[badge](leaves)
+	return gen.Derive[crate](leaves, badges, gen.OneOf(gen.Constant([]badge(nil)), gen.Slice(badges, 0, 2)),
+		gen.Override[crate]("hidden", gen.Constant[int8](0)))
+}
+
 // gen compares values by code of its own, so that it needs nothing from
 // goracle. The runner compares them with Equal. The two must agree on data,
 // or a fixed history could be refused, or judged as another one.
 func TestGenComparesDataAsEqualDoes(t *testing.T) {
-	leaves := gen.Rules{gen.Integer[int8](-1, 1), gen.ConstantFrom(texts...), gen.ConstantFrom(floats...), gen.ConstantFrom(anys...),
-		gen.ConstantFrom(0, float32(negative), float32(math.NaN())), gen.ConstantFrom([]byte(nil), []byte{}, []byte{1})}
-	badges := gen.Derive[badge](leaves)
-	crates := gen.Derive[crate](leaves, badges, gen.OneOf(gen.Constant([]badge(nil)), gen.Slice(badges, 0, 2)),
-		gen.Override[crate]("hidden", gen.Constant[int8](0)))
+	crates := crates()
 	pairs, equal := 0, 0
 	compare := func(a, b any) {
 		_, errA := data.Encode(a)
@@ -116,8 +126,40 @@ func TestGenOrdersKeysAsTheirEncodings(t *testing.T) {
 	ordered(t, []sealed{{N: 1}, {N: 12}, {N: 2}, {N: -1}})
 	ordered(t, []nested{{sealed{N: 1}, 1}, {sealed{N: 12}, 1}, {sealed{N: 1}, 12}, {sealed{N: 1}, math.Inf(1)}})
 	ordered(t, []any{nil, true, false, 1, 12, int8(1), 1.0, 12.0, "1", "\xff", "NaN", math.NaN(), math.Inf(1), small(1), small(12), [1]int{1}, [1]int{12}, point{X: 1}, point{X: 12}})
-	one, twelve := 1, 12
-	ordered(t, []*int{nil, &one, &twelve})
+	texts := map[string]bool{}
+	pointers(t, slices.DeleteFunc(gen.SampleSeed(crates(), 2, 25), func(c crate) bool {
+		text, err := data.Encode(c)
+		seen := texts[string(text)]
+		texts[string(text)] = true
+		return err != nil || seen
+	})...)
+	pointers(t, 1, 12, 2)
+	pointers(t, "", "a", "ab", "<", "\xff", "\xfe\x01")
+	pointers(t, []byte{}, []byte{1}, []byte{1, 2}, []byte{208}, []byte{255, 255})
+	pointers(t, [2]byte{1}, [2]byte{12}, [2]byte{208})
+	pointers(t, []int{}, []int{1}, []int{12}, []int{1, 2})
+	pointers(t, []string{}, []string{"a"}, []string{"a", "b"}, []string{"\xff"})
+	pointers(t, map[string]int{}, map[string]int{"a": 1}, map[string]int{"a": 12}, map[string]int{"<": 1, "b": 2}, map[string]int{"=": 1}, map[string]int{"\xff": 1})
+	pointers(t, map[int]int{}, map[int]int{1: 1}, map[int]int{12: 1}, map[int]int{2: 1, 12: 1}, map[int]int{-1: 1})
+	pointers(t, map[bool]int{}, map[bool]int{true: 1}, map[bool]int{false: 1, true: 1}, map[bool]int{true: 12})
+	pointers[error](t, errors.New("a"), errors.New("ab"), fmt.Errorf("a: %w", errors.New("b")), errors.Join(errors.New("a")))
+	pointers[any](t, 1, 12, true, "a", "\xff", 1.5, []any{}, []any(nil), []any{1.0}, []any{"a", nil}, []int{1}, map[string]any{}, map[string]any(nil),
+		map[string]any{"a": 1}, map[string]any{"$type": "a"}, map[string]any{"\xff": 1.0}, map[any]any{1: 2}, []byte{1}, []byte{208}, point{X: 1}, small(1))
+	ordered(t, []any{(*html.Template)(nil), (*text.Template)(nil), (*[]html.Template)(nil), (*[]text.Template)(nil), (*[2]html.Template)(nil), (*[2]text.Template)(nil),
+		(*map[int]html.Template)(nil), (*map[int]text.Template)(nil), [1]time.Month{1}, [1]small{1},
+		(*map[small]point)(nil), (*struct{ A small })(nil), (*struct {
+			A small `x:"y"`
+		})(nil), (*struct{ small })(nil), (*struct{ small small })(nil), (*struct{ html.Template })(nil), (*struct{ text.Template })(nil), (*struct{})(nil), (*any)(nil), (*error)(nil), struct{}{}})
+}
+
+// pointers orders pointers to values, the only keys that hold a slice or a map.
+func pointers[T any](t *testing.T, values ...T) {
+	t.Helper()
+	keys := []*T{nil}
+	for i := range values {
+		keys = append(keys, &values[i])
+	}
+	ordered(t, keys)
 }
 
 func ordered[K comparable](t *testing.T, keys []K) {

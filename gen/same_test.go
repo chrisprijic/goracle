@@ -1,9 +1,11 @@
 package gen_test
 
 import (
+	html "html/template"
 	"math"
 	"slices"
 	"testing"
+	text "text/template"
 	"time"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -61,6 +63,10 @@ func TestTakeBackTellsValuesApart(t *testing.T) {
 		{map[string]int{"a": 2, "b": 1}}, {map[float64]int{math.NaN(): 1}, map[float64]int{math.NaN(): 1}},
 		{(*int)(nil)}, {new(int), new(int)}, {noneYet, new(*int)}, {nilPointer}, {&noneYet}, {&nilPointer},
 		{[]any{1}}, {[]any{int8(1)}}, {[]any{1.0}}, {[]any{first}, []any{first}}, {[]any{second}}, {map[any]int{first: 1}}, {map[any]int{second: 1}},
+		{map[*int]int{new(int): 1, new(int): 2, new(int): 3}, map[*int]int{new(int): 3, new(int): 2, new(int): 1}}, {map[*int]int{new(int): 1, new(int): 2, new(int): 4}},
+		{map[any]int{first: 1, second: 1}, map[any]int{second: 1, first: 1}},
+		{map[any]int{(*html.Template)(nil): 1, (*text.Template)(nil): 1}, map[any]int{(*text.Template)(nil): 1, (*html.Template)(nil): 1}},
+		{map[any]int{(*html.Template)(nil): 1, (*text.Template)(nil): 2}}, {any([1]time.Month{1})},
 		{secret{1, 2}, secret{1, 2}}, {secret{2, 1}}, {secret{1, nil}}, {secret{nil, 1}}, {secret{0.0, 0.0}}, {secret{0.0, negative}},
 		{moment, moment}, {moment.Add(1)},
 		{line(3), line(3)}, {line(4)}, {ring(3), ring(3)}, {knot(1), knot(1)}, {knot(2)}, {overlap(), overlap()},
@@ -108,7 +114,7 @@ func TestWrittenTextStaysTheSame(t *testing.T) {
 		at[i] = i
 	}
 	slices.SortFunc(at, func(i, j int) int { return order(values[i], values[j]) })
-	want := []int{13, 9, 8, 0, 7, 19, 3, 17, 18, 4, 12, 6, 14, 11, 20, 16, 5, 1, 15, 2, 10}
+	want := []int{13, 9, 8, 0, 7, 3, 17, 4, 19, 12, 6, 14, 18, 11, 20, 16, 5, 1, 2, 15, 10}
 	if !slices.Equal(at, want) {
 		t.Fatalf("the values sort as %v, want %v", at, want)
 	}

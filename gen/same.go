@@ -2,12 +2,15 @@ package gen
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -102,10 +105,6 @@ func (w *writer) reference(v reflect.Value) error {
 		return w.dynamic(v.Elem())
 	case reflect.Slice, reflect.Map:
 		here = visit{v.Pointer(), v.Type(), v.Len()}
-		if here.n == 0 {
-			w.add("[]")
-			return nil
-		}
 	case reflect.Pointer:
 		here = visit{v.Pointer(), v.Type(), 1}
 	default:
@@ -118,6 +117,10 @@ func (w *writer) reference(v reflect.Value) error {
 	defer delete(w.open, here)
 	switch v.Kind() {
 	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			w.add(`"` + base64.StdEncoding.EncodeToString(v.Bytes()) + `"`)
+			return nil
+		}
 		return w.list(v)
 	case reflect.Map:
 		return w.entries(v)
@@ -130,25 +133,36 @@ func (w *writer) reference(v reflect.Value) error {
 	return err
 }
 
-// dynamic writes what an interface holds. What JSON can hold as a bool, a
-// number or a string stands for itself, and anything else has its type named.
+// dynamic writes what an interface holds, and names its type unless it is one
+// that encoding/json decodes into an any.
 func (w *writer) dynamic(v reflect.Value) error {
 	t := v.Type()
 	w.types = append(w.types, t)
-	if t == reflect.TypeFor[bool]() || t == reflect.TypeFor[string]() && utf8.ValidString(v.String()) ||
-		t == reflect.TypeFor[float64]() && !math.IsNaN(v.Float()) && !math.IsInf(v.Float(), 0) {
+	if fromJSON(v) {
 		return w.value(v)
 	}
-	name := t.String()
-	if t.PkgPath() != "" {
-		name = t.PkgPath() + "." + t.Name()
-	}
 	w.add(`{"$type":`)
-	w.string(name)
+	w.string(typeName(t))
 	w.add(`,"$value":`)
 	err := w.value(v)
 	w.add("}")
 	return err
+}
+
+func fromJSON(v reflect.Value) bool {
+	switch v.Type() {
+	case reflect.TypeFor[bool]():
+		return true
+	case reflect.TypeFor[string]():
+		return utf8.ValidString(v.String())
+	case reflect.TypeFor[float64]():
+		return !math.IsNaN(v.Float()) && !math.IsInf(v.Float(), 0)
+	case reflect.TypeFor[[]any]():
+		return !v.IsNil()
+	case reflect.TypeFor[map[string]any]():
+		return !v.IsNil() && hasNames(v) && !v.MapIndex(reflect.ValueOf("$type")).IsValid()
+	}
+	return false
 }
 
 func (w *writer) list(v reflect.Value) error {
@@ -186,34 +200,87 @@ func (w *writer) fields(v reflect.Value) error {
 	return nil
 }
 
-// entries writes a map in the order of the text of its entries.
+// entries writes a map in the order of its keys: as a JSON object when JSON
+// could, and otherwise as pairs. Pairs whose keys have one text sort by their
+// values, and then by the identity of the types they hold, which is the same
+// all through a process.
 func (w *writer) entries(v reflect.Value) error {
-	all := make([]*writer, 0, v.Len())
+	object := hasNames(v)
+	type pair struct {
+		order string
+		*writer
+	}
+	pairs := make([]pair, 0, v.Len())
 	for k, x := range v.Seq2() {
-		e := &writer{open: w.open}
-		if err := e.value(k); err != nil {
+		p := pair{writer: &writer{open: w.open}}
+		if object {
+			p.order = k.String()
+			if k.Kind() != reflect.String {
+				digits, _ := write(k)
+				p.order = string(digits.text)
+			}
+			p.string(p.order)
+			p.add(":")
+		} else {
+			p.add("[")
+			if err := p.value(k); err != nil {
+				return err
+			}
+			p.order = string(p.text)
+			p.add(",")
+		}
+		if err := p.value(x); err != nil {
 			return err
 		}
-		e.add(":")
-		if err := e.value(x); err != nil {
-			return err
+		if !object {
+			p.add("]")
 		}
-		all = append(all, e)
+		pairs = append(pairs, p)
 	}
-	slices.SortFunc(all, func(a, b *writer) int { return bytes.Compare(a.text, b.text) })
-	w.add("{")
-	for _, e := range all {
-		w.add(string(e.text) + ",")
-		w.types = append(w.types, e.types...)
+	slices.SortFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(a.order, b.order), bytes.Compare(a.text, b.text), slices.CompareFunc(a.types, b.types, byIdentity))
+	})
+	start, end := "[", "]"
+	if object {
+		start, end = "{", "}"
 	}
-	w.add("}")
+	w.add(start)
+	for i, p := range pairs {
+		if i > 0 {
+			w.add(",")
+		}
+		w.text, w.types = append(w.text, p.text...), append(w.types, p.types...)
+	}
+	w.add(end)
 	return nil
+}
+
+func byIdentity(a, b reflect.Type) int {
+	return cmp.Compare(reflect.ValueOf(a).Pointer(), reflect.ValueOf(b).Pointer())
+}
+
+// hasNames reports whether the keys of a map can name the members of a JSON
+// object: integers, and strings that are valid UTF-8.
+func hasNames(v reflect.Value) bool {
+	switch v.Type().Key().Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	case reflect.String:
+		for k := range v.Seq() {
+			if !utf8.ValidString(k.String()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // string writes valid UTF-8 as JSON and any other string as its bytes.
 func (w *writer) string(s string) {
 	if !utf8.ValidString(s) {
-		w.list(reflect.ValueOf([]byte(s)))
+		w.list(reflect.ValueOf([]byte(s))) // which cannot fail
 		return
 	}
 	text, _ := json.Marshal(s)
@@ -231,4 +298,45 @@ func (w *writer) float(f float64, bits int) {
 		text, _ := json.Marshal(f)
 		w.add(string(text))
 	}
+}
+
+// typeName is t.String() with the whole path of each package, so that the
+// Template of html/template is not the one of text/template.
+func typeName(t reflect.Type) string {
+	if t.Name() != "" {
+		if t.PkgPath() == "" {
+			return t.Name()
+		}
+		return t.PkgPath() + "." + t.Name()
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return "*" + typeName(t.Elem())
+	case reflect.Slice:
+		return "[]" + typeName(t.Elem())
+	case reflect.Array:
+		return "[" + strconv.Itoa(t.Len()) + "]" + typeName(t.Elem())
+	case reflect.Map:
+		return "map[" + typeName(t.Key()) + "]" + typeName(t.Elem())
+	case reflect.Struct:
+		var fields []string
+		for i := range t.NumField() {
+			f := t.Field(i)
+			field := f.Name + " " + typeName(f.Type)
+			if f.Anonymous {
+				field = f.Name + " = " + typeName(f.Type)
+			}
+			if f.PkgPath != "" {
+				field = f.PkgPath + "." + field
+			}
+			if f.Tag != "" {
+				field += " " + strconv.Quote(string(f.Tag))
+			}
+			fields = append(fields, field)
+		}
+		if fields != nil {
+			return "struct { " + strings.Join(fields, "; ") + " }"
+		}
+	}
+	return t.String()
 }
