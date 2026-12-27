@@ -213,7 +213,13 @@ func (r *runner) check() (report, error) {
 		}
 		// The key holds whether an owner lists the mutant, so a stored
 		// result never keeps an obligation that the entries no longer give.
-		j.key = digest(baseKey, m, m.patch, j.reached, j.row.listed)
+		// An authored mutant's edit can read variables that the package does
+		// not.
+		variables := ""
+		if m.patch != nil {
+			variables = r.reads.With(m.patch).Variables()
+		}
+		j.key = digest(baseKey, m, m.patch, variables, j.reached, j.row.listed)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {

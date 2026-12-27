@@ -2,6 +2,7 @@ package reuse
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -19,6 +20,8 @@ func TestVariablesThatCount(t *testing.T) {
 		{"it through syscall", "a_test.go", "import \"syscall\"\nfunc init() { syscall.Getenv(`" + name + "`) }", true, false},
 		{"it in a dependency", "../dep/c.go", "import \"os\"\nconst name = \"" + name + "\"\nvar _ = os.Getenv(name)", true, false},
 		{"the whole environment", "../dep/c.go", "import \"os\"\nvar _ = os.Environ()", true, true},
+		{"it by an escaped name", "a_test.go", "import \"os\"\nvar _ = os.Getenv(\"GORACLE_REUSE_TEST_\\x49NPUT\")", true, false},
+		{"the whole environment, by a dot import", "a_test.go", "import . \"os\"\nvar _ = Environ()", true, true},
 		{"it in a program it starts", "a_test.go", "import \"os/exec\"\nvar _ = exec.Command", true, true},
 		{"it in a program that Go starts", "a_test.go", "import \"go/build\"\nvar _ = build.Default", true, true},
 		{"it in a process it starts", "a_test.go", "import \"os\"\nvar _ = os.StartProcess", true, true},
@@ -56,7 +59,7 @@ func TestVariablesThatCount(t *testing.T) {
 // what the tests' code does not.
 func TestVariablesBeyondTheCode(t *testing.T) {
 	in := newFixture(t).inputs(t)
-	for _, name := range silent {
+	for _, name := range slices.Concat(silent, folders) {
 		if !in.counts(name) {
 			t.Errorf("%s does not count", name)
 		}
@@ -70,6 +73,19 @@ func TestVariablesBeyondTheCode(t *testing.T) {
 	in.Ask([]string{"BUILT_AT_RUN_TIME"})
 	if !in.counts("BUILT_AT_RUN_TIME") {
 		t.Fatal("a variable that a test read does not count")
+	}
+}
+
+// A changed file can read what the package does not.
+func TestVariablesOfAChange(t *testing.T) {
+	in := newFixture(t).inputs(t)
+	const name = "READ_BY_A_CHANGE"
+	reads := in.With([]byte("package pkg\n\nvar flag = os.Getenv(\"" + name + "\")\n"))
+	copies := in.With([]byte("package pkg\n\nvar all = os.Environ()\n"))
+	same := in.With([]byte("package pkg\n"))
+	if !reads.counts(name) || !copies.counts(name) || same.counts(name) || in.counts(name) {
+		t.Errorf("the variable counts %t for a file that reads it, %t for one that copies all, %t for one that reads none, and %t without a change",
+			reads.counts(name), copies.counts(name), same.counts(name), in.counts(name))
 	}
 }
 

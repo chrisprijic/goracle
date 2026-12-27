@@ -12,6 +12,7 @@ Package `internal/reuse` keeps the evidence of mutant runs between checks of one
 | `Inputs.Digest` | The fingerprint: a SHA-256 digest of those inputs. |
 | `Inputs.All` | The import path of a package that can read every environment variable, or empty. See [Environment variables](#environment-variables). |
 | `(Inputs).Ask(names []string)` | Adds the variables that the unmodified tests read to those that count. |
+| `(Inputs).With(src []byte) Inputs` | Returns the inputs of the package when `src` replaces one of its Go files. |
 | `(Inputs).Variables() string` | Returns a digest of the variables that count and their values. |
 | `(Inputs).Covers(names []string) bool` | Reports whether `Variables` holds every variable that a mutant's run read. |
 | `(Inputs).Portable(text string) string`, `Local` | `Portable` replaces the checkout's folder in text with a placeholder, and `Local` puts this checkout's folder back. |
@@ -60,10 +61,11 @@ A session sets variables that no test reads, such as a session ID. Only a variab
 - A variable whose name appears in a string of the code: the package, its tests, and each package they import outside the standard library. This finds a read before the tests start, which Go's test log misses.
 - A variable that an unmodified run read, as Go's test log shows. This finds a name that the code builds while it runs.
 - `GODEBUG`, `GOGC`, `GOMAXPROCS`, `GOMEMLIMIT`, `GORACE`, `GOROOT`, `GOTRACEBACK`, `TZ` and `ZONEINFO`, which Go reads without a line in the log.
+- The variables that name the folders of `os.TempDir`, `os.UserHomeDir`, `os.UserCacheDir` and `os.UserConfigDir`, such as `HOME` and `TMPDIR`. A call before the tests start leaves no line in the log.
 
-`_`, `OLDPWD`, `PWD` and `SHLVL` never count. When a mutant's run reads any other variable, the check does not store its result.
+`_`, `OLDPWD`, `PWD` and `SHLVL` never count. When a mutant's run reads any other variable, the check does not store its result. The key of an authored mutant also holds the variables that its edit can read, by the same rules.
 
-Every variable counts when the code can read them all without naming them. That is so when it copies the environment (`os.Environ`), starts a program (`os/exec`, `os.StartProcess`, `syscall.ForkExec`), or holds C. A standard library package that imports `os/exec`, such as `go/build`, has the same effect. The check then prints a note that names the package. Worktrees still share results, but two sessions with different variables do not.
+Every variable counts when the code can read them all without naming them. That is so when it copies the environment (`os.Environ`), starts a program (`os/exec`, `os.StartProcess`, `syscall.ForkExec`), or holds C. The check looks for the names of these functions, so a function of your own named `Environ` or `StartProcess` counts too. A standard library package that imports `os/exec`, such as `go/build`, has the same effect. The check then prints a note that names the package. Worktrees still share results, but two sessions with different variables do not.
 
 ## Store
 
@@ -151,7 +153,7 @@ A daemon also closes after 30 minutes with no request, and when its socket is go
 - The daemon saves little time in Go. `go test` startup is cheap, and the store, which cold runs share, holds the reuse. The daemon mainly queues checks of one package so they run one at a time.
 - A fingerprint misses inputs outside its list. A test that reads files outside its package directory and `testdata`, a dependency's data files read at run time, or tools such as the C compiler must be declared through `extra`. A changed GOROOT source file, or an edited module cache with `-modcacherw`, is missed.
 - A variable that counts and changes on every run, such as a CI build number, stops reuse.
-- A read of a variable before the tests start, or through `syscall.Getenv`, is missed when the code builds the name while it runs. So is one in a test process that ends early, which leaves no log, but such a result is never stored.
+- A read of a variable before the tests start, or through `syscall.Getenv`, is missed when no string holds the whole name, such as in `os.Getenv("MY_" + "FLAG")`, or when a standard library package other than `os` and `time` makes it. So is one in a test process that ends early, which leaves no log, but such a result is never stored.
 - Two checkouts share results only when they run the same executable. `go tool goracle` from the module cache gives both the same one. In goracle's own repository each checkout builds its own, which holds its folder and commit. There, build one executable for both, or build each with `-trimpath -buildvcs=false`.
 - Two checkouts share results only while the package's inputs are the same in both: the same files with the same modes. Untracked files at the top level of the package count too.
 - A test that depends on where its checkout is, such as on the length of its path, can get another checkout's result.

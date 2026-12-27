@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +21,24 @@ var volatile = []string{"_", "OLDPWD", "PWD", "SHLVL"}
 
 // silent are the variables that Go reads without a line in the test log.
 var silent = []string{"GODEBUG", "GOGC", "GOMAXPROCS", "GOMEMLIMIT", "GORACE", "GOROOT", "GOTRACEBACK", "TZ", "ZONEINFO"}
+
+// folders are the variables that name the folders of os.TempDir,
+// os.UserHomeDir and the like. A call before the tests start names none, and
+// the test log misses it.
+var folders = []string{"APPDATA", "HOME", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"}
+
+// inherit are the functions that copy the environment, or start a program
+// that gets a copy.
+var inherit = []string{"CreateProcess", "CreateProcessAsUser", "Environ", "ForkExec", "GetEnvironmentStrings", "StartProcess"}
+
+// With is the inputs of the package when src replaces one of its Go files.
+func (in Inputs) With(src []byte) Inputs {
+	in.named = maps.Clone(in.named)
+	if addNames(in.named, src) {
+		in.All = cmp.Or(in.All, "the changed file")
+	}
+	return in
+}
 
 // Ask adds the variables that Go's test log shows the unmodified tests
 // reading to those that count. The log misses a read before the tests start
@@ -48,7 +68,7 @@ func (in Inputs) counts(name string) bool {
 	case in.All != "" || in.named[name]:
 		return true
 	}
-	return slices.Contains(silent, name)
+	return slices.Contains(silent, name) || slices.Contains(folders, name)
 }
 
 // Variables is a digest of every variable that counts and its value.
@@ -82,21 +102,20 @@ func readsAll(p listed) bool {
 }
 
 // addNames adds each word of the strings in a Go file to named, and reports
-// whether the file copies the environment or starts a program.
-func addNames(named map[string]bool, file string) (all bool, err error) {
-	src, err := os.ReadFile(file)
-	if err != nil {
-		return false, err
-	}
-	fset := token.NewFileSet()
+// whether the file names a function that inherits the environment. A file
+// that has a function of its own by such a name counts too.
+func addNames(named map[string]bool, src []byte) (all bool) {
 	var s scanner.Scanner
-	s.Init(fset.AddFile(file, -1, len(src)), src, nil, 0)
-	for selects := false; ; {
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, nil, 0)
+	for {
 		_, tok, lit := s.Scan()
 		switch tok {
 		case token.EOF:
-			return all, nil
+			return all
 		case token.STRING:
+			if text, err := strconv.Unquote(lit); err == nil {
+				lit = text
+			}
 			for word := range strings.FieldsFuncSeq(lit, func(c rune) bool {
 				return c != '_' && (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z')
 			}) {
@@ -105,9 +124,8 @@ func addNames(named map[string]bool, file string) (all bool, err error) {
 				}
 			}
 		case token.IDENT:
-			all = all || selects && (lit == "Environ" || lit == "StartProcess" || lit == "ForkExec")
+			all = all || slices.Contains(inherit, lit)
 		}
-		selects = tok == token.PERIOD
 	}
 }
 
@@ -126,12 +144,12 @@ func (in *Inputs) environment(pkgs []listed) error {
 			continue
 		}
 		for _, name := range p.GoFiles {
-			all, err := addNames(in.named, filepath.Join(p.Dir, name))
+			src, err := os.ReadFile(filepath.Join(p.Dir, name))
 			if err != nil {
 				return err
 			}
 			// golang.org/x/sys only passes on what its callers ask for.
-			if all && !strings.HasPrefix(path, "golang.org/x/sys/") {
+			if addNames(in.named, src) && !strings.HasPrefix(path, "golang.org/x/sys/") {
 				in.All = cmp.Or(in.All, path)
 			}
 		}
