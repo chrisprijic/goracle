@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 40 |
+| covered | 42 |
 | equivalent | 22 |
-| gap | 15 |
+| gap | 13 |
 | not needed | 45 |
 | total | 122 |
 
@@ -46,7 +46,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `asyncToStringMethod` | not needed | | A JavaScript printing hook. |
 | `base64String` | covered | `gen.Base64String(min, max)` | |
 | `beforeEach` | not needed | | A runner hook, owned by the root package as `afterEach` is. |
-| `bigInt` | gap | `gen.Integer` over `int64` or `uint64`, or a `gen.Slice` of `uint64` words that the Driver builds into a `*big.Int` | A `*big.Int` is not data, so a history holds its words. |
+| `bigInt` | covered | `gen.BigInt(min, max)` | Both bounds are required. A `*big.Int` is not data, so a history that holds one is replayed but not saved. |
 | `bigInt64Array` | equivalent | `gen.Slice(gen.Integer[int64](math.MinInt64, math.MaxInt64), min, max)` | |
 | `bigUint64Array` | equivalent | `gen.Slice(gen.Integer[uint64](0, math.MaxUint64), min, max)` | |
 | `boolean` | covered | `gen.Bool()` | |
@@ -63,7 +63,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `constantFrom` | covered | `gen.ConstantFrom(vs...)` | |
 | `context` | not needed | | A log for the run. The Driver gets a `context.Context` and logs through the test. |
 | `createDepthIdentifier` | gap | The depth of each `gen.Recursive` | It shares one depth between arbitraries. Each `gen.Recursive` counts its own. |
-| `date` | gap | `gen.Integer[int64](lo, hi)` of Unix seconds or nanoseconds, which the Driver turns into a `time.Time` | A `time.Time` is not data. |
+| `date` | covered | `gen.Date(min, max)` | To the nanosecond, where `date` stops at the millisecond, and in UTC. Every one is valid, as with `noInvalidDate`. A `time.Time` is not data, so a history that holds one is replayed but not saved. |
 | `default` | not needed | | The JavaScript module object. |
 | `defaultReportMessage` | not needed | | Runner report text. |
 | `dictionary` | covered | `gen.MapOf(k, v, min, max)` | |

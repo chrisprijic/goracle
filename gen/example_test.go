@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/netip"
 	"regexp"
+	"time"
 
 	"github.com/chrisprijic/goracle/gen"
 )
@@ -237,4 +238,25 @@ func ExampleJSON() {
 	// []
 	// null
 	// {",I 3 ":null,"jR!Qs:ZDPT":{},"{.&e":null}
+}
+
+// A shop in New York opens at nine, whatever the clocks do that day.
+func ExampleDate() {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		panic(err)
+	}
+	year := func(y int) time.Time { return time.Date(y, 1, 1, 0, 0, 0, 0, newYork) }
+	days := gen.Map(gen.Date(year(2024), year(2026)), func(t time.Time) time.Time {
+		y, m, d := t.In(newYork).Date()
+		return time.Date(y, m, d, 9, 0, 0, 0, newYork)
+	})
+	for i := range 4 {
+		fmt.Println(days.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// 2024-03-15 09:00:00 -0400 EDT
+	// 2024-01-01 09:00:00 -0500 EST
+	// 2024-01-01 09:00:00 -0500 EST
+	// 2025-12-31 09:00:00 -0500 EST
 }
