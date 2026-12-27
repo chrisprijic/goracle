@@ -15,8 +15,8 @@ import (
 // change it in another, unless a itself shares it, as Constant does.
 //
 // It takes back n equal values that a takes back. The smaller copies of those
-// may share memory, which matters only to a history that is not data: the
-// runner copies any other before each run. It panics when n is negative.
+// may share memory, and a pointer or map that they share stays shared when the
+// runner copies the history before a run. It panics when n is negative.
 func Clone[T any](a Arbitrary[T], n int) Arbitrary[[]T] {
 	panicIfUnfit(a, "gen.Clone: a")
 	if n < 0 {
