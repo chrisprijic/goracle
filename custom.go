@@ -516,7 +516,7 @@ func (d Custom) collect(col *collection, as reflect.Type) (*registration, error)
 			units[i].run = func(t *testing.T, u *unitState) error { return d.run(col, t, u, cu) }
 		}
 	}
-	if err := distinct(d.ID, units); err != nil {
+	if err := distinct(d.ID, units, false); err != nil {
 		return nil, err
 	}
 	record := evidence.Record{

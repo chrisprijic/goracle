@@ -50,7 +50,7 @@ func (p ResolvedProperty[H, P, E]) collect(col *collection, as reflect.Type) (*r
 	if err != nil {
 		return nil, err
 	}
-	if err := distinct(p.ID, units); err != nil {
+	if err := distinct(p.ID, units, p.Label == nil); err != nil {
 		return nil, err
 	}
 	if err := c.selectReplay(col, units); err != nil {
@@ -84,11 +84,20 @@ func (col *collection) declare(id string, owns []string) error {
 }
 
 // distinct fails when two units of the declaration id run as one subtest.
-func distinct(id string, units []unit) error {
+// unlabeled says that only its data names a case.
+func distinct(id string, units []unit, unlabeled bool) error {
 	seen := make(map[string]string, len(units))
 	for _, u := range units {
 		if prev, ok := seen[final(u.raw)]; ok {
-			return fmt.Errorf("%s: units %q and %q both run as the subtest %s. Rename one of them", id, prev, u.raw, final(u.raw))
+			fix := "Rename one of them"
+			switch {
+			case !unlabeled || u.route != route.Case:
+			case prev == u.raw:
+				fix = "Remove one of them"
+			default:
+				fix = "Give the property a Label that names them apart"
+			}
+			return fmt.Errorf("%s: units %q and %q both run as the subtest %s. %s", id, prev, u.raw, final(u.raw), fix)
 		}
 		seen[final(u.raw)] = u.raw
 	}
