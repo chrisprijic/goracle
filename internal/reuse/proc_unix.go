@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 )
 
@@ -41,20 +40,20 @@ func killTree(pid int) {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
-// socketDir is a directory only this user can enter, for daemon sockets.
-func socketDir() (string, error) {
-	dir := filepath.Join(os.TempDir(), fmt.Sprintf("oracle-gaps-%d", os.Getuid()))
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", err
+// privateDir makes a directory that only this user can enter, or refuses one
+// that others can.
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 || !ownedByUs(info) {
-		return "", fmt.Errorf("%s is %w private directory", dir, errNotOurs)
+		return fmt.Errorf("%s is %w private directory", dir, errNotOurs)
 	}
-	return dir, nil
+	return nil
 }
 
 // checkSocket refuses a socket another user made, so a request, which

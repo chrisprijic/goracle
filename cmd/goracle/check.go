@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -45,14 +46,15 @@ func (r *runner) check() (report, error) {
 	out := report{Results: []result{}}
 	r.say("config", "%s", cmp.Or(r.config, "none"))
 	var store *reuse.Store
-	var fp string
 	var err error
 	if !r.noStore {
-		if fp, err = reuse.Fingerprint(r.ctx, r.pkg, r.inputs); err == nil {
-			store, err = reuse.Open(r.pkg)
+		if r.reads, err = reuse.ReadInputs(r.ctx, r.pkg, r.inputs); err == nil {
+			store, err = reuse.Open(r.ctx, r.pkg)
 		}
 		if err != nil {
 			r.say("note", "reuse disabled: %v", err)
+		} else if r.reads.All != "" {
+			r.say("note", "a change to any environment variable runs every mutant again: %s can read them all", r.reads.All)
 		}
 	}
 	g, err := ownership.Analyze(r.ctx, r.pkg)
@@ -179,12 +181,11 @@ func (r *runner) check() (report, error) {
 	if out.Provisional {
 		store = nil
 	}
-	// The key holds the left out tests by name only, since a
-	// nondeterministic test's records differ from run to run. Their work
-	// still sets the most work of their files, which sets each unit's work
-	// limit and each mutant's budget.
-	kept := slices.DeleteFunc(slices.Clone(out.Baseline), func(rec evidence.Record) bool { return b.excluded[rec.Test] != "" })
-	baseKey := digest(fp, overlay, r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, ordinary, kept, b.excluded, b.work, b.most)
+	baseKey := ""
+	if store != nil {
+		r.reads.Ask(b.asked)
+		baseKey = r.baseKey(b, overlay, ordinary)
+	}
 	// The whole schedule needs no check that it reproduces the baseline.
 	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
 	jobs := make([]job, len(mutations))
@@ -212,10 +213,17 @@ func (r *runner) check() (report, error) {
 		}
 		// The key holds whether an owner lists the mutant, so a stored
 		// result never keeps an obligation that the entries no longer give.
-		j.key = digest(baseKey, m, m.patch, j.reached, j.row.listed)
+		// An authored mutant's edit can read variables that the package does
+		// not.
+		variables := ""
+		if m.patch != nil {
+			variables = r.reads.With(m.patch).Variables()
+		}
+		j.key = digest(baseKey, m, m.patch, variables, j.reached, j.row.listed)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
+			v.Detail = r.reads.Local(v.Detail)
 			j.cached = &v
 			j.audit = audited(j.key, r.audit)
 		}
@@ -297,8 +305,8 @@ func (r *runner) check() (report, error) {
 	}
 	r.say("progress", "mutant phase: %s in %.1fs", counted(len(jobs), "mutant"), time.Since(began).Seconds())
 	if store != nil {
-		now, err := reuse.Fingerprint(r.ctx, r.pkg, r.inputs)
-		if err != nil || now != fp {
+		now, err := reuse.ReadInputs(r.ctx, r.pkg, r.inputs)
+		if err != nil || now.Digest != r.reads.Digest {
 			return out, refuse("Keep the package and its declared inputs unchanged while the check runs, then check again.", "the inputs changed during the check")
 		}
 	}
@@ -319,7 +327,9 @@ func (r *runner) check() (report, error) {
 			}
 			switch {
 			case j.key != "" && !v.untracked && (cacheable(v) || j.audit):
-				buf, err := json.Marshal(v)
+				stored := v
+				stored.Detail = r.reads.Portable(v.Detail)
+				buf, err := json.Marshal(stored)
 				if err != nil {
 					return out, err
 				}
@@ -359,6 +369,21 @@ func (r *runner) check() (report, error) {
 	return out, nil
 }
 
+// baseKey digests what decides the run of every mutant. A field that can
+// change a result and is missing here lets a stale one be reused.
+func (r *runner) baseKey(b baseline, overlay map[string][]byte, ordinary []string) string {
+	// The left out tests count by name only, since a nondeterministic test's
+	// records differ from run to run. Their work still sets the most work of
+	// their files, which sets each unit's work limit and each mutant's budget.
+	kept := maps.Clone(b.rows)
+	maps.DeleteFunc(kept, func(name string, _ evidence.Record) bool { return b.excluded[name] != "" })
+	return digest(
+		r.reads.Digest, r.reads.Variables(), overlay, // the code and what it reads
+		r.sources, r.seed, r.explicitSeed, r.prefix, r.timeout, r.hang, // the options
+		ordinary, kept, b.excluded, b.work, b.most, // the unmodified runs
+	)
+}
+
 // audited reports whether --audit-reuse fraction judges the stored mutant
 // with this store key again. The key's hash places it in [0, 1), so the same
 // mutants are audited each run, where upstream draws at random.
@@ -396,7 +421,7 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 		if err != nil {
 			return row, err
 		}
-		row.untracked = run.Untracked
+		row.untracked = r.untracked(run)
 		row = b.classify(row, reached, run)
 	}
 	if row = row.settle(); row.ordinary() && len(ordinary) > 0 {
@@ -410,7 +435,7 @@ func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (
 	if err != nil {
 		return row, err
 	}
-	row.untracked = row.untracked || run.Untracked
+	row.untracked = row.untracked || r.untracked(run)
 	row.Ordinary = run.Failed
 	return row, nil
 }

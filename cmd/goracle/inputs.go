@@ -8,16 +8,17 @@ import (
 
 // A Go test action log can show reads outside the fingerprint. Refuse
 // reuse for those runs, including reads of paths that did not exist.
-func (r *runner) tracked(log, dir string) bool {
+// asked holds the environment variables that the run read by name.
+func (r *runner) tracked(log, dir string) (asked []string, ok bool) {
 	b, err := os.ReadFile(log)
 	if err != nil || !strings.HasPrefix(string(b), "# test log\n") {
-		return false
+		return nil, false
 	}
 	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")[1:] {
 		op, name, _ := strings.Cut(line, " ")
 		switch op {
 		case "getenv":
-			continue
+			asked = append(asked, name)
 		case "open", "stat":
 			if !filepath.IsAbs(name) {
 				name = filepath.Join(r.pkg, name)
@@ -32,7 +33,7 @@ func (r *runner) tracked(log, dir string) bool {
 			if base := filepath.Base(name); op == "stat" && (base == ".git" || base == "go.mod") && inside(filepath.Dir(name), r.pkg) {
 				continue
 			}
-			if filepath.Dir(name) == r.pkg {
+			if filepath.Dir(name) == r.pkg && filepath.Base(name) != ".git" {
 				if info, err := os.Stat(name); os.IsNotExist(err) || err == nil && !info.IsDir() {
 					continue
 				}
@@ -45,13 +46,20 @@ func (r *runner) tracked(log, dir string) bool {
 				}
 			}
 			if !declared {
-				return false
+				return nil, false
 			}
 		default:
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return asked, true
+}
+
+// untracked reports whether a mutant's run read what the store key does not
+// hold: a file outside the inputs, or a variable that no unmodified run read
+// and no test names.
+func (r *runner) untracked(run execution) bool {
+	return run.Untracked || !r.reads.Covers(run.Asked)
 }
 
 func inside(root, name string) bool {

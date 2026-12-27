@@ -100,14 +100,9 @@ func TestKilledIdleDaemonIsReplaced(t *testing.T) {
 	c := newCLI(t)
 	first := c.run("daemon", nil, "--pid")
 	pid := daemonPID(t, first.stdout)
-	st := c.state()
-	addr, err := os.ReadFile(st.path("daemon.addr"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	killTree(pid)
 	eventually(t, "the daemon dies", func() bool { return !alive(pid) })
-	if _, err := os.Lstat(string(addr)); err != nil {
+	if _, err := os.Lstat(c.state().path("daemon.sock")); err != nil {
 		t.Fatalf("expected the dead daemon's socket to remain: %v", err)
 	}
 	next := c.run("daemon", nil, "--pid")
@@ -126,18 +121,20 @@ func TestLeftoverOutputReachesNoLaterClient(t *testing.T) {
 	}
 }
 
-func TestSharedSocketDirectoryIsRefused(t *testing.T) {
+func TestSharedStateDirectoryIsRefused(t *testing.T) {
 	tmp, err := os.MkdirTemp("/tmp", "reuse-")
 	if err != nil {
 		t.Skip("no short temporary directory:", err)
 	}
 	t.Cleanup(func() { os.RemoveAll(tmp) })
-	if err := os.Mkdir(filepath.Join(tmp, fmt.Sprintf("oracle-gaps-%d", os.Getuid())), 0o755); err != nil {
+	c := newCLI(t)
+	t.Setenv("TMPDIR", tmp)
+	if err := os.Mkdir(c.state().dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	c := newCLI(t, "TMPDIR="+tmp)
+	c.env = append(c.env, "TMPDIR="+tmp)
 	o := c.run("daemon", nil, "--pid", "--exit", "6")
 	if o.code != 6 || daemonPID(t, o.stdout) != o.pid || !strings.Contains(o.stderr, "not this user's private directory") {
-		t.Fatalf("want a cold run when the socket directory is open to others: %+v", o)
+		t.Fatalf("want a cold run when the state directory is open to others: %+v", o)
 	}
 }

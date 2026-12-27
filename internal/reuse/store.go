@@ -2,16 +2,18 @@
 // package, and runs those checks in an optional per-package daemon.
 //
 // The store is a cache, never the record. An entry is found by a key that the
-// caller derives from Fingerprint, so an entry is reachable only while every
-// input the fingerprint covers is unchanged. An entry that fails its checksum
-// is a miss. Each package has its own state directory under the cache root:
-// its entries, and its daemon's lock, address, and log.
+// caller derives from Inputs, so an entry is reachable only while every input
+// they cover is unchanged. An entry that fails its checksum
+// is a miss. The checkouts of a repository on one machine share the store of
+// each package in it. Each checkout has its own daemon.
 //
 // See docs/reuse.md for usage and limits.
 package reuse
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -39,55 +42,94 @@ const (
 	entryMagic = "oracle-gaps evidence 1\n"
 )
 
-// state is one package's directory under the cache root.
+// StatePrefix starts the name of each folder and file that goracle gaps
+// makes in the OS temporary directory. It is not upstream's oracle-gaps-,
+// since a folder can hold both a Go and a TypeScript package, whose daemons
+// would then take each other's lock.
+const StatePrefix = "goracle-gaps-"
+
+// state is what one checkout of a package holds that others do not share:
+// its daemon's lock, socket and log, and its reports.
 type state struct {
 	pkg string // the package directory's real path
 	dir string
 }
 
 func stateOf(pkg string) (state, error) {
-	if !filepath.IsAbs(pkg) {
-		return state{}, fmt.Errorf("package directory %q is not absolute", pkg)
-	}
-	real, err := filepath.EvalSymlinks(pkg)
+	pkg, err := realDir(pkg)
 	if err != nil {
 		return state{}, err
 	}
-	root, err := cacheRoot()
-	if err != nil {
-		return state{}, err
-	}
-	return state{pkg: real, dir: filepath.Join(root, digest(real)[:24])}, nil
-}
-
-func cacheRoot() (string, error) {
-	if dir := os.Getenv(string(protocol.GapsCache)); dir != "" {
-		return filepath.Abs(dir)
-	}
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return "", fmt.Errorf("no cache directory for the evidence store (set %s): %w", protocol.GapsCache, err)
-	}
-	return filepath.Join(dir, "oracle-gaps"), nil
+	// Users of one machine can share a temporary directory.
+	return state{pkg: pkg, dir: filepath.Join(os.TempDir(), StatePrefix+digest(fmt.Sprint(os.Getuid(), " ", pkg))[:12])}, nil
 }
 
 func (st state) path(name string) string { return filepath.Join(st.dir, name) }
 
-// prepare makes the state directory and names its package for a reader.
+// prepare makes the state directory, which only this user can enter, and
+// names its package for a reader.
 func (st state) prepare() error {
-	if err := os.MkdirAll(st.dir, 0o700); err != nil {
+	if err := privateDir(st.dir); err != nil {
 		return err
 	}
-	name := st.path("package")
-	if b, err := os.ReadFile(name); err == nil && string(b) == st.pkg+"\n" {
-		return nil
-	}
-	return writeAtomic(name, []byte(st.pkg+"\n"))
+	return label(st.dir, st.pkg)
 }
 
-// Store holds one package's entries. Its methods are safe for concurrent use
-// by goroutines and by processes: each entry is its own file, written whole
-// under a temporary name and renamed into place.
+// NewReport names a new directory for a report of the package in directory
+// pkg (absolute), under the package's state directory.
+func NewReport(pkg string) (string, error) {
+	st, err := stateOf(pkg)
+	if err != nil {
+		return "", err
+	}
+	if err := st.prepare(); err != nil {
+		return "", err
+	}
+	var tail [4]byte
+	rand.Read(tail[:])
+	at := strings.ReplaceAll(time.Now().UTC().Format("2006-01-02T15-04-05.000Z"), ".", "-")
+	return st.path(filepath.Join("out", at+"-"+hex.EncodeToString(tail[:]))), nil
+}
+
+func realDir(pkg string) (string, error) {
+	if !filepath.IsAbs(pkg) {
+		return "", fmt.Errorf("package directory %q is not absolute", pkg)
+	}
+	return filepath.EvalSymlinks(pkg)
+}
+
+// label writes what a directory is for into it, for a person who finds it.
+func label(dir, text string) error {
+	name := filepath.Join(dir, "package")
+	if b, err := os.ReadFile(name); err == nil && string(b) == text+"\n" {
+		return nil
+	}
+	return writeAtomic(name, []byte(text+"\n"))
+}
+
+// cacheRoot holds the stores of every package. It is where upstream keeps
+// its own, and their files do not meet: upstream's are named evidence.
+func cacheRoot() (string, error) {
+	if dir := os.Getenv(string(protocol.GapsCache)); dir != "" {
+		return filepath.Abs(dir)
+	}
+	if dir := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && dir != "" {
+		return filepath.Join(dir, "oracle-gaps"), nil
+	}
+	if dir := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "oracle-gaps"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("no cache directory for the evidence store (set %s): %w", protocol.GapsCache, err)
+	}
+	return filepath.Join(home, ".cache", "oracle-gaps"), nil
+}
+
+// Store holds one package's entries, for every checkout of its repository.
+// Its methods are safe for concurrent use by goroutines and by processes:
+// each entry is its own file, written whole under a temporary name and
+// renamed into place.
 type Store struct {
 	dir string
 }
@@ -95,19 +137,30 @@ type Store struct {
 // Open opens the store of the package in directory pkg, an absolute path. It
 // also removes, at most once a day, every entry under the cache root that no
 // check has used for two weeks.
-func Open(pkg string) (*Store, error) {
-	st, err := stateOf(pkg)
+func Open(ctx context.Context, pkg string) (*Store, error) {
+	pkg, err := realDir(pkg)
 	if err != nil {
 		return nil, err
 	}
-	if err := st.prepare(); err != nil {
+	repo := repositoryOf(ctx, pkg)
+	path, err := filepath.Rel(repo.root, pkg)
+	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: st.path("entries")}
+	root, err := cacheRoot()
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.ToSlash(path)
+	dir := filepath.Join(root, "store", repo.storeKey(path))
+	s := &Store{dir: filepath.Join(dir, "entries")}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
-	prune(filepath.Dir(st.dir), time.Now())
+	if err := label(dir, repo.identity+" "+path); err != nil {
+		return nil, err
+	}
+	prune(root, time.Now())
 	return s, nil
 }
 
@@ -188,9 +241,9 @@ func decodeEntry(b []byte, keySum string) ([]byte, bool) {
 //
 // Windows refuses a rename over a file that another process has open, or
 // is renaming over at the same moment. Each file written here is named for
-// what it holds: an entry for its key, the package file for its package,
-// the address for the package's socket. So a file already in place serves
-// as well as this one, and the write gives way to it.
+// what it holds: an entry for its key, the package file for its package. So a
+// file already in place serves as well as this one, and the write gives way
+// to it.
 func writeAtomic(name string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(name), ".tmp-*")
 	if err != nil {
@@ -226,7 +279,7 @@ func prune(root string, now time.Time) {
 		return
 	}
 	_ = os.Chtimes(stamp, now, now)
-	packages, _ := filepath.Glob(filepath.Join(root, "*", "entries"))
+	packages, _ := filepath.Glob(filepath.Join(root, "store", "*", "entries"))
 	for _, entries := range packages {
 		_ = filepath.WalkDir(entries, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() {

@@ -17,7 +17,7 @@ func openStore(t *testing.T) (*Store, string) {
 	t.Helper()
 	t.Setenv(string(protocol.GapsCache), t.TempDir())
 	pkg := t.TempDir()
-	s, err := Open(pkg)
+	s, err := Open(t.Context(), pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestStoreKeepsEntriesAcrossProcesses(t *testing.T) {
 	if o := c.run("cold", nil, "--store", c.pkg, "--put", "unit=evidence"); o.code != 0 {
 		t.Fatalf("%+v", o)
 	}
-	s, err := Open(c.pkg)
+	s, err := Open(t.Context(), c.pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestStoreMissesDamagedEntries(t *testing.T) {
 // readers read it. A hit is always some writer's whole value.
 func TestStoreConcurrentWritersNeverTear(t *testing.T) {
 	c := newCLI(t)
-	s, err := Open(c.pkg)
+	s, err := Open(t.Context(), c.pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestOpenPrunesUnusedEntriesOncePerDay(t *testing.T) {
 	}
 	age(s.file(digest("old")), 15*24*time.Hour)
 	age(temp, 2*time.Hour)
-	if _, err := Open(pkg); err != nil {
+	if _, err := Open(t.Context(), pkg); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.file(digest("old"))); err != nil {
@@ -164,7 +164,7 @@ func TestOpenPrunesUnusedEntriesOncePerDay(t *testing.T) {
 		t.Fatal("read entry missing")
 	}
 	age(filepath.Join(os.Getenv(string(protocol.GapsCache)), "pruned"), 25*time.Hour)
-	if _, err := Open(pkg); err != nil {
+	if _, err := Open(t.Context(), pkg); err != nil {
 		t.Fatal(err)
 	}
 	for k, want := range map[string]bool{"fresh": true, "old": false, "read": true} {
@@ -178,7 +178,7 @@ func TestOpenPrunesUnusedEntriesOncePerDay(t *testing.T) {
 }
 
 func TestStoreNeedsAbsolutePackage(t *testing.T) {
-	if _, err := Open("relative/" + strconv.Itoa(os.Getpid())); err == nil {
+	if _, err := Open(t.Context(), "relative/"+strconv.Itoa(os.Getpid())); err == nil {
 		t.Fatal("opened a store for a relative path")
 	}
 }

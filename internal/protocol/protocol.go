@@ -117,8 +117,9 @@ const (
 	// Mutant names the mutation an instrumented build switches on. Empty is
 	// the unmodified program.
 	Mutant Tool = "GORACLE_MUTANT"
-	// GapsCache names the directory that holds goracle gaps' state for
-	// every package. Unset, it is oracle-gaps under os.UserCacheDir.
+	// GapsCache names the directory that holds goracle gaps' stored results
+	// for every package. Unset, it is oracle-gaps in the user's cache
+	// directory.
 	GapsCache Tool = "GORACLE_GAPS_CACHE"
 	// GapsDaemon marks a process goracle gaps started to serve as a
 	// package's daemon. Its value is the package directory.

@@ -42,6 +42,7 @@ type baseline struct {
 	// tests must reproduce.
 	first     execution
 	untracked bool
+	asked     []string   // the environment variables its runs read by name
 	seconds   [2]float64 // each instrumented pass's time
 }
 
@@ -182,6 +183,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	b := compareRuns(passes[0], passes[1])
 	b.schedule = schedule
 	b.untracked = all.Untracked || passes[0].Untracked || passes[1].Untracked
+	b.asked = slices.Concat(all.Asked, passes[0].Asked, passes[1].Asked)
 	b.seconds = seconds
 	for name := range b.rows {
 		if plain, ok := all.Records[name]; !ok || plain.Key != b.rows[name].Key {

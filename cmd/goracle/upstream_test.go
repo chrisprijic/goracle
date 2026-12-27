@@ -368,13 +368,13 @@ func upstreamCheckout(t *testing.T, ref string) (string, error) {
 	return dir, nil
 }
 
-// judgeUpstream has upstream judge the generated cases. Without Node or a
-// checkout it skips the test, but fails it in CI or when GORACLE_UPSTREAM
-// asks for a commit or branch.
-func judgeUpstream(t *testing.T) (file judging) {
+// upstream returns Node's path and a checkout of upstream. Without either it
+// skips the test, but fails it in CI or when GORACLE_UPSTREAM asks for a
+// commit or branch.
+func upstream(t *testing.T) (node, dir string) {
+	t.Helper()
 	ref := os.Getenv("GORACLE_UPSTREAM")
 	node, err := exec.LookPath("node")
-	dir := ""
 	if err == nil {
 		dir, err = upstreamCheckout(t, cmp.Or(ref, upstreamCommit))
 	}
@@ -384,6 +384,12 @@ func judgeUpstream(t *testing.T) (file judging) {
 		}
 		t.Skipf("not compared with upstream, which needs Node, Git and one fetch: %v", err)
 	}
+	return node, dir
+}
+
+// judgeUpstream has upstream judge the generated cases.
+func judgeUpstream(t *testing.T) (file judging) {
+	node, dir := upstream(t)
 	cmd := exec.Command(node, "testdata/upstream/judge.mjs", dir, cmp.Or(os.Getenv("GORACLE_UPSTREAM_CASES"), "10000"))
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()

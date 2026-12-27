@@ -222,13 +222,9 @@ func isClosed(ch <-chan struct{}) bool {
 	}
 }
 
-// dial connects to the socket the daemon's address file names.
+// dial connects to the daemon's socket.
 func (st state) dial() (net.Conn, error) {
-	b, err := os.ReadFile(st.path("daemon.addr"))
-	if err != nil {
-		return nil, err
-	}
-	socket := string(b)
+	socket := st.path("daemon.sock")
 	if err := checkSocket(socket); err != nil {
 		return nil, err
 	}
@@ -257,7 +253,7 @@ func (st state) waitGone() bool {
 	return false
 }
 
-// clearStale removes the socket and address a dead daemon left. It holds the
+// clearStale removes the socket a dead daemon left. It holds the
 // lock meanwhile, as a daemon does, so it never removes a live daemon's.
 func (st state) clearStale() {
 	lock, _ := tryLock(st.path("daemon.lock"))
@@ -265,10 +261,7 @@ func (st state) clearStale() {
 		return
 	}
 	defer lock.Close()
-	if b, err := os.ReadFile(st.path("daemon.addr")); err == nil {
-		os.Remove(string(b))
-	}
-	os.Remove(st.path("daemon.addr"))
+	os.Remove(st.path("daemon.sock"))
 }
 
 // spawn starts this executable as the package's daemon, detached, with this

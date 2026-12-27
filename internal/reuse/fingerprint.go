@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -19,10 +18,6 @@ import (
 
 	"github.com/chrisprijic/goracle/internal/tool"
 )
-
-// volatileEnv are shell bookkeeping variables left out of a fingerprint. The
-// go command gives a test binary its own PWD.
-var volatileEnv = []string{"_", "OLDPWD", "PWD", "SHLVL"}
 
 // sourceExt are the file kinds the go command builds into a package.
 var sourceExt = []string{
@@ -47,60 +42,67 @@ var CodeIdentity = sync.OnceValues(func() (string, error) {
 
 // listed is the part of `go list -json` a fingerprint reads.
 type listed struct {
-	Dir      string
-	Standard bool
-	Module   *struct {
+	ImportPath, Dir string
+	Standard        bool
+	Module          *struct {
 		Path, Version, GoMod string
 		Replace              *struct{ Path, Version string }
 	}
+	Imports, GoFiles, CgoFiles                  []string
 	EmbedFiles, TestEmbedFiles, XTestEmbedFiles []string
 }
 
-// Fingerprint returns a digest of everything a test run of the package in
-// directory pkg (absolute) can depend on that this package can observe: the
-// executable's code, the Go toolchain and its settings, the process
-// environment, the package's files and testdata tree, the sources of every
-// local package it and its tests import, versions of module-cache
-// dependencies, go.mod, go.sum, go.work, vendor/modules.txt, and each path in
-// extra (a file or a directory tree; relative to pkg). A path that does not
-// exist is an input too, so creating it changes the digest.
+// Inputs is what a run of a package's tests can depend on, read before one
+// starts. Two checkouts of a repository with the same files have the same
+// Inputs.
+type Inputs struct {
+	// Digest covers everything but the environment: this executable, the Go
+	// toolchain and its settings, the package's files and testdata tree, the
+	// sources of every local package it and its tests import, the versions
+	// of module-cache dependencies, go.mod, go.sum, go.work,
+	// vendor/modules.txt, and each declared path. A path that does not exist
+	// is an input too, so creating it changes the digest.
+	Digest string
+	// All names a package whose code can read any variable, so that every
+	// variable counts. It is empty when only some do.
+	All   string
+	named map[string]bool // variables that count: the words in the strings of the tests' code, and what Ask adds
+	repo  repository
+}
+
+// ReadInputs reads the inputs of the package in directory pkg (absolute).
+// Each path in extra is a file or a directory tree that its tests read,
+// absolute or relative to pkg.
 //
 // It reads files every time and keeps no memo, so a changed file is always
 // seen, whatever its timestamps say.
-func Fingerprint(ctx context.Context, pkg string, extra []string) (string, error) {
-	if !filepath.IsAbs(pkg) {
-		return "", fmt.Errorf("package directory %q is not absolute", pkg)
-	}
-	target, err := filepath.EvalSymlinks(pkg)
+func ReadInputs(ctx context.Context, pkg string, extra []string) (Inputs, error) {
+	pkg, err := realDir(pkg)
 	if err != nil {
-		return "", err
+		return Inputs{}, err
 	}
 	code, err := CodeIdentity()
 	if err != nil {
-		return "", err
+		return Inputs{}, err
 	}
 	env, err := goEnv(ctx, pkg)
 	if err != nil {
-		return "", err
+		return Inputs{}, err
 	}
 	pkgs, err := goList(ctx, pkg)
 	if err != nil {
-		return "", err
+		return Inputs{}, err
 	}
-	m := manifest{h: sha256.New(), seen: map[string]bool{}}
-	m.add("format", "1", "")
+	in := Inputs{repo: repositoryOf(ctx, pkg)}
+	if err := in.environment(pkgs); err != nil {
+		return Inputs{}, err
+	}
+	m := manifest{repo: in.repo, seen: map[string]bool{}}
+	m.add("format", "2", "")
 	m.add("code", code, "")
-	m.add("package", target, "")
+	m.add("package", pkg, "")
 	for _, k := range sortedKeys(env) {
 		m.add("go env", k, env[k])
-	}
-	vars := slices.Clone(os.Environ())
-	slices.Sort(vars)
-	for _, kv := range vars {
-		k, v, _ := strings.Cut(kv, "=")
-		if !slices.Contains(volatileEnv, k) {
-			m.add("env", k, v)
-		}
 	}
 	dirs := map[string][]string{pkg: nil} // a local package directory and its embedded files
 	modules := map[string]bool{}          // go.mod files of local modules
@@ -132,30 +134,30 @@ func Fingerprint(ctx context.Context, pkg string, extra []string) (string, error
 		root := filepath.Dir(mod)
 		for _, f := range []string{mod, filepath.Join(root, "go.sum"), filepath.Join(root, "vendor", "modules.txt")} {
 			if err := m.tree("module file", f); err != nil {
-				return "", err
+				return Inputs{}, err
 			}
 		}
 	}
 	if work := env["GOWORK"]; work != "" && work != "off" {
 		for _, f := range []string{work, work + ".sum"} {
 			if err := m.tree("workspace file", f); err != nil {
-				return "", err
+				return Inputs{}, err
 			}
 		}
 	}
 	for _, dir := range sortedKeys(dirs) {
 		real, err := filepath.EvalSymlinks(dir)
 		if err != nil {
-			return "", err
+			return Inputs{}, err
 		}
-		if err := m.packageDir(dir, real == target); err != nil {
-			return "", err
+		if err := m.packageDir(dir, real == pkg); err != nil {
+			return Inputs{}, err
 		}
 		embeds := slices.Clone(dirs[dir])
 		slices.Sort(embeds)
 		for _, f := range slices.Compact(embeds) {
 			if err := m.tree("embedded file", filepath.Join(dir, f)); err != nil {
-				return "", err
+				return Inputs{}, err
 			}
 		}
 	}
@@ -166,10 +168,11 @@ func Fingerprint(ctx context.Context, pkg string, extra []string) (string, error
 			p = filepath.Join(pkg, p)
 		}
 		if err := m.tree("declared input", filepath.Clean(p)); err != nil {
-			return "", err
+			return Inputs{}, err
 		}
 	}
-	return hex.EncodeToString(m.h.Sum(nil)), nil
+	in.Digest = m.sum()
+	return in, nil
 }
 
 func goEnv(ctx context.Context, dir string) (map[string]string, error) {
@@ -216,20 +219,29 @@ func goCommand(ctx context.Context, dir string, args ...string) ([]byte, error) 
 	return out, nil
 }
 
-// manifest hashes a sequence of inputs, each quoted so no two sequences
-// collide.
+// manifest is a set of inputs, one quoted line each. It names the paths of
+// the repository relative to its root.
 type manifest struct {
-	h    hash.Hash
-	seen map[string]bool // directories already walked, by real path
+	repo  repository
+	lines []string
+	seen  map[string]bool // directories already walked, by real path
+}
+
+// sum is the digest of the lines in their own order, which no checkout's
+// location changes.
+func (m *manifest) sum() string {
+	slices.Sort(m.lines)
+	return digest(strings.Join(m.lines, ""))
 }
 
 func (m *manifest) add(kind, name, value string) {
-	fmt.Fprintf(m.h, "%s\t%q\t%q\n", kind, name, value)
+	m.lines = append(m.lines, fmt.Sprintf("%s\t%q\t%q\n", kind, m.repo.portable(name), m.repo.portable(value)))
 }
 
 // packageDir adds a package directory's files. A dependency's are its source
 // files, since its tests do not run. The target's are every file at its top
-// level and its testdata tree, since its tests run there.
+// level and its testdata tree, since its tests run there. A linked worktree's
+// .git file is not one: it names the worktree.
 func (m *manifest) packageDir(dir string, target bool) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -247,7 +259,7 @@ func (m *manifest) packageDir(dir string, target bool) error {
 			return err
 		case target && e.Name() == "testdata":
 			err = m.tree("testdata", name)
-		case err == nil && info.IsDir():
+		case err == nil && info.IsDir(), e.Name() == ".git":
 			continue
 		case target || slices.Contains(sourceExt, filepath.Ext(e.Name())):
 			err = m.tree(kind, name)
