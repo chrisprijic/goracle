@@ -77,6 +77,7 @@
 //	fc.sample(a, {seed})           SampleSeed(a, seed, n)
 //	fc.statistics(a, f, n)         Statistics(w, a, f, n)
 //	fc.statistics(a, f, {seed})    StatisticsSeed(w, a, f, seed, n)
+//	fc.clone(a, n)                 Clone(a, n)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -317,4 +318,19 @@ func ExampleSampleSeed() {
 	fmt.Println(gen.SampleSeed(gen.Integer(-50, 50), 1, 8))
 	// Output:
 	// [-41 4 3 50 -27 50 15 0]
+}
+
+// Two sorts of the same names, each of which changes its input, need a copy
+// each.
+func ExampleClone() {
+	names := gen.Clone(gen.Slice(gen.ConstantFrom("ann", "bob", "cid", "dee"), 4, 4), 2)
+	for _, copies := range gen.SampleSeed(names, 1, 2) {
+		fmt.Print(copies[0], " ")
+		slices.Sort(copies[0])
+		slices.SortFunc(copies[1], strings.Compare)
+		fmt.Println(slices.Equal(copies[0], copies[1]))
+	}
+	// Output:
+	// [cid bob bob bob] true
+	// [cid cid ann bob] true
 }
