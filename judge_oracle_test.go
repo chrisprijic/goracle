@@ -1,4 +1,6 @@
-// When a test fails, the runner blames the first thing that went wrong.
+// When a test fails, the runner blames the first thing that went wrong,
+// unless the test itself is broken because it recorded something that is not
+// data.
 //
 // Say a budget of $10 gets payments of $4, $6 and $1, and a bug refuses the
 // $6. If the connection drops after that, the bug is still what the reader
@@ -8,6 +10,7 @@
 //
 //	Run(t, refusesThenDrops)        // → the payment law is broken. Cause: connection reset
 //	Run(t, dropsThenRefuses)        // → connection reset
+//	Run(t, stopsWithoutTryingTheSix) // → the payment law is broken
 //	Run(t, refusesThenRecordsAFunc) // → a func is not data
 //	Run(t, refundNeverComes)        // → did not enter refunded
 //	Run(t, manyLists)               // → the first list of payments that fails
@@ -20,8 +23,9 @@
 // broken law pass would let these histories pass too. TestBlameInPlainGo
 // compares the runner with the same model without its help.
 //
-// Limits: panics, undeclared states, probes, controlled clocks and shrinking
-// change the blame as well, and have no history here.
+// Limits: every pretend test uses Exact as its check. Panics, undeclared
+// states, probes, controlled clocks, timeouts, values past the encoding limit
+// and shrinking change the blame as well, and have no history here.
 package goracle
 
 import (
@@ -44,11 +48,12 @@ const (
 	breaksPaymentLaw event = "breaks the payment law"
 	breaksRefundLaw  event = "breaks the refund law"
 	refunds          event = "refunds"
+	stopsEarly       event = "the driver stops without an error"
 	driverFails      event = "the driver fails"
 	recordsNonData   event = "records something that is not data"
 )
 
-var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, driverFails, recordsNonData}
+var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, stopsEarly, driverFails, recordsNonData}
 
 // A pretendTest is one history of a pretend property.
 type pretendTest struct {
@@ -71,10 +76,15 @@ func expectedBlame(test pretendTest) blame {
 		switch e {
 		case breaksPaymentLaw, breaksRefundLaw:
 			if on == "nothing" {
-				on = lawOf(e)
+				on = checkpointOf(e)
 			}
 		case refunds:
 			refunded = true
+		case stopsEarly: // Its observation is missing, and no later event happens.
+			if on == "nothing" {
+				on = checkpointOf(e)
+			}
+			return blame{On: on}
 		case driverFails: // No later event happens.
 			if on == "nothing" {
 				return blame{On: "driver"}
@@ -101,7 +111,9 @@ func expectedCampaign(tests [][]event) (ran int, b blame) {
 	return len(tests), blame{On: "nothing"}
 }
 
-func lawOf(e event) string {
+// checkpointOf is where an event is observed. Exact names a broken law after
+// its checkpoint.
+func checkpointOf(e event) string {
 	switch e {
 	case breaksRefundLaw:
 		return "refund law"
@@ -129,7 +141,7 @@ func pretend(histories Generated[[]event], ran *int) Property[[]event, Trace] {
 		Model: func(events []event, _ Trace) Trace {
 			var expected Trace
 			for _, e := range events {
-				expected = append(expected, Observation{lawOf(e), recorded(e)})
+				expected = append(expected, Observation{checkpointOf(e), recorded(e)})
 			}
 			return expected
 		},
@@ -138,9 +150,11 @@ func pretend(histories Generated[[]event], ran *int) Property[[]event, Trace] {
 			for _, e := range events {
 				switch e {
 				case goesWell, refunds:
-					observe(lawOf(e), recorded(e))
+					observe(checkpointOf(e), recorded(e))
 				case breaksPaymentLaw, breaksRefundLaw:
-					observe(lawOf(e), "wrong")
+					observe(checkpointOf(e), "wrong")
+				case stopsEarly:
+					return nil
 				case driverFails:
 					return errDriver
 				case recordsNonData:
@@ -153,7 +167,59 @@ func pretend(histories Generated[[]event], ran *int) Property[[]event, Trace] {
 	}
 }
 
-var anyEvents = gen.Slice(gen.ConstantFrom(everyEvent...), 0, 5)
+const mostEvents = 5
+
+var anyEvents = gen.Slice(gen.ConstantFrom(everyEvent...), 0, mostEvents)
+
+// openings are the states that the blame depends on. A pretend test enters
+// one when its events start that way.
+var openings = []struct {
+	state  string
+	events []event
+}{
+	{"a broken law, then the driver fails", []event{breaksPaymentLaw, driverFails}},
+	{"the driver fails before a broken law", []event{goesWell, driverFails, breaksPaymentLaw}},
+	{"two broken laws", []event{breaksPaymentLaw, breaksRefundLaw}},
+	{"a broken law, then non-data", []event{breaksPaymentLaw, recordsNonData}},
+	{"the driver stops early", []event{goesWell, stopsEarly}},
+}
+
+const missedPromise = "a promised refund never comes"
+
+func blameStates() (states []State) {
+	for _, o := range openings {
+		states = append(states, State{Name: o.state})
+	}
+	return append(states, State{Name: missedPromise})
+}
+
+// buildStates builds each opening in front of the drawn events.
+func buildStates() (built []ConstructedHistory[pretendTest]) {
+	for _, o := range openings {
+		built = append(built, ConstructedHistory[pretendTest]{Name: o.state, Enters: []string{o.state}, Build: func(test pretendTest) pretendTest {
+			events := slices.Concat(o.events, test.Events)
+			test.Events = events[:min(len(events), mostEvents)]
+			return test
+		}})
+	}
+	return append(built, ConstructedHistory[pretendTest]{Name: missedPromise, Enters: []string{missedPromise}, Build: func(test pretendTest) pretendTest {
+		return pretendTest{Events: allGoWell(test.Events), PromisesRefund: true}
+	}})
+}
+
+func statesOf(test pretendTest, _, _ Trace) (states []string) {
+	for _, o := range openings {
+		if len(test.Events) >= len(o.events) && slices.Equal(test.Events[:len(o.events)], o.events) {
+			states = append(states, o.state)
+		}
+	}
+	if expectedBlame(test).On == "missing refund" {
+		states = append(states, missedPromise)
+	}
+	return states
+}
+
+func allGoWell(events []event) []event { return slices.Repeat([]event{goesWell}, len(events)) }
 
 // runPretend runs one unit of a pretend property, as Run would with no
 // variable set, and returns what it blames and how many histories it ran.
@@ -226,8 +292,8 @@ func campaignOf(t *testing.T, tests [][]event) (ran int, b blame, err error) {
 	})
 }
 
-// reports is a runner that always gives the same report.
-func reports[P any](b blame) Fault[P] {
+// alwaysBlames is a runner that gives every test the same blame.
+func alwaysBlames[P any](b blame) Fault[P] {
 	return Corrupt(func(trace Trace, _ P) (Trace, bool) {
 		trace[len(trace)-1].Value = b
 		return trace, true
@@ -239,12 +305,12 @@ func TestBlame(t *testing.T) {
 		Property[pretendTest, Trace]{
 			ID: "runner.blame",
 			Law: Law{
-				Statement: "A failed history blames the first thing that went wrong: a broken law or the driver's error. " +
+				Statement: "A failed history blames the first thing that went wrong: the first broken law that Exact finds, or the driver's error. " +
 					"A driver's error after a broken law is reported as its cause. " +
 					"A state that the history promised and never entered is blamed only when nothing else went wrong. " +
 					"An observation that is not data is blamed alone, whatever came before it.",
 				Authority: "docs/reference.md#what-gets-judged",
-				Limits:    "Up to five events, two laws and one promised state. No panic, undeclared state, probe or controlled clock.",
+				Limits:    "Up to five events, two laws and one promised state of a fixed history. The check is Exact. No panic, undeclared state, probe, controlled clock, timeout or value past the encoding limit.",
 			},
 			Owns: []string{"judge.go#property.exec", "judge.go#property.judge", "judge.go#property.decide", "judge.go#recordedViolation", "campaign.go#property.try"},
 			Histories: Generated[pretendTest]{
@@ -252,17 +318,13 @@ func TestBlame(t *testing.T) {
 					gen.Field(func(p *pretendTest) *[]event { return &p.Events }, anyEvents),
 					gen.Field(func(p *pretendTest) *bool { return &p.PromisesRefund }, gen.Bool()),
 				),
-				FixedSeeds: []uint64{1},
-				Runs:       200,
-				Fixed: []FixedHistory[pretendTest]{
-					{Name: "a broken law, then the driver fails", History: pretendTest{Events: []event{goesWell, breaksPaymentLaw, driverFails}}},
-					{Name: "the driver fails before a broken law", History: pretendTest{Events: []event{goesWell, driverFails, breaksPaymentLaw}}},
-					{Name: "two broken laws", History: pretendTest{Events: []event{breaksPaymentLaw, breaksRefundLaw}}},
-					{Name: "a broken law, then non-data", History: pretendTest{Events: []event{breaksPaymentLaw, recordsNonData}}},
-					{Name: "a refund that never comes", History: pretendTest{Events: []event{goesWell}, PromisesRefund: true}},
-				},
+				FixedSeeds:  []uint64{1},
+				Runs:        200,
+				States:      blameStates(),
+				Constructed: buildStates(),
 			},
-			Model: func(test pretendTest, _ Trace) Trace { return Trace{{"blame", expectedBlame(test)}} },
+			Reached: statesOf,
+			Model:   func(test pretendTest, _ Trace) Trace { return Trace{{"blame", expectedBlame(test)}} },
 			Driver: func(_ context.Context, test pretendTest, observe Observe) error {
 				b, err := blameOf(t, test)
 				if err == nil {
@@ -272,10 +334,11 @@ func TestBlame(t *testing.T) {
 			},
 			Check: Exact[pretendTest],
 			Calibrations: []Calibration[pretendTest]{
-				{Name: "a broken law passes", History: Fixed("two broken laws"), Law: "blame", Fault: reports[pretendTest](blame{On: "nothing"})},
-				{Name: "the last broken law is blamed", History: Fixed("two broken laws"), Law: "blame", Fault: reports[pretendTest](blame{On: "refund law"})},
-				{Name: "the driver hides the law before it", History: Fixed("a broken law, then the driver fails"), Law: "blame", Fault: reports[pretendTest](blame{On: "driver"})},
-				{Name: "the driver's later error is left out", History: Fixed("a broken law, then the driver fails"), Law: "blame", Fault: reports[pretendTest](blame{On: "payment law"})},
+				{Name: "a missing observation passes", History: Constructed("the driver stops early"), Law: "blame", Fault: alwaysBlames[pretendTest](blame{On: "nothing"})},
+				{Name: "a broken law passes", History: Constructed("two broken laws"), Law: "blame", Fault: alwaysBlames[pretendTest](blame{On: "nothing"})},
+				{Name: "the last broken law is blamed", History: Constructed("two broken laws"), Law: "blame", Fault: alwaysBlames[pretendTest](blame{On: "refund law"})},
+				{Name: "the driver hides the law before it", History: Constructed("a broken law, then the driver fails"), Law: "blame", Fault: alwaysBlames[pretendTest](blame{On: "driver"})},
+				{Name: "the driver's later error is left out", History: Constructed("a broken law, then the driver fails"), Law: "blame", Fault: alwaysBlames[pretendTest](blame{On: "payment law"})},
 			},
 		},
 		Property[[][]event, Trace]{
@@ -290,9 +353,28 @@ func TestBlame(t *testing.T) {
 				Arbitrary:  gen.Slice(anyEvents, 1, 4),
 				FixedSeeds: []uint64{1},
 				Runs:       100,
-				Fixed: []FixedHistory[[][]event]{
-					{Name: "two tests fail", History: [][]event{{goesWell}, {breaksRefundLaw}, {breaksPaymentLaw}}},
+				States:     []State{{Name: "a history fails before the last one"}, {Name: "every history passes"}},
+				Constructed: []ConstructedHistory[[][]event]{
+					{Name: "two failures", Enters: []string{"a history fails before the last one"}, Build: func(tests [][]event) [][]event {
+						return append([][]event{{goesWell}, {breaksRefundLaw}, {breaksPaymentLaw}}, tests[0])
+					}},
+					{Name: "no failure", Enters: []string{"every history passes"}, Build: func(tests [][]event) [][]event {
+						for i, events := range tests {
+							tests[i] = allGoWell(events)
+						}
+						return tests
+					}},
 				},
+			},
+			Reached: func(tests [][]event, _, _ Trace) []string {
+				ran, b := expectedCampaign(tests)
+				switch {
+				case b.On == "nothing":
+					return []string{"every history passes"}
+				case ran < len(tests):
+					return []string{"a history fails before the last one"}
+				}
+				return nil
 			},
 			Model: func(tests [][]event, _ Trace) Trace {
 				ran, b := expectedCampaign(tests)
@@ -308,7 +390,7 @@ func TestBlame(t *testing.T) {
 			},
 			Check: Exact[[][]event],
 			Calibrations: []Calibration[[][]event]{
-				{Name: "the last failure is blamed", History: Fixed("two tests fail"), Law: "blame", Fault: reports[[][]event](blame{On: "payment law"})},
+				{Name: "the last failure is blamed", History: Constructed("two failures"), Law: "blame", Fault: alwaysBlames[[][]event](blame{On: "payment law"})},
 			},
 		},
 	)

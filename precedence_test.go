@@ -150,7 +150,10 @@ func TestRunOneFailsAModelThatRejectsATraceCutShort(t *testing.T) {
 func TestRunOneReturnsADriverErrorOfAnyTypeAsTheDriversError(t *testing.T) {
 	p := prop()
 	returned := &goracle.ModelError{Cut: "the driver's own"}
-	p.Driver = func(context.Context, int, goracle.Observe) error { return returned }
+	p.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
+		observe("a", 1)
+		return returned
+	}
 	p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation {
 		return &goracle.Violation{Checkpoint: "never recorded"}
 	}

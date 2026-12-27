@@ -5,7 +5,7 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Upstream capability | Go entry | Verification |
 | --- | --- | --- |
 | Law, history grammar, model, driver, check | [Property](reference.md) and [examples](../examples) | `go test -count=1 . ./examples/...` |
-| What a failed history or campaign blames | [What gets judged](reference.md#what-gets-judged) | [`TestBlame`](../judge_oracle_test.go), `TestBlameInPlainGo` |
+| What a failed history or campaign blames | [What gets judged](reference.md#what-gets-judged) | [`TestBlame`](../judge_oracle_test.go), `TestBlameInPlainGo`, `TestUpstream` |
 | Fixed and generated units, shrinking, generation | `Run`, [gen](../gen/gen.go) and its [fast-check coverage](fast-check.md) | `go test -count=1 . ./gen` |
 | Data, trace isolation and error fidelity | [Data](data.md), `Exact`, `Differs` | `go test ./internal/data .` |
 | Registration, routes, configuration and replay evidence | `Config`, [route](../route/route.go), `goracle replay` | `go test ./route .`, `TestReplayGuard` |
