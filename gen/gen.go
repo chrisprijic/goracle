@@ -79,6 +79,10 @@
 //	fc.statistics(a, f, {seed})    StatisticsSeed(w, a, f, seed, n)
 //	fc.clone(a, n)                 Clone(a, n)
 //
+// A type of your own, or of a library, gets its generator from a function
+// that returns an Arbitrary built from these. The library example shows one,
+// and docs/generators.md says how to publish it.
+//
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a
 // path names one value for one grammar version.
