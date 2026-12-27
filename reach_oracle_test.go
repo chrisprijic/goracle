@@ -35,76 +35,99 @@ import (
 type pretendList struct {
 	Property pretendProperty
 	Cases    []pretendCase
-	// MeasuresUsedUp says that the state used up is only measured. It is
-	// required otherwise, as refunded always is.
-	MeasuresUsedUp bool
-	// Label names every case, in place of a name of its own.
-	Label string
+	// Refunded and UsedUp say how the source declares each state.
+	Refunded, UsedUp need
 }
 
 type pretendCase struct {
 	Events []event
 	// LeftOut says that a -run filter left the case out.
 	LeftOut bool
+	Label   string // empty for the case's number
+}
+
+type need string
+
+const (
+	required   need = "required"
+	measured   need = "measured"
+	undeclared need = "undeclared"
+)
+
+// states are the names in bothStates that the source declares with a need.
+func (l pretendList) states(which need) (names []string) {
+	for i, need := range []need{l.Refunded, l.UsedUp} {
+		if need == which {
+			names = append(names, bothStates[i])
+		}
+	}
+	return names
+}
+
+func (l pretendList) label(i int) string {
+	return cmp.Or(l.Cases[i].Label, fmt.Sprintf("case %d", i))
 }
 
 type listReport struct {
-	Loads  bool
-	Cases  []blame // of each case that was not left out
-	Reach  blame   // of the reach unit
-	Reran  int     // how many cases the reach unit ran
+	Units  []string // nil when the source does not load
+	Cases  []blame  // of each case that was not left out
+	Reach  blame    // of the reach unit
+	Reran  int      // how many cases the reach unit ran
 	Counts map[string]int
 }
 
 // expectedList counts, for each declared state, the cases that were judged
 // and entered it. The reach unit runs only the cases that were left out.
 func expectedList(list pretendList) listReport {
-	if len(list.Cases) > 0 && (list.Label == "reach" || list.Label == "determinism") {
-		return listReport{}
+	report := listReport{Reach: blame{On: "nothing"}}
+	for i := range list.Cases {
+		if label := list.label(i); label == "reach" || label == "determinism" {
+			return listReport{}
+		}
+		report.Units = append(report.Units, list.label(i))
 	}
-	report := listReport{Loads: true, Reach: blame{On: "nothing"}}
-	counts := map[string]int{"refunded": 0, "used up": 0}
+	declared := slices.Concat(list.states(required), list.states(measured))
+	counts := make(map[string]int)
+	for _, state := range declared {
+		counts[state] = 0
+	}
 	for _, c := range list.Cases {
-		b, entered := expectedOutcome(list.Property, c.Events)
+		b, entered := expectedOutcome(list.Property, declared, c.Events)
+		count(counts, entered)
 		if !c.LeftOut {
 			report.Cases = append(report.Cases, b)
-		} else if report.Reach.On == "nothing" {
+		} else if report.Reach.On == "nothing" && len(declared) > 0 {
 			report.Reran++
 			if b.On == "timeout" || b.On == "undeclared state" {
 				report.Reach = b
 			}
 		}
-		count(counts, entered)
 	}
-	if report.Reach.On != "nothing" {
+	never := slices.DeleteFunc(list.states(required), func(state string) bool { return counts[state] > 0 })
+	switch {
+	case len(declared) == 0:
+		report.Reach.On = "no unit"
+		report.Units = append(report.Units, "determinism")
 		return report
-	}
-	var never []string
-	for _, state := range []string{"refunded", "used up"} {
-		if counts[state] == 0 && !(state == "used up" && list.MeasuresUsedUp) {
-			never = append(never, state)
-		}
-	}
-	if len(never) > 0 {
+	case report.Reach.On != "nothing":
+	case len(never) > 0:
 		report.Reach.On = "never " + strings.Join(never, ", ")
-	} else {
+	default:
 		report.Counts = counts
 	}
+	report.Units = append(report.Units, "reach", "determinism")
 	return report
 }
 
 func listOf(t *testing.T, list pretendList) (report listReport, err error) {
 	r := &pretendRun{property: list.Property}
-	source := Enumerated[pretendHistory]{States: []string{"refunded", "used up"}}
-	if list.MeasuresUsedUp {
-		source.States, source.Measured = source.States[:1], source.States[1:]
-	}
+	source := Enumerated[pretendHistory]{States: list.states(required), Measured: list.states(measured)}
 	for i, c := range list.Cases {
 		r.tests = append(r.tests, c.Events)
 		source.Cases = append(source.Cases, r.history(i))
 	}
 	p := r.declare(source)
-	p.Label = func(h pretendHistory) string { return cmp.Or(list.Label, fmt.Sprintf("case %d", h.Test)) }
+	p.Label = func(h pretendHistory) string { return list.label(h.Test) }
 	units, err := r.units(t, p)
 	if err != nil {
 		if strings.Contains(err.Error(), "names a framework unit") {
@@ -112,10 +135,12 @@ func listOf(t *testing.T, list pretendList) (report listReport, err error) {
 		}
 		return listReport{}, err
 	}
-	report.Loads = true
+	for _, u := range units {
+		report.Units = append(report.Units, u.raw)
+	}
 	for i, c := range list.Cases {
 		if !c.LeftOut {
-			report.Cases = append(report.Cases, r.run(t, units, p.Label(r.history(i))))
+			report.Cases = append(report.Cases, r.run(t, units, list.label(i)))
 		}
 	}
 	before := r.ran
@@ -131,55 +156,54 @@ var listSituations = []situation[pretendList]{
 	listOfCases("the only case that enters a state breaks a law", pretendCase{Events: []event{refunds, breaksPaymentLaw}}),
 	listOfCases("the only case that enters a state is never judged", pretendCase{Events: []event{refunds, driverFails}}),
 	listOfCases("the only case that enters a state runs out of time", pretendCase{Events: []event{refunds, timesOut}}),
-	verdictTooLate,
+	listOfCases("the only case that enters a state is judged too late", pretendCase{Events: []event{refunds, timesOutLate}}),
 	listOfCases("a case enters a state twice", pretendCase{Events: []event{refunds, refunds}}),
 	listOfCases("a case breaks a law and misspells a state", pretendCase{Events: []event{breaksPaymentLaw, misspellsState}}),
-	listOfCases("the reach unit runs alone", pretendCase{[]event{refunds}, true}, pretendCase{[]event{breaksPaymentLaw}, true}),
-	listOfCases("the reach unit finds a misspelled state", pretendCase{[]event{misspellsState}, true}),
-}
-
-// verdictTooLate is a list whose only case is judged after its time ran out.
-var verdictTooLate = situation[pretendList]{
-	name: "the only case that enters a state is judged too late",
-	holds: func(list pretendList) bool {
-		return list.Property.NamesReach && lateCase.holds(list)
-	},
-	build: func(list pretendList) pretendList {
-		list = lateCase.build(list)
-		list.Property.NamesReach = true
-		return list
+	listOfCases("the reach unit runs alone", pretendCase{Events: []event{refunds}, LeftOut: true}, pretendCase{Events: []event{breaksPaymentLaw}, LeftOut: true}),
+	listOfCases("the reach unit finds a misspelled state", pretendCase{Events: []event{misspellsState}, LeftOut: true}),
+	{
+		name: "the source only measures its states",
+		holds: func(list pretendList) bool {
+			return len(list.states(required)) == 0 && len(list.states(measured)) == 2
+		},
+		build: func(list pretendList) pretendList {
+			list.Refunded, list.UsedUp = measured, measured
+			return list
+		},
 	},
 }
 
-var lateCase = listOfCases("", pretendCase{Events: []event{refunds, timesOutLate}})
-
-// listOfCases is a list of exactly these cases, whose model accepts a trace
-// that is cut short.
+// listOfCases is a list of exactly these cases. The source requires the
+// state refunded and measures the other, and the property names them.
 func listOfCases(name string, cases ...pretendCase) situation[pretendList] {
 	return situation[pretendList]{
 		name: name,
 		holds: func(list pretendList) bool {
-			return !list.Property.StrictModel && list.Label == "" && list.MeasuresUsedUp && slices.EqualFunc(list.Cases, cases, func(caseA, caseB pretendCase) bool {
-				return caseA.LeftOut == caseB.LeftOut && slices.Equal(caseA.Events, caseB.Events)
-			})
+			return !list.Property.StrictModel && list.Property.NamesReach && list.Refunded == required && list.UsedUp == measured &&
+				slices.EqualFunc(list.Cases, cases, func(caseA, caseB pretendCase) bool {
+					return caseA.LeftOut == caseB.LeftOut && caseA.Label == caseB.Label && slices.Equal(caseA.Events, caseB.Events)
+				})
 		},
 		build: func(list pretendList) pretendList {
-			list.Property.StrictModel, list.Label, list.MeasuresUsedUp, list.Cases = false, "", true, cases
+			list.Property.StrictModel, list.Property.NamesReach = false, true
+			list.Refunded, list.UsedUp, list.Cases = required, measured, cases
 			return list
 		},
 	}
 }
+
+var anyNeed = gen.ConstantFrom(required, measured, undeclared)
 
 func TestReach(t *testing.T) {
 	Run(t,
 		Property[pretendList, Trace]{
 			ID: "runner.reach",
 			Law: Law{
-				Statement: "An enumerated source that declares states has a reach unit after its cases. " +
+				Statement: "An enumerated source that declares a state, required or measured, has a reach unit after its cases. " +
 					"It fails when no case entered a required state, and otherwise reports how many entered each declared state, whether the property names the states or the driver records them. " +
 					"A case counts once it was judged, whether it passed or broke its law. A case that failed before a verdict, or ran out of time, counts for nothing. " +
 					"The reach unit reuses what each case recorded, and runs only the cases whose own unit never started. Run alone, it runs every case and gives the same counts. " +
-					"A case that enters an undeclared state fails for that, before its broken law, and so does the reach unit when it runs that case. " +
+					"When the source declares a state, a case that enters an undeclared one fails for that, before its broken law, and so does the reach unit when it runs that case. " +
 					"A label that names a case reach or determinism, as the runner's own units are named, stops the source from loading.",
 				Authority: "docs/reference.md#histories-and-reach",
 				Limits:    "Up to four cases and two states. States that a probe marks are not covered.",
@@ -191,9 +215,10 @@ func TestReach(t *testing.T) {
 					gen.Field(func(l *pretendList) *[]pretendCase { return &l.Cases }, gen.Slice(gen.Struct(
 						gen.Field(func(c *pretendCase) *[]event { return &c.Events }, anyEvents),
 						gen.Field(func(c *pretendCase) *bool { return &c.LeftOut }, gen.Bool()),
+						gen.Field(func(c *pretendCase) *string { return &c.Label }, gen.ConstantFrom(append(slices.Repeat([]string{""}, 30), "reach", "determinism")...)),
 					), 0, 4)),
-					gen.Field(func(l *pretendList) *bool { return &l.MeasuresUsedUp }, gen.Bool()),
-					gen.Field(func(l *pretendList) *string { return &l.Label }, gen.ConstantFrom("", "", "", "", "", "reach", "determinism")),
+					gen.Field(func(l *pretendList) *need { return &l.Refunded }, anyNeed),
+					gen.Field(func(l *pretendList) *need { return &l.UsedUp }, anyNeed),
 				),
 				FixedSeeds:  []uint64{1},
 				Runs:        200,

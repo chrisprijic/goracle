@@ -1,6 +1,6 @@
 // When a test fails, the runner reports the first thing that went wrong,
-// unless the test itself is broken because it recorded something that is not
-// data.
+// unless the test itself is broken: it recorded something that is not data,
+// entered a state that nobody declared, or ran out of time.
 //
 // Say a budget of $10 gets payments of $4, $6 and $1, and a bug refuses the
 // $6. If the connection drops after that, the bug is still what the reader
@@ -37,40 +37,6 @@ import (
 	"github.com/chrisprijic/goracle/gen"
 )
 
-// A pretendTest is one fixed history of a pretend property.
-type pretendTest struct {
-	Property pretendProperty
-	Events   []event
-	// PromisesRefund says that the history names the state refunded.
-	PromisesRefund bool
-}
-
-func expectedBlame(test pretendTest) blame {
-	b, entered := expectedOutcome(test.Property, test.Events)
-	if b.On == "nothing" && test.PromisesRefund && !slices.Contains(entered, "refunded") {
-		return blame{On: "never refunded"}
-	}
-	return b
-}
-
-func blameOf(t *testing.T, test pretendTest) (blame, error) {
-	r := &pretendRun{property: test.Property, tests: [][]event{test.Events}}
-	fixed := FixedHistory[pretendHistory]{Name: "test", History: r.history(0)}
-	if test.PromisesRefund {
-		fixed.Enters = []string{"refunded"}
-	}
-	units, err := r.units(t, r.declare(Generated[pretendHistory]{
-		Arbitrary: r.inOrder(new(int)),
-		Runs:      1,
-		Fixed:     []FixedHistory[pretendHistory]{fixed},
-		Measured:  []State{{Name: "refunded"}, {Name: "used up"}},
-	}))
-	if err != nil {
-		return blame{}, err
-	}
-	return r.run(t, units, "fixed history: test"), nil
-}
-
 // verdictSituations are what the verdict of one history depends on.
 var verdictSituations = []situation[pretendTest]{
 	startsWith("a broken law, then the driver fails", false, breaksPaymentLaw, driverFails),
@@ -80,11 +46,13 @@ var verdictSituations = []situation[pretendTest]{
 	startsWith("the driver stops early", false, goesWell, stopsEarly),
 	startsWith("the model panics on a trace cut short", true, breaksPaymentLaw, driverFails),
 	{
-		name:  "a promised refund never comes",
-		holds: func(test pretendTest) bool { return expectedBlame(test).On == "never refunded" },
+		name: "a test enters one of the two states that it names",
+		holds: func(test pretendTest) bool {
+			return len(test.Promises) == 2 && expectedBlame(test).On == "never used up"
+		},
 		build: func(test pretendTest) pretendTest {
-			test.PromisesRefund = true
-			test.Events = allGoWell(test.Events)
+			test.Promises = bothStates
+			test.Events = []event{goesWell, refunds}
 			return test
 		},
 	},
@@ -106,42 +74,25 @@ func startsWith(name string, strictModel bool, start ...event) situation[pretend
 	}
 }
 
-func allGoWell(events []event) []event { return slices.Repeat([]event{goesWell}, len(events)) }
-
-// anyCampaign draws one to four tests.
-var anyCampaign = gen.Struct(
-	gen.Field(func(c *pretendCampaign) *pretendProperty { return &c.Property }, anyProperty),
-	gen.Field(func(c *pretendCampaign) *[][]event { return &c.Tests }, gen.Slice(anyEvents, 1, 4)),
-	gen.Field(func(c *pretendCampaign) *bool { return &c.PromisesRefund }, gen.Bool()),
-)
-
-// alwaysReports is a runner that gives every history the same report.
-func alwaysReports[P any](report any) Fault[P] {
-	return Corrupt(func(trace Trace, _ P) (Trace, bool) {
-		trace[len(trace)-1].Value = report
-		return trace, true
-	})
-}
-
 func TestVerdict(t *testing.T) {
 	Run(t,
 		Property[pretendTest, Trace]{
 			ID: "runner.verdict",
 			Law: Law{
-				Statement: "A history fails with a violation of a law exactly when it breaks that law first, whatever values the history holds. " +
-					"A driver's error decides before a later broken law, a broken law before a state that the history names and never enters. " +
+				Statement: "A history that breaks a law fails with a violation of the first law it breaks, whatever values the history holds, unless something here decides before it. " +
+					"A driver's error decides before a later broken law, and a broken law before a state that the history names and never enters. " +
 					"A driver's error after a broken law becomes its cause. " +
 					"A model must accept any prefix of a trace: one that panics on a trace that the driver's error cut short fails the history with a ModelError. " +
-					"An observation that is not data decides alone.",
+					"An observation that is not data, a state that nobody declared, and a unit that runs out of time each decide before a broken law.",
 				Authority: "docs/reference.md#what-gets-judged",
-				Limits:    "Up to five events, two laws, and one named state of a fixed history. The check is Exact. No probe, controlled clock or value past the encoding limit.",
+				Limits:    "Up to five events, two laws, and two states that a fixed history may name. The check is Exact. No probe, controlled clock or value past the encoding limit.",
 			},
 			Owns: []string{"judge.go#property.exec", "judge.go#property.judge", "judge.go#property.decide", "judge.go#recordedViolation", "campaign.go#property.try"},
 			Histories: Generated[pretendTest]{
 				Arbitrary: gen.Struct(
 					gen.Field(func(p *pretendTest) *pretendProperty { return &p.Property }, anyProperty),
 					gen.Field(func(p *pretendTest) *[]event { return &p.Events }, anyEvents),
-					gen.Field(func(p *pretendTest) *bool { return &p.PromisesRefund }, gen.Bool()),
+					gen.Field(func(p *pretendTest) *[]string { return &p.Promises }, anyPromises),
 				),
 				FixedSeeds:  []uint64{1},
 				Runs:        200,
@@ -202,38 +153,4 @@ func TestVerdict(t *testing.T) {
 			},
 		},
 	)
-}
-
-// campaignSituations are what the verdict of a campaign depends on.
-var campaignSituations = []situation[pretendCampaign]{
-	{
-		name: "two histories fail",
-		holds: func(c pretendCampaign) bool {
-			return len(c.Tests) > 1 && !c.PromisesRefund && slices.Equal(c.Tests[0], []event{breaksRefundLaw}) && slices.Equal(c.Tests[1], []event{breaksPaymentLaw})
-		},
-		build: func(c pretendCampaign) pretendCampaign {
-			c.PromisesRefund = false
-			c.Tests = append([][]event{{breaksRefundLaw}, {breaksPaymentLaw}}, c.Tests[0])
-			return c
-		},
-	},
-	{
-		name:  "every history passes",
-		holds: func(c pretendCampaign) bool { return expectedCampaign(c).Blame.On == "nothing" },
-		build: func(c pretendCampaign) pretendCampaign {
-			for i, events := range c.Tests {
-				c.Tests[i] = append(allGoWell(events[:min(len(events), mostEvents-1)]), refunds)
-			}
-			return c
-		},
-	},
-	{
-		name:  "a built history misses its state",
-		holds: func(c pretendCampaign) bool { return expectedCampaign(c).Blame.On == "never refunded" },
-		build: func(c pretendCampaign) pretendCampaign {
-			c.PromisesRefund = true
-			c.Tests = [][]event{{refunds}, {usesUpBudget}}
-			return c
-		},
-	},
 }

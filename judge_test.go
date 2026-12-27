@@ -212,10 +212,12 @@ func TestCompileDeclaresGeneratedStates(t *testing.T) {
 // pass too.
 func TestVerdictInPlainGo(t *testing.T) {
 	for events := range listsOf(3, everyEvent) {
-		for flags := range 8 {
-			test := pretendTest{pretendProperty{flags&1 != 0, flags&2 != 0, "nothing"}, events, flags&4 != 0}
-			if got, err := blameOf(t, test); err != nil || got != expectedBlame(test) {
-				t.Fatalf("%+v: got %+v (%v), want %+v", test, got, err, expectedBlame(test))
+		for property := range pretendProperties {
+			for promises := range listsOf(2, bothStates) {
+				test := pretendTest{property, events, promises}
+				if got, err := blameOf(t, test); err != nil || got != expectedBlame(test) {
+					t.Fatalf("%+v: got %+v (%v), want %+v", test, got, err, expectedBlame(test))
+				}
 			}
 		}
 	}
@@ -224,14 +226,18 @@ func TestVerdictInPlainGo(t *testing.T) {
 // TestCampaignInPlainGo checks what the campaigns in TestVerdict and
 // TestReach do, but compares in plain Go.
 func TestCampaignInPlainGo(t *testing.T) {
-	for tests := range listsOf(3, [][]event{{goesWell}, {refunds, refunds}, {refunds, usesUpBudget}, {breaksPaymentLaw}, {breaksRefundLaw}, {driverFails}, {timesOut}}) {
+	for tests := range listsOf(3, [][]event{
+		{goesWell}, {refunds, refunds}, {refunds, usesUpBudget}, {breaksPaymentLaw}, {breaksRefundLaw}, {driverFails}, {timesOut}, {refunds, timesOutLate},
+	}) {
 		if len(tests) == 0 {
 			continue // A campaign runs at least one history.
 		}
-		for _, promises := range []bool{false, true} {
-			c := pretendCampaign{pretendProperty{Holds: "nothing"}, tests, promises}
-			if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
-				t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+		for property := range pretendProperties {
+			for promises := range listsOf(2, bothStates) {
+				c := pretendCampaign{property, tests, promises}
+				if got, err := campaignOf(t, c); err != nil || !reflect.DeepEqual(got, expectedCampaign(c)) {
+					t.Fatalf("%+v: got %+v (%v), want %+v", c, got, err, expectedCampaign(c))
+				}
 			}
 		}
 	}
@@ -240,20 +246,34 @@ func TestCampaignInPlainGo(t *testing.T) {
 // TestReachInPlainGo checks what the lists of cases in TestReach do, but
 // compares in plain Go.
 func TestReachInPlainGo(t *testing.T) {
-	var cases []pretendCase
+	cases := []pretendCase{{Label: "reach"}, {Label: "determinism"}}
 	for _, events := range [][]event{
 		{goesWell}, {refunds, refunds}, {refunds, usesUpBudget}, {refunds, breaksPaymentLaw}, {refunds, driverFails},
 		{refunds, recordsNonData}, {refunds, timesOut}, {refunds, timesOutLate}, {refunds, breaksPaymentLaw, misspellsState},
 	} {
-		cases = append(cases, pretendCase{events, false}, pretendCase{events, true})
+		cases = append(cases, pretendCase{Events: events}, pretendCase{Events: events, LeftOut: true})
 	}
+	needs := []need{required, measured, undeclared}
 	for list := range listsOf(2, cases) {
-		for flags := range 8 {
-			for _, label := range []string{"", "reach", "determinism"} {
-				l := pretendList{pretendProperty{flags&1 != 0, flags&2 != 0, "nothing"}, list, flags&4 != 0, label}
-				if got, err := listOf(t, l); err != nil || !reflect.DeepEqual(got, expectedList(l)) {
-					t.Fatalf("%+v: got %+v (%v), want %+v", l, got, err, expectedList(l))
+		for property := range pretendProperties {
+			for _, refunded := range needs {
+				for _, usedUp := range needs {
+					l := pretendList{property, list, refunded, usedUp}
+					if got, err := listOf(t, l); err != nil || !reflect.DeepEqual(got, expectedList(l)) {
+						t.Fatalf("%+v: got %+v (%v), want %+v", l, got, err, expectedList(l))
+					}
 				}
+			}
+		}
+	}
+}
+
+// pretendProperties yields every pretend property that holds no odd value.
+func pretendProperties(yield func(pretendProperty) bool) {
+	for _, strict := range []bool{false, true} {
+		for _, names := range []bool{false, true} {
+			if !yield(pretendProperty{StrictModel: strict, NamesReach: names, Holds: "nothing"}) {
+				return
 			}
 		}
 	}
