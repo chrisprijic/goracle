@@ -61,6 +61,14 @@ func TestLimitShrinkBoundsTheWholeWalk(t *testing.T) {
 	}
 }
 
+// Looking at the smaller values twice does not spend the limit twice.
+func TestLimitShrinkOffersTheSameValuesAgain(t *testing.T) {
+	tree := mustBack(t, gen.LimitShrink(gen.Integer(0, 1000), 4), 900)
+	if first, again := children(tree), children(tree); len(first) != 4 || !slices.Equal(first, again) {
+		t.Errorf("it offers %v, and then %v", first, again)
+	}
+}
+
 // Whatever it offers has the same path as without the limit.
 func TestLimitShrinkKeepsPaths(t *testing.T) {
 	words := gen.Slice(gen.Integer(0, 99), 0, 9)
