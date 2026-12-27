@@ -248,9 +248,9 @@ func TestReach(t *testing.T) {
 			Law: Law{
 				Statement: "A fixed or constructed history that does not enter a state it names fails. " +
 					"Each passing unit of a campaign reports how many of its histories entered each declared state, whether the property names the states or the driver records them. " +
-					"A unit that fails or runs out of time reports none.",
+					"A unit counts only its own histories, and one that fails or runs out of time reports none.",
 				Authority: "docs/reference.md#histories-and-reach",
-				Limits:    "One to four histories that never shrink, on one fixed seed, and two states. TestVerdict checks the states that a fixed history names.",
+				Limits:    "One to four histories that never shrink, on one fixed seed and then a random one, and two states. TestVerdict checks the states that a fixed history names.",
 			},
 			Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#property.try", "judge.go#property.reach"},
 			Histories: Generated[pretendCampaign]{
