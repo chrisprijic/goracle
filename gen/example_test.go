@@ -334,3 +334,14 @@ func ExampleClone() {
 	// [cid bob bob bob] true
 	// [cid cid ann bob] true
 }
+
+func ExamplePrintableRune() {
+	names := gen.String(gen.PrintableRune(), 3, 6)
+	for _, name := range gen.SampleSeed(names, 1, 3) {
+		fmt.Printf("%s has %d characters in %d bytes\n", name, len([]rune(name)), len(name))
+	}
+	// Output:
+	// ぃば繨ד‑ has 5 characters in 14 bytes
+	// 𝟜🌚Û has 3 characters in 10 bytes
+	// 愵Oง has 3 characters in 7 bytes
+}

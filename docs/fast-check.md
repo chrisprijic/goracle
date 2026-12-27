@@ -126,7 +126,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `sparseArray` | not needed | | JavaScript arrays with holes. |
 | `statistics` | covered | `gen.Statistics(w, a, classify, n)`, `gen.StatisticsSeed(w, a, classify, seed, n)` | `w` stands for `logger`. A nil one writes to the console. |
 | `stream` | equivalent | `iter.Seq` | |
-| `string` | covered | `gen.String(runes, min, max)` | Three of its units are `gen.PrintableASCII()` (its default), `gen.ASCII()` and `gen.Rune()`. The grapheme units are gaps, below. |
+| `string` | covered | `gen.String(runes, min, max)` | `min` and `max` count runes. Its units are `gen.PrintableASCII()` (its default), `gen.ASCII()`, `gen.Rune()` and, for `grapheme-composite`, `gen.PrintableRune()`. The `grapheme` unit is below. |
 | `stringMatching` | covered | `gen.StringMatching(re, max)` | `max` stands for `maxLength`, and is required. |
 | `stringify` | not needed | | Printing values. The root package prints histories through its data codec. |
 | `subarray` | covered | `gen.Subset(values, min, max)` | |
@@ -156,7 +156,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 | --- | --- |
 | `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws a uniform limit on the depth of each value and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
 | `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with a `gen.Weight` on either. |
-| `string` units `grapheme` and `grapheme-composite` | `gen.Map` over a `gen.Slice` of `gen.ConstantFrom` of the graphemes, joined |
+| `string` unit `grapheme`, which also draws characters of several runes | `gen.Map` over a `gen.Slice` of `gen.ConstantFrom` of such characters, joined with `strings.Join` |
 | `json` and `jsonValue` `stringUnit` | A `gen.Recursive` over `any`, with a `gen.String` of other characters in it. |
 | `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
 | `double` and `float` `minExcluded` and `maxExcluded` | The next value inside the bound: `math.Nextafter(lo, hi)` and `math.Nextafter(hi, lo)`, or `math.Nextafter32` for `float32`. |
@@ -178,6 +178,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.LoremSentences` writes 1 to 12 words in a sentence and takes back no longer one. `lorem` draws about as many, and takes back any number. A word of either function can shrink to a simpler one, such as `dolor` to `ipsum`. A word of `lorem` stays.
 - `gen.MixedCase` restores the case of letters until the fewest differ. It changes one character for another, so `ß` stays, where `mixedCase` can write `SS`. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
 - `gen.WebURL` and its parts write every percent-encoded digit in upper case, as RFC 3986 asks. fast-check writes `%2a` for a character that needs no encoding, and `%C3` for one that does.
+- `gen.PrintableRune` draws from 23 groups of characters, each as often, with Chinese, Korean and emoji among them. The `grapheme-composite` unit draws about 31,000 characters of more scripts, all as often, but leaves out most Chinese and Korean ones and most emoji.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
 - `gen.String` does not mix in JavaScript property names such as `__proto__`.

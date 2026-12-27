@@ -393,6 +393,12 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`[3,6,8] [3 0 1] [0,0]`,
 			`[5] [1 0 0] [1]`,
 		}},
+		{"PrintableRune", walk(gen.String(gen.PrintableRune(), 0, 8)), []string{
+			`"" [] ""`,
+			`"" [] ""`,
+			`"ぁ₿¨⇢ऊΓ^" [3 10 17] "Ȓ ⇢ऊΓ^"`,
+			`"بゑ‒𝟙‣" [4 11 18] "Ѷฦ𝟙‣"`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)
