@@ -154,6 +154,26 @@ type order struct {
 	Count int
 }
 
+// Chain in a function that calls itself draws steps until one of them ends
+// the sequence.
+func TestChainRepeatsUntilAStepEnds(t *testing.T) {
+	var from func(v []int) gen.Arbitrary[[]int]
+	from = func(v []int) gen.Arbitrary[[]int] {
+		if len(v) > 0 && v[len(v)-1] >= 20 {
+			return gen.Constant(v)
+		}
+		return gen.Chain(gen.Integer(1, 9), func(step int) gen.Arbitrary[[]int] {
+			return from(append(slices.Clone(v), sum(v[max(0, len(v)-1):])+step))
+		})
+	}
+	for i := range 200 {
+		v := from(nil).Draw(stream(1, i), i).Value()
+		if !slices.IsSorted(v) || v[len(v)-1] < 20 || len(v) > 1 && v[len(v)-2] >= 20 {
+			t.Fatalf("draw %d is %v", i, v)
+		}
+	}
+}
+
 // A path names one value: the same seed draws the same tree, Shrinks
 // yields the same children on every call, and a walk that leaves the tree
 // fails instead of returning the parent.

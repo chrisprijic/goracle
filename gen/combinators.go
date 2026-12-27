@@ -49,7 +49,7 @@ func Ptr[T any](elem Arbitrary[T]) Arbitrary[*T] {
 	var node func(Tree[T]) Tree[*T]
 	node = func(t Tree[T]) Tree[*T] {
 		v := t.value
-		return Tree[*T]{value: &v, children: func(yield func(Tree[*T]) bool) {
+		return Tree[*T]{value: &v, selves: t.selves, children: func(yield func(Tree[*T]) bool) {
 			if !yield(leaf[*T](nil)) {
 				return
 			}
@@ -177,7 +177,7 @@ func Chain[A, B any](a Arbitrary[A], next func(A) Arbitrary[B]) Arbitrary[B] {
 		panicIfZero(b, "gen.Chain: next's result")
 		// stream(seed, 0), the seeding convention of every goracle stream.
 		tb := b.draw(rand.New(rand.NewPCG(seed, 0)), bias)
-		return Tree[B]{value: tb.value, children: func(yield func(Tree[B]) bool) {
+		return Tree[B]{value: tb.value, selves: joined(ta.selves, tb.selves), children: func(yield func(Tree[B]) bool) {
 			for ca := range ta.Shrinks() {
 				if !yield(node(ca, seed, bias)) {
 					return

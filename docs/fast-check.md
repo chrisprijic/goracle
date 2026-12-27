@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 15 |
-| equivalent | 20 |
-| gap | 42 |
+| covered | 16 |
+| equivalent | 22 |
+| gap | 39 |
 | not needed | 45 |
 | total | 122 |
 
@@ -50,7 +50,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `bigInt64Array` | equivalent | `gen.Slice(gen.Integer[int64](math.MinInt64, math.MaxInt64), min, max)` | |
 | `bigUint64Array` | equivalent | `gen.Slice(gen.Integer[uint64](0, math.MaxUint64), min, max)` | |
 | `boolean` | covered | `gen.Bool()` | |
-| `chainUntil` | gap | `gen.Chain` nested to a fixed depth, or `gen.Custom` | Waits for the recursion design. |
+| `chainUntil` | equivalent | `gen.Chain` in a Go function that calls itself until it returns a `gen.Constant` | |
 | `check` | not needed | `goracle.Run` | The root package runs properties. |
 | `clone` | gap | `gen.Map` from one value to a slice or struct that repeats it | Equal copies that shrink together. A value with pointers, slices or maps needs a copy for each place. |
 | `cloneIfNeeded` | not needed | | Cloning JavaScript values. The root package copies a data history before each run. |
@@ -62,7 +62,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `constant` | covered | `gen.Constant(v)` | |
 | `constantFrom` | covered | `gen.ConstantFrom(vs...)` | |
 | `context` | not needed | | A log for the run. The Driver gets a `context.Context` and logs through the test. |
-| `createDepthIdentifier` | gap | Explicit maximum lengths and a fixed nesting depth | Depth control waits for the recursion design. |
+| `createDepthIdentifier` | gap | The depth of each `gen.Recursive` | It shares one depth between arbitraries. Each `gen.Recursive` counts its own. |
 | `date` | gap | `gen.Integer[int64](lo, hi)` of Unix seconds or nanoseconds, which the Driver turns into a `time.Time` | A `time.Time` is not data. |
 | `default` | not needed | | The JavaScript module object. |
 | `defaultReportMessage` | not needed | | Runner report text. |
@@ -77,7 +77,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `float64Array` | equivalent | `gen.Slice(gen.Float(lo, hi), min, max)` | |
 | `func` | gap | `gen.Slice` or `gen.MapOf` of results, from which the Driver builds the function | As for `compareBooleanFunc`. |
 | `gen` | gap | `gen.Chain` for a value that depends on another | Drawing inside the property waits for a decision on take-back. |
-| `getDepthContextFor` | gap | Explicit maximum lengths and a fixed nesting depth | As for `createDepthIdentifier`. |
+| `getDepthContextFor` | gap | The depth of each `gen.Recursive` | As for `createDepthIdentifier`. |
 | `hasAsyncToStringMethod` | not needed | | A JavaScript printing hook. |
 | `hasCloneMethod` | not needed | | A JavaScript cloning hook. |
 | `hasToStringMethod` | not needed | | A JavaScript printing hook. |
@@ -94,15 +94,15 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `ipV4Extended` | gap | The `ipV4` stand-in, with `gen.OneOf` over the written forms | |
 | `ipV6` | gap | `gen.Map(gen.Slice(gen.Integer[byte](0, 255), 16, 16), ...)` that formats with `netip.AddrFrom16` | |
 | `json` | gap | `gen.Map` of the `jsonValue` stand-in through `json.Marshal` | |
-| `jsonValue` | gap | `gen.OneOf` nested to a fixed depth over `gen.Map`s of `gen.Bool`, `gen.Float`, `gen.String`, `gen.Slice` and `gen.MapOf` to `any` | Waits for the recursion design. |
-| `letrec` | gap | Functions nested to a fixed depth, or `gen.Custom` | Waits for the recursion design. |
+| `jsonValue` | gap | `gen.Recursive` over `any`, with a `gen.OneOf` of `gen.Map`s to `any`: of `gen.Bool`, `gen.Float` and `gen.String` as its base, and of `gen.Slice` and `gen.MapOf` to extend it | |
+| `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`, and only the outer kind shrinks to a smaller one of its own through the other. |
 | `limitShrink` | gap | A property's `Timeout`, which ends a long shrink and reports the failure found so far | |
 | `lorem` | gap | `gen.Map(gen.Slice(gen.ConstantFrom(words...), min, max), ...)` that joins with spaces | |
 | `map` | covered | `gen.MapOf(k, v, min, max)` | |
 | `mapToConstant` | equivalent | `gen.Map(gen.Integer(0, n-1), build)` | fast-check builds it the same way. `gen.MapBack` adds take-back. |
 | `maxSafeInteger` | not needed | | JavaScript's limit of 2 to the 53rd. `gen.Integer(math.MinInt, math.MaxInt)` covers the whole `int`. |
 | `maxSafeNat` | not needed | | As for `maxSafeInteger`. |
-| `memo` | gap | Functions nested to a fixed depth, or `gen.Custom` | Waits for the recursion design. |
+| `memo` | equivalent | `gen.Recursive(base, extend, depth)` | It builds one arbitrary for each depth, as `memo` does. |
 | `mixedCase` | gap | `gen.Chain` from a `gen.String` to a `gen.Slice` of `gen.Bool` flags, one for each rune, applied by `gen.Map` | |
 | `modelRun` | not needed | `goracle.Property` | As for `asyncModelRun`. |
 | `nat` | equivalent | `gen.Integer(0, max)` | |
@@ -132,7 +132,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `subarray` | gap | The `shuffledSubarray` stand-in with the indexes sorted | |
 | `timeout` | not needed | | Runner time limits: a property's `Timeout`. |
 | `toStringMethod` | not needed | | A JavaScript printing hook. |
-| `tuple` | equivalent | `gen.Struct` over a struct with one field for each position | |
+| `tuple` | equivalent | `gen.StructOf[T](arbs...)` | A struct with one field for each position. |
 | `uint16Array` | equivalent | `gen.Slice(gen.Integer[uint16](0, math.MaxUint16), min, max)` | |
 | `uint32Array` | equivalent | `gen.Slice(gen.Integer[uint32](0, math.MaxUint32), min, max)` | |
 | `uint8Array` | equivalent | `gen.Slice(gen.Integer[byte](0, 255), min, max)` | |
@@ -155,16 +155,17 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 | Setting | Use until then |
 | --- | --- |
 | `oneof` weights | Repeat a branch in `gen.OneOf` to weight it. |
-| `oneof` depth settings and `withCrossShrink` | `gen.OneOf` nested to a fixed depth. |
+| `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws a uniform limit on the depth of each value and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
 | `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with branches repeated to weight them. |
 | `string` units: graphemes, ASCII, printable and full Unicode | `gen.Integer[rune](0x20, 0x7E)` for printable ASCII, and `gen.OneOf(gen.Integer[rune](0, 0xD7FF), gen.Integer[rune](0xE000, 0x10FFFF))` for every Unicode scalar value. |
 | `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
 | `double` and `float` `minExcluded` and `maxExcluded` | The next value inside the bound: `math.Nextafter(lo, hi)` and `math.Nextafter(hi, lo)`, or `math.Nextafter32` for `float32`. |
 | `record` `requiredKeys` | A pointer field with `gen.Ptr`, where nil stands for a missing key. |
-| `size`, `depthSize` and `maxDepth` | Explicit maximum lengths and a fixed nesting depth. |
+| `size` | Explicit maximum lengths. |
 
 ## Deliberate differences
 
+- `gen.Recursive` shrinks a value to the values directly inside it, which `letrec` never does. A sum that fails because of one operand shrinks to that operand.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
