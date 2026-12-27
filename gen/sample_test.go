@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -92,12 +91,6 @@ func TestStatisticsWritesTheShareOfEachLabel(t *testing.T) {
 			},
 			"z..33.33%\ny..33.33%\nx..33.33%\n",
 		},
-		"a share between two hundredths, rounded up": {
-			func(w io.Writer) error {
-				return gen.Statistics(w, ramp(), func(n int) string { return strconv.FormatBool(n == 0) }, 32)
-			},
-			"false..96.88%\ntrue....3.13%\n",
-		},
 		"no labels": {func(w io.Writer) error { return gen.Statistics(w, ramp(), func(int) []string { return nil }, 5) }, ""},
 		"no values": {func(w io.Writer) error { return gen.Statistics(w, ramp(), small, 0) }, ""},
 	} {
@@ -132,13 +125,44 @@ func TestStatisticsClassifiesEachValueBeforeItDrawsTheNext(t *testing.T) {
 	}, 100)
 }
 
-type broken struct{}
+// fast-check 4.10.2 prints these shares. Two of them are not the nearest
+// hundredth, because it multiplies a share that is already rounded.
+func TestStatisticsRoundsSharesAsFastCheckDoes(t *testing.T) {
+	for want, c := range map[string]struct{ count, of int }{
+		"no...96.88%\nyes...3.13%\n": {1, 32},
+		"no...99.43%\nyes...0.57%\n": {23, 4000},
+		"no...98.98%\nyes...1.02%\n": {41, 4000},
+	} {
+		var got strings.Builder
+		seen := 0
+		_ = gen.Statistics(&got, gen.Bool(), func(bool) string {
+			if seen++; seen <= c.count {
+				return "yes"
+			}
+			return "no"
+		}, c.of)
+		if got.String() != want {
+			t.Errorf("%d of %d: wrote\n%swant\n%s", c.count, c.of, got.String(), want)
+		}
+	}
+}
 
-func (broken) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+// full takes one line and then fails.
+type full struct{ lines []string }
 
-func TestStatisticsReturnsTheErrorOfItsWriter(t *testing.T) {
-	if err := gen.Statistics(broken{}, numbers, size, 5); err == nil || err.Error() != "disk full" {
-		t.Errorf("got error %v, want disk full", err)
+func (f *full) Write(line []byte) (int, error) {
+	f.lines = append(f.lines, string(line))
+	if len(f.lines) > 1 {
+		return 0, errors.New("disk full")
+	}
+	return len(line), nil
+}
+
+func TestStatisticsWritesALineAtATimeUntilItsWriterFails(t *testing.T) {
+	var w full
+	err := gen.Statistics(&w, ramp(), func(n int) string { return string(rune('z' - n)) }, 4)
+	if want := []string{"z..25.00%\n", "y..25.00%\n"}; err == nil || err.Error() != "disk full" || !slices.Equal(w.lines, want) {
+		t.Errorf("wrote %q (error %v), want %q and disk full", w.lines, err, want)
 	}
 }
 
