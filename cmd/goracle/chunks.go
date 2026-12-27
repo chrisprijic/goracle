@@ -185,10 +185,9 @@ func (b baseline) unchanged(row result, reached []string) bool {
 // chunks run in order until the row so far is killed or a timeout, or a
 // failing unit ended short, which blocks the mutant. A kill, or a failure
 // outside every unit, that its chunk does not confirm, and a mutant with no
-// chunks, get one whole run instead,
-// which alone decides. The runs share the mutant's time. A run with no
-// mutant active that chose a run or confirmed a kill counts toward whether
-// the row's inputs are known.
+// chunks, get one whole run instead, which alone decides. The runs share the
+// mutant's time. A run with no mutant active that chose a run or confirmed
+// one counts toward whether the row's inputs are known.
 func (r *runner) runs(binary string, b baseline, j *job) (result, error) {
 	if j.unchanged {
 		return b.classify(j.row, j.reached, b.first), nil
