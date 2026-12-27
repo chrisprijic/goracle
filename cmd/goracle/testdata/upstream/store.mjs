@@ -8,4 +8,4 @@ const [checkout, ...packages] = process.argv.slice(2)
 const { storeDirOf } = await import(
   pathToFileURL(join(checkout, 'packages/oracles/oracle-gaps/evidence.mjs'))
 )
-console.log(JSON.stringify(packages.map((pkg) => storeDirOf(realpathSync(pkg)))))
+console.log(JSON.stringify(packages.map((pkg) => storeDirOf(realpathSync.native(pkg)))))

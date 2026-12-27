@@ -103,6 +103,15 @@ func TestCheckoutsShareAStore(t *testing.T) {
 	}
 }
 
+// Quoted text doubles the separators of a Windows path.
+func TestPortableQuotedText(t *testing.T) {
+	a, b := repository{root: `C:\w\repo`}, repository{root: `D:\x`}
+	stored := a.portable(`got "C:\\w\\repo\\a.go" in C:\w\repo\b.go`)
+	if got, want := b.local(stored), `got "D:\\x\\a.go" in D:\x\b.go`; got != want {
+		t.Errorf("it is %s in the other checkout, want %s", got, want)
+	}
+}
+
 func TestPortableText(t *testing.T) {
 	a, b := repository{root: filepath.FromSlash("/w/repo")}, repository{root: filepath.FromSlash("/x/a clone")}
 	for text, want := range map[string]string{

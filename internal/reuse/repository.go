@@ -16,12 +16,13 @@ import (
 	"github.com/chrisprijic/goracle/internal/tool"
 )
 
-// rootName stands for a checkout's folder in stored text. slashRootName
-// stands for it where a system with other separators writes it with slashes,
-// as a Go stack trace does on Windows.
+// Each name stands for a checkout's folder in stored text. Windows also
+// writes the folder with slashes, as in a Go stack trace, and with doubled
+// backslashes, as in a quoted string.
 const (
-	rootName      = "<oracle-gaps:repo>"
-	slashRootName = "<oracle-gaps:repo:slash>"
+	rootName       = "<oracle-gaps:repo>"
+	slashRootName  = "<oracle-gaps:repo:slash>"
+	quotedRootName = "<oracle-gaps:repo:quoted>"
 )
 
 // repository is the git repository that holds a package.
@@ -129,16 +130,17 @@ func (in Inputs) Local(text string) string { return in.repo.local(text) }
 // that the text is the same in every checkout.
 func (r repository) portable(text string) string {
 	text = replaceFolder(text, r.root, rootName)
-	if slash := filepath.ToSlash(r.root); slash != r.root {
-		text = replaceFolder(text, slash, slashRootName)
-	}
-	return text
+	text = replaceFolder(text, filepath.ToSlash(r.root), slashRootName)
+	return replaceFolder(text, quoted(r.root), quotedRootName)
 }
 
 // local undoes portable, with this checkout's folder.
 func (r repository) local(text string) string {
-	return strings.NewReplacer(rootName, r.root, slashRootName, filepath.ToSlash(r.root)).Replace(text)
+	return strings.NewReplacer(rootName, r.root, slashRootName, filepath.ToSlash(r.root), quotedRootName, quoted(r.root)).Replace(text)
 }
+
+// quoted is a Windows path as a quoted string holds it.
+func quoted(path string) string { return strings.ReplaceAll(path, `\`, `\\`) }
 
 // replaceFolder replaces each folder in text that is a whole path or the
 // start of one: /w/repo in "/w/repo/a.go", and not in "/w/repo-2" or

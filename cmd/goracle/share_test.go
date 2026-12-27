@@ -11,7 +11,7 @@ import (
 )
 
 // shared is a package whose tests read NAMED, and whose code reads STARTED
-// before they start. Only a mutant makes it read LATER, or give the path of
+// before they start. Only a mutant makes it read READ_BY_A_MUTANT, or give the path of
 // its folder.
 var shared = map[string]string{
 	"p.go": `package p
@@ -41,7 +41,7 @@ func folder() string {
 	return wd
 }
 
-func later() bool { return os.Getenv("LAT"+"ER") != "" }
+func later() bool { return os.Getenv("READ_BY_"+"A_MUTANT") != "" }
 `,
 	"p_test.go": `package p
 
@@ -134,7 +134,7 @@ func TestCheckoutsShareResults(t *testing.T) {
 	if cold.Evidence.Reused != 0 || inFirst == 0 {
 		t.Fatalf("the first run reused %d, and %d results name its folder", cold.Evidence.Reused, inFirst)
 	}
-	// The mutants that make Later read LATER.
+	// The mutants that make Later read READ_BY_A_MUTANT.
 	const unstored = 2
 	want := cold.Evidence.Computed - unstored
 	for _, tc := range []struct {
