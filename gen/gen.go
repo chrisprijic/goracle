@@ -33,6 +33,7 @@
 //	fc.shuffledSubarray(vs, ...)   Shuffle(vs, min, max)
 //	fc.string({unit, min, max})    String(runes, min, max)
 //	unit: 'grapheme-ascii'         PrintableASCII()
+//	unit: 'grapheme-composite'     PrintableRune()
 //	unit: 'binary-ascii', 'binary' ASCII(), Rune()
 //	fc.stringMatching(re, {max})   StringMatching(re, max)
 //	fc.dictionary(k, v), fc.map    MapOf(k, v, min, max)
