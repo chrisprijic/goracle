@@ -21,11 +21,24 @@ import (
 	"github.com/chrisprijic/goracle/internal/reuse"
 )
 
+// A schedule is the tests of a whole run. untracked says the run that chose
+// them has unknown inputs, which then decide the mutant's result too.
+type schedule struct {
+	filter    string
+	untracked bool
+}
+
 type job struct {
 	row     result
 	reached []string
-	// schedule gives the tests the mutant's run runs.
-	schedule func() (string, error)
+	// unchanged says the mutant changed no value in the baseline, so it
+	// needs no run.
+	unchanged bool
+	// chunks are the mutant's runs before any whole one, or nil when a
+	// whole run is its first.
+	chunks []chunk
+	// schedule gives the tests the mutant's whole run runs.
+	schedule func() (schedule, error)
 	key      string
 	cached   *result
 	audit    bool
@@ -187,23 +200,29 @@ func (r *runner) check() (report, error) {
 		baseKey = r.baseKey(b, overlay, ordinary)
 	}
 	// The whole schedule needs no check that it reproduces the baseline.
-	schedules := map[string]func() (string, error){b.schedule: func() (string, error) { return b.schedule, nil }}
+	schedules := map[string]func() (schedule, error){b.schedule: func() (schedule, error) { return schedule{filter: b.schedule}, nil }}
+	unmutated := map[string]func() (execution, error){}
 	jobs := make([]job, len(mutations))
 	for i, m := range mutations {
 		j := &jobs[i]
 		if j.row, j.reached = b.targets(g, m); len(j.reached) == 0 {
 			continue
 		}
+		// A mutant that changes nothing needs no run, and no store.
+		if j.unchanged = b.unchanged(j.row, j.reached); j.unchanged {
+			continue
+		}
+		j.chunks = r.plan(compiled, b, j.row, j.reached, unmutated)
 		j.schedule = schedules[b.schedule]
 		if kept := b.selection(g, j.row); kept != nil {
 			filter := rootsOf(kept)
 			if schedules[filter] == nil {
-				schedules[filter] = sync.OnceValues(func() (string, error) {
-					run, err := r.execute(compiled, "", filter, 0)
+				schedules[filter] = sync.OnceValues(func() (schedule, error) {
+					run, err := r.execute(compiled, "", filter, limits{})
 					if err != nil || !b.reproduces(kept, run) {
-						return b.schedule, err
+						return schedule{b.schedule, r.untracked(run)}, err
 					}
-					return filter, nil
+					return schedule{filter, r.untracked(run)}, nil
 				})
 			}
 			j.schedule = schedules[filter]
@@ -214,12 +233,17 @@ func (r *runner) check() (report, error) {
 		// The key holds whether an owner lists the mutant, so a stored
 		// result never keeps an obligation that the entries no longer give.
 		// An authored mutant's edit can read variables that the package does
-		// not.
+		// not. The units' times, which no other part holds, decide which
+		// units share a chunk, and so the state each finds.
 		variables := ""
 		if m.patch != nil {
 			variables = r.reads.With(m.patch).Variables()
 		}
-		j.key = digest(baseKey, m, m.patch, variables, j.reached, j.row.listed)
+		var filters []string
+		for _, c := range j.chunks {
+			filters = append(filters, c.filter)
+		}
+		j.key = digest(baseKey, m, m.patch, variables, j.reached, j.row.listed, filters)
 		buf, hit := store.Get(j.key)
 		var v result
 		if hit && json.Unmarshal(buf, &v) == nil && v.ID == m.ID && v.Key == m.Key && cacheable(v) {
@@ -256,7 +280,7 @@ func (r *runner) check() (report, error) {
 				if j.cached != nil && !j.audit {
 					j.row = *j.cached
 				} else {
-					j.row, err = r.judge(compiled, b, j.row, j.reached, j.schedule, ordinary)
+					j.row, err = r.judge(compiled, b, j, ordinary)
 				}
 				mu.Lock()
 				// A job that the first error or a stop cut short reports
@@ -315,7 +339,9 @@ func (r *runner) check() (report, error) {
 	}
 	for _, j := range jobs {
 		v := j.row
-		if j.cached != nil && !j.audit {
+		if j.unchanged {
+			out.Evidence.Unchanged++
+		} else if j.cached != nil && !j.audit {
 			out.Evidence.Reused++
 		} else if len(j.reached) > 0 {
 			out.Evidence.Computed++
@@ -398,10 +424,11 @@ func cacheable(row result) bool {
 	return (row.Outcome == outcomeKilled || row.Class != "" && row.Class != classIndeterminate) && len(row.Ordinary) == 0
 }
 
-// judge runs a mutant that a judging owner reached and classifies the run,
+// judge runs a mutant that a judging owner reached and classifies its runs,
 // settles what the owners owe the row, and runs the ordinary tests where
 // --ordinary asks.
-func (r *runner) judge(binary string, b baseline, row result, reached []string, schedule func() (string, error), ordinary []string) (result, error) {
+func (r *runner) judge(binary string, b baseline, j *job, ordinary []string) (result, error) {
+	row, reached := j.row, j.reached
 	// An authored mutant's copy holds its edit, and its name, which the
 	// busy line and the test log show, matches no site of the copy.
 	if row.authored() && len(reached) > 0 {
@@ -411,18 +438,12 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 		}
 	}
 	if len(reached) > 0 {
-		filter, err := schedule()
-		if err != nil {
+		// The two baseline passes already set aside the tests whose results
+		// vary, so no run is repeated.
+		var err error
+		if row, err = r.runs(binary, b, j); err != nil {
 			return row, err
 		}
-		// One run decides, as upstream's does: the two baseline passes
-		// already set aside the tests whose results vary.
-		run, err := r.execute(binary, row.ID, filter, b.unitLimit())
-		if err != nil {
-			return row, err
-		}
-		row.untracked = r.untracked(run)
-		row = b.classify(row, reached, run)
 	}
 	if row = row.settle(); row.ordinary() && len(ordinary) > 0 {
 		return r.ordinaryResults(binary, row, ordinary)
@@ -431,7 +452,7 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 }
 
 func (r *runner) ordinaryResults(binary string, row result, ordinary []string) (result, error) {
-	run, err := r.execute(binary, row.ID, rootsOf(ordinary), 0)
+	run, err := r.execute(binary, row.ID, rootsOf(ordinary), limits{})
 	if err != nil {
 		return row, err
 	}

@@ -7,6 +7,7 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/route"
@@ -34,6 +35,11 @@ type execution struct {
 	Untracked bool
 	// Asked holds the environment variables that the run read by name.
 	Asked []string
+	// Times holds how long each test took, as the test binary prints it.
+	Times map[string]time.Duration
+	// Spent is how long the run's tests took, from the first one's start to
+	// the run's end.
+	Spent time.Duration
 }
 
 // production are the routes on which a rise in work is a verdict.
@@ -247,7 +253,7 @@ func (b baseline) collectFailures(failures verdicts, m mutation, owners, reached
 			case !ok:
 			case rec.Kind == "timeout":
 				failures.add(rec, rec)
-			case rec.Cut || rec.Kind == "violation" && rec.Law == "no progress":
+			case endedShort(rec):
 				failures.addInconclusive(rec)
 				if why.failing() {
 					blockers = append(blockers, name)
@@ -275,6 +281,11 @@ func (b baseline) collectFailures(failures verdicts, m mutation, owners, reached
 		}
 	}
 	return blockers
+}
+
+// endedShort reports whether a cut or a deadlock ended the unit.
+func endedShort(rec evidence.Record) bool {
+	return rec.Cut || rec.Kind == "violation" && rec.Law == "no progress"
 }
 
 // earlyVerdicts returns the verdicts that base's unit wrote as it accepted
@@ -420,7 +431,6 @@ func outcomeOf(base, rec evidence.Record) outcome {
 // survivorClass says why the mutant survived when no observation or work
 // changed. infected reports whether it changed a value in a unit.
 func (m mutation) survivorClass(infected bool) outcome {
-	comparison := m.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, m.Original)
 	switch {
 	case m.authored():
 		return classNotObserved
@@ -428,15 +438,29 @@ func (m mutation) survivorClass(infected bool) outcome {
 		return classDeadCode
 	case m.Outside != "":
 		return classOutsideAnnotation
-	case unmeasured[m.Operator] || m.Operator == "binary-swap" && !comparison:
+	case !m.measured():
 		return classNotDistinguished
-	case (m.Operator == "if-true" || m.Operator == "if-false") && !infected:
+	case m.forced() && !infected:
 		return classBranchNeverTaken
-	case comparison && !infected:
+	case m.comparison() && !infected:
 		return classNotInfected
 	}
 	return classNotObserved
 }
+
+// measured reports whether the operator mutant's site records each place
+// where it changes a value.
+func (m mutation) measured() bool {
+	return !unmeasured[m.Operator] && (m.Operator != "binary-swap" || m.comparison())
+}
+
+// comparison reports whether the mutant swaps a comparison operator.
+func (m mutation) comparison() bool {
+	return m.Operator == "binary-swap" && slices.Contains([]string{"==", "!=", "<", "<=", ">", ">="}, m.Original)
+}
+
+// forced reports whether the mutant forces the outcome of a condition.
+func (m mutation) forced() bool { return m.Operator == "if-true" || m.Operator == "if-false" }
 
 // The operators whose infection no site measures, since each changes a value
 // only on some inputs: upstream's loop-false, value-undefined, field-drop,

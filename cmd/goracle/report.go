@@ -153,11 +153,13 @@ func (r report) tally() (killed, gaps, uncovered int) {
 }
 
 // totals counts how the results were produced: mutants judged from stored
-// runs and from runs of this check, and the audit when --audit-reuse ran
-// one. Upstream counts units where these count mutants.
+// runs, from runs of this check, and from the baseline alone since they
+// changed no value in it, and the audit when --audit-reuse ran one.
+// Upstream counts units where these count mutants.
 type totals struct {
-	Reused   int `json:"reused"`
-	Computed int `json:"computed"`
+	Reused    int `json:"reused"`
+	Computed  int `json:"computed"`
+	Unchanged int `json:"unchanged"`
 	*Audit
 }
 
@@ -183,6 +185,13 @@ type work struct {
 	Bound  string `json:"bound"`
 }
 
+// A cut is how far an operator mutant's runs got when its time ran out: they
+// ended Ran of the Of units that reached it and that they run.
+type cut struct {
+	Ran int `json:"ran"`
+	Of  int `json:"of"`
+}
+
 type result struct {
 	mutation
 	Outcome    outcome  `json:"outcome"`
@@ -201,6 +210,7 @@ type result struct {
 	InfectedBy string   `json:"infectedBy,omitempty"`
 	Wanted     string   `json:"wanted,omitempty"`
 	Work       *work    `json:"work,omitempty"`
+	Cut        *cut     `json:"cut,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
 	Ordinary   []string `json:"ordinary,omitempty"`
 	// untracked keeps the row out of the store. A run behind it has unknown inputs.
@@ -312,7 +322,11 @@ func (r report) write(dir string) error {
 			fmt.Fprintf(&md, "\nTest `%s`, law `%s`.\n", m.Test, m.Law)
 		}
 		if rec, ok := baseline[m.Test]; ok && (m.Outcome == outcomeTimeout || m.Detected == outcomeTimeout) {
-			fmt.Fprintf(&md, "\nThe limit ended it in %s. Time that test with no mutant.\n\n```text\n%s\n```\n", codeSpan(m.Test), evidence.NewCommand(nil, evidence.Pattern(m.Test), rec.File).Lines("replay"))
+			after := ""
+			if m.Cut != nil {
+				after = fmt.Sprintf(" after %d of %d reaching tests", m.Cut.Ran, m.Cut.Of)
+			}
+			fmt.Fprintf(&md, "\nThe limit ended it in %s%s. Time that test with no mutant.\n\n```text\n%s\n```\n", codeSpan(m.Test), after, evidence.NewCommand(nil, evidence.Pattern(m.Test), rec.File).Lines("replay"))
 		}
 		if len(m.Changed) > 0 {
 			fmt.Fprintf(&md, "\nChanged observations in %s.\n", strings.Join(m.Changed[:min(len(m.Changed), 3)], ", "))

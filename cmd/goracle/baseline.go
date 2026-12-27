@@ -36,6 +36,9 @@ type baseline struct {
 	// most is the most work any unit of each test file did in either
 	// instrumented pass, clocked or not.
 	most map[string]uint64
+	// infected holds the sites at which each unit changed a value in either
+	// instrumented pass.
+	infected map[string]map[string]bool
 	// schedule selects the tests the instrumented passes ran.
 	schedule string
 	// first is the first instrumented pass, which a mutant's selection of
@@ -50,10 +53,18 @@ type baseline struct {
 // pass or ran differently in the second, and keeps the work of each that
 // ran alike with no clock.
 func compareRuns(first, second execution) baseline {
-	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]exclusion{}, work: map[string]uint64{}, most: map[string]uint64{}}
+	b := baseline{rows: maps.Clone(first.Records), first: first, excluded: map[string]exclusion{}, work: map[string]uint64{}, most: map[string]uint64{}, infected: map[string]map[string]bool{}}
 	for _, run := range []execution{first, second} {
-		for _, rec := range run.Records {
+		for name, rec := range run.Records {
 			b.most[rec.File] = max(b.most[rec.File], rec.Work)
+			for site, infected := range rec.Infected {
+				if infected {
+					if b.infected[name] == nil {
+						b.infected[name] = map[string]bool{}
+					}
+					b.infected[name][site] = true
+				}
+			}
 		}
 	}
 	for name, recA := range first.Records {
@@ -130,7 +141,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		return baseline{excluded: map[string]exclusion{}, findings: []evidence.Record{}}, nil, nil
 	}
 	filter := rootsOf(slices.Concat(names(decl), listed))
-	all, err := r.execute(plain, "", filter, 0)
+	all, err := r.execute(plain, "", filter, limits{})
 	if err != nil {
 		return baseline{}, nil, err
 	}
@@ -161,7 +172,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 			break
 		}
 		began := time.Now()
-		pass, err := r.execute(instrumented, "", schedule, 0)
+		pass, err := r.execute(instrumented, "", schedule, limits{})
 		seconds[i] = time.Since(began).Seconds()
 		if err != nil {
 			return baseline{}, nil, err
@@ -214,11 +225,11 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// stays the same on every run is instrumentation's.
 	varied := map[string]bool{}
 	for i := 0; i < 3 && len(varied) < len(differing); i++ {
-		again, err := r.execute(plain, "", filter, 0)
+		again, err := r.execute(plain, "", filter, limits{})
 		if err != nil {
 			return baseline{}, nil, err
 		}
-		instrumentedAgain, err := r.execute(instrumented, "", schedule, 0)
+		instrumentedAgain, err := r.execute(instrumented, "", schedule, limits{})
 		if err != nil {
 			return baseline{}, nil, err
 		}
@@ -256,10 +267,7 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 	// the units of its top-level test, which still judge, as upstream's
 	// passing tests beside a failing one do (classify.mjs lines 280 to 316).
 	for _, pass := range []execution{all, passes[0], passes[1]} {
-		for _, test := range pass.Failed {
-			if _, unit := b.rows[test]; unit || slices.ContainsFunc(pass.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") }) {
-				continue
-			}
+		for _, test := range pass.failedOutside(b.rows) {
 			root, _, _ := strings.Cut(test, "/")
 			held, beside := false, ""
 			for _, name := range names(b.rows) {
@@ -308,6 +316,16 @@ func (r *runner) baseline(plain, instrumented string, g *ownership.Graph, decl m
 		return b, nil, refuse("Make at least one owning property run to its end with no mutant active, then check again.", "no completed property: %s", passes[0].Log)
 	}
 	return b, ordinary, nil
+}
+
+// failedOutside returns the tests of the run that failed on their own,
+// outside every unit: none is a unit of units, and none of its subtests
+// failed.
+func (run execution) failedOutside(units records) []string {
+	return slices.DeleteFunc(slices.Clone(run.Failed), func(test string) bool {
+		_, unit := units[test]
+		return unit || slices.ContainsFunc(run.Failed, func(name string) bool { return strings.HasPrefix(name, test+"/") })
+	})
 }
 
 // workFloor is the least work limit and work budget.

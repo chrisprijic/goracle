@@ -111,7 +111,10 @@ func TestMutantLimit(t *testing.T) {
 
 // A mutant that waits forever ends at the mutant limit, far inside the
 // per-test limit, and the report names the test it hung in and how to time
-// it. A law broken before the hang still kills.
+// it. A law broken before the hang still kills. An operator mutant's runs
+// share 10 seconds. The forced condition in Pause slows each of its two
+// chunks, and either chunk alone ends within 10 seconds, so only the shared
+// time cuts the second. The report says how far the chunks got.
 func TestOutOfTime(t *testing.T) {
 	t.Parallel()
 	dir := module(t, map[string]string{
@@ -122,6 +125,13 @@ import "time"
 func Wait(n int) int {
 	for n < 1 {
 		time.Sleep(time.Millisecond)
+	}
+	return n
+}
+
+func Pause(n int) int {
+	if n > 9 {
+		time.Sleep(4 * time.Second)
 	}
 	return n
 }
@@ -150,6 +160,22 @@ func TestWait(t *testing.T) {
 		Check: goracle.Exact[int],
 	})
 }
+
+func TestPause(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID:        "pause",
+		Law:       goracle.Law{Statement: "Pause returns its argument.", Authority: "Pause documentation", Limits: "One only."},
+		Owns:      []string{"poll.go#Pause"},
+		Histories: goracle.Enumerated[int]{Cases: []int{1}},
+		Label:     func(int) string { return "one" },
+		Model:     func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "pause", Value: n}} },
+		Driver: func(_ context.Context, n int, observe goracle.Observe) error {
+			observe("pause", Pause(n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
 `,
 		"edits/edits.json": `[
  {"id":"hang","source":"poll.go","find":"n < 1","replace":"n < 2","author":"test","intent":"wait for two"},
@@ -158,7 +184,7 @@ func TestWait(t *testing.T) {
 	})
 	out := filepath.Join(dir, "out")
 	var output bytes.Buffer
-	if code := runGaps([]string{"--package", dir, "--source", "poll.go", "--no-store", "--mutants", filepath.Join(dir, "edits"), "--only", "authored:hang,authored:late", "--out", out}, &output, &output); code != 0 {
+	if code := runGaps([]string{"--package", dir, "--source", "poll.go", "--no-store", "--mutants", filepath.Join(dir, "edits"), "--only", "authored:hang,authored:late,poll.go:13:5", "--out", out}, &output, &output); code != 0 {
 		t.Fatalf("exit %d\n%s", code, output.String())
 	}
 	b, err := os.ReadFile(filepath.Join(out, "results.json"))
@@ -173,8 +199,11 @@ func TestWait(t *testing.T) {
 	for _, m := range rep.Results {
 		got[m.ID] = m
 	}
-	if hang := got["authored:hang"]; hang.Outcome != "timeout" || hang.Detail != "out of time" || !strings.HasSuffix(hang.Test, "one") {
+	if hang := got["authored:hang"]; hang.Outcome != "timeout" || hang.Detail != "out of time" || !strings.HasSuffix(hang.Test, "one") || hang.Cut != nil {
 		t.Errorf("hang: %+v", hang)
+	}
+	if pause := got["poll.go:13:5"]; pause.Outcome != "timeout" || pause.Detail != "out of time" || pause.Test != "TestPause/pause/determinism" || pause.Cut == nil || *pause.Cut != (cut{Ran: 1, Of: 2}) {
+		t.Errorf("pause: %+v", pause)
 	}
 	if late := got["authored:late"]; late.Outcome != "killed" {
 		t.Errorf("late: %+v", late)
@@ -183,7 +212,7 @@ func TestWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(summary), "Time that test with no mutant.") || !strings.Contains(string(summary), "goracle replay -run") {
+	if !strings.Contains(string(summary), "Time that test with no mutant.") || !strings.Contains(string(summary), "goracle replay -run") || !strings.Contains(string(summary), "` TestPause/pause/determinism ` after 1 of 2 reaching tests.") {
 		t.Errorf("summary names no test to time:\n%s", summary)
 	}
 }

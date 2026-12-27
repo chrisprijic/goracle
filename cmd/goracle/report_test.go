@@ -46,7 +46,7 @@ func TestReportFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		evidence, _ := json.Marshal(top["evidence"])
-		if want := map[string]string{"0": `{"computed":1,"reused":0}`, "1": `{"audited":0,"computed":1,"differed":[],"reused":0}`}[audit]; string(evidence) != want {
+		if want := map[string]string{"0": `{"computed":1,"reused":0,"unchanged":0}`, "1": `{"audited":0,"computed":1,"differed":[],"reused":0,"unchanged":0}`}[audit]; string(evidence) != want {
 			t.Errorf("--audit-reuse %s: evidence %s", audit, evidence)
 		}
 		if len(rep.Results) != 1 || rep.Results[0]["original"] == nil || rep.Results[0]["replacement"] == nil || rep.Results[0]["status"] != nil || top["package"] != nil || top["seed"] != nil {
