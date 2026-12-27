@@ -369,6 +369,18 @@ func TestSavedPathsKeepTheirValues(t *testing.T) {
 			`[62,18,4,4,3,6] [] [62,18,4,4,3,6]`,
 			`[97,37,38,25,57,23] [] [97,37,38,25,57,23]`,
 		}},
+		{"Lorem", walk(gen.Lorem(8)), []string{
+			`"lorem eu eu sed nec pellentesque nulla" [1 8 7] "sed nec adipiscing adipiscing"`,
+			`"varius tempus nibh sodales mauris ipsum aenean" [2 0 0] "risus"`,
+			`"ipsum praesent id sapien" [3 4 2] "ipsum sapien"`,
+			`"semper felis nec" [4 5 3] "risus felis"`,
+		}},
+		{"LoremSentences", walk(gen.LoremSentences(3)), []string{
+			`"Tellus, integer mi ut, iaculis, sem aliquam, rhoncus iaculis." [1 8 3] "Sem aliquam, rhoncus iaculis."`,
+			`"Erat." [0] "Ipsum."`,
+			`"Praesent. Fermentum consequat dignissim sapien ut felis metus et. Lacus risus rutrum integer pellentesque." [3 10 17] "Praesent. Fermentum consequat dignissim sapien lorem metus et."`,
+			`"Suscipit enim placerat vestibulum sed. Amet lectus, in felis massa, amet, suscipit feugiat, egestas fermentum." [4 11 18] "Suscipit enim sed. Amet lectus, in felis egestas."`,
+		}},
 	} {
 		for k, d := range draws {
 			got := c.walk(d.seed, d.i)
