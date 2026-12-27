@@ -158,6 +158,21 @@ func TestCloneTakesBackWhatEachPartTakesBack(t *testing.T) {
 	}
 }
 
+func TestCloneTakesEachValueBackOnce(t *testing.T) {
+	calls := 0
+	zero := gen.Custom(func(*rand.Rand) any { return 0 }, func(any) iter.Seq[any] { return func(func(any) bool) {} },
+		func(v any) bool { calls++; return v == 0 })
+	nested := gen.Recursive(zero, func(self gen.Arbitrary[any]) gen.Arbitrary[[]any] { return gen.Clone(self, 1) }, 12)
+	value := any(0)
+	for range 12 {
+		value = []any{value}
+	}
+	mustBack(t, nested, value)
+	if calls > 13 {
+		t.Errorf("a value 12 levels deep took %d checks, want at most one a level", calls)
+	}
+}
+
 func TestClonePanicsOnABadCall(t *testing.T) {
 	if got := panics(func() { gen.Clone(gen.Bool(), -1) }); got != "gen.Clone: n -1 is negative" {
 		t.Errorf("got panic %v", got)
