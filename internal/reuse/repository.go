@@ -18,12 +18,22 @@ import (
 
 // Each name stands for a checkout's folder in stored text. Windows also
 // writes the folder with slashes, as in a Go stack trace, and with doubled
-// backslashes, as in a quoted string.
+// backslashes, as in a quoted string. A file URL escapes it.
 const (
 	rootName       = "<oracle-gaps:repo>"
 	slashRootName  = "<oracle-gaps:repo:slash>"
 	quotedRootName = "<oracle-gaps:repo:quoted>"
+	urlRootName    = "<oracle-gaps:repo:url>"
 )
+
+// hookVariables tie Git to one repository. Git sets them for a hook, and a
+// check that the hook starts must not take each folder for that repository.
+// They are those of git rev-parse --local-env-vars.
+var hookVariables = []string{
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+	"GIT_DIR", "GIT_GRAFT_FILE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS",
+	"GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE",
+}
 
 // repository is the git repository that holds a package.
 type repository struct {
@@ -131,16 +141,26 @@ func (in Inputs) Local(text string) string { return in.repo.local(text) }
 func (r repository) portable(text string) string {
 	text = replaceFolder(text, r.root, rootName)
 	text = replaceFolder(text, filepath.ToSlash(r.root), slashRootName)
-	return replaceFolder(text, quoted(r.root), quotedRootName)
+	text = replaceFolder(text, quoted(r.root), quotedRootName)
+	return replaceFolder(text, fileURL(r.root), urlRootName)
 }
 
 // local undoes portable, with this checkout's folder.
 func (r repository) local(text string) string {
-	return strings.NewReplacer(rootName, r.root, slashRootName, filepath.ToSlash(r.root), quotedRootName, quoted(r.root)).Replace(text)
+	return strings.NewReplacer(rootName, r.root, slashRootName, filepath.ToSlash(r.root), quotedRootName, quoted(r.root), urlRootName, fileURL(r.root)).Replace(text)
 }
 
 // quoted is a Windows path as a quoted string holds it.
 func quoted(path string) string { return strings.ReplaceAll(path, `\`, `\\`) }
+
+// fileURL is the file URL of an absolute path, or empty for none.
+func fileURL(path string) string {
+	if path == "" {
+		return ""
+	}
+	// A Windows path starts with its drive: file:///C:/w.
+	return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
+}
 
 // replaceFolder replaces each folder in text that is a whole path or the
 // start of one: /w/repo in "/w/repo/a.go", and not in "/w/repo-2" or
@@ -176,8 +196,10 @@ func inPath(c byte) bool {
 // git is the trimmed output of a git command in dir, or empty when it fails.
 func git(ctx context.Context, dir string, args ...string) string {
 	cmd := tool.Command(ctx, dir, "git", args...)
-	// Under a git hook, GIT_DIR and its like name the hook's repository.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		return slices.Contains(hookVariables, envName(name))
+	})
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

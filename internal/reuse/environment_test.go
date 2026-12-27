@@ -117,13 +117,13 @@ func TestCheckoutsHaveTheSameInputs(t *testing.T) {
 	second.pkg = filepath.Join(second.root, "pkg")
 	gitAt(t, f.root, "worktree", "add", "--quiet", second.root)
 	t.Setenv("GORACLE_REUSE_TEST_INPUT", filepath.Join(f.root, "data"))
-	a := f.fingerprint(t)
+	fp := f.fingerprint(t)
 	t.Setenv("GORACLE_REUSE_TEST_INPUT", filepath.Join(second.root, "data"))
-	if second.fingerprint(t) != a {
+	if second.fingerprint(t) != fp {
 		t.Error("two checkouts have different inputs")
 	}
 	mustWrite(t, filepath.Join(second.root, "dep/b.go"), "package dep\n\nfunc B() int { return 2 }\n")
-	if second.fingerprint(t) == a {
+	if second.fingerprint(t) == fp {
 		t.Error("a changed file in one checkout is missed")
 	}
 }

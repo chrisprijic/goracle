@@ -105,31 +105,36 @@ func TestCheckoutsShareAStore(t *testing.T) {
 
 // Quoted text doubles the separators of a Windows path.
 func TestPortableQuotedText(t *testing.T) {
-	a, b := repository{root: `C:\w\repo`}, repository{root: `D:\x`}
-	stored := a.portable(`got "C:\\w\\repo\\a.go" in C:\w\repo\b.go`)
-	if got, want := b.local(stored), `got "D:\\x\\a.go" in D:\x\b.go`; got != want {
+	repoA, repoB := repository{root: `C:\w\repo`}, repository{root: `D:\x`}
+	stored := repoA.portable(`got "C:\\w\\repo\\a.go" in C:\w\repo\b.go`)
+	if got, want := repoB.local(stored), `got "D:\\x\\a.go" in D:\x\b.go`; got != want {
 		t.Errorf("it is %s in the other checkout, want %s", got, want)
 	}
 }
 
 func TestPortableText(t *testing.T) {
-	a, b := repository{root: filepath.FromSlash("/w/repo")}, repository{root: filepath.FromSlash("/x/a clone")}
+	repoA, repoB := repository{root: filepath.FromSlash("/w/repo")}, repository{root: filepath.FromSlash("/x/a clone")}
 	for text, want := range map[string]string{
 		"/w/repo":                       "/x/a clone",
 		"at /w/repo/a.go:3 and /w/repo": "at /x/a clone/a.go:3 and /x/a clone",
 		"/w/repo/a:/w/repo/b":           "/x/a clone/a:/x/a clone/b",
 		"/w/repo-2/a.go":                "/w/repo-2/a.go",
 		"/mnt/w/repo/a.go":              "/mnt/w/repo/a.go",
+		"file:///w/repo/a.go":           "file:///x/a%20clone/a.go",
+		"file:///w/repo-2/a.go":         "file:///w/repo-2/a.go",
 		"nothing":                       "nothing",
 	} {
 		// Windows writes some paths with its own separators and some with
 		// slashes, and each keeps its spelling.
 		for _, spell := range []func(string) string{filepath.FromSlash, filepath.ToSlash} {
-			stored := a.portable(spell(text))
-			if got := a.local(stored); got != spell(text) {
+			if strings.HasPrefix(text, "file:") {
+				spell = filepath.ToSlash
+			}
+			stored := repoA.portable(spell(text))
+			if got := repoA.local(stored); got != spell(text) {
 				t.Errorf("%q comes back as %q", spell(text), got)
 			}
-			if got := b.local(stored); got != spell(want) {
+			if got := repoB.local(stored); got != spell(want) {
 				t.Errorf("%q is %q in the other checkout, want %q", spell(text), got, spell(want))
 			}
 		}

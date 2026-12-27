@@ -40,11 +40,17 @@ func TestUpstreamStore(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	for _, tc := range []struct{ name, xdg, local string }{
-		{"XDG_CACHE_HOME", filepath.Join(home, "xdg"), ""},
-		{"a relative XDG_CACHE_HOME", "relative", ""},
-		{"LOCALAPPDATA", "", filepath.Join(home, "local")},
-		{"neither", "", ""},
+	config := filepath.Join(home, "config")
+	if err := os.WriteFile(config, []byte("[remote \"origin\"]\n\turl = https://host.example/from/config\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, xdg, local, config, hook string }{
+		{name: "XDG_CACHE_HOME", xdg: filepath.Join(home, "xdg")},
+		{name: "a relative XDG_CACHE_HOME", xdg: "relative"},
+		{name: "LOCALAPPDATA", local: filepath.Join(home, "local")},
+		{name: "neither"},
+		{name: "a Git configuration", config: config},
+		{name: "a Git hook", hook: filepath.Join(local, ".git")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(string(protocol.GapsCache), "")
@@ -52,6 +58,12 @@ func TestUpstreamStore(t *testing.T) {
 			t.Setenv("USERPROFILE", home)
 			t.Setenv("XDG_CACHE_HOME", tc.xdg)
 			t.Setenv("LOCALAPPDATA", tc.local)
+			if tc.config != "" {
+				t.Setenv("GIT_CONFIG_GLOBAL", tc.config)
+			}
+			if tc.hook != "" {
+				t.Setenv("GIT_DIR", tc.hook)
+			}
 			cmd := exec.Command(node, append([]string{"testdata/upstream/store.mjs", dir}, pkgs...)...)
 			cmd.Stderr = os.Stderr
 			out, err := cmd.Output()
