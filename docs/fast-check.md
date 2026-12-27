@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 38 |
+| covered | 40 |
 | equivalent | 22 |
-| gap | 17 |
+| gap | 15 |
 | not needed | 45 |
 | total | 122 |
 
@@ -93,8 +93,8 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `ipV4` | covered | `gen.IPv4()` | A string, as in fast-check. `gen.Map(gen.IPv4(), netip.MustParseAddr)` makes it a `netip.Addr`. |
 | `ipV4Extended` | covered | `gen.IPv4Extended()` | Browsers accept these forms, but `net/netip` does not. |
 | `ipV6` | covered | `gen.IPv6()` | `netip.ParseAddr` accepts every one. |
-| `json` | gap | `gen.Map` of the `jsonValue` stand-in through `json.Marshal` | |
-| `jsonValue` | gap | `gen.Recursive` over `any`, with a `gen.OneOf` of `gen.Map`s to `any`: of `gen.Bool`, `gen.Float` and `gen.String` as its base, and of `gen.Slice` and `gen.MapOf` to extend it | |
+| `json` | covered | `gen.JSON(depth)` | |
+| `jsonValue` | covered | `gen.JSONValue(depth)` | `depth` stands for `maxDepth`, and is required. An `any`, as `encoding/json` decodes it. |
 | `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`, and only the outer kind shrinks to a smaller one of its own through the other. |
 | `limitShrink` | covered | `gen.LimitShrink(a, max)` | |
 | `lorem` | gap | `gen.Map(gen.Slice(gen.ConstantFrom(words...), min, max), ...)` that joins with spaces | |
@@ -157,6 +157,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 | `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws a uniform limit on the depth of each value and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
 | `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with a `gen.Weight` on either. |
 | `string` units `grapheme` and `grapheme-composite` | `gen.Map` over a `gen.Slice` of `gen.ConstantFrom` of the graphemes, joined |
+| `json` and `jsonValue` `stringUnit` | A `gen.Recursive` over `any`, with a `gen.String` of other characters in it. |
 | `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
 | `double` and `float` `minExcluded` and `maxExcluded` | The next value inside the bound: `math.Nextafter(lo, hi)` and `math.Nextafter(hi, lo)`, or `math.Nextafter32` for `float32`. |
 | `record` `requiredKeys` | A pointer field with `gen.Ptr`, where nil stands for a missing key. |
@@ -172,6 +173,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.StringMatching` draws only strings that match. It ignores case with `(?i)`, where `stringMatching` throws. A `^` or `$` that is not at an end panics, where `stringMatching` ignores it and draws strings that do not match `a^b`. Lookaheads and backreferences are not part of Go's `regexp`, and neither draws `\b`.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
 - `gen.Base64String` draws what an encoder writes for some bytes. `base64String` also draws strings such as `PN==`, whose stray bits a strict decoder rejects.
+- `gen.JSON` takes back only the form it writes, where `json` takes back any text of a value it can draw. An array or object has up to 5 parts, where `jsonValue` draws up to 10 at the top and fewer deeper down. The values come out about as large.
 - `gen.MixedCase` restores the case of letters until the fewest differ. It changes one character for another, so `ß` stays, where `mixedCase` can write `SS`. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
 - `gen.WebURL` and its parts write every percent-encoded digit in upper case, as RFC 3986 asks. fast-check writes `%2a` for a character that needs no encoding, and `%C3` for one that does.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.

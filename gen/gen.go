@@ -63,6 +63,8 @@
 //	fc.webPath(), fc.webSegment()  WebPath(), WebSegment()
 //	fc.webQueryParameters()        WebQueryParameters()
 //	fc.webFragments()              WebFragments()
+//	fc.jsonValue({maxDepth})       JSONValue(depth)
+//	fc.json({maxDepth})            JSON(depth)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a
