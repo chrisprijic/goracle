@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -24,7 +25,10 @@ const defaultTimeout = 120 * time.Second
 // cancelled at that deadline, and the facts its evidence derives from.
 type unitState struct {
 	// t is the test the unit runs as, which UseClock's bubbles belong to.
-	t              *testing.T
+	t *testing.T
+	// out is where the unit prints how often its histories entered each
+	// state.
+	out            io.Writer
 	property, name string
 	timeout        time.Duration // zero for the default, negative for none
 	deadline       time.Time     // zero when there is none

@@ -96,7 +96,7 @@ func (c *campaigns[H, P, E]) campaign(t *testing.T, u *unitState, name string, k
 		}
 	}
 	if !u.expired() {
-		fmt.Fprintf(t.Output(), "%s %s reach %s\n", c.spec.ID, raw, countsText(counts))
+		fmt.Fprintf(u.out, "%s %s reach %s\n", c.spec.ID, raw, countsText(counts))
 	}
 	return nil
 }

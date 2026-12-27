@@ -5,7 +5,6 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | Upstream capability | Go entry | Verification |
 | --- | --- | --- |
 | Law, history grammar, model, driver, check | [Property](reference.md) and [examples](../examples) | `go test -count=1 . ./examples/...` |
-| What a failed history or campaign blames | [What gets judged](reference.md#what-gets-judged) | [`TestBlame`](../judge_oracle_test.go), `TestBlameInPlainGo`, `TestUpstream` |
 | Fixed and generated units, shrinking, generation | `Run`, [gen](../gen/gen.go) and its [fast-check coverage](fast-check.md) | `go test -count=1 . ./gen` |
 | Data, trace isolation and error fidelity | [Data](data.md), `Exact`, `Differs` | `go test ./internal/data .` |
 | Registration, routes, configuration and replay evidence | `Config`, [route](../route/route.go), `goracle replay` | `go test ./route .`, `TestReplayGuard` |
@@ -17,6 +16,15 @@ Read when moving an oracle suite from [TanStack Oracles at ef99779](https://gith
 | All nine ESLint rules, the `recommended` and `production` configurations, and Go's own `strict` | [goracle lint](lint.md) and [lint.Check](../lint/lint.go) | `go test ./cmd/goracle ./internal/oraclelint` |
 | Snapshot, verify, prefix, private keys, judge modes and scoring | [goracle bug-search](bug-search.md), [upstream's manifests](https://github.com/TanStack/oracles/tree/ef99779e3cee77c93fa87e4792f38e0084d294ac/packages/bug-search/bench) | `go test ./cmd/goracle ./internal/bugsearch` |
 | The seven agent skills and the docs they link to | [Compiled from upstream's](agent-guide.md#how-the-skills-follow-tanstack-oracles), and an installer | `go test ./skills/...` |
+
+## Laws
+
+goracle checks its own runner with oracles. Each one states a law of upstream's own oracle in full, except for the parts named here. Its model reads [pretend tests](../pretend_test.go) and [campaigns](../pretend_campaign_test.go), whose events are known in advance. A plain Go test compares the runner with the same model, since a broken runner also judges its own oracle.
+
+| Upstream law | Oracle | Plain Go test | Left out |
+| --- | --- | --- | --- |
+| [`verdict`](https://github.com/TanStack/oracles/blob/a554455eb75338eaf9d2fd482b9fdd1b1e9a0711/packages/oracles/tests/oracle-property-self-oracle-suite.ts#L75-L82) | [`TestVerdict`](../verdict_oracle_test.go) | `TestVerdictInPlainGo`, `TestCampaignInPlainGo` | A trace that a clock spin cut short, until law `clock`. A history that holds a bigint, since a `*big.Int` is not data in goracle |
+| [`reach`](https://github.com/TanStack/oracles/blob/a554455eb75338eaf9d2fd482b9fdd1b1e9a0711/packages/oracles/tests/oracle-property-self-oracle-suite.ts#L113-L132) | [`TestReach`](../reach_oracle_test.go) | `TestReachInPlainGo`, `TestCampaignInPlainGo` | Unknown keys of a source, and a state that is not a name, which do not compile in Go |
 
 ## History sources
 
