@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 23 |
+| covered | 25 |
 | equivalent | 22 |
-| gap | 32 |
+| gap | 30 |
 | not needed | 45 |
 | total | 122 |
 
@@ -44,7 +44,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `asyncProperty` | not needed | `goracle.Property` | Go needs no separate asynchronous property. |
 | `asyncStringify` | not needed | | Printing JavaScript promises. |
 | `asyncToStringMethod` | not needed | | A JavaScript printing hook. |
-| `base64String` | gap | `gen.Map(gen.Slice(gen.Integer[byte](0, 255), 0, n), base64.StdEncoding.EncodeToString)` | |
+| `base64String` | covered | `gen.Base64String(min, max)` | |
 | `beforeEach` | not needed | | A runner hook, owned by the root package as `afterEach` is. |
 | `bigInt` | gap | `gen.Integer` over `int64` or `uint64`, or a `gen.Slice` of `uint64` words that the Driver builds into a `*big.Int` | A `*big.Int` is not data, so a history holds its words. |
 | `bigInt64Array` | equivalent | `gen.Slice(gen.Integer[int64](math.MinInt64, math.MaxInt64), min, max)` | |
@@ -103,7 +103,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `maxSafeInteger` | not needed | | JavaScript's limit of 2 to the 53rd. `gen.Integer(math.MinInt, math.MaxInt)` covers the whole `int`. |
 | `maxSafeNat` | not needed | | As for `maxSafeInteger`. |
 | `memo` | equivalent | `gen.Recursive(base, extend, depth)` | It builds one arbitrary for each depth, as `memo` does. |
-| `mixedCase` | gap | `gen.Chain` from a `gen.String` to a `gen.Slice` of `gen.Bool` flags, one for each rune, applied by `gen.Map` | |
+| `mixedCase` | covered | `gen.MixedCase(a)` | It has no settings to change what the other case is. |
 | `modelRun` | not needed | `goracle.Property` | As for `asyncModelRun`. |
 | `nat` | equivalent | `gen.Integer(0, max)` | |
 | `noBias` | covered | `gen.NoBias(a)` | |
@@ -171,6 +171,8 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 - `gen.Shuffle` shrinks toward the order of the values it was given. `shuffledSubarray` only drops elements, so a permutation does not shrink at all.
 - `gen.StringMatching` draws only strings that match. It ignores case with `(?i)`, where `stringMatching` throws. A `^` or `$` that is not at an end panics, where `stringMatching` ignores it and draws strings that do not match `a^b`. Lookaheads and backreferences are not part of Go's `regexp`, and neither draws `\b`.
 - `gen.Float` never draws NaN, and NaN joins a range through `gen.OneOf(gen.Float(lo, hi), gen.Constant(math.NaN()))`. It shrinks toward whole numbers and short fractions, so `x >= 37.3` ends at 38 where fast-check's `double` ends at 37.3, and `x != 0` ends at 1 where it ends at 5e-324.
+- `gen.Base64String` draws what an encoder writes for some bytes. `base64String` also draws strings such as `PN==`, whose stray bits a strict decoder rejects.
+- `gen.MixedCase` restores the case of letters until the fewest differ. It also takes back a string that its part draws in lower case or in upper case, where `mixedCase` needs an `untoggleAll` for that.
 - `gen.UniqueSlice` and `gen.MapOf` compare keys with `==`, as Go maps do. fast-check holds NaN equal to itself, and the default of its `uniqueArray` holds -0 apart from 0.
 - When `gen.UniqueSlice` or `gen.MapOf` cannot reach its minimum length, it panics and says why. fast-check draws again without end.
 - `gen.String` does not mix in JavaScript property names such as `__proto__`.

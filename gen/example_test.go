@@ -159,3 +159,16 @@ func ExampleNoShrink() {
 	//   or {1247826774 2}
 	//   or {1247826774 3}
 }
+
+// HTTP header names ignore case, so a server must find each of these.
+func ExampleMixedCase() {
+	headers := gen.MixedCase(gen.ConstantFrom("content-type", "etag"))
+	for i := range 4 {
+		fmt.Println(headers.Draw(stream(1, i), i).Value())
+	}
+	// Output:
+	// etag
+	// cOnTEnt-TypE
+	// cOnTeNt-type
+	// coNteNt-typE
+}
