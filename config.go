@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
-	"testing"
 
 	"github.com/chrisprijic/goracle/internal/evidence"
 	"github.com/chrisprijic/goracle/internal/protocol"
@@ -250,9 +250,9 @@ func parseSeed(s string) (uint64, error) {
 }
 
 // selectSeed returns seed, or a fresh one when seed is nil, and logs the
-// selection's GORACLE_SEED line for id to t, as upstream's
+// selection's GORACLE_SEED line for id to out, as upstream's
 // oracleCampaignSeed prints it.
-func selectSeed(t *testing.T, id string, seed *uint64) uint64 {
+func selectSeed(out io.Writer, id string, seed *uint64) uint64 {
 	var n uint64
 	if seed != nil {
 		n = *seed
@@ -265,7 +265,7 @@ func selectSeed(t *testing.T, id string, seed *uint64) uint64 {
 		Property string `json:"property"`
 		Seed     uint64 `json:"seed"`
 	}{id, n})
-	fmt.Fprintf(t.Output(), "%s %s\n", protocol.SeedTag, line)
+	fmt.Fprintf(out, "%s %s\n", protocol.SeedTag, line)
 	return n
 }
 
