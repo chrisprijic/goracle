@@ -193,13 +193,25 @@ func (s *series) draw(r *rand.Rand, bias, room int) Tree[string] {
 		spare -= (n - s.low) * s.pieces[0].least()
 	}
 	parts := make([]Tree[string], n)
-	// In random order, so that no place gets most of the room every time.
-	for _, i := range r.Perm(n) {
+	// In random order, so that no place gets most of the room every time. An
+	// empty repeat that is not needed ends the draw: it takes no room, so
+	// nested repeats could go on for ages.
+	order := r.Perm(n)
+	for k, i := range order {
 		least := s.piece(i).least()
 		parts[i] = s.piece(i).draw(r, each, least+spare)
+		if k >= s.low && parts[i].value == "" {
+			order = order[:k]
+			break
+		}
 		spare -= utf8.RuneCountInString(parts[i].value) - least
 	}
-	return s.joined(parts)
+	slices.Sort(order)
+	kept := make([]Tree[string], len(order))
+	for k, i := range order {
+		kept[k] = parts[i]
+	}
+	return s.joined(kept)
 }
 
 func (s *series) joined(parts []Tree[string]) Tree[string] {

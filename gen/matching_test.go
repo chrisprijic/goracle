@@ -93,6 +93,27 @@ func TestStringMatchingTakesBackALongStringSoon(t *testing.T) {
 	}
 }
 
+// An empty repeat uses none of the room. If each could be followed by more,
+// every level here would multiply the draws by up to 30.
+func TestStringMatchingDrawsNestedRepeatsSoon(t *testing.T) {
+	for _, p := range []string{`^((((((())*)*)*)*)*)*$`, `^(((((((a|)*)*)*)*)*)*)*$`, `^((((((a?)*)+)*){2,})*)*$`} {
+		counts := spread(matching(p, 30))
+		if p != `^((((((())*)*)*)*)*)*$` && len(counts) < 5 {
+			t.Errorf("%s drew only %v", p, counts)
+		}
+	}
+}
+
+// An empty repeat would shrink away to the same string.
+func TestStringMatchingDrawsNoEmptyRepeat(t *testing.T) {
+	a := matching(`^(a?b?)*$`, 9)
+	for i := range 500 {
+		if tree := a.Draw(stream(1, i), i); slices.Contains(children(tree), tree.Value()) {
+			t.Fatalf("%q shrinks to itself", tree.Value())
+		}
+	}
+}
+
 func TestStringMatchingDrawsLongGoIntegers(t *testing.T) {
 	a := matching(`^[+-]?(0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO]?[0-7]+|0|[1-9][0-9]*)$`, 20)
 	long := 0
@@ -237,6 +258,7 @@ func TestStringMatchingPanicsOnWhatItCannotDraw(t *testing.T) {
 		`\bab`:                `gen.StringMatching: cannot draw \b or \B, which are in %s`,
 		`a\Bb`:                `gen.StringMatching: cannot draw \b or \B, which are in %s`,
 		`[^\x00-\x{10FFFF}]`:  "gen.StringMatching: a part of %s matches nothing",
+		`a\x{D800}`:           "gen.StringMatching: a part of %s matches nothing",
 		`[\x{D800}-\x{DFFF}]`: "gen.StringMatching: a part of %s matches nothing",
 		`^a{3}(b|kk)$`:        "gen.StringMatching: max 3 is below 4, the fewest runes that match %s",
 	} {

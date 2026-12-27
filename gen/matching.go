@@ -17,11 +17,14 @@ const matching = "gen.StringMatching"
 //	gen.StringMatching(regexp.MustCompile(`^v\d+\.\d+$`), 20)
 //
 // Without ^ and $ a match can be anywhere in a string, so the string has any
-// text around it. The branches of | are equally likely, and so are the
-// characters of a class. But a class that reaches the end of Unicode, such
+// text around it. The characters of a class are equally likely, and so are
+// the branches of |, once Go has merged the starts they share: 0x1|0b1|7
+// draws 7 half of the time. But a class that reaches the end of Unicode, such
 // as . or [^a], draws its printable ASCII characters if it has any. With
 // (?i) a character is any that Go's regexp holds equal to it: for k that is
-// k, K or the Kelvin sign.
+// k, K or the Kelvin sign. A pattern is read as regexp.Compile reads it. One
+// from CompilePOSIX can mean something else there, and Go gives no way to
+// tell them apart.
 //
 // It shrinks by deleting repeats, as Slice does, and by moving characters
 // toward the first of their class. It stays within the branches drawn, and
@@ -146,6 +149,12 @@ func compile(re *syntax.Regexp, source string) piece {
 	for i, s := range re.Sub {
 		sub[i] = compile(s, source)
 	}
+	some := func(c *class) piece {
+		if c.size == 0 {
+			panic(matching + ": a part of " + source + " matches nothing")
+		}
+		return c
+	}
 	switch re.Op {
 	case syntax.OpEmptyMatch:
 		return newSeries(nil, 0, 0)
@@ -157,13 +166,11 @@ func compile(re *syntax.Regexp, source string) piece {
 					same = append(same, f, f)
 				}
 			}
-			sub = append(sub, newClass(same))
+			sub = append(sub, some(newClass(same)))
 		}
 		return newSeries(sub, len(sub), len(sub))
 	case syntax.OpCharClass:
-		if c := newClass(re.Rune); c.size > 0 {
-			return c
-		}
+		return some(newClass(re.Rune))
 	case syntax.OpAnyCharNotNL:
 		return newClass([]rune{0, '\n' - 1, '\n' + 1, unicode.MaxRune})
 	case syntax.OpAnyChar:
@@ -187,5 +194,5 @@ func compile(re *syntax.Regexp, source string) piece {
 	case syntax.OpWordBoundary, syntax.OpNoWordBoundary:
 		panic(matching + `: cannot draw \b or \B, which are in ` + source)
 	}
-	panic(matching + ": a part of " + source + " matches nothing")
+	return some(&class{}) // OpNoMatch
 }
