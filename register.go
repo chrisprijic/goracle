@@ -84,7 +84,8 @@ func (col *collection) declare(id string, owns []string) error {
 }
 
 // distinct fails when two units of the declaration id run as one subtest.
-// unlabeled says that only its data names a case.
+// unlabeled says that the property has no Label, so nobody chose the names of
+// its cases.
 func distinct(id string, units []unit, unlabeled bool) error {
 	seen := make(map[string]string, len(units))
 	for _, u := range units {

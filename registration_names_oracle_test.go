@@ -60,7 +60,7 @@ func namesOf(t *testing.T, cases []string) (nameReport, error) {
 	units, problem, err := collected(t, Property[string, Trace]{
 		ID: "pretend", Owns: []string{"budget.go"}, Histories: Enumerated[string]{Cases: cases},
 		Model: func(string, Trace) Trace { return nil }, Driver: func(context.Context, string, Observe) error { return nil }, Check: Exact[string],
-	}, nil, map[string]string{})
+	}, nil, "")
 	if err != nil {
 		return nameReport{}, err
 	}

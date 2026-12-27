@@ -14,7 +14,7 @@ import (
 
 // TestRegistrationInPlainGo checks what TestRegistration and
 // TestRegistrationNames do, but compares in plain Go: each three mistakes
-// together, each number of units, many drawn declarations, and each two cases.
+// together, each number of units, many drawn declarations, and each three cases.
 func TestRegistrationInPlainGo(t *testing.T) {
 	compare := func(d pretendDeclaration) {
 		t.Helper()
@@ -25,11 +25,13 @@ func TestRegistrationInPlainGo(t *testing.T) {
 	for i := range mistakes {
 		for j := range mistakes[:i+1] {
 			for k := range mistakes[:j+1] {
-				d := pretendDeclaration{FixedSeeds: []uint64{7, 1}, Calibrations: 1}.corrected()
-				for _, at := range slices.Compact([]int{i, j, k}) {
-					mistakes[at].make(&d)
+				for _, seeds := range [][]uint64{{7}, {7, 1}} {
+					d := pretendDeclaration{FixedSeeds: seeds, Calibrations: 1}.corrected()
+					for _, at := range slices.Compact([]int{i, j, k}) {
+						mistakes[at].make(&d)
+					}
+					compare(d)
 				}
-				compare(d)
 			}
 		}
 	}
@@ -40,7 +42,9 @@ func TestRegistrationInPlainGo(t *testing.T) {
 					d := pretendDeclaration{FixedSeeds: []uint64{7, 1, math.MaxUint64}[:seeds], Calibrations: calibrations}.corrected()
 					d.Built, d.Fixed, d.Required = d.Built[:built], d.Fixed[:fixed], d.Required[:built]
 					compare(d)
-					d.Probes = "both"
+					d.Probes, d.Counted = "both", true
+					compare(d)
+					d.Probes, d.Listed = "none", true
 					compare(d)
 				}
 			}
@@ -51,12 +55,9 @@ func TestRegistrationInPlainGo(t *testing.T) {
 		compare(arbitrary.Draw(draws, i).Value())
 	}
 
-	for first := range maps.Keys(wordsShown) {
-		for second := range maps.Keys(wordsShown) {
-			cases := []string{first, second}
-			if got, err := namesOf(t, cases); err != nil || got != expectedNames(cases) {
-				t.Errorf("%.20q: got %+v (%v), want %+v", cases, got, err, expectedNames(cases))
-			}
+	for cases := range listsOf(3, slices.Collect(maps.Keys(wordsShown))) {
+		if got, err := namesOf(t, cases); err != nil || got != expectedNames(cases) {
+			t.Fatalf("%.20q: got %+v (%v), want %+v", cases, got, err, expectedNames(cases))
 		}
 	}
 }
@@ -94,6 +95,9 @@ func TestRegistrationInGo(t *testing.T) {
 		{func(p *Property[int, Trace]) {
 			p.Histories = source(func(g *Generated[int]) { g.Fixed = []FixedHistory[int]{{Name: "green tea"}, {Name: "green_tea"}} })
 		}, `p: units "fixed history: green tea" and "fixed history: green_tea" both run as the subtest fixed_history:_green_tea. Rename one of them`},
+		{func(p *Property[int, Trace]) {
+			p.Histories = source(func(g *Generated[int]) { g.FixedSeeds = []uint64{7, 1, 7} })
+		}, "p: FixedSeeds lists 7 twice. Remove one of them"},
 		{func(p *Property[int, Trace]) { p.Calibrations = []Calibration[int]{planted, planted} },
 			`p: units "calibration: planted" and "calibration: planted" both run as the subtest calibration:_planted. Rename one of them`},
 		{func(p *Property[int, Trace]) {
@@ -104,7 +108,7 @@ func TestRegistrationInGo(t *testing.T) {
 		p := base()
 		p.Owns = []string{"budget.go"}
 		c.change(&p)
-		if _, problem, err := collected(t, p, nil, map[string]string{}); err != nil || problem == nil || !strings.HasPrefix(problem.Error(), c.want) {
+		if _, problem, err := collected(t, p, nil, ""); err != nil || problem == nil || !strings.HasPrefix(problem.Error(), c.want) {
 			t.Errorf("got %v (%v), want %s", problem, err, c.want)
 		}
 	}
