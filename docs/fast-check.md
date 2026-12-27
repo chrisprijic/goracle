@@ -6,9 +6,9 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 
 | Status | Exports |
 | --- | --- |
-| covered | 50 |
-| equivalent | 23 |
-| gap | 3 |
+| covered | 51 |
+| equivalent | 24 |
+| gap | 1 |
 | not needed | 46 |
 | total | 122 |
 
@@ -70,13 +70,13 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `domain` | covered | `gen.Domain()` | |
 | `double` | covered | `gen.Float(min, max)` | It shrinks to simpler values, as below. |
 | `emailAddress` | covered | `gen.EmailAddress()` | |
-| `entityGraph` | gap | `gen.Struct` of a node count and a `gen.Slice` of edges as index pairs | |
+| `entityGraph` | equivalent | `gen.Build` with links as indexes | The Company example of `gen.Build` draws teams, employees and their managers. An index stands for a link, because a pointer between two entities is not data when it makes a cycle. |
 | `falsy` | not needed | | JavaScript's falsy values. |
 | `float` | covered | `gen.Float[float32](min, max)` | |
 | `float32Array` | equivalent | `gen.Slice(gen.Float[float32](lo, hi), min, max)` | |
 | `float64Array` | equivalent | `gen.Slice(gen.Float(lo, hi), min, max)` | |
 | `func` | covered | `gen.Func[In](out)` | It takes one argument. A struct holds more. A func is not data, so a history that holds one is replayed but not saved. |
-| `gen` | gap | `gen.Chain` for a value that depends on another | Drawing inside the property waits for a decision on take-back. |
+| `gen` | covered | `gen.Build(body)`, `gen.Draw(d, a)` | It draws while it builds a value, not inside the property, since a history is complete before it runs. So a path replays it, which a `gen` path does not. It cannot take a value back. |
 | `getDepthContextFor` | not needed | | It reads the depth that `oneof` and `letrec` count, for an arbitrary written by hand. A Go function that builds one takes a depth as its argument. |
 | `hasAsyncToStringMethod` | not needed | | A JavaScript printing hook. |
 | `hasCloneMethod` | not needed | | A JavaScript cloning hook. |

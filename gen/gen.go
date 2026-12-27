@@ -78,6 +78,7 @@
 //	fc.statistics(a, f, n)         Statistics(w, a, f, n)
 //	fc.statistics(a, f, {seed})    StatisticsSeed(w, a, f, seed, n)
 //	fc.clone(a, n)                 Clone(a, n)
+//	fc.gen()                       Build(body), with Draw(d, a)
 //
 // A type of your own, or of a library, gets its generator from a function
 // that returns an Arbitrary built from these. The library example shows one,
