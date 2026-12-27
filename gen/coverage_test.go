@@ -88,10 +88,25 @@ func TestFastCheckCoverage(t *testing.T) {
 // reader of go doc sees all of it.
 func TestPackageCommentListsEveryGenerator(t *testing.T) {
 	names, examples := exported(t, "."), map[string]bool{}
-	for _, e := range doc.Examples(parsed(t, ".", true)...) {
+	files := parsed(t, ".", true)
+	declared := map[string]bool{}
+	for _, f := range files {
+		for name := range f.Scope.Objects {
+			declared[name] = true
+		}
+	}
+	for _, e := range doc.Examples(files...) {
 		examples[e.Name] = true
 		if e.Play == nil {
 			t.Errorf("Example%s needs something of another file", e.Name)
+		}
+		// A file that is one example is shown whole, whatever it needs.
+		if f, ok := e.Code.(*ast.File); ok {
+			for _, id := range f.Unresolved {
+				if declared[id.Name] {
+					t.Errorf("Example%s needs %s of another file", e.Name, id.Name)
+				}
+			}
 		}
 		if word, ok := strings.CutPrefix(e.Name, "_"); ok {
 			names["Example ("+strings.ToUpper(word[:1])+word[1:]+")"] = true

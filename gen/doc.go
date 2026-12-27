@@ -94,7 +94,8 @@
 //   - [Derive] draws a struct by its type, from rules for what the type does
 //     not tell.
 //   - [Override] is the rule for one field.
-//   - [Clone] draws equal values that share no memory.
+//   - [Clone] draws equal values that share no memory, unless their generator
+//     shares it, as Constant does.
 //
 // # Values that depend on each other
 //
