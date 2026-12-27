@@ -73,6 +73,10 @@
 //	fc.infiniteStream(a)           InfiniteStream(a)
 //	fc.lorem()                     Lorem(max)
 //	fc.lorem(sentences)            LoremSentences(max)
+//	fc.sample(a, n)                Sample(a, n)
+//	fc.sample(a, {seed})           SampleSeed(a, seed, n)
+//	fc.statistics(a, f, n)         Statistics(w, a, f, n)
+//	fc.statistics(a, f, {seed})    StatisticsSeed(w, a, f, seed, n)
 //
 // A replay path is "draw:i:j:...": the draw's index, then the index of the
 // child taken at each shrink step. Draw and Shrinks are deterministic, so a

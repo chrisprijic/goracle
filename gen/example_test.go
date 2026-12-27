@@ -288,3 +288,33 @@ func ExampleLorem() {
 	// augue enim nibh nisl non
 	// Sit mi tincidunt congue vulputate mi, varius nibh sit suscipit pellentesque dolor.
 }
+
+// Statistics shows whether a generator reaches the cases that matter. A
+// function that drops repeated names is tested only by a list that has some.
+func ExampleStatisticsSeed() {
+	repeats := func(names []string) string {
+		seen := map[string]bool{}
+		for _, name := range names {
+			if seen[name] {
+				return "repeats a name"
+			}
+			seen[name] = true
+		}
+		return "all different"
+	}
+	anyText := gen.Slice(gen.String(gen.PrintableASCII(), 1, 8), 0, 5)
+	fewNames := gen.Slice(gen.ConstantFrom("ann", "bob", "cid", "dee"), 0, 5)
+	_ = gen.StatisticsSeed(nil, anyText, repeats, 1, 1000)
+	_ = gen.StatisticsSeed(nil, fewNames, repeats, 1, 1000)
+	// Output:
+	// all different...99.90%
+	// repeats a name...0.10%
+	// all different...54.60%
+	// repeats a name..45.40%
+}
+
+func ExampleSampleSeed() {
+	fmt.Println(gen.SampleSeed(gen.Integer(-50, 50), 1, 8))
+	// Output:
+	// [-41 4 3 50 -27 50 15 0]
+}
