@@ -2,6 +2,7 @@ package gen
 
 import (
 	"iter"
+	"math"
 	"math/rand/v2"
 	"slices"
 )
@@ -20,7 +21,8 @@ import (
 //
 // Every shrink runs body again with one part made smaller. The parts before
 // that one stay. A later part stays when its new arbitrary takes it back, and
-// is drawn again otherwise. So body must draw the same parts whenever it is
+// is drawn again otherwise. A part that the smaller value adds does not shrink
+// itself. So body must draw the same parts whenever it is
 // run with the same values, and must not change a value that it drew.
 //
 // A loop gets shorter only at its end, as here, where a Slice can lose any of
@@ -32,7 +34,9 @@ func Build[T any](body func(d *Draws) T) Arbitrary[T] {
 		panic("gen.Build: nil body")
 	}
 	return Arbitrary[T]{
-		draw: func(r *rand.Rand, bias int) Tree[T] { return buildTree(body, Draws{seed: r.Uint64(), bias: bias}) },
+		draw: func(r *rand.Rand, bias int) Tree[T] {
+			return buildTree(body, Draws{seed: r.Uint64(), bias: bias, most: math.MaxInt})
+		},
 		back: func(T) (Tree[T], error) {
 			return Tree[T]{}, refuse("gen.Build", "a function that draws has no inverse")
 		},
@@ -48,7 +52,11 @@ type Draws struct {
 	// draws from too.
 	parts, before []drawnPart
 	same          int
-	over          bool
+	// most is how many parts can shrink: as many as the first run drew. If a
+	// part that a shrink added could shrink too, one like it could follow each
+	// time without end.
+	most int
+	over bool
 }
 
 // drawnPart is a Tree of any type.
@@ -90,6 +98,9 @@ func Draw[T any](d *Draws, a Arbitrary[T]) T {
 	if !kept {
 		t = a.draw(rand.New(rand.NewPCG(d.seed, uint64(at))), d.bias)
 	}
+	if at >= d.most {
+		t = leaf(t.value)
+	}
 	d.parts = append(d.parts, t)
 	return t.value
 }
@@ -99,6 +110,9 @@ func buildTree[T any](body func(*Draws) T, d Draws) Tree[T] {
 	run := d
 	value := body(&run)
 	run.over = true
+	if d.most == math.MaxInt {
+		d.most = len(run.parts)
+	}
 	var in []iter.Seq[self]
 	for _, p := range run.parts {
 		if s := p.inside(); s != nil {
@@ -110,7 +124,7 @@ func buildTree[T any](body func(*Draws) T, d Draws) Tree[T] {
 			for c := range p.smaller() {
 				next := slices.Clone(run.parts)
 				next[i] = c
-				if !yield(buildTree(body, Draws{seed: d.seed, bias: d.bias, before: next, same: i + 1})) {
+				if !yield(buildTree(body, Draws{seed: d.seed, bias: d.bias, before: next, same: i + 1, most: d.most})) {
 					return
 				}
 			}

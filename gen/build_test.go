@@ -2,6 +2,8 @@ package gen_test
 
 import (
 	"fmt"
+	"iter"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -161,6 +163,35 @@ func first[T any](tree gen.Tree[T], fails func(T) bool) (gen.Tree[T], bool) {
 		}
 	}
 	return tree, false
+}
+
+// A loop that ends on true gets longer when that true shrinks to false.
+func TestBuildStopsShrinkingALoopThatGrows(t *testing.T) {
+	stop := gen.Custom(func(*rand.Rand) bool { return true }, func(v bool) iter.Seq[bool] {
+		return func(yield func(bool) bool) {
+			if v {
+				yield(false)
+			}
+		}
+	}, func(bool) bool { return true })
+	for name, stop := range map[string]gen.Arbitrary[bool]{"always true at first": stop, "either": gen.Bool()} {
+		loops := gen.Build(func(d *gen.Draws) int {
+			n := 0
+			for !gen.Draw(d, stop) {
+				n++
+			}
+			return n
+		})
+		for i := range 100 {
+			tree, steps := loops.Draw(stream(1, i), i), 0
+			parts := tree.Value() + 1
+			for next, ok := first(tree, func(int) bool { return true }); ok; next, ok = first(next, func(int) bool { return true }) {
+				if steps++; steps > parts {
+					t.Fatalf("%s: draw %d, a loop of %d, still shrinks after %d steps", name, i, parts, steps)
+				}
+			}
+		}
+	}
 }
 
 func TestBuildTakesNothingBack(t *testing.T) {
