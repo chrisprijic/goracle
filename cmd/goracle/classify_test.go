@@ -64,7 +64,7 @@ func TestJudgingEligibility(t *testing.T) {
 func TestFileWithNoPassingTest(t *testing.T) {
 	a, f := checkRecord("A", route.Case), checkRecord("F", route.Case)
 	a.File, f.File, a.Hits, f.Hits = "a_test.go", "f_test.go", nil, nil
-	b := baseline{rows: records{"A": a, "F": f}, excluded: map[string]string{"F": "failing violation"}}
+	b := baseline{rows: records{"A": a, "F": f}, excluded: map[string]exclusion{"F": "failing violation"}}
 	if row, _ := b.targets(owned(true), mutation{ID: "m"}); row.settle().Outcome != "blocked" || !slices.Equal(row.BlockedBy, []string{"F"}) {
 		t.Errorf("no test of the file passed: %+v", row)
 	}
@@ -85,16 +85,17 @@ func TestEveryStableOwnerJudges(t *testing.T) {
 	later.Hits, flaky.Hits = nil, nil
 	broke := func(r evidence.Record) evidence.Record { r.Kind, r.Law = "violation", "strict"; return r }
 	for _, tc := range []struct {
-		name     string
-		run      records
-		want, by string
+		name string
+		run  records
+		want outcome
+		by   string
 	}{
 		{"a later owner fails", records{"A": reaching, "R": broke(later), "N": flaky, "F": failing}, "killed", "R"},
 		{"a nondeterministic owner fails", records{"A": reaching, "R": later, "N": broke(flaky), "F": failing}, "not-observed", ""},
 		{"a later owner fails what only a failing owner reached", records{"R": broke(later), "N": flaky, "F": failing}, "killed", "R"},
 		{"nothing fails what only a failing owner reached", records{"R": later, "N": flaky, "F": failing}, "blocked", ""},
 	} {
-		b := baseline{rows: records{"R": later, "N": flaky, "F": failing}, excluded: map[string]string{"N": "nondeterministic", "F": "failing violation"}}
+		b := baseline{rows: records{"R": later, "N": flaky, "F": failing}, excluded: map[string]exclusion{"N": "nondeterministic", "F": "failing violation"}}
 		if _, ok := tc.run["A"]; ok {
 			b.rows["A"] = reaching
 		}
@@ -132,8 +133,9 @@ func TestShortenedRun(t *testing.T) {
 
 func TestRouteIsEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		route           route.Route
-		kind, law, want string
+		route     route.Route
+		kind, law string
+		want      outcome
 	}{
 		{route.Case, "violation", "balance", "killed"},
 		{route.FixedSeed, "violation", "balance", "killed"},
@@ -239,7 +241,7 @@ func TestTestNameIsNoUnit(t *testing.T) {
 func TestSurvivorEvidence(t *testing.T) {
 	a := checkRecord("T", route.FixedSeed)
 	for _, tc := range []struct {
-		want string
+		want outcome
 		edit func(*evidence.Record, *evidence.Record, *mutation)
 	}{
 		{"not-infected", func(_, _ *evidence.Record, m *mutation) { m.Operator, m.Original = "binary-swap", ">" }},
@@ -303,7 +305,7 @@ func TestCutNeedsAStableCount(t *testing.T) {
 		name     string
 		run      records
 		counted  bool
-		want     string
+		want     outcome
 		decision string
 	}{
 		{"counted and unclocked", records{"A": cut(a, false), "N": n}, true, "killed", "A"},
@@ -311,7 +313,7 @@ func TestCutNeedsAStableCount(t *testing.T) {
 		{"no stable count", records{"A": cut(a, false), "N": n}, false, "indeterminate", "A"},
 		{"a nondeterministic owner", records{"A": a, "N": cut(n, false)}, true, "indeterminate", "N"},
 	} {
-		b := baseline{rows: records{"A": a, "N": n}, excluded: map[string]string{"N": "nondeterministic"}, work: map[string]uint64{}, most: map[string]uint64{"": 100}}
+		b := baseline{rows: records{"A": a, "N": n}, excluded: map[string]exclusion{"N": "nondeterministic"}, work: map[string]uint64{}, most: map[string]uint64{"": 100}}
 		if tc.counted {
 			b.work["A"] = 100
 		}
@@ -363,12 +365,14 @@ func TestHowARunEnded(t *testing.T) {
 	stuck.Kind, stuck.Law = "violation", "no progress"
 	over.Work = workFloor + 1
 	for _, tc := range []struct {
-		name, category, detail string
-		excluded               map[string]string
-		run                    execution
+		name     string
+		category outcome
+		detail   string
+		excluded map[string]exclusion
+		run      execution
 	}{
 		{"a broken law", "random-only-kill", "1 is not 2", nil, execution{Records: records{"A": broke}}},
-		{"a flaky test's deadlock", "indeterminate", "no progress", map[string]string{"A": "nondeterministic"}, execution{Records: records{"A": stuck}}},
+		{"a flaky test's deadlock", "indeterminate", "no progress", map[string]exclusion{"A": "nondeterministic"}, execution{Records: records{"A": stuck}}},
 		{"a crash after every unit", "crashed", "exit 2", nil, execution{Records: records{"A": a}, Status: "crashed", Log: "exit 2"}},
 		{"a timeout past the budget", "random-only-kill", "the mutant's units did 100001 operations, past its budget of 100000", nil, execution{Records: records{"A": over}, Status: "timeout"}},
 	} {
@@ -396,11 +400,11 @@ func TestFinalLawComesLast(t *testing.T) {
 
 // Each outcome outranks every outcome after it, whichever unit shows it.
 func TestPrecedence(t *testing.T) {
-	order := []string{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error", "setup-error", "survived"}
-	show := func(outcome, name string) (evidence.Record, *evidence.Record) {
+	order := []outcome{"killed", "timeout", "agreement-only-kill", "random-only-kill", "unregistered-kill", "crashed", "framework-error", "setup-error", "survived"}
+	show := func(want outcome, name string) (evidence.Record, *evidence.Record) {
 		r := checkRecord(name, route.Case)
 		a := r
-		switch outcome {
+		switch want {
 		case "killed":
 			a.Kind, a.Law = "violation", "balance"
 		case "timeout":
@@ -425,8 +429,8 @@ func TestPrecedence(t *testing.T) {
 			for _, names := range [][2]string{{"A", "B"}, {"B", "A"}} {
 				b := baseline{rows: records{}}
 				run := execution{Records: records{}}
-				for j, outcome := range []string{high, low} {
-					r, a := show(outcome, names[j])
+				for j, want := range []outcome{high, low} {
+					r, a := show(want, names[j])
 					b.rows[r.Test] = r
 					if a != nil {
 						run.Records[r.Test] = *a
@@ -445,13 +449,13 @@ func TestPrecedence(t *testing.T) {
 // uncovered survivor or unreached mutant, never for an uncovered crash.
 func TestUnlistedObligation(t *testing.T) {
 	a := checkRecord("A", route.Case)
-	b := baseline{rows: records{"A": a}, excluded: map[string]string{}}
+	b := baseline{rows: records{"A": a}, excluded: map[string]exclusion{}}
 	broke, crashed := a, a
 	broke.Kind, broke.Law, crashed.Kind = "violation", "strict", "driver"
 	row, reached := b.targets(reachedOnly{}, mutation{ID: "m"})
 	for _, tc := range []struct {
 		run               evidence.Record
-		outcome, detected string
+		outcome, detected outcome
 		ordinary          bool
 	}{
 		{broke, "killed", "", false},

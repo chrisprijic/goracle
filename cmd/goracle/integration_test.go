@@ -28,7 +28,7 @@ func TestCompiledCommand(t *testing.T) {
 		return string(data)
 	}
 	original := read()
-	for mode, want := range map[string]string{
+	for mode, want := range map[string]outcome{
 		"strong": "killed", "weak": "not-judged", "blind": "not-infected",
 		"crash": "crashed", "once": "killed", "file": "killed",
 		"sibling": "killed", "random": "random-only-kill", "broken": "blocked",
@@ -59,7 +59,7 @@ func TestCompiledCommand(t *testing.T) {
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatal(err)
 			}
-			other := "uncovered"
+			other := outcome("uncovered")
 			if mode == "file" {
 				other = "unreached"
 			}
@@ -70,7 +70,7 @@ func TestCompiledCommand(t *testing.T) {
 				}
 			}
 			if len(found) != 2 || found[0].category() != want || found[1].category() != other {
-				var got []string
+				var got []outcome
 				for _, v := range found {
 					got = append(got, v.category())
 				}
@@ -95,7 +95,7 @@ func TestCompiledCommand(t *testing.T) {
 			// The report shows the failure with what replays it. The labels
 			// differ on Windows, the variables do not.
 			summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
-			lines := map[string][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}, "not-judged": {"\nChanged observations in TestAllowed/"}}[want]
+			lines := map[outcome][]string{"killed": {"GORACLE_REPLAY="}, "random-only-kill": {"\nCounterexample: 0\n", "GORACLE_PATH=0", "GORACLE_REPLAY="}, "not-judged": {"\nChanged observations in TestAllowed/"}}[want]
 			for _, line := range lines {
 				if !strings.Contains(string(summary), line) {
 					t.Errorf("the report lacks %q: %v\n%s", line, err, summary)
@@ -168,7 +168,7 @@ func TestPersistentReports(t *testing.T) {
 	// the package does not, so a spin is cut by its work limit, not by the
 	// per-test limit (check.mjs:3600-3645).
 	authored := check("authored", "--mutants", dir, "--only", "authored:ties,authored:stale,authored:mistyped,authored:stall,authored:spin", "--test-timeout", "5000")
-	want := map[string]string{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
+	want := map[string]outcome{"authored:ties": "killed", "authored:stale": "does-not-apply", "authored:mistyped": "setup-error", "authored:stall": "killed", "authored:spin": "killed"}
 	for _, row := range authored.Results {
 		if row.Outcome != want[row.ID] || row.ID == "authored:stall" && row.Law != "no progress" || row.ID == "authored:spin" && row.Law != "bounded work" {
 			t.Errorf("authored: %+v", row)
@@ -331,7 +331,7 @@ func TestCustomCredit(t *testing.T) {
 			delete(want, "authored:spin")
 		}
 		for _, v := range r.Results {
-			if got := strings.TrimSpace(v.Outcome + " " + v.Law); got != want[v.ID] {
+			if got := strings.TrimSpace(string(v.Outcome) + " " + v.Law); got != want[v.ID] {
 				t.Errorf("%s: %s is %q, want %q: %s", tc.steps, v.ID, got, want[v.ID], v.Detail)
 			}
 			delete(want, v.ID)

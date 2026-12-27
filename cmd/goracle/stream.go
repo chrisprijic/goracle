@@ -52,16 +52,11 @@ func gapLine(m result) string {
 		line = strconv.Itoa(m.Line)
 	}
 	cut := ""
-	if m.Outcome == "timeout" {
+	if m.Outcome == outcomeTimeout {
 		cut = " (cause: " + m.Detail + ")"
 	}
 	return streamLine("gap", fmt.Sprintf("%s L%s %s %s%s", m.category(), line, m.ID, change(m), cut))
 }
-
-// failing reports whether a baseline exclusion is a failure, which blocks
-// the test's mutants and makes the report provisional. A nondeterministic
-// test is left out and blocks nothing.
-func failing(reason string) bool { return reason != "" && reason != "nondeterministic" }
 
 // baselineLines are the baseline's lines, which lead the stream and the
 // summary alike: each oracle test file's result, and for a failing file its
@@ -79,7 +74,7 @@ func baselineLines(rep report) []string {
 	for _, name := range names(files) {
 		var failures []evidence.Record
 		for _, rec := range files[name] {
-			if failing(rep.Excluded[rec.Test]) {
+			if rep.Excluded[rec.Test].failing() {
 				failures = append(failures, rec)
 				blocked = append(blocked, streamLine("blocked", codeSpan(rec.Test)+" fails with no mutant active, so it judges nothing: a mutant that no passing owner test reached waits for it. Make it pass, then check again."))
 			}
@@ -91,7 +86,7 @@ func baselineLines(rep report) []string {
 		}
 		failed++
 		first := failures[0]
-		reason := rep.Excluded[first.Test]
+		reason := string(rep.Excluded[first.Test])
 		if first.Law == "" {
 			detail, _, _ := strings.Cut(first.Detail, "\n")
 			reason = cmp.Or(detail, reason)
@@ -157,7 +152,7 @@ func summaryLines(rep report) []string {
 		status = " (provisional)"
 		blocked := 0
 		for _, m := range rep.Results {
-			if m.Outcome == "blocked" {
+			if m.Outcome == outcomeBlocked {
 				blocked++
 			}
 		}
@@ -168,12 +163,13 @@ func summaryLines(rep report) []string {
 		lines = append(lines, streamLine("note", fmt.Sprintf("provisional: %s %s blocked by failing laws; the rest are judged.", counted(blocked, "mutant"), verb)))
 	}
 	lines = append(lines, streamLine("summary", fmt.Sprintf("%s: %d mutants, %d killed, %d gaps, %d uncovered (warnings). %s.", rep.Run.ID, len(rep.Results), killed, gaps, uncovered, rep.Run.Inputs)))
-	var kinds, order, lonely []string
+	var kinds []outcome
+	var order, lonely []string
 	groups, uncoveredIn := map[string][]result{}, map[string]int{}
 	for _, m := range rep.Results {
 		group := groupOf(m)
 		switch {
-		case m.Outcome == "uncovered":
+		case m.Outcome == outcomeUncovered:
 			if uncoveredIn[group] == 0 {
 				lonely = append(lonely, group)
 			}
@@ -189,7 +185,7 @@ func summaryLines(rep report) []string {
 		}
 	}
 	for _, kind := range kinds {
-		lines = append(lines, streamLine("legend", kind+": "+explanations[kind]))
+		lines = append(lines, streamLine("legend", string(kind)+": "+explanations[kind]))
 	}
 	for _, group := range order {
 		var owners []string

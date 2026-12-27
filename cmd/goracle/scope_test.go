@@ -34,8 +34,9 @@ func TestListedOwnership(t *testing.T) {
 	t.Parallel()
 	temp := t.TempDir()
 	for _, tc := range []struct {
-		fixture, outcome, detected string
-		code                       int
+		fixture           string
+		outcome, detected outcome
+		code              int
 	}{
 		{"strong", "killed", "", 0},
 		{"weak", "uncovered", "not-infected", 0},

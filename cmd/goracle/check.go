@@ -139,7 +139,7 @@ func (r *runner) check() (report, error) {
 	out.Provisional = len(r.omitted) > 0
 	unstable := 0
 	for _, why := range b.excluded {
-		if failing(why) {
+		if why.failing() {
 			out.Provisional = true
 		} else {
 			unstable++
@@ -370,7 +370,7 @@ func audited(key string, fraction float64) bool {
 // cacheable reports whether a stored row stands for a fresh run: a kill,
 // or a survivor whose class a run decides, listed or uncovered.
 func cacheable(row result) bool {
-	return (row.Outcome == "killed" || row.Class != "" && row.Class != "indeterminate") && len(row.Ordinary) == 0
+	return (row.Outcome == outcomeKilled || row.Class != "" && row.Class != classIndeterminate) && len(row.Ordinary) == 0
 }
 
 // judge runs a mutant that a judging owner reached and classifies the run,
@@ -382,7 +382,7 @@ func (r *runner) judge(binary string, b baseline, row result, reached []string, 
 	if row.authored() && len(reached) > 0 {
 		var err error
 		if binary, err = r.compile(row.overlay); err != nil {
-			row.Outcome, row.Detail, reached = "setup-error", err.Error(), nil
+			row.Outcome, row.Detail, reached = outcomeSetupError, err.Error(), nil
 		}
 	}
 	if len(reached) > 0 {
