@@ -2,8 +2,10 @@ package gen
 
 import (
 	"fmt"
+	"iter"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strconv"
 )
 
@@ -25,17 +27,25 @@ import (
 // may draw it, or, when it is an interface, types that implement it.
 //
 // depth is how many times extend may wrap a value, so 0 draws only from
-// base. Each value draws its own depth uniformly, below that of the value
-// around it, so most of a deep tree is shallow. Recursive calls extend once
-// for each level, before the first draw, so extend must build the same
+// base. A value draws its own limit uniformly up to depth, and each value
+// that self draws inside it draws one below that. So trees with many
+// branches stay small, and values with one self, such as lists, stay far
+// from a large depth. Draw a long list with Slice. Recursive calls extend
+// once for each level, before the first draw, so extend must build the same
 // arbitrary every time.
 //
+// At the lowest level self draws only from base. A Filter or UniqueSlice
+// around self must find enough values there, or it panics as it draws.
+//
 // A value shrinks to each value that self drew directly inside it, in the
-// order they were drawn, and then as base or extend shrinks it. It takes
-// back a value that base takes back, or that extend does within depth. When
-// extend tries several shapes in a OneOf, bind the part that tells them
-// apart before the parts from self: each shape that fails late takes its
-// smaller values back again, at every level.
+// order they were drawn, and then as base or extend shrinks it. A value that
+// holds none, such as an empty slice, does not shrink to one from base.
+//
+// It takes back a value that base takes back, or that extend does within
+// depth. When extend tries several shapes in a OneOf, build each with Struct
+// and bind the field that tells them apart first. A shape that fails after
+// its smaller values takes them back in vain, at every level, so the time
+// and the error's text double with each.
 //
 // Recursive panics when depth is negative, extend is nil or returns the
 // zero Arbitrary, or base or extend draws a type that self cannot hold.
@@ -48,10 +58,10 @@ func Recursive[B, T, E any](base Arbitrary[B], extend func(self Arbitrary[T]) Ar
 	if depth < 0 {
 		panic(who + ": depth " + strconv.Itoa(depth) + " is negative")
 	}
-	if !fits[T, B]() {
+	if !canHold[T, B]() {
 		panic(fmt.Sprintf("%s: base draws %v, but self draws %v", who, reflect.TypeFor[B](), reflect.TypeFor[T]()))
 	}
-	if !fits[T, E]() {
+	if !canHold[T, E]() {
 		panic(fmt.Sprintf("%s: extend draws %v, but self draws %v", who, reflect.TypeFor[E](), reflect.TypeFor[T]()))
 	}
 	// levels[k] draws values that extend wrapped k times at most, and once
@@ -87,18 +97,14 @@ func backThrough[B, E, T any](levels []Arbitrary[T], v T, depth int) (Tree[T], e
 	const who = "gen.Recursive"
 	isBase, isExtended := isA[B](v), isA[E](v)
 	if !isBase && !isExtended {
-		return Tree[T]{}, refuse(who, fmt.Sprintf("the value is %s, neither %v nor %v", typeOf(v), reflect.TypeFor[B](), reflect.TypeFor[E]()))
+		return Tree[T]{}, refuse(who, fmt.Sprintf("the value is %T, neither %v nor %v", v, reflect.TypeFor[B](), reflect.TypeFor[E]()))
 	}
 	t, baseErr := levels[0].TakeBack(v)
 	if _, refused := baseErr.(*takeBackError); !refused || !isExtended {
 		return t, baseErr
 	}
 	if len(levels) == 1 {
-		reason := "the value is nested more than " + strconv.Itoa(depth) + " deep"
-		if isBase {
-			reason += ", or base should take it back but does not (" + baseErr.Error() + ")"
-		}
-		return Tree[T]{}, refuse(who, reason)
+		return Tree[T]{}, refuse(who, "the value is at the depth limit of "+strconv.Itoa(depth)+", where only base can take it back, and base does not ("+baseErr.Error()+")")
 	}
 	t, err := levels[len(levels)-1].TakeBack(v)
 	if _, refused := err.(*takeBackError); !refused || !isBase {
@@ -116,12 +122,14 @@ type self struct {
 // selfTree is t as a value of the Recursive named by of: it shrinks first to
 // each subtree of the same Recursive directly inside it.
 func selfTree[T any](of any, t Tree[T]) Tree[T] {
+	inside := t.selves
+	if inside == nil {
+		inside = func(func(self) bool) {}
+	}
 	out := Tree[T]{value: t.value, children: func(yield func(Tree[T]) bool) {
-		if t.selves != nil {
-			for _, s := range *t.selves {
-				if s.of == of && !yield(*s.tree.(*Tree[T])) {
-					return
-				}
+		for s := range inside {
+			if s.of == of && !yield(*s.tree.(*Tree[T])) {
+				return
 			}
 		}
 		for c := range t.Shrinks() {
@@ -132,35 +140,35 @@ func selfTree[T any](of any, t Tree[T]) Tree[T] {
 	}}
 	// Inside a larger value, out stands for its own subtrees. Those of other
 	// Recursives stay in reach of the value around it.
-	in := []self{{of, &out}}
-	if t.selves != nil {
-		for _, s := range *t.selves {
-			if s.of != of {
-				in = append(in, s)
+	out.selves = func(yield func(self) bool) {
+		if !yield(self{of, &out}) {
+			return
+		}
+		for s := range inside {
+			if s.of != of && !yield(s) {
+				return
 			}
 		}
 	}
-	out.selves = &in
 	return out
 }
 
-func appendSelves(in []self, more *[]self) []self {
-	if more == nil {
-		return in
-	}
-	return append(in, *more...)
-}
-
-// listed is in as a Tree holds it. Taking the address of in itself would
-// allocate for every tree, and most hold no subtree.
-func listed(in []self) *[]self {
-	if len(in) == 0 {
+// joined yields what each of parts yields, some of which may be nil. It is
+// nil when all are, as they are in a value without a Recursive.
+func joined(parts ...iter.Seq[self]) iter.Seq[self] {
+	if !slices.ContainsFunc(parts, func(p iter.Seq[self]) bool { return p != nil }) {
 		return nil
 	}
-	kept := in
-	return &kept
-}
-
-func joined(a, b *[]self) *[]self {
-	return listed(appendSelves(appendSelves(nil, a), b))
+	return func(yield func(self) bool) {
+		for _, p := range parts {
+			if p == nil {
+				continue
+			}
+			for s := range p {
+				if !yield(s) {
+					return
+				}
+			}
+		}
+	}
 }

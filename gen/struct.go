@@ -24,7 +24,7 @@ type StructField[T any] struct {
 type fieldTree[T any] struct {
 	set      func(*T)
 	children iter.Seq[fieldTree[T]]
-	selves   *[]self
+	selves   iter.Seq[self]
 }
 
 // Field binds the field of T that get points into to the arbitrary a:
@@ -98,12 +98,14 @@ func Struct[T any](fields ...StructField[T]) Arbitrary[T] {
 	var node func([]fieldTree[T]) Tree[T]
 	node = func(fs []fieldTree[T]) Tree[T] {
 		var v T
-		var in []self
+		var in []iter.Seq[self]
 		for _, f := range fs {
 			f.set(&v)
-			in = appendSelves(in, f.selves)
+			if f.selves != nil {
+				in = append(in, f.selves)
+			}
 		}
-		return Tree[T]{value: v, selves: listed(in), children: func(yield func(Tree[T]) bool) {
+		return Tree[T]{value: v, selves: joined(in...), children: func(yield func(Tree[T]) bool) {
 			for i := range fs {
 				for c := range fs[i].children {
 					next := slices.Clone(fs)

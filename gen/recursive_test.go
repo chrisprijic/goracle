@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -150,8 +151,8 @@ func TestRecursiveTakeBackSaysWhereAndWhy(t *testing.T) {
 		{sum(12, 1), "gen.Integer at Left: 12 is outside [0, 9]"},
 		{12, "gen.Integer: 12 is outside [0, 9]"},
 		{sum(1, "2"), "gen.Recursive at Right: the value is string, neither int nor gen_test.operation"},
-		{nil, "gen.Recursive: the value is nil, neither int nor gen_test.operation"},
-		{sum(sum(sum(1, 2), 3), 4), "gen.Recursive at Left.Left: the value is nested more than 2 deep"},
+		{nil, "gen.Recursive: the value is <nil>, neither int nor gen_test.operation"},
+		{sum(sum(sum(1, 2), 3), 4), "gen.Recursive at Left.Left: the value is at the depth limit of 2, where only base can take it back, and base does not (gen.Recursive: the value is gen_test.operation, not int)"},
 	} {
 		if _, err := inputs.TakeBack(c.value); err == nil || err.Error() != c.want {
 			t.Errorf("take back %v: got %v, want %s", c.value, err, c.want)
@@ -164,7 +165,7 @@ func TestRecursiveTakeBackSaysWhereAndWhy(t *testing.T) {
 		want  string
 	}{
 		{leaf, "gen.Recursive: neither base (gen.Integer at Value: 12 is outside [0, 9]) nor extend (gen.Integer at Value: 12 is outside [0, 9]) takes the value back"},
-		{parent, "gen.Recursive: neither base (gen.Struct at Kids: no Field binds it and it is not zero) nor extend (gen.Recursive at Kids[0]: the value is nested more than 1 deep, or base should take it back but does not (gen.Struct at Kids: no Field binds it and it is not zero)) takes the value back"},
+		{parent, "gen.Recursive: neither base (gen.Struct at Kids: no Field binds it and it is not zero) nor extend (gen.Recursive at Kids[0]: the value is at the depth limit of 1, where only base can take it back, and base does not (gen.Struct at Kids: no Field binds it and it is not zero)) takes the value back"},
 	} {
 		if _, err := nodes(1, 3).TakeBack(c.value); err == nil || err.Error() != c.want {
 			t.Errorf("take back %v: got %v, want %s", c.value, err, c.want)
@@ -242,8 +243,9 @@ func TestRecursiveFindsSubtreesInsideEveryCombinator(t *testing.T) {
 type block struct{ Lines []any } // of int or call
 type call struct{ Body block }
 
-// Two kinds of value may hold each other. Each shrinks to a smaller one of
-// its own kind, even through the other.
+// Two kinds of value may hold each other, one drawn inside the extend of the
+// other. The outer kind shrinks to a smaller one of its own even through the
+// inner kind.
 func TestRecursiveKindsMayHoldEachOther(t *testing.T) {
 	blockOf := func(line gen.Arbitrary[any]) gen.Arbitrary[block] {
 		return gen.StructOf[block](gen.Slice(line, 0, 3))
@@ -256,13 +258,45 @@ func TestRecursiveKindsMayHoldEachOther(t *testing.T) {
 	}, 3)
 	inner := block{[]any{5}}
 	outer := block{[]any{1, call{inner}}}
-	var first string
-	for v := range slices.Values(children(mustBack(t, blocks, outer))) {
-		first = fmt.Sprint(v)
-		break
-	}
+	first := fmt.Sprint(children(mustBack(t, blocks, outer))[0])
 	if first != fmt.Sprint(inner) {
 		t.Errorf("%v shrinks first to %s, not to the block inside its call", outer, first)
+	}
+}
+
+// A value that holds many of another Recursive's shrinks at the cost of one
+// that holds plain values.
+func TestRecursiveInsideAnotherShrinksCheaply(t *testing.T) {
+	type tagged struct {
+		Tag  int
+		Kids []tagged
+	}
+	wide := func(depth int) tagged {
+		var grow func(int) tagged
+		grow = func(depth int) (v tagged) {
+			for range 6 * min(depth, 1) {
+				v.Kids = append(v.Kids, grow(depth-1))
+			}
+			return v
+		}
+		return grow(depth)
+	}(3)
+	cost := func(tag gen.Arbitrary[int]) uint64 {
+		trees := gen.Recursive(gen.StructOf[tagged](tag, gen.Constant[[]tagged](nil)), func(self gen.Arbitrary[tagged]) gen.Arbitrary[tagged] {
+			return gen.StructOf[tagged](tag, gen.Slice(self, 0, 6))
+		}, 3)
+		tree := mustBack(t, trees, wide)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		children(tree)
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	digits := gen.Integer(0, 9)
+	plain := cost(digits)
+	nested := cost(gen.Recursive(digits, func(self gen.Arbitrary[int]) gen.Arbitrary[int] { return self }, 0))
+	if nested > 3*plain {
+		t.Errorf("shrinks allocate %d bytes with a Recursive inside, %d without", nested, plain)
 	}
 }
 

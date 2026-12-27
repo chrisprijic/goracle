@@ -6,9 +6,9 @@ import (
 	"reflect"
 )
 
-// fits reports whether a T can hold every F: they are one type, or T is an
+// canHold reports whether a T can hold every F: they are one type, or T is an
 // interface that F implements.
-func fits[T, F any]() bool { return assignable(reflect.TypeFor[T](), reflect.TypeFor[F]()) }
+func canHold[T, F any]() bool { return assignable(reflect.TypeFor[T](), reflect.TypeFor[F]()) }
 
 func assignable(to, from reflect.Type) bool {
 	return to == from || to.Kind() == reflect.Interface && from.Implements(to)
@@ -23,14 +23,6 @@ func isA[F any](v any) bool {
 	return ok
 }
 
-// typeOf names the type v holds, for a message.
-func typeOf(v any) string {
-	if v == nil {
-		return "nil"
-	}
-	return reflect.TypeOf(v).String()
-}
-
 // widen draws the values of a, each of which a T can hold, as Ts. who names
 // the caller in a take-back error.
 func widen[T, F any](a Arbitrary[F], who string) Arbitrary[T] {
@@ -43,7 +35,7 @@ func widen[T, F any](a Arbitrary[F], who string) Arbitrary[T] {
 		draw: func(r *rand.Rand, bias int) Tree[T] { return mapTree(a.draw(r, bias), to) },
 		back: func(v T) (Tree[T], error) {
 			if !isA[F](v) {
-				return Tree[T]{}, refuse(who, fmt.Sprintf("the value is %s, not %v", typeOf(v), reflect.TypeFor[F]()))
+				return Tree[T]{}, refuse(who, fmt.Sprintf("the value is %T, not %v", v, reflect.TypeFor[F]()))
 			}
 			f, _ := any(v).(F)
 			t, err := a.TakeBack(f)

@@ -71,7 +71,7 @@ import (
 type Tree[T any] struct {
 	value    T
 	children iter.Seq[Tree[T]]
-	selves   *[]self // the subtrees Recursives drew inside value, or nil
+	selves   iter.Seq[self] // the subtrees Recursives drew inside value, or nil
 }
 
 // leaf is a tree without children.

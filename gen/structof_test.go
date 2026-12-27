@@ -42,7 +42,7 @@ func TestStructOfTakeBackNamesTheField(t *testing.T) {
 	}{
 		{ticket{Seat: 91, Price: 5}, "gen.Integer at Seat: 91 is outside [1, 90]"},
 		{ticket{Seat: 1, Price: "5"}, "gen.StructOf at Price: the value is string, not int"},
-		{ticket{Seat: 1}, "gen.StructOf at Price: the value is nil, not int"},
+		{ticket{Seat: 1}, "gen.StructOf at Price: the value is <nil>, not int"},
 	} {
 		if _, err := tickets.TakeBack(c.value); err == nil || err.Error() != c.want {
 			t.Errorf("take back %+v: got %v, want %s", c.value, err, c.want)

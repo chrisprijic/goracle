@@ -7,8 +7,8 @@ Package [gen](../gen/gen.go) stands in for [fast-check](https://github.com/dubzz
 | Status | Exports |
 | --- | --- |
 | covered | 16 |
-| equivalent | 24 |
-| gap | 37 |
+| equivalent | 22 |
+| gap | 39 |
 | not needed | 45 |
 | total | 122 |
 
@@ -62,7 +62,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `constant` | covered | `gen.Constant(v)` | |
 | `constantFrom` | covered | `gen.ConstantFrom(vs...)` | |
 | `context` | not needed | | A log for the run. The Driver gets a `context.Context` and logs through the test. |
-| `createDepthIdentifier` | equivalent | `gen.Recursive(base, extend, depth)` | Each `gen.Recursive` counts its own depth. |
+| `createDepthIdentifier` | gap | The depth of each `gen.Recursive` | It shares one depth between arbitraries. Each `gen.Recursive` counts its own. |
 | `date` | gap | `gen.Integer[int64](lo, hi)` of Unix seconds or nanoseconds, which the Driver turns into a `time.Time` | A `time.Time` is not data. |
 | `default` | not needed | | The JavaScript module object. |
 | `defaultReportMessage` | not needed | | Runner report text. |
@@ -77,7 +77,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `float64Array` | equivalent | `gen.Slice(gen.Float(lo, hi), min, max)` | |
 | `func` | gap | `gen.Slice` or `gen.MapOf` of results, from which the Driver builds the function | As for `compareBooleanFunc`. |
 | `gen` | gap | `gen.Chain` for a value that depends on another | Drawing inside the property waits for a decision on take-back. |
-| `getDepthContextFor` | equivalent | `gen.Recursive(base, extend, depth)` | As for `createDepthIdentifier`. |
+| `getDepthContextFor` | gap | The depth of each `gen.Recursive` | As for `createDepthIdentifier`. |
 | `hasAsyncToStringMethod` | not needed | | A JavaScript printing hook. |
 | `hasCloneMethod` | not needed | | A JavaScript cloning hook. |
 | `hasToStringMethod` | not needed | | A JavaScript printing hook. |
@@ -95,7 +95,7 @@ The rows follow the order of `Object.keys` on the module. An export's option typ
 | `ipV6` | gap | `gen.Map(gen.Slice(gen.Integer[byte](0, 255), 16, 16), ...)` that formats with `netip.AddrFrom16` | |
 | `json` | gap | `gen.Map` of the `jsonValue` stand-in through `json.Marshal` | |
 | `jsonValue` | gap | `gen.Recursive` over `any`, with a `gen.OneOf` of `gen.Map`s to `any`: of `gen.Bool`, `gen.Float` and `gen.String` as its base, and of `gen.Slice` and `gen.MapOf` to extend it | |
-| `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`. |
+| `letrec` | covered | `gen.Recursive(base, extend, depth)` | `self` stands for `tie` of the arbitrary being defined. Two kinds that hold each other are one `gen.Recursive` inside the other's `extend`, and only the outer kind shrinks to a smaller one of its own through the other. |
 | `limitShrink` | gap | A property's `Timeout`, which ends a long shrink and reports the failure found so far | |
 | `lorem` | gap | `gen.Map(gen.Slice(gen.ConstantFrom(words...), min, max), ...)` that joins with spaces | |
 | `map` | covered | `gen.MapOf(k, v, min, max)` | |
@@ -155,7 +155,7 @@ Some covered exports take settings that `gen` lacks. They are gaps too.
 | Setting | Use until then |
 | --- | --- |
 | `oneof` weights | Repeat a branch in `gen.OneOf` to weight it. |
-| `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws the depth of each value uniformly and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
+| `oneof` `depthSize` and `withCrossShrink` | `gen.Recursive`, which draws a uniform limit on the depth of each value and shrinks a value to the ones inside it. A value that holds none does not shrink to one of `base`. |
 | `option` frequency and nil value | `gen.OneOf` over `gen.Constant` of the nil value and `gen.Map` of the element, with branches repeated to weight them. |
 | `string` units: graphemes, ASCII, printable and full Unicode | `gen.Integer[rune](0x20, 0x7E)` for printable ASCII, and `gen.OneOf(gen.Integer[rune](0, 0xD7FF), gen.Integer[rune](0xE000, 0x10FFFF))` for every Unicode scalar value. |
 | `double` and `float` `noInteger` | `gen.Filter` over `gen.Float` that keeps values with a fraction, with bounds inside ±8388607.5 for `float32` or ±4503599627370495.5 for `float64`. Every value beyond them is whole, so `gen.Filter` would give up. |
