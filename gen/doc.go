@@ -42,9 +42,10 @@
 //
 // # Text
 //
-// Lengths count characters, not bytes.
+// A length counts characters, not bytes.
 //
-//   - [String] draws a string of characters from one of the next four.
+//   - [String] draws a string of characters, from one of the next four or any
+//     other generator of runes.
 //   - [PrintableASCII] draws a character from space to ~.
 //   - [PrintableRune] draws a character that a person can read, of many
 //     scripts, with emoji.
@@ -63,10 +64,10 @@
 // These draw strings. [MapBack] with the parser of a library makes them its
 // types.
 //
-//   - [UUID] draws a UUID of the versions that you list.
+//   - [UUID] draws a UUID, of the versions that you list if any.
 //   - [ULID] draws a ULID.
 //   - [IPv4] draws an address such as 172.6.3.2.
-//   - [IPv4Extended] draws one in any form that a browser accepts, such as
+//   - [IPv4Extended] draws one in many forms that browsers accept, such as
 //     0xfa.9742836.
 //   - [IPv6] draws an address such as 5:2d3:d:fed::.
 //   - [Domain] draws a domain name.
@@ -113,8 +114,10 @@
 //
 // # Functions and sequences
 //
+// The arguments of a drawn function must be data, as in a history.
+//
 //   - [Func] draws a function that gives the same answer for the same argument.
-//   - [CompareFunc] draws an order of all values of a type, for
+//   - [CompareFunc] draws an order of the values of a type, for
 //     slices.SortFunc.
 //   - [CompareBooleanFunc] draws one for sort.Slice.
 //   - [InfiniteStream] draws an endless iter.Seq.
@@ -155,7 +158,7 @@
 //
 // Choose StructOf over Derive where each field deserves a decision. A new field
 // makes StructOf panic until it has a generator, while Derive draws it without
-// a word.
+// a word if it has a rule for its type.
 //
 // # Generators of a library
 //

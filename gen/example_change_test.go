@@ -191,8 +191,8 @@ func ExampleSample() {
 	// 5 numbers
 }
 
-// Statistics picks a random seed too, so its shares differ a little from run
-// to run.
+// Statistics picks a random seed too, so the shares of most generators differ a
+// little from run to run.
 func ExampleStatistics() {
 	parity := func(n int) string { return []string{"even", "odd"}[n%2] }
 	if err := gen.Statistics(os.Stdout, gen.Constant(4), parity, 1000); err != nil {

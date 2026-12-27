@@ -5,6 +5,7 @@ import (
 	"go/doc"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,10 +90,23 @@ func TestFastCheckCoverage(t *testing.T) {
 func TestPackageCommentListsEveryGenerator(t *testing.T) {
 	names, examples := exported(t, "."), map[string]bool{}
 	files := parsed(t, ".", true)
-	declared := map[string]bool{}
+	declared := map[string]*ast.File{}
 	for _, f := range files {
 		for name := range f.Scope.Objects {
-			declared[name] = true
+			declared[name] = f
+		}
+	}
+	for _, f := range files {
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil {
+				continue
+			}
+			of := strings.TrimPrefix(types.ExprString(fn.Recv.List[0].Type), "*")
+			of, _, _ = strings.Cut(of, "[")
+			if home := declared[of]; home != f && len(doc.Examples(home)) > 0 {
+				t.Errorf("an example that uses %s does not show its method %s, which is in another file", of, fn.Name.Name)
+			}
 		}
 	}
 	for _, e := range doc.Examples(files...) {
@@ -103,7 +117,7 @@ func TestPackageCommentListsEveryGenerator(t *testing.T) {
 		// A file that is one example is shown whole, whatever it needs.
 		if f, ok := e.Code.(*ast.File); ok {
 			for _, id := range f.Unresolved {
-				if declared[id.Name] {
+				if declared[id.Name] != nil {
 					t.Errorf("Example%s needs %s of another file", e.Name, id.Name)
 				}
 			}
