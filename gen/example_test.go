@@ -3,6 +3,7 @@ package gen_test
 import (
 	"fmt"
 	"math"
+	"net/netip"
 	"regexp"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -183,4 +184,18 @@ func ExampleUUID() {
 	// 0000000c-001b-4000-8000-00100000000a
 	// 00000008-0001-4000-ab1c-2f8e947094b0
 	// ffffffe8-0002-4000-8294-a9f4ffffffec
+}
+
+// One address has many spellings. A filter that compares text misses some.
+func ExampleIPv6() {
+	for i := range 5 {
+		s := gen.IPv6().Draw(stream(1, i), i).Value()
+		fmt.Println(s, "is", netip.MustParseAddr(s))
+	}
+	// Output:
+	// ::c:8b3:6a6 is ::c:8b3:6a6
+	// 5:2d3:d:fed:: is 5:2d3:d:fed::
+	// 0a:eb::110.119.70.251 is a:eb::6e77:46fb
+	// a01:c:c8e6:6bd6::d36:229.1.233.175 is a01:c:c8e6:6bd6:0:d36:e501:e9af
+	// ::20:0:3ba7:a393:273a:253.251.89.3 is 0:20:0:3ba7:a393:273a:fdfb:5903
 }
