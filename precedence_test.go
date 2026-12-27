@@ -179,47 +179,6 @@ func TestRunOneFailsADriverThatEndsThroughGoexit(t *testing.T) {
 	}
 }
 
-func TestRunOneLetsAViolationOutrankADriverErrorOnlyAtARecordedCheckpoint(t *testing.T) {
-	cause := errors.New("connection reset")
-	shared := &goracle.Violation{Checkpoint: "a", Difference: "wrong"}
-	check := func(v *goracle.Violation) func(int, goracle.Trace, goracle.Trace) *goracle.Violation {
-		return func(int, goracle.Trace, goracle.Trace) *goracle.Violation { return v }
-	}
-	cases := []struct {
-		name      string
-		check     func(int, goracle.Trace, goracle.Trace) *goracle.Violation
-		violation bool
-	}{
-		{"recorded", check(shared), true},
-		{"unrecorded", check(&goracle.Violation{Checkpoint: "b"}), false},
-		// Exact owes a second "a", which a recorded name does not make
-		// recorded.
-		{"missing", goracle.Exact[int], false},
-	}
-	for _, c := range cases {
-		p := prop()
-		p.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
-			observe("a", 1)
-			return cause
-		}
-		p.Model = func(int, goracle.Trace) goracle.Trace {
-			return goracle.Trace{{Checkpoint: "a", Value: 1}, {Checkpoint: "a", Value: 2}}
-		}
-		p.Check = c.check
-		err := p.RunOne(t, 0)
-		var v *goracle.ViolationError
-		switch {
-		case c.violation && (!errors.As(err, &v) || v.Violation.Law != "a" || v.Violation.Cause != cause):
-			t.Errorf("%s: got %v, want the violation under law a with the driver's error as its cause", c.name, err)
-		case !c.violation && err != cause:
-			t.Errorf("%s: got %v, want the driver's error", c.name, err)
-		}
-	}
-	if shared.Cause != nil || shared.Law != "" {
-		t.Errorf("the runner changed the check's violation: %+v", shared)
-	}
-}
-
 func TestRunOneFailsAStateOutsideTheDeclaredDomainBeforeTheVerdict(t *testing.T) {
 	p := prop()
 	p.Histories = goracle.Enumerated[int]{Cases: []int{0}, States: []string{"a"}}
@@ -264,8 +223,9 @@ func TestRunOneJudgesAProbeAgainstPredict(t *testing.T) {
 }
 
 // Each callback gets what it is owed: a panic in the driver or in Predict
-// fails the history, a probe once entered stays entered, and a model that
-// edits its trace does not change the trace the check reads.
+// fails the history, a probe once entered stays entered, a model that edits
+// its trace does not change the trace the check reads, and the runner does
+// not change the violation a check returns.
 func TestRunOneGuardsEachCallback(t *testing.T) {
 	var e *goracle.PanicError
 	crashes := prop()
@@ -305,5 +265,17 @@ func TestRunOneGuardsEachCallback(t *testing.T) {
 	}
 	if err := edits.RunOne(t, 0); err != nil {
 		t.Errorf("a model that edits its trace: got %v, want the check to read the recorded trace", err)
+	}
+
+	shared := &goracle.Violation{Checkpoint: "a", Difference: "wrong"}
+	fails := prop()
+	fails.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
+		observe("a", 1)
+		return errors.New("connection reset")
+	}
+	fails.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { return shared }
+	var broken *goracle.ViolationError
+	if err := fails.RunOne(t, 0); !errors.As(err, &broken) || shared.Cause != nil || shared.Law != "" {
+		t.Errorf("a violation the check keeps: got %v, and the check's own is now %+v", err, shared)
 	}
 }

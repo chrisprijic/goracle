@@ -2,6 +2,7 @@ package goracle
 
 import (
 	"context"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -201,6 +202,48 @@ func TestCompileDeclaresGeneratedStates(t *testing.T) {
 		}
 		if (got.declared == nil) != (c.declared == nil) || !maps.Equal(got.declared, c.declared) || !slices.Equal(got.probes, c.probes) {
 			t.Errorf("States %v and Measured %v: got %v and %v, want %v and %v", c.required, c.measured, got.declared, got.probes, c.declared, c.probes)
+		}
+	}
+}
+
+// TestBlameInPlainGo checks what TestBlame does, but compares in plain Go. A
+// runner that lets a broken law pass would let its own oracle's histories
+// pass too.
+func TestBlameInPlainGo(t *testing.T) {
+	for events := range listsOf(4, everyEvent) {
+		for _, promises := range []bool{false, true} {
+			test := pretendTest{events, promises}
+			if got, err := blameOf(t, test); err != nil || got != expectedBlame(test) {
+				t.Fatalf("%+v: got %+v (%v), want %+v", test, got, err, expectedBlame(test))
+			}
+		}
+	}
+	for tests := range listsOf(3, [][]event{{goesWell}, {breaksPaymentLaw}, {breaksRefundLaw}, {driverFails}}) {
+		if len(tests) == 0 {
+			continue // A campaign runs at least one history.
+		}
+		wantRan, want := expectedCampaign(tests)
+		if ran, got, err := campaignOf(t, tests); err != nil || ran != wantRan || got != want {
+			t.Fatalf("%q: ran %d and got %+v (%v), want %d and %+v", tests, ran, got, err, wantRan, want)
+		}
+	}
+}
+
+// listsOf yields every list of up to longest items.
+func listsOf[T any](longest int, items []T) iter.Seq[[]T] {
+	return func(yield func([]T) bool) {
+		lists := [][]T{nil}
+		for len(lists) > 0 {
+			list := lists[0]
+			lists = lists[1:]
+			if !yield(list) {
+				return
+			}
+			if len(list) < longest {
+				for _, item := range items {
+					lists = append(lists, append(slices.Clip(list), item))
+				}
+			}
 		}
 	}
 }
