@@ -44,7 +44,7 @@ func (c *property[H, P, E]) runOne(t *testing.T, h H) error {
 	} else if c.cases != nil || errors.Is(err, data.ErrLimit) {
 		return dataError("history", err)
 	}
-	u := &unitState{t: t, property: c.spec.ID, name: t.Name(), timeout: c.spec.Timeout}
+	u := &unitState{t: t, owner: t, property: c.spec.ID, name: t.Name(), timeout: c.spec.Timeout}
 	return u.run(func(u *unitState) error {
 		_, err := c.decide(c.exec(u, s, c.spec.Driver, nil), s)
 		return err

@@ -374,6 +374,7 @@ func TestHowARunEnded(t *testing.T) {
 		{"a broken law", "random-only-kill", "1 is not 2", nil, execution{Records: records{"A": broke}}},
 		{"a flaky test's deadlock", "indeterminate", "no progress", map[string]exclusion{"A": "nondeterministic"}, execution{Records: records{"A": stuck}}},
 		{"a crash after every unit", "crashed", "exit 2", nil, execution{Records: records{"A": a}, Status: "crashed", Log: "exit 2"}},
+		{"a failure outside every unit", "crashed", "a late call", nil, execution{Records: records{"TestA/a/A": a}, Failed: []string{"TestA/a", "TestA"}, Printed: map[string]string{"TestA/a": "a late call"}}},
 		{"a timeout past the budget", "random-only-kill", "the mutant's units did 100001 operations, past its budget of 100000", nil, execution{Records: records{"A": over}, Status: "timeout"}},
 	} {
 		b := baseline{rows: records{"A": a}, excluded: tc.excluded, work: map[string]uint64{"A": 100}}

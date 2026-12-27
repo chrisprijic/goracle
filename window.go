@@ -133,10 +133,8 @@ func (w *window) observe(checkpoint string, value any) {
 
 // report records a call of a bound probe and ignores any other, which no
 // law of the property reads. A bound call after the driver returned is
-// ignored when the unit timed out, as late ignores it. Otherwise the call
-// returns, and a goroutine of its own panics with the caller's stack, as
-// upstream rejects a promise outside production's call. So production's
-// recover cannot hide it, and production goes on as it would.
+// ignored when the unit timed out, as late ignores it. Otherwise it fails
+// the unit's owner, and production goes on.
 func (w *window) report(probe string, entered bool) {
 	if !slices.ContainsFunc(w.bound, func(b boundState) bool { return b.probe == probe }) {
 		return
@@ -151,14 +149,20 @@ func (w *window) report(probe string, entered bool) {
 		return
 	}
 	text := fmt.Sprintf("goracle: probe %s was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.\nThe late call:\n%s", probe, debug.Stack())
-	// The caller waits for the panic's goroutine to start, so a process
-	// that ends right after the call has still reported it.
-	started := make(chan struct{})
+	reported := make(chan struct{})
 	go func() {
-		close(started)
-		panic(text)
+		defer close(reported)
+		// Error panics when the owner has ended. No other test is to blame,
+		// so that ends the process. On a goroutine of its own, production's
+		// recover cannot hide it.
+		defer func() {
+			if recover() != nil {
+				panic(text)
+			}
+		}()
+		w.unit.owner.Error(text)
 	}()
-	<-started
+	<-reported
 }
 
 // late reports whether call came after the driver returned. Such a call

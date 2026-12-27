@@ -228,6 +228,79 @@ func TestChunkConfirmation(t *testing.T) {
 	}
 }
 
+// A failure outside the units decides nothing either, when the chunk fails
+// so with no mutant active.
+func TestChunkConfirmsAFailureOutsideUnits(t *testing.T) {
+	t.Parallel()
+	always := strings.NewReplacer("SETUP", `"missing"`, "!set && !ready", "!set", "return ready\n", "return ready && set\n")
+	dir := module(t, map[string]string{"p.go": primed["p.go"], "p_test.go": always.Replace(primed["p_test.go"])})
+	code, output, r, _ := gapsIn(t, filepath.Join(t.TempDir(), "out"), nil, "--package", dir, "--only", "p.go:7:32")
+	if code != 0 || len(r.Results) != 1 || r.Results[0].Outcome != outcomeSurvived {
+		t.Errorf("exit %d, %+v\n%s", code, r.Results, output)
+	}
+}
+
+// A mutant whose code calls a probe for a history that has ended fails the
+// property's test, outside every unit, so it is no survivor.
+func TestLateProbeCallIsNoSurvivor(t *testing.T) {
+	t.Parallel()
+	dir := module(t, map[string]string{
+		"p.go": `package p
+
+import (
+	"context"
+
+	"github.com/chrisprijic/goracle/probe"
+)
+
+var last context.Context
+
+func Big(ctx context.Context, n int) int {
+	probe.Report(ctx, "p#big", n > 0)
+	last = ctx
+	return n
+}
+`,
+		"p_test.go": `package p
+
+import (
+	"context"
+	"testing"
+
+	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
+)
+
+func Test(t *testing.T) {
+	goracle.Run(t, goracle.Property[int, goracle.Trace]{
+		ID: "big", Law: goracle.Law{Statement: "Big returns its input.", Authority: "chunks fixture", Limits: "Two numbers."}, Owns: []string{"p.go"},
+		Histories: goracle.Generated[int]{
+			Arbitrary: gen.Integer(0, 1), Runs: 1, FixedSeeds: []uint64{1},
+			Fixed:    []goracle.FixedHistory[int]{{Name: "zero", History: 0}, {Name: "one", History: 1}},
+			Measured: []goracle.State{{Name: "big", Probe: "p#big", Histories: goracle.ProbeHistories{Entered: goracle.Fixed("one"), NotEntered: goracle.Fixed("zero")}}},
+		},
+		Predict: func(n int) map[string]bool { return map[string]bool{"big": n > 0} },
+		Model:   func(n int, _ goracle.Trace) goracle.Trace { return goracle.Trace{{Checkpoint: "n", Value: n}} },
+		Driver: func(ctx context.Context, n int, observe goracle.Observe) error {
+			observe("n", Big(ctx, n))
+			return nil
+		},
+		Check: goracle.Exact[int],
+	})
+}
+`,
+	})
+	mutants := t.TempDir()
+	late := `[{"id":"late","source":"p.go","find":"\tlast = ctx","replace":"\tif last != nil {\n\t\tprobe.Report(last, \"p#big\", true)\n\t}\n\tlast = ctx","author":"test","intent":"finish the last call's work"}]`
+	if err := os.WriteFile(filepath.Join(mutants, "late.json"), []byte(late), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, output, r, _ := gapsIn(t, filepath.Join(t.TempDir(), "out"), nil, "--package", dir, "--mutants", mutants, "--only", "authored:late")
+	if code != 0 || len(r.Results) != 1 || r.Results[0].Outcome != outcomeCrashed || r.Results[0].Test != "Test/big" || !strings.Contains(r.Results[0].Detail, "was called after its history's driver returned") {
+		t.Errorf("exit %d, %+v\n%s", code, r.Results, output)
+	}
+}
+
 // Any failure that the baseline did not have, a nondeterministic unit's too,
 // means that the chunk left out setup, so its kill does not stand. A failure
 // that the baseline had says nothing.

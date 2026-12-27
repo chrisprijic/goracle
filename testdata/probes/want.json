@@ -5,22 +5,69 @@
     "Absent": ["FAIL"]
   },
   {
-    "Args": ["-v", "-run", "^TestLate$"],
+    "Args": ["-json", "-run", "^Test(Late|Next)$"],
+    "Tests": [
+      {"Test": "TestLate", "Result": "fail"},
+      {"Test": "TestNext", "Result": "pass"}
+    ],
+    "Output": [
+      "goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
+      "testdata/probes.Guarded(",
+      "goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
+      "testdata/probes.Guarded(",
+      "production went on",
+      "--- FAIL: TestLate"
+    ],
+    "Absent": ["production recovered", "panic"]
+  },
+  {
+    "Args": ["-json", "-run", "^Test(LateInRun|Next)$"],
+    "Tests": [
+      {"Test": "TestLateInRun", "Result": "fail"},
+      {"Test": "TestLateInRun/big", "Result": "fail"},
+      {"Test": "TestLateInRun/big/fixed_seed_1:_big", "Result": "pass"},
+      {"Test": "TestLateInRun/big/fixed_seed_1:_generated", "Result": "pass"},
+      {"Test": "TestLateInRun/big/random_seed:_big", "Result": "pass"},
+      {"Test": "TestLateInRun/big/random_seed:_generated", "Result": "pass"},
+      {"Test": "TestLateInRun/big/fixed_history:_small", "Result": "pass"},
+      {"Test": "TestLateInRun/big/calibration:_probe_probes%23big_forced_entered_(state_\"big\")", "Result": "pass"},
+      {"Test": "TestLateInRun/big/calibration:_probe_probes%23big_forced_not_entered_(state_\"big\")", "Result": "pass"},
+      {"Test": "TestLateInRun/big/determinism:_fixed_history:_small", "Result": "pass"},
+      {"Test": "TestLateInRun/big/determinism:_constructed_history:_big", "Result": "pass"},
+      {"Test": "TestLateInRun/big/determinism:_generated_0", "Result": "pass"},
+      {"Test": "TestLateInRun/big/determinism:_generated_1", "Result": "pass"},
+      {"Test": "TestLateInRun/big/determinism:_generated_2", "Result": "pass"},
+      {"Test": "TestNext", "Result": "pass"}
+    ],
+    "Output": ["testdata/probes.Guarded("],
+    "Absent": ["production recovered", "panic"],
+    "Once": ["goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history."]
+  },
+  {
+    "Args": ["-json", "-run", "^Test(LateAfterTheTest|Next)$"],
     "Output": [
       "panic: goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
       "testdata/probes.Guarded(",
       "FAIL"
     ],
-    "Absent": ["production recovered", "ok  \t"]
+    "Absent": ["production recovered", "ok  \t"],
+    "Tests": [
+      {"Test": "TestLateAfterTheTest", "Result": "unfinished"},
+      {"Test": "TestLateAfterTheTest/ended", "Result": "pass"}
+    ]
   },
   {
-    "Args": ["-v", "-run", "^TestLate$"],
+    "Args": ["-json", "-run", "^Test(LateAfterTheTest|Next)$"],
     "Env": ["GOMAXPROCS=1"],
     "Output": [
       "panic: goracle: probe probes#big was called after its history's driver returned. A driver must join every goroutine it starts, so every probe call belongs to one history.",
       "testdata/probes.Guarded(",
       "FAIL"
     ],
-    "Absent": ["production recovered", "ok  \t"]
+    "Absent": ["production recovered", "ok  \t"],
+    "Tests": [
+      {"Test": "TestLateAfterTheTest", "Result": "unfinished"},
+      {"Test": "TestLateAfterTheTest/ended", "Result": "pass"}
+    ]
   }
 ]

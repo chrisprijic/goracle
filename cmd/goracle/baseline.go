@@ -328,6 +328,12 @@ func (run execution) failedOutside(units records) []string {
 	})
 }
 
+// failedOnlyHere returns the tests of the run that failed on their own and
+// did not fail in the baseline.
+func (b baseline) failedOnlyHere(run execution) []string {
+	return slices.DeleteFunc(run.failedOutside(b.rows), func(test string) bool { return slices.Contains(b.first.Failed, test) })
+}
+
 // workFloor is the least work limit and work budget.
 const workFloor = 100000
 
