@@ -1,7 +1,6 @@
 package gen
 
 import (
-	"errors"
 	"iter"
 	"math/rand/v2"
 	"strconv"
@@ -14,8 +13,9 @@ import (
 // changes a slice, a map or what a pointer points to in one copy does not
 // change it in another, unless a itself shares it, as Constant does.
 //
-// It takes back n data-equal values that a takes back. A value that is not
-// data, such as a *big.Int, is refused. It panics when n is negative.
+// It takes back n equal values that a takes back. The smaller copies of those
+// may share memory, which matters only to a history that is not data: the
+// runner copies any other before each run. It panics when n is negative.
 func Clone[T any](a Arbitrary[T], n int) Arbitrary[[]T] {
 	panicIfUnfit(a, "gen.Clone: a")
 	if n < 0 {
@@ -45,20 +45,18 @@ func Clone[T any](a Arbitrary[T], n int) Arbitrary[[]T] {
 				if !eq {
 					return Tree[[]T]{}, refuse("gen.Clone", "values 0 and "+strconv.Itoa(i)+" differ")
 				}
-				// Equal values can still shrink apart, such as two NaNs with other
-				// bits, so every tree is that of the first.
-				own, err := data.Clone(v[0])
-				if errors.Is(err, data.ErrLimit) {
-					return Tree[[]T]{}, err
-				}
-				if err != nil {
-					return Tree[[]T]{}, refuse("gen.Clone", "the value is not data, so it cannot be copied ("+err.Error()+")")
-				}
-				if copies[i], err = a.back(own); err != nil {
+				if _, err := a.back(x); err != nil {
 					return Tree[[]T]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}
+				// Equal values can still shrink apart, such as two NaNs with other
+				// bits, so every tree is that of the first.
+				if copies[i], err = a.back(v[0]); err != nil {
+					return Tree[[]T]{}, err
+				}
 			}
-			return cloneTree(copies), nil
+			t := cloneTree(copies)
+			t.value = v
+			return t, nil
 		},
 	}
 }

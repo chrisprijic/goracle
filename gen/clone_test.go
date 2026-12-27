@@ -73,9 +73,6 @@ func TestCloneGivesEachCopyItsOwnMemory(t *testing.T) {
 		}
 		check(tree.Value())
 	}
-	custom := gen.Custom(func(*rand.Rand) []int { return nil }, func([]int) iter.Seq[[]int] { return func(func([]int) bool) {} }, func([]int) bool { return true })
-	given := []int{1, 2}
-	check(mustBack(t, gen.Clone(custom, 2), [][]int{given, given}).Value())
 }
 
 func TestCloneInsideRecursiveShrinksToTheValueInside(t *testing.T) {
@@ -137,8 +134,27 @@ func TestCloneTakesBackEqualValuesThatShrinkApart(t *testing.T) {
 			}
 		}
 	}
-	if _, err := gen.Clone(gen.Constant(big.NewInt(1)), 1).TakeBack([]*big.Int{big.NewInt(1)}); err == nil || !strings.HasPrefix(err.Error(), "gen.Clone: the value is not data") {
-		t.Errorf("a value that is not data gives the error %v", err)
+}
+
+func TestCloneTakesBackWhatEachPartTakesBack(t *testing.T) {
+	bits := func(want uint64) gen.Arbitrary[float64] {
+		return gen.Custom(func(*rand.Rand) float64 { return math.Float64frombits(want) }, func(float64) iter.Seq[float64] { return func(func(float64) bool) {} },
+			func(v float64) bool { return math.Float64bits(v) == want })
+	}
+	nan, other := math.Float64frombits(0x7ff8000000000001), math.Float64frombits(0x7ff8000000000002)
+	if _, err := gen.Clone(bits(0x7ff8000000000001), 2).TakeBack([]float64{nan, other}); err == nil || err.Error() != "gen.Custom at [1]: contains rejects the value" {
+		t.Errorf("a second value that the part refuses gives the error %v", err)
+	}
+	twice := gen.Filter(gen.MapBack(gen.Integer(0, 9), func(n int) equalInputs { return equalInputs{A: &n, B: &n} },
+		func(v equalInputs) (int, bool) { return *v.A, true }), func(v equalInputs) bool { return v.A == v.B })
+	clones := gen.Clone(twice, 2)
+	for i := range 20 {
+		mustBack(t, clones, clones.Draw(stream(1, i), i).Value())
+	}
+	numbers := gen.Clone(gen.BigInt(big.NewInt(0), big.NewInt(99)), 2)
+	five, again := big.NewInt(5), big.NewInt(5)
+	if got := mustBack(t, numbers, []*big.Int{five, again}).Value(); got[0] != five || got[1] != again {
+		t.Errorf("two numbers come back as %v, not the ones given", got)
 	}
 }
 
