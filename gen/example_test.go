@@ -47,44 +47,21 @@ func ExampleStructOf() {
 	// {Width:9 Height:5 Unit:px}
 }
 
-// command is one step on a budget. Commands needs Check and Next, where the
-// int is the money left. A test needs Run, to take the step on a real one.
-type command interface {
-	gen.Command[int]
-	Run(real *budget)
-}
-
+// deposit and withdraw are steps on a budget. The int is the money left.
 type deposit struct{ Amount int }
 
-func (d deposit) Check(int) bool    { return true }
-func (d deposit) Next(left int) int { return left + d.Amount }
-func (d deposit) Run(real *budget)  { real.deposit(d.Amount) }
-func (d deposit) String() string    { return fmt.Sprintf("deposit(%d)", d.Amount) }
+func (d deposit) Check(left int) bool { return true }
+func (d deposit) Run(left int) int    { return left + d.Amount }
+func (d deposit) String() string      { return fmt.Sprintf("deposit(%d)", d.Amount) }
 
 type withdraw struct{ Amount int }
 
 func (w withdraw) Check(left int) bool { return w.Amount <= left }
-func (w withdraw) Next(left int) int   { return left - w.Amount }
-func (w withdraw) Run(real *budget)    { real.withdraw(w.Amount) }
+func (w withdraw) Run(left int) int    { return left - w.Amount }
 func (w withdraw) String() string      { return fmt.Sprintf("withdraw(%d)", w.Amount) }
 
-// budget has a fault: only its first withdrawal counts.
-type budget struct {
-	left  int
-	taken bool
-}
-
-func (b *budget) deposit(n int) { b.left += n }
-
-func (b *budget) withdraw(n int) {
-	if !b.taken {
-		b.left -= n
-	}
-	b.taken = true
-}
-
-func budgetSteps(max int) gen.Arbitrary[[]command] {
-	return gen.Commands[command](0, max,
+func budgetSteps(max int) gen.Arbitrary[[]gen.Command[int]] {
+	return gen.Commands[gen.Command[int]](0, max,
 		gen.StructOf[deposit](gen.Integer(1, 100)),
 		gen.StructOf[withdraw](gen.Integer(1, 100)))
 }

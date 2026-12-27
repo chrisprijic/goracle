@@ -20,8 +20,8 @@ var stages = map[step]map[string]string{
 	"return":  {"delivered": "returned"},
 }
 
-func (s step) Check(stage string) bool  { return stages[s][stage] != "" }
-func (s step) Next(stage string) string { return stages[s][stage] }
+func (s step) Check(stage string) bool { return stages[s][stage] != "" }
+func (s step) Run(stage string) string { return stages[s][stage] }
 
 var steps = gen.ConstantFrom[step]("note", "pay", "cancel", "ship", "deliver", "return")
 
@@ -30,6 +30,8 @@ func orders(max int) gen.Arbitrary[[]step] {
 	return gen.Commands[step]("cart", max, gen.Constant[step]("note"), gen.Constant[step]("pay"), gen.Constant[step]("cancel"),
 		gen.Constant[step]("ship"), gen.Constant[step]("deliver"), gen.Constant[step]("return"))
 }
+
+type command = gen.Command[int]
 
 // shrinksTo shrinks the first failing draw of each of 200 seeds, checks that
 // the path taken replays, and counts the sequences where shrinking ends.
@@ -64,20 +66,43 @@ func TestCommandsShrinkAPlantedFaultToTheSmallestSequence(t *testing.T) {
 	}
 }
 
+// budget has a fault: only its first withdrawal counts.
+type budget struct {
+	left  int
+	taken bool
+}
+
+func (b *budget) deposit(n int) { b.left += n }
+
+func (b *budget) withdraw(n int) {
+	if !b.taken {
+		b.left -= n
+	}
+	b.taken = true
+}
+
+// miscounts runs steps on a real budget, as a Driver would, and reports
+// whether it ever differs from the model.
+func miscounts(steps []command) bool {
+	left, real := 0, &budget{}
+	for _, s := range steps {
+		switch s := s.(type) {
+		case deposit:
+			real.deposit(s.Amount)
+		case withdraw:
+			real.withdraw(s.Amount)
+		}
+		if left = s.Run(left); real.left != left {
+			return true
+		}
+	}
+	return false
+}
+
 // Shrinking changes one step at a time. The budget's fault needs two
 // withdrawals, and when each has a deposit of its own, only a larger first
 // deposit could spare the second. Every other sequence reaches the smallest.
 func TestCommandsShrinkOneStepAtATime(t *testing.T) {
-	miscounts := func(steps []command) bool {
-		left, real := 0, &budget{}
-		for _, s := range steps {
-			s.Run(real)
-			if left = s.Next(left); real.left != left {
-				return true
-			}
-		}
-		return false
-	}
 	ends := shrinksTo(t, budgetSteps(20), miscounts)
 	smallest, stuck := ends["[deposit(2) withdraw(1) withdraw(1)]"], ends["[deposit(1) withdraw(1) deposit(1) withdraw(1)]"]
 	if smallest < 150 || smallest+stuck != 200 {
@@ -115,7 +140,7 @@ func legal[C gen.Command[M], M any](cmds []C, state M) bool {
 		if !c.Check(state) {
 			return false
 		}
-		state = c.Next(state)
+		state = c.Run(state)
 	}
 	return true
 }
@@ -246,7 +271,7 @@ func TestCommandsRejectInvalidParts(t *testing.T) {
 		{func() { gen.Commands[command](0, -1, deposits) }, "gen.Commands: length range [0, -1] is empty or negative"},
 		{func() { gen.Commands[command](0, 5, deposits, nil) }, "gen.Commands: part 1 is nil or the zero Arbitrary"},
 		{func() { gen.Commands[command](0, 5, gen.Arbitrary[deposit]{}) }, "gen.Commands: part 0 is nil or the zero Arbitrary"},
-		{func() { gen.Commands[command](0, 5, deposits, gen.Integer(1, 9)) }, "gen.Commands: part 1 draws int, which is not a gen_test.command"},
+		{func() { gen.Commands[command](0, 5, deposits, gen.Integer(1, 9)) }, "gen.Commands: part 1 draws int, which is not a gen.Command[int]"},
 	} {
 		if got := panics(c.build); got != c.want {
 			t.Errorf("got panic %v, want %s", got, c.want)

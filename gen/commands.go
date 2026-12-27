@@ -8,29 +8,30 @@ import (
 	"strconv"
 )
 
-// Command is one step of a sequence that Commands draws. M is what a test
-// tracks to know which steps make sense, such as the balance of an account.
+// Command is one step of a sequence that Commands draws. It acts on a model:
+// M is what a test tracks to know which steps make sense, such as the money
+// left in a budget.
 //
-// Commands calls both methods many times while it draws, shrinks and takes
-// back, long before the step runs. So they must depend only on the command
-// and state, and Next must return a new state and leave the old one as it
-// was: a state that is a map or a slice needs a copy.
+// Run does not touch the code under test. A Driver does that, with a switch
+// on the type of the command. Commands calls Check and Run many times before
+// then, to draw, shrink and take back. So they must depend only on the
+// command and state, and Run must return a new state and leave the old one
+// as it was: a state that is a map or a slice needs a copy.
 type Command[M any] interface {
-	Check(state M) bool // whether the step may come next
-	Next(state M) M     // the state after the step
+	Check(state M) bool // whether the step may come now
+	Run(state M) M      // the state after the step
 }
 
 // Commands draws sequences of at most max commands in which every step may
 // follow the ones before it: Check accepts the state that they lead to from
 // start. Each part draws one kind of command:
 //
-//	gen.Commands[command](0, 10,
+//	gen.Commands[gen.Command[int]](0, 10,
 //		gen.StructOf[deposit](gen.Integer(1, 100)),
 //		gen.StructOf[withdraw](gen.Integer(1, 100)))
 //
-// C is the type of a step, usually an interface that every kind implements.
-// Beside Command it may ask for what a Driver needs, such as a method that
-// runs the step on the real thing. Commands never runs a step.
+// C is the type of a step: Command itself, an interface that asks for more
+// methods, or the one type that every part draws.
 //
 // A length is drawn as Slice draws it. For each step the parts take turns in
 // random order, and a part has 20 draws to find a command that Check
@@ -80,7 +81,7 @@ func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[
 				if !ok {
 					break
 				}
-				cmds, state = append(cmds, c), c.value.Next(state)
+				cmds, state = append(cmds, c), c.value.Run(state)
 			}
 			return commandTree(start, cmds)
 		},
@@ -101,7 +102,7 @@ func Commands[C Command[M], M any](start M, max int, parts ...source) Arbitrary[
 				if err != nil {
 					return Tree[[]C]{}, within(err, "["+strconv.Itoa(i)+"]")
 				}
-				cmds[i], state = t, t.value.Next(state)
+				cmds[i], state = t, t.value.Run(state)
 			}
 			return commandTree(start, cmds), nil
 		},
@@ -130,7 +131,7 @@ func commandTree[C Command[M], M any](start M, cmds []Tree[C]) Tree[[]C] {
 		state, kept := start, cmds[:0]
 		for _, c := range cmds {
 			if c.value.Check(state) {
-				kept, state = append(kept, c), c.value.Next(state)
+				kept, state = append(kept, c), c.value.Run(state)
 			}
 		}
 		clear(cmds[len(kept):]) // or the array would keep the dropped trees alive
@@ -157,7 +158,7 @@ func commandTree[C Command[M], M any](start M, cmds []Tree[C]) Tree[[]C] {
 					return
 				}
 			}
-			state = cmd.value.Next(state)
+			state = cmd.value.Run(state)
 		}
 	}}
 }

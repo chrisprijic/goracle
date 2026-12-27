@@ -190,7 +190,7 @@ func linkLength(l *link) int {
 type holding struct{ Value any }
 
 func (holding) Check(int) bool { return true }
-func (holding) Next(n int) int { return n }
+func (holding) Run(n int) int  { return n }
 
 // Whatever holds self, a value shrinks to each value self drew inside it.
 func TestRecursiveFindsSubtreesInsideEveryCombinator(t *testing.T) {
