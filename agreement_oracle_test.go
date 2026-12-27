@@ -33,7 +33,7 @@ import (
 
 // cacheEvents are the events that a probe's state depends on, and those that
 // decide before it does.
-var cacheEvents = []event{asksAgain, hitsCache, missesCache, asksNextDay, refreshesPrice, keepsPrice, claimsCache, usesNetwork, breaksPaymentLaw, driverFails, misspellsState, stopsEarly, recordsNonData, timesOut, timesOutLate}
+var cacheEvents = []event{asksAgain, hitsCache, missesCache, asksNextDay, refreshesPrice, keepsPrice, claimsCache, usesNetwork, breaksPaymentLaw, driverFails, misspellsState, stopsEarly, recordsNonData, comparesTooDeep, timesOut, timesOutLate}
 
 // anyCacheEvents draws those about the cache more often than the others.
 var anyCacheEvents = gen.Slice(gen.ConstantFrom(slices.Concat(cacheEvents, slices.Repeat(cacheEvents[:8], 6))...), 0, mostEvents)
@@ -44,6 +44,7 @@ var anyCacheProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
 	gen.Field(func(p *pretendProperty) *bool { return &p.TiesProbes }, gen.Constant(true)),
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.Constant("nothing")),
+	gen.Field(func(p *pretendProperty) *string { return &p.Fails }, anyFailure),
 )
 
 // agreementSituations are what the agreement of a campaign's first test
@@ -57,6 +58,7 @@ var agreementSituations = []situation[pretendCampaign]{
 	firstTest("neither expects the cache", missesCache),
 	firstTest("the test claims the state by itself", claimsCache),
 	firstTest("a wrong price, and no cache", asksAgain, breaksPaymentLaw),
+	firstTest("a wrong price, no cache, and the driver fails", asksAgain, breaksPaymentLaw, driverFails),
 	firstTest("the driver fails, and no cache", asksAgain, driverFails),
 	firstTest("a misspelled state, and no cache", asksAgain, misspellsState),
 	firstTest("a probe without a state", usesNetwork),
@@ -110,7 +112,7 @@ func expectedControl(c forcedControl) blame {
 		b, _ := expectedOutcome(c.Property, nil, events)
 		switch {
 		case b.DriverToo, b.On == "driver": // The next history may do.
-		case b.On == "timeout", b.On == "non-data", b.On == "a panic of the model":
+		case b.On == "timeout", b.On == "non-data", b.On == "the encoding limit", b.On == "a panic of the model":
 			return b
 		case b.On == "nothing" && slices.Contains(events, tiedStates[c.State].expected) != c.Entered:
 			return b
@@ -237,13 +239,13 @@ func TestAgreement(t *testing.T) {
 			ID: "runner.agreement",
 			Law: Law{
 				Statement: "A history whose model expects a state with a probe, while no call of the probe says true, violates law reach agreement at checkpoint states, and so does the other way around. " +
-					"A driver's error, a broken law, a state that nobody declared, a timeout and an observation that is not data decide before that. A state that a built history names and never enters decides after it. " +
+					"A driver's error, a broken law, a state that nobody declared, a timeout, an observation that is not data and a comparison past the encoding limit decide before that. A state that a built history names and never enters decides after it. " +
 					"The failure says whether the probe was never reached or was reached with a false condition. " +
 					"When two states disagree, it names the one that the property declares first. " +
 					"A state counts only where the model and its probe agree, whatever the property's own reach says. " +
 					"A probe that no state is tied to changes nothing.",
 				Authority: authority,
-				Limits:    "One to three histories of up to five events that never shrink, on one fixed seed. Two states with a probe each, and one probe without a state.",
+				Limits:    "One to three histories of up to five events that never shrink, on one fixed seed and then a random one. Two states with a probe each, and one probe without a state.",
 			},
 			Owns: []string{"judge.go#property.judge", "judge.go#property.reach", "window.go#window.report"},
 			Histories: Generated[pretendCampaign]{
@@ -251,6 +253,7 @@ func TestAgreement(t *testing.T) {
 					gen.Field(func(c *pretendCampaign) *pretendProperty { return &c.Property }, anyCacheProperty),
 					gen.Field(func(c *pretendCampaign) *[][]event { return &c.Tests }, gen.Slice(anyCacheEvents, 1, 3)),
 					gen.Field(func(c *pretendCampaign) *[]string { return &c.Promises }, gen.Slice(gen.ConstantFrom("from cache", "refreshed"), 0, 1)),
+					gen.Field(func(c *pretendCampaign) *bool { return &c.Random }, gen.Bool()),
 				),
 				FixedSeeds:  []uint64{1},
 				Runs:        200,
