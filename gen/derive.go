@@ -16,7 +16,7 @@ import (
 // does not tell:
 //
 //	gen.Derive[Order](
-//		uuids, // an Arbitrary[uuid.UUID], for every UUID in an Order
+//		ids, // an Arbitrary[OrderID], for every OrderID in an Order
 //		gen.ConstantFrom[Size]("S", "M", "L"),
 //		gen.Override[Item]("Count", gen.Integer(1, 9)),
 //	)
@@ -64,7 +64,7 @@ type Rule interface{ addTo(b *rulebook) }
 // Rules is a list of rules to share between calls of Derive. As a Rule it
 // stands for each of them in turn, so rules after it replace its own:
 //
-//	var shop = gen.Rules{uuids, sizes}
+//	var shop = gen.Rules{ids, sizes}
 //
 //	gen.Derive[Order](shop)
 //	gen.Derive[Refund](shop, gen.ConstantFrom[Size]("XL"))

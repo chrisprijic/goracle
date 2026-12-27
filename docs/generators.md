@@ -63,7 +63,7 @@ Users then combine it with any other generator:
 releases := gen.StructOf[Release](semvertest.Texts(20), gen.LoremSentences(1), gen.Bool())
 ```
 
-A library with several types can export a `gen.Rules` of their generators too, for `gen.Derive`.
+A library with several types can export a `gen.Rules` of their generators too, for `gen.Derive`. Package [badgetest](../gen/internal/badge/badgetest/badgetest.go) does this for a small library, [badge](../gen/internal/badge/badge.go).
 
 ## Build it from a schema
 
