@@ -3,38 +3,65 @@
 Open this file when one of these happens. Each entry says what to do, and
 what to tell the developer.
 
-## Module setup
+## Installs
 
-**The repository's `go` line is older than the module needs.** The
-`go` line in `github.com/chrisprijic/goracle`'s `go.mod` is the minimum. Raising the
-repository's own `go` line is the developer's decision: tell them what it
-changes, and do not raise it until they agree.
+**The repository's `go` line is older than the module needs.** `go get` would
+raise it. This is the developer's decision. Tell them that the oracle needs
+the `go` line in `github.com/chrisprijic/goracle`'s own `go.mod`, and that
+raising theirs changes the language version and the toolchain for the whole
+module. Offer to raise it and then run their suite, to show whether it still
+passes. Do not raise it until they agree.
 
-**`go get` cannot find `github.com/chrisprijic/goracle`.** The module is used from a
-local checkout. Point the module at it first, as
-`go mod edit -replace github.com/chrisprijic/goracle=../goracle` with the
-checkout's path, then `go get`. Tell the developer that `go.mod` now points at
-a local path that must change before the work is shared.
+**The repository vendors its dependencies.** Run `go mod vendor`
+(`go work vendor` in a workspace) after `go get`, or the build ignores the new module. `vendor/` holds only the
+packages that the code imports, so run every goracle command with
+`GOFLAGS=-mod=readonly`. Tell the developer this in one line as you install.
 
-**A vendored repository.** With a `vendor/` directory, run `go mod vendor`
-after adding the requirement, or the build ignores it. Say so in one line.
-Run goracle commands with `GOFLAGS=-mod=readonly`, since `vendor/` holds
-only the packages the code imports.
+**The repository is a workspace** (`go.work`). Add the module to the `go.mod`
+of the module that holds the code, and run the commands from its directory.
 
-**A workspace (`go.work`).** Add the requirement to the module that holds the
-code you test, and run commands from that module's directory.
+**An install fails.** Show the error in a line or two, say what you think
+caused it, and ask before you try anything that changes more than the
+packages the oracle needs. Once the install works, go on from where you
+were: the findings and the approved laws still stand, so do not probe or
+propose again.
+
+**Lint.** `goracle lint` comes when the repository's setup is
+finished. If the
+repository's own lint already covers the oracle file's folder, run it on
+the file, as `goracle-design` says.
+
+**Lint autofix changes what an oracle observes.** An autofix can rewrite code
+in ways that change behavior (for example a `defer` in a loop into a call at the end of
+its body). Review each autofix in an oracle file before
+you run it, and undo any that changes what the driver observes.
+
+**The repository's lint picks up the oracle file.** If its lint (`golangci-lint`,
+`staticcheck`) now fails on the oracle file, tell the
+developer in one line. Leaving it out of that lint is part of finishing
+the setup. Do not change their lint config in a first session.
+
+## Runs
+
+**The oracle file fails before any test runs** (a build error, a missing
+`Owns`, a generator that panics while it is built). The gap check reports
+the file as failing, with the error but no law. Fix the oracle file, and
+run the gap check again. This is the oracle's own setup, not a finding: say
+so in a line.
+
+**The gap check runs out of memory** on a very large oracle suite (thousands
+of tests), and the system kills it. Run it again with `--contexts 2`. Keep
+every test and history: do not shrink the oracle to make it fit.
+
+**A build tag or cgo.** An oracle file that the active build leaves out passes
+by not running. Run the gap check with the `GOFLAGS=-tags=…` and `CGO_ENABLED`
+that the repository's own tests use (look in its `Makefile` or CI config).
 
 ## Probes
 
-**The probe needs only the exported API.** Make a scratch module next to
-nothing: `mktemp -d`, then `go mod init probe`, a `replace` from the
-repository's module path to the repository directory, and `go get` that
-path. Write `main.go` and `go run .`.
-
-**The probe needs unexported code, or the package is `internal/`.** A
-scratch module cannot import it. Write the probe as a `_test.go` file in the
-scratch directory and add it to the package through an overlay, so the
-repository stays unchanged:
+**The code is in an `internal/` package, or unexported.** A scratch module
+cannot import it. Write the probe as a test file in the scratch directory, and
+add it to the package through an overlay, so the repository stays unchanged:
 
 ```sh
 P=$(mktemp -d)
@@ -42,50 +69,10 @@ printf '{"Replace":{"%s/zz_probe_test.go":"%s/probe_test.go"}}' "$PKG_DIR" "$P" 
 go test -overlay "$P/overlay.json" -run '^TestProbe$' -v -count=1 "$PKG_DIR"
 ```
 
-A finding that only an unexported call shows may be unreachable: reproduce
-it through the exported API before you present it.
+**The scratch module cannot find the code.** In the scratch directory, run
+`go mod init probe`, `go mod edit -replace <module path>=<repo>`, and
+`go get <module path>`. Do not change the repository's `go.mod`.
 
-**Build tags or cgo.** Run the probe with the tags and `CGO_ENABLED` the
-repository's own tests use (look in its `Makefile` or CI config).
-
-**A probe needs a value from the repository's test helpers.** Test helpers
-in `_test.go` files are not importable. Copy the few lines you need into the
-probe, and say so.
-
-## Data
-
-Every history and observation must be data: the rules are in
-[data](../../../docs/data.md). Two values are equal when their encodings
-match. These catch people:
-
-| Value | What happens | Do instead |
-| --- | --- | --- |
-| a nonzero `time.Time`, such as `time.Now()` | not data, even after `Round(0)` or `UTC()` | observe `t.UnixNano()` for an instant, or a duration measured inside `goracle.UseClock` |
-| a func, a channel, a complex number | never data | observe what the contract says it produces |
-| a struct with set unexported fields | not data | observe exported fields or getters |
-| `-0` against `0` | different values | the model returns the sign the contract promises |
-| a nil slice or map against an empty one | different values | the model returns what the contract returns |
-| an `error` | compared by its internal structure, which the contract rarely promises | observe what the contract promises: a sentinel's name via `errors.Is`, a typed error's fields via `errors.As` |
-
-Normalize only a difference the contract does not promise, and say which one
-in the oracle's prose.
-
-## Runs
-
-**The oracle file fails before any history runs** (a build error, a
-validation error such as a missing `Owns`, or a generator that panics). The
-gap check refuses with the error. Fix the oracle file and run again. This is
-the oracle's own setup, not a finding: say so in a line.
-
-**A pass that did not run.** `go test` caches passing results. Run with
-`-count=1`, and check that the property's subtests appear in `-v` output.
-
-**`go test` runs the oracles twice as slow under `-race`.** Keep `-race` in
-the repository's gate, and lower `Runs` only with a stated reason.
-
-**The driver starts goroutines.** Join them before the driver returns, and
-call the recorder from one goroutine. A leaked goroutine can record into the
-next history, which shows up as `indeterminate` gaps.
-
-**A mutant hangs.** A mutant that loops forever shows as `timeout`. That is a
-known CLI limitation: report it, and add no driver timeout for it.
+**A probe needs a helper from the repository's tests.** A `_test.go` file
+cannot be imported. Copy the lines you need unchanged into the probe, and tell
+the developer that you did.

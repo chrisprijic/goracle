@@ -1,22 +1,23 @@
-# Model styles in Go
+# Model styles, by example
 
-`goracle-design` step 3 lists six model styles in order. Use the first
-that can state the law. Each example uses a made-up domain: copy the shape.
+`goracle-design` step 3 lists six model styles in order. Use the first style
+that can state the law. This page gives one small example of each. The
+examples use made-up domains. Copy the shape, not the domain.
 
 Two rules hold for every style:
 
 - **Each model rule is one sentence of the law.** A reviewer can point from a
   sentence of `Law.Statement` to the rule that enforces it, and back.
-- **Legality is not the model.** If `Generated.Arbitrary` needs state to
-  pick legal actions (counts, phases, open handles), track it in the
-  generator, such as a `gen.Chain` step. The model stays a pure function
-  from the history to the expected trace.
+- **Legality is not the model.** If the grammar or `Resolve` needs state to
+  pick legal actions (counts, phases, open handles), compute it in a separate
+  pure `legal(prefix, action)` guard. Keep the model a pure function from the
+  plan to the expected result.
 
-## 1. A pure function of the history
+## 1. A pure function of the inputs or the whole history
 
-The default. The expected observation is a formula over the history.
+Use this by default. The expected observation is a formula over the plan.
 
-Law: "A page holds the rows that match the tag, sorted by ID, from
+Law: "A page holds the rows that match the filter, sorted by `ID`, from
 `Offset`, at most `Limit` rows."
 
 ```go
@@ -39,21 +40,21 @@ func expectedPage(p Page) []int {
 		}
 	}
 	slices.Sort(ids)
-	from := min(p.Offset, len(ids))
-	return ids[from:min(from+p.Limit, len(ids))]
+	ids = ids[min(p.Offset, len(ids)):]
+	return ids[:min(p.Limit, len(ids))]
 }
 ```
 
-The model ignores how production finds the rows. A formula also forces the
-edges into the open: an `Offset` past the end and a `Limit` of 0 both give an
-empty page.
+The model ignores how production finds the rows (an index, a cursor, a cache).
+A formula like this also forces you to state edge cases: an `Offset` past the
+end gives an empty page, and a `Limit` of 0 gives an empty page.
 
-## 2. A naive reference structure
+## 2. A naive reference structure and an abstraction
 
-For a data structure with a simple abstract view. Keep a plain copy of that
-view, and compare it with what production shows at each checkpoint.
+Use this for a data structure with a simple abstract view. Keep a plain copy
+of that view, and compare it with what production shows at each checkpoint.
 
-Law: "A cache of capacity n keeps the n most recently used keys. `Get`
+Law: "A cache of capacity `n` keeps the `n` most recently used keys. `Get`
 returns the stored value of a kept key, and reports a miss otherwise."
 
 ```go
@@ -97,16 +98,17 @@ func expectedReads(capacity int, actions []CacheAction) []Read {
 ```
 
 The driver records only what the contract exposes: each `Get` result. If the
-contract also promises iteration order, the driver records the key order at
-the same checkpoint.
+contract also promises iteration order, the driver records the key order
+(the abstraction of production's state) at the same checkpoint.
 
 ## 3. A transition table for a lifecycle
 
-When the law names phases. Each row is one rule with its authority. Reach is
-the set of rows that fired, so transition coverage is measured.
+Use this when the law names phases. Each row is one rule, with an id and its
+authority. Reach is the set of rows that fired, so transition coverage is
+measured, not guessed.
 
-Law: "A connection opens only from idle. A failure while connecting returns
-it to idle. Closing is final."
+Law: "A connection opens only from `idle`. A failure while connecting returns
+it to `idle`. Closing is final."
 
 ```go
 type Phase string
@@ -142,14 +144,17 @@ func expectedPhases(events []string) (phases []Phase, fired []string) {
 }
 ```
 
-Return each fired row ID from `Reached`, which can rerun the table on the
-plan, or count the IDs in `Measured`. A row that never
-fires shows a missing history, or a rule the law does not need.
+Return `fired` from `Reached`, so each row id is a reach state. A row that
+never fires shows a missing history, or a rule that the law does not need.
+
+A table costs more lines than a formula. Use it when the phases are part of
+the contract, or when you need to show which transitions the histories cover.
+A table may also call a formula for one rule, such as a timeout guard.
 
 ## 4. A pure step function
 
-For a stateful API whose answers depend on earlier calls, without named
-phases. The step handles every legal action, with one `switch`.
+Use this for a stateful API whose answers depend on what came before, without
+named phases. The step function handles every legal action.
 
 Law: "A withdrawal succeeds only when it does not exceed the balance. A
 deposit always succeeds. Each call returns the new balance, or a rejection."
@@ -178,18 +183,15 @@ func step(balance int, op Op) (int, Result) {
 }
 ```
 
-A rejected withdrawal is an expected result, not an illegal history, so the
-generator produces it.
+There is one `switch` on the action kind. A rejected withdrawal is an
+expected result, not an illegal history, so the grammar generates it.
 
 ## 5. Relations between runs
 
-State which transformation is legal and what result it preserves. Generate
-one history containing every choice needed to replay the pair. The driver
-builds both inputs before either call, runs each against fresh equivalent
-state and records the two outcomes at their own checkpoints. The model
-returns `struct{}` and the check compares the two recorded values. See the [reversal example](../../../examples/queryids/queryids_oracle_test.go).
+Use this when the exact output is hard to compute. State a relation that must
+hold between two runs, or between a run and its inverse.
 
-Law: "`Parse(Format(v))` equals `v` for every value in the domain."
+Law: "`Parse(Serialize(value))` equals `value` for every value in the domain."
 
 ```go
 type Value struct {
@@ -206,18 +208,21 @@ func roundTripCheck(_ Value, trace goracle.Trace, _ struct{}) *goracle.Violation
 }
 ```
 
-A relation can hold for a useless implementation: a `Format` that returns
-`""` and a `Parse` that returns a fixed value satisfy many symmetries. Each
-relation needs calibrations that show it fails, such as a trace whose parsed
-tags lose an empty string (`[""]` becomes `[]`) or split one tag in two.
+In an oracle, the driver records `value` and `Parse(Serialize(value))`, and the
+check compares them. A relation can hold for a useless implementation: a
+`Serialize` that returns `""` and a `Parse` that returns a fixed value
+satisfy many symmetries. So each relation needs a calibration that shows it
+fails. Good calibrations here are traces whose parsed tags lose an empty
+string (`[""]` becomes `[]`) or split one tag in two (`["a\x00b"]` becomes
+`["a", "b"]`).
 
-Other useful relations: an incremental result equals a recompute, and the
-order of independent updates does not change the final state.
+Other useful relations: an incremental result equals a recompute from scratch,
+and the order of independent updates does not change the final state.
 
 ## 6. An allowed set of outcomes
 
-When the contract leaves a choice open, predict every allowed outcome, cite
-the clause for each, and accept any member.
+Use this when the contract leaves a choice open. Predict every allowed
+outcome, cite the clause for each, and accept any member.
 
 Law: "After `Save`, the store notifies `written` and `indexed`, in either
 order (README, Events: the two listeners are independent)."
@@ -239,16 +244,18 @@ func noticesCheck(_ struct{}, got goracle.Trace, _ struct{}) *goracle.Violation 
 }
 ```
 
-Never pick the order production happens to use: that rejects a valid
-implementation. A mutant that only switches to the other allowed order
-survives a sound oracle. Report it as an allowed alternative (its ID, the
-clause, and the history), apart from the kills. Do not strengthen the law to
-kill it.
+Never pick the order that production happens to use: that would reject a
+valid implementation. A mutant that only switches production to the other
+allowed order survives a sound oracle. The law already answers the question,
+so report it as an allowed alternative: its key, the clause, and the history.
+Do not strengthen the law to kill it. Until the gap check recognizes allowed
+sets, it stays open in the report (see the
+[mutant gap search](instruments/mutant-gap-search.md) card).
 
 ## Mixing styles
 
-Mix styles when one law has parts of different shapes. A lifecycle table can
-call a formula for its timeout rule:
+Mix styles when one law has parts of different shapes. For example, a
+lifecycle table can call a formula for its timeout rule:
 
 ```go
 // A guard that is a formula, not more table rows.
@@ -256,3 +263,6 @@ func retiresNow(unheldSince, now, gcAfter time.Duration) bool {
 	return now > unheldSince+gcAfter
 }
 ```
+
+The formula states the timing rule in one line. The table keeps the phases
+and makes each transition a row.

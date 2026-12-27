@@ -2,13 +2,13 @@
 
 Read when: changing how `goracle gaps` judges a mutant, porting a change to upstream's judge, changing where the check keeps its results, changing what `goracle gaps watch` returns, or moving the pinned upstream commit.
 
-`TestUpstreamJudging` in [`upstream_test.go`](../../upstream_test.go) fetches upstream TanStack Oracles at `upstreamCommit`, has it judge 10,000 generated mutants through `judge.mjs`, and compares every field of its decisions with the Go judge's. The judge imports no package, so nothing is installed.
+`TestUpstreamJudging` in [`upstream_test.go`](../../upstream_test.go) fetches upstream TanStack Oracles at `upstream.Commit`, in [`internal/upstream`](../../../../internal/upstream/upstream.go), has it judge 10,000 generated mutants through `judge.mjs`, and compares every field of its decisions with the Go judge's. The judge imports no package, so nothing is installed.
 
 `TestUpstreamStore` in [`upstream_store_test.go`](../../upstream_store_test.go) makes Git repositories with and without an origin, has `store.mjs` print the folder in which upstream stores the results of a package in each, and checks that Go stores them there.
 
 `TestUpstreamWatch` in [`upstream_watch_test.go`](../../upstream_watch_test.go) writes 3,000 logs, and cursors and arguments, has `watch.mjs` read them with upstream's functions, and checks that `goracle gaps watch` returns the same lines, starts at the same line, and accepts the same options.
 
-The first run at a commit needs the network. The checkout then stays in `goracle-upstream` in your user cache directory. Without Node, Git or a checkout the test skips, except in CI, where it fails.
+The first run at a commit needs the network. The checkout then stays in `goracle/upstream` in your user cache directory. Without Node, Git or a checkout the test skips, except in CI, where it fails.
 
 This pin is newer than the runner's, [`ef99779`](../../../../testdata/upstream/README.md), because the Go judge follows upstream's rule that a property must list the code it judges, which came later.
 
@@ -20,7 +20,7 @@ This pin is newer than the runner's, [`ef99779`](../../../../testdata/upstream/R
 GORACLE_UPSTREAM=main go test -count=1 -v -run TestUpstream ./cmd/goracle
 ```
 
-Port the change, or add it to `accepted` with its reason, then set `upstreamCommit` to the commit that the test printed. `GORACLE_UPSTREAM` takes a branch or a full commit SHA.
+Port the change, or add it to `accepted` with its reason, then set `upstream.Commit` to the commit that the test printed and run `go generate ./skills`, since [the skills](../../../../docs/agent-guide.md#how-the-skills-follow-tanstack-oracles) are compiled from the same commit. `GORACLE_UPSTREAM` takes a branch or a full commit SHA.
 
 ## Compare more cases
 

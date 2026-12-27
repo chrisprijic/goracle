@@ -1,8 +1,8 @@
 name: Upstream
 
-# Compares the gap check's judge, store and watch with the latest upstream,
-# so that a change there shows up here without failing a pull request. A
-# failure means that upstream changed:
+# Compares the gap check's judge, store and watch, and the agent skills, with
+# the latest upstream, so that a change there shows up here without failing a
+# pull request. A failure means that upstream changed:
 # cmd/goracle/testdata/upstream/README.md, "Move the pin".
 on:
   schedule:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   judge:
-    name: Judge, store and watch
+    name: Judge, store, watch and skills
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -25,7 +25,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.mod
-      - run: go test -count=1 -v -run '^TestUpstream' ./cmd/goracle
+      - run: go test -count=1 -v -run '^Test(Upstream|SkillsAreCompiled)' ./cmd/goracle ./skills
         env:
           GORACLE_UPSTREAM: main
           GORACLE_UPSTREAM_CASES: '100000'

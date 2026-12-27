@@ -70,8 +70,8 @@ func TestPointersResolveToInstalledSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sources) != 5 {
-		t.Fatalf("want 5 skills, found %d", len(sources))
+	if len(sources) != 7 {
+		t.Fatalf("want 7 skills, found %d", len(sources))
 	}
 	lookup := regexp.MustCompile(`(?m)^go list -mod=readonly -m -f '\{\{\.Dir\}\}' (\S+)$`)
 	for _, into := range []string{".claude/skills", ".agents/skills"} {
@@ -122,7 +122,7 @@ func TestInstructionBlockIsAddedThenReplaced(t *testing.T) {
 	if strings.Count(text, beginMarker) != 1 || strings.Count(text, endMarker) != 1 {
 		t.Fatalf("want exactly one block:\n%s", text)
 	}
-	for _, want := range []string{"Keep this line.", "Confirm intended behavior with the developer", "skills/references/behavior.md", o.gapCheck, "`go vet ./...`", "`a_oracle_test.go`", "go list -mod=readonly -m -f '{{.Dir}}' " + module} {
+	for _, want := range []string{"Keep this line.", "**Who owns what.**", "skills/goracle-explain/SKILL.md", o.gapCheck, "`go vet ./...`", "`a_oracle_test.go`", "go list -mod=readonly -m -f '{{.Dir}}' " + module} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("AGENTS.md lacks %q:\n%s", want, text)
 		}
@@ -130,8 +130,21 @@ func TestInstructionBlockIsAddedThenReplaced(t *testing.T) {
 	if strings.Count(text, "\n") != strings.Count(text, "\r\n") {
 		t.Fatalf("mixed line ends:\n%q", text)
 	}
-	if strings.Contains(text, "[[") {
-		t.Fatalf("unrendered template field:\n%s", text)
+}
+
+// A block of an earlier template keeps its values when an upgrade replaces it.
+func TestUpgradeKeepsOlderBlockValues(t *testing.T) {
+	repo := consumer(t)
+	writeFile(t, filepath.Join(repo, "AGENTS.md"), beginMarker+" (template 3) -->\n\nLint each package with an oracle file or changed owned code after you edit\nit: `make lint`. Fix every report. Never silence a rule.\n\nOracle files: `*_law_test.go`. Gap check: `make gaps`.\n\n"+endMarker+"\n")
+	run(t, defaults(repo))
+	text := readFile(t, filepath.Join(repo, "AGENTS.md"))
+	for _, want := range []string{"`make lint`. Fix", "Oracle files: `*_law_test.go`. Gap check: `make gaps`."} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("AGENTS.md lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "template 3") {
+		t.Fatalf("the older block is still there:\n%s", text)
 	}
 }
 

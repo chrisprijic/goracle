@@ -17,7 +17,7 @@ import (
 // from the same line, and watch and stop take and refuse the same options.
 // Upstream also stops a run that --pid alone names, which here is refused.
 func TestUpstreamWatch(t *testing.T) {
-	node, dir := upstream(t)
+	node, dir := upstreamCheck(t)
 	type scanCase struct {
 		Text string `json:"text"`
 		From int    `json:"from"`

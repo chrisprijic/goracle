@@ -2,11 +2,11 @@
 
 **Use when:** the law has many interacting rules, the model keeps growing, a
 simplification is proposed, or the law makes claims about state, concurrency,
-retries, or ownership. For an ordinary oracle, `goracle-design` step 2 is enough.
+retries, or ownership. For an ordinary oracle, design step 2 is enough.
 
 **Inputs:**
 
-- the approved potential laws and the frozen list from `goracle-design` step 2
+- the approved potential laws and the frozen list from design step 2
 - the owned production code
 - the known examples: docs, issues, and existing tests
 - one nearby invalid history that the oracle must reject

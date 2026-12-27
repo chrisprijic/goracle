@@ -1,7 +1,6 @@
 package skills_test
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,29 +10,63 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/chrisprijic/goracle/internal/upstream"
 )
 
-const (
-	module = "github.com/chrisprijic/goracle"
-	// The worked oracle file's named blocks form a module of their own.
-	workedDoc = "goracle-design/references/oracle-file.md"
-)
+//go:generate go run ../internal/upstream/compileskills
 
-// docs lists every agent-facing Markdown file: the skills tree and the guide
-// that points at it.
+const module = "github.com/chrisprijic/goracle"
+
+// The skills and the docs they link to are exactly what upstream's files and
+// passages.txt compile to: no edit by hand, and nothing of upstream missing.
+func TestSkillsAreCompiled(t *testing.T) {
+	want, err := upstream.CompileSkills(upstream.ForTest(t), read(t, "passages.txt"))
+	if err != nil {
+		t.Errorf("passages.txt does not fit upstream:\n%v", err)
+	}
+	for path, text := range want {
+		if b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(path))); err != nil {
+			t.Error(err)
+		} else if got := string(b); got != text {
+			t.Errorf("%s is not the compiled file; run go generate ./skills:\n%s", path, firstDifference(got, text))
+		}
+	}
+	for _, path := range docs(t) {
+		path = filepath.ToSlash(filepath.Join("skills", path))
+		if _, ok := want[path]; !ok && path != "docs/agent-guide.md" {
+			t.Errorf("%s is not one of upstream's files", path)
+		}
+	}
+}
+
+func firstDifference(got, want string) string {
+	gotLines, wantLines := strings.Split(got, "\n"), strings.Split(want, "\n")
+	for i := range min(len(gotLines), len(wantLines)) {
+		if gotLines[i] != wantLines[i] {
+			return fmt.Sprintf("line %d\n     got %s\ncompiled %s", i+1, gotLines[i], wantLines[i])
+		}
+	}
+	return fmt.Sprintf("%d lines, compiled %d", len(gotLines), len(wantLines))
+}
+
+// docs lists every agent-facing Markdown file: the skills, the docs they link
+// to, and the guide that points at them.
 func docs(t *testing.T) []string {
 	t.Helper()
-	var paths []string
-	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
-			paths = append(paths, filepath.ToSlash(path))
+	paths := []string{"../docs/glossary.md", "../docs/guide.md", "../docs/intro.md", "../docs/model-styles.md", "../docs/oracle-checklist.md", "../docs/agent-guide.md"}
+	for _, root := range []string{".", "../docs/instruments"} {
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
+				paths = append(paths, filepath.ToSlash(path))
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	return append(paths, "../docs/agent-guide.md")
+	return paths
 }
 
 func read(t *testing.T, path string) string {
@@ -71,15 +104,12 @@ func indent(line string) int { return len(line) - len(strings.TrimLeft(line, " "
 
 func TestSkillFrontmatter(t *testing.T) {
 	paths, _ := filepath.Glob("*/SKILL.md")
-	if len(paths) != 5 {
-		t.Fatalf("want 5 skills, found %v", paths)
+	if len(paths) != 7 {
+		t.Fatalf("want 7 skills, found %v", paths)
 	}
 	name := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	for _, p := range paths {
 		doc := read(t, p)
-		if !strings.Contains(doc, "(../references/behavior.md") {
-			t.Errorf("%s lacks a pointer to the shared behavior decisions", p)
-		}
 		head, ok := strings.CutPrefix(doc, "---\n")
 		head, _, closed := strings.Cut(head, "\n---\n")
 		if !ok || !closed {
@@ -95,9 +125,6 @@ func TestSkillFrontmatter(t *testing.T) {
 		}
 		if d := fields["description"]; d == "" || len(d) > 1024 || strings.ContainsAny(d, "<>") {
 			t.Errorf("%s: description must be 1-1024 characters without angle brackets", p)
-		}
-		if lines := strings.Count(doc, "\n"); lines > 500 {
-			t.Errorf("%s: %d lines; split it below 500", p, lines)
 		}
 	}
 }
@@ -153,17 +180,6 @@ func anchors(t *testing.T, path string) []string {
 	return out
 }
 
-func TestProseStyle(t *testing.T) {
-	for _, path := range docs(t) {
-		s := bufio.NewScanner(strings.NewReader(read(t, path)))
-		for n := 1; s.Scan(); n++ {
-			if strings.ContainsRune(s.Text(), '—') {
-				t.Errorf("%s:%d: use a period or a colon, not a long dash", path, n)
-			}
-		}
-	}
-}
-
 // TestCommandsExist keeps the skills honest about the CLI: every command
 // path they run exists, and every --flag they name is one goracle gaps
 // accepts, or its watch or stop when the code runs one. The skills write
@@ -217,9 +233,9 @@ func TestCommandsExist(t *testing.T) {
 	}
 }
 
-// TestGoBlocks type-checks every Go block, runs the allowed-outcome check
-// on a trace with no notices, then runs the worked oracle file and its gap
-// check in a scratch module that requires this one.
+// TestGoBlocks type-checks every Go block that declares something, in a
+// scratch module that requires this one, and runs the allowed-outcome check
+// on a trace with no notices. The other blocks show calls and their results.
 func TestGoBlocks(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -235,20 +251,13 @@ func TestGoBlocks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", fmt.Sprintf("module example.com/ring\n\ngo 1.26.0\n\nrequire %s v0.0.0\n\nreplace %s => %s\n", module, module, root))
+	write("go.mod", fmt.Sprintf("module example.com/skills\n\ngo 1.26.0\n\nrequire %s v0.0.0\n\nreplace %s => %s\n", module, module, root))
 	snippetImports := []string{"errors", "fmt", "maps", "math", "reflect", "slices", "strings", "time", module}
 	for i, path := range docs(t) {
 		_, blocks := split(read(t, path))
 		var snippets strings.Builder
 		for _, b := range blocks {
-			lang, file, named := strings.Cut(b.info, " ")
-			switch {
-			case lang != "go":
-			case named && path != workedDoc:
-				t.Errorf("%s: only %s may name files in Go blocks", path, workedDoc)
-			case named:
-				write(file, b.code)
-			default:
+			if b.info == "go" && declares.MatchString(b.code) {
 				snippets.WriteString(b.code + "\n")
 			}
 		}
@@ -263,18 +272,16 @@ func TestGoBlocks(t *testing.T) {
 		src.WriteString(")\n\nvar _, _, _, _, _, _, _ = errors.New, fmt.Sprint, math.Abs, reflect.DeepEqual, strings.Cut, time.Now, goracle.Exact[int]\nvar _, _ = maps.Clone(map[int]int{}), slices.Clone([]int{})\n\n")
 		src.WriteString(snippets.String())
 		write(fmt.Sprintf("snippets/doc%d/snippets.go", i), src.String())
-		if path == "goracle-design/references/model-styles.md" {
+		if path == "../docs/model-styles.md" {
 			write(fmt.Sprintf("snippets/doc%d/snippets_test.go", i), "package snippets\n\nimport \"testing\"\n\nfunc TestNoNotices(t *testing.T) {\n\tif noticesCheck(struct{}{}, nil, struct{}{}) == nil {\n\t\tt.Error(\"noticesCheck passed a trace with no notices\")\n\t}\n}\n")
 		}
 	}
 	goCmd(t, dir, "mod", "tidy")
-	if !t.Run("vet", func(t *testing.T) { goCmd(t, dir, "vet", "./...") }) {
-		return
-	}
-	goCmd(t, dir, "run", module+"/cmd/goracle", "lint", ".")
+	goCmd(t, dir, "vet", "./...")
 	goCmd(t, dir, "test", "-count=1", "./...")
-	goCmd(t, dir, "run", module+"/cmd/goracle", "gaps", "--source", "ring.go", "--fail-on-gaps")
 }
+
+var declares = regexp.MustCompile(`(?m)^(func|type|var|const) `)
 
 func goCmd(t *testing.T, dir string, args ...string) {
 	t.Helper()

@@ -15,7 +15,7 @@ import (
 // A package's results are in the folder that upstream uses for one at that
 // path in that repository: the same cache directory, and the same name.
 func TestUpstreamStore(t *testing.T) {
-	node, dir := upstream(t)
+	node, dir := upstreamCheck(t)
 	temp := t.TempDir()
 	repo := func(name, origin string) string {
 		at := filepath.Join(temp, name)

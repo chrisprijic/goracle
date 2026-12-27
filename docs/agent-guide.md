@@ -3,8 +3,9 @@
 Read this when you start oracle work with a coding agent, or when you install
 the oracle skills in a Go module.
 
-The agent workflow lives in five skills under [`skills/`](../skills). Each is
-a `SKILL.md` an agent reads in full and follows.
+The agent workflow lives in seven skills under [`skills/`](../skills). Each is
+a `SKILL.md` an agent reads in full and follows. They are upstream's skills,
+word for word but for names and what is different in Go.
 
 | Skill | The agent reads it to |
 | --- | --- |
@@ -12,15 +13,14 @@ a `SKILL.md` an agent reads in full and follows.
 | [`goracle-design`](../skills/goracle-design/SKILL.md) | write or change an oracle, or change production code a property owns |
 | [`goracle-review`](../skills/goracle-review/SKILL.md) | review oracle work |
 | [`goracle-evaluate-review`](../skills/goracle-evaluate-review/SKILL.md) | act on review findings and close each bug class |
+| [`goracle-explain`](../skills/goracle-explain/SKILL.md) | explain a law question so the developer can decide it |
+| [`goracle-visualize`](../skills/goracle-visualize/SKILL.md) | draw a history, a bug, or a law question |
 | [`goracle-setup`](../skills/goracle-setup/SKILL.md) | finish setting up a repository: module, lint, instructions, pointers, gap check |
 
-They share a [glossary](../skills/references/glossary.md), a
-[checklist](../skills/references/checklist.md) of requirements cited as
-ORC-001 to ORC-016, and [instrument cards](../skills/references/instruments/index.md)
-for hard design questions. The design skill carries
-[model styles](../skills/goracle-design/references/model-styles.md),
-[techniques](../skills/goracle-design/references/techniques.md), and
-[a worked oracle file](../skills/goracle-design/references/oracle-file.md).
+They share a [glossary](glossary.md), a [checklist](oracle-checklist.md) of
+requirements cited as ORC-001 to ORC-016, a [guide](guide.md) to techniques,
+[model styles](model-styles.md), a page on [what an oracle is](intro.md), and
+[instrument cards](instruments/index.md) for hard design questions.
 
 ## Start a session
 
@@ -30,13 +30,9 @@ point it at the explore skill:
 > Read `skills/goracle-explore/SKILL.md` in the goracle checkout in
 > full and follow it. Explore the `retry` package.
 
-The agent distinguishes contract checks, history comparisons and mutation
-testing. Ask for an audit to get findings without a production change.
-Before adopting a new or changed law the agent shows the predicted and
-observed results and asks which behavior you intend. An already approved
-promise can get stronger tests directly. See the
-[decision steps](../skills/references/behavior.md#confirm-with-the-developer).
-Nothing is committed unless you ask.
+The agent shows what your code does today, explains each promise on an
+example, and asks for your approval only after you reply. Nothing is committed
+unless you ask.
 
 ## Install the skills in a module
 
@@ -65,31 +61,38 @@ overwrite a skill it did not write.
 The [setup skill](../skills/goracle-setup/SKILL.md) walks an agent
 through the same choices with the developer.
 
-## Changes from TanStack Oracles
+## How the skills follow TanStack Oracles
 
-The skills port the upstream workflows and keep their decisions: laws need
-an authority and the developer's approval, a bug goes red in the oracle
-before production changes, and there are no equivalent mutants and no exits.
-The differences follow from Go:
+Agents should work the same way in both languages, so the skills and the docs
+they link to are compiled from upstream's. Do not edit them by hand.
 
-- Skill names carry a `goracle-` prefix, so global pointers never collide
-  with the TypeScript skills.
-- An oracle is a `goracle.Property` in a `*_oracle_test.go` file, run by
-  `go test` and judged by `goracle gaps`. Vitest, ESLint, and TypeScript
-  steps are replaced by `go vet`, `goracle lint`, and the compiler.
-- Pointers resolve through `go list -m`, not `node_modules`.
-- Histories and observations must be [data](data.md). The explore skill's
-  [problems](../skills/goracle-explore/references/problems.md#data) lists
-  the values that catch people.
-- The skills name stable fields and flags only. They send the agent to
-  `go doc -all github.com/chrisprijic/goracle` and each command's `-h` for the rest,
-  and to [goracle gaps](gaps.md) for gap classes.
+1. `upstream.Commit` in [`internal/upstream`](../internal/upstream/upstream.go)
+   names the upstream commit.
+2. `names` in [`skills.go`](../internal/upstream/skills.go) gives each upstream
+   name in Go, such as `` `fixedSeeds` `` as `` `FixedSeeds` ``.
+3. [`skills/passages.txt`](../skills/passages.txt) holds each passage that says
+   something else in Go, such as how to install the module. An empty one drops
+   upstream's, when Go has no such thing.
+
+To change a skill, change one of these and compile:
+
+```sh
+go generate ./skills
+```
+
+`TestSkillsAreCompiled` compiles them again and fails when a file differs, when
+upstream has a file that is missing here, and when upstream no longer has the
+text that a passage replaces. A daily job runs it against upstream's `main`.
+Run the same comparison with:
+
+```sh
+GORACLE_UPSTREAM=main go test -count=1 -run TestSkillsAreCompiled ./skills
+```
 
 ## Verify the skills
 
-`go test ./skills/...` checks the skills against this checkout: frontmatter,
-relative links and anchors, that every command and `goracle gaps` flag they
-name exists, that every Go block type-checks, and that the worked oracle
-file passes and leaves no gaps under `goracle gaps --fail-on-gaps`. The
-installer's tests install into throwaway modules and follow each pointer to
-its skill.
+`go test ./skills/...` also checks the skills against this checkout: their
+frontmatter, relative links and anchors, that every command and
+`goracle gaps` flag they name exists, and that their Go declarations
+type-check. The installer's tests install into throwaway modules and follow
+each pointer to its skill.

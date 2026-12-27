@@ -9,7 +9,7 @@ mutant can answer a useful question. A campaign is optional.
 
 - the changed code and the commits that shaped it
 - the claimed law and its authority
-- the oracle's prose and its `limits`
+- the oracle's prose and its `Law.Limits`
 - the gap check's report, and any open review questions
 - the public observation that could distinguish a mistake
 
@@ -30,17 +30,18 @@ Keep test bodies and assertions out of the design brief.
    - If you inspect the assertions before drafting, label the design as
      self-generated.
 2. **Make each edit replayable.**
-   - Record each mutant in the gap check's
-     [authored form](../../../docs/gaps.md#authored-faults), so
-     `goracle gaps --mutants <dir>` replays it. `find` must occur exactly once
-     in `source` at the pinned revision, and the result must build.
+   - Record each mutant in the gap check's authored form:
+     `{ id, source, find, replace, intent, author }`. `find` must occur
+     exactly once in `source` at the pinned revision, and the result must
+     build.
    - Change one decision per mutant. A compound kill does not say which part
      the comparison rejected.
    - Run each candidate against an unchanged, pinned baseline, and restore
      the code exactly.
    - A crash outside the comparison, a timeout, a setup failure, or an
      unreached edit is not a kill. Record which one it was, not a score.
-3. **Interrogate every survivor.** A survivor is a gap. Find which one of
+3. **Interrogate every survivor.** A survivor in code a property lists is a
+   gap; a reached-only survivor is uncovered design. Find which one of
    these it shows:
    - **A missing history:** no legal history reaches the mutated decision,
      or none reaches it under the condition where it matters. Name the history
@@ -86,7 +87,7 @@ Keep test bodies and assertions out of the design brief.
 
 - its pinned revision and exact edit
 - the observed run outcome, using ORC-006's categories in the
-  [checklist](../checklist.md)
+  [checklist](../oracle-checklist.md)
 - which step 3 class it showed, with the distinguishing
   history
 
