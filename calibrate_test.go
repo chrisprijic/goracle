@@ -52,6 +52,7 @@ func TestOwedDifference(t *testing.T) {
 func TestCalibrationInPlainGo(t *testing.T) {
 	events := []event{goesWell, refunds, breaksPaymentLaw, driverFails, misspellsState, asksAgain, hitsCache, recordsNonData, stopsEarly, timesOut, timesOutLate}
 	added := [][]event{nil, {breaksPaymentLaw}, {breaksRefundLaw}, {breaksRefundLaw, breaksPaymentLaw}, {breaksPaymentLaw, driverFails}, {driverFails}, {recordsNonData}, {mixesUpLaws}, {cannotBeRead}, {cannotBeRead, driverFails}}
+	held := slices.Sorted(maps.Keys(heldValues))
 	differences := slices.Sorted(maps.Keys(requiredDifferences))
 	random := rand.New(rand.NewPCG(1, 1))
 	oneIn := func(n int) bool { return random.IntN(n) == 0 }
@@ -60,16 +61,19 @@ func TestCalibrationInPlainGo(t *testing.T) {
 			for _, adds := range added {
 				for _, wrongDriver := range []bool{false, true} {
 					var promises []string
-					if oneIn(5) {
+					switch random.IntN(8) {
+					case 0:
 						promises = []string{"refunded"}
+					case 1:
+						promises = []string{"refunded", "from cache"}
 					}
 					chosen := 1
 					if oneIn(7) {
 						chosen = 0
 					}
 					c := plantedAnswer{
-						Property: pretendProperty{StrictModel: oneIn(2), NamesReach: oneIn(3), TiesProbes: slices.Contains(first, asksAgain) || oneIn(5), Holds: "nothing"},
-						Tests:    [][]event{{goesWell}, first, {refunds, goesWell}}, Choice: choice, Chosen: chosen, Promises: promises,
+						Property: pretendProperty{StrictModel: oneIn(2), NamesReach: oneIn(3), TiesProbes: slices.Contains(first, asksAgain) || oneIn(5), Holds: held[random.IntN(len(held))]},
+						Tests:    [][]event{{goesWell}, first, {refunds, asksAgain, hitsCache}}, Choice: choice, Chosen: chosen, Promises: promises,
 						WrongDriver: wrongDriver, Adds: adds, OnlyRefunds: oneIn(4), Law: "payment law", Difference: differences[random.IntN(len(differences))],
 					}.possible()
 					want := expectedCalibration(c)
@@ -103,7 +107,7 @@ func TestCalibrationChoiceInPlainGo(t *testing.T) {
 			}
 		}
 	}
-	i, tests := 0, [][]event{{goesWell}, {asksAgain, hitsCache}, {asksAgain}, {driverFails}, {timesOut}}
+	i, tests := 0, [][]event{{goesWell}, {asksAgain, hitsCache}, {asksNextDay, refreshesPrice, refunds}, {driverFails}, {timesOut}}
 	for list := range listsOf(2, tests) {
 		if len(list) == 0 {
 			continue
@@ -113,7 +117,7 @@ func TestCalibrationChoiceInPlainGo(t *testing.T) {
 				for entered := -1; entered <= 4; entered++ {
 					for _, forced := range []bool{false, true} {
 						i++
-						c := chosenControl{pretendProperty{Holds: "nothing"}, list, entering, notEntered, entered, forced, i%7 == 0}
+						c := chosenControl{pretendProperty{Holds: "nothing"}, list, entering, notEntered, entered, forced, i%3 == 0, i%5 == 0, i%7 == 0}
 						if got := chosenControlOf(t, c); !reflect.DeepEqual(got, expectedChosenControl(c)) {
 							t.Fatalf("%+v: got %+v, want %+v", c, got, expectedChosenControl(c))
 						}

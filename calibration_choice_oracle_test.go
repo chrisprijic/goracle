@@ -142,12 +142,13 @@ func plantedAs(name string, s plantedChoice) situation[plantedChoice] {
 }
 
 // A chosenControl is one of the two calibrations that goracle adds for the
-// state "from cache", with histories that the state chooses.
+// state with a probe, which chooses their histories. The other such state
+// chooses its own.
 type chosenControl struct {
 	Property pretendProperty
 	Tests    [][]event // the fixed histories, at least one
 	// Entering are constructions that name the state. Each builds the test at
-	// its index. There is always one more, which names none.
+	// its index. There is always one more, which does not name it.
 	Entering []int
 	// NotEntered and Entered number the fixed histories, and then the
 	// constructions. One past them all is a name that nothing has, and -1
@@ -155,11 +156,25 @@ type chosenControl struct {
 	NotEntered, Entered int
 	// Forced is the answer that the control forces.
 	Forced bool
+	// Second says that the state is the property's second one with a probe.
+	Second bool
+	// AlsoRefunded says that the fixed histories name the state refunded too.
+	AlsoRefunded bool
 	// Probeless says that the state chooses histories but has no probe.
 	Probeless bool
 }
 
-const chosenProbe = "from cache"
+func (c chosenControl) state() tiedState {
+	if c.Second {
+		return tiedStates[1]
+	}
+	return tiedStates[0]
+}
+
+func (c chosenControl) otherState() tiedState {
+	c.Second = !c.Second
+	return c.state()
+}
 
 func (c chosenControl) possible() chosenControl {
 	c.Property.TiesProbes = true
@@ -199,7 +214,9 @@ func expectedChosenControl(c chosenControl) (report calibrationReport) {
 	test, name := chosen, fmt.Sprint("fixed history: ", chosen)
 	if built := chosen - len(c.Tests); built >= 0 {
 		test, name = c.Entering[built], fmt.Sprint("constructed history: ", built)
-		clean.Promises = []string{chosenProbe}
+		clean.Promises = []string{c.state().name}
+	} else if c.AlsoRefunded {
+		clean.Promises = []string{"refunded"}
 	}
 	events := c.Tests[test]
 	report.Says, report.Cause = clean.expectedClean(events)
@@ -208,7 +225,7 @@ func expectedChosenControl(c chosenControl) (report calibrationReport) {
 	case report.Says == "timeout":
 		return report
 	case report.Says != "":
-	case slices.Contains(events, asksAgain) == c.Forced:
+	case slices.Contains(events, c.state().expected) == c.Forced:
 		report.Says = "the probe says so already"
 	default:
 		return calibrationReport{Says: "caught", Ran: []int{test, test}}
@@ -222,18 +239,26 @@ func chosenControlOf(t *testing.T, c chosenControl) (report calibrationReport) {
 	r := &pretendRun{property: c.Property, tests: c.Tests}
 	source := Generated[pretendHistory]{Arbitrary: r.inOrder(new(int)), Runs: 1, Measured: c.Property.measured()}
 	for i := range c.Tests {
-		source.Fixed = append(source.Fixed, FixedHistory[pretendHistory]{Name: fmt.Sprint(i), History: r.history(i)})
+		fixed := FixedHistory[pretendHistory]{Name: fmt.Sprint(i), History: r.history(i)}
+		if c.AlsoRefunded {
+			fixed.Enters = []string{"refunded"}
+		}
+		source.Fixed = append(source.Fixed, fixed)
+	}
+	for i, state := range source.Measured {
+		if state.Probe != "" { // The chosen state replaces them below.
+			source.Measured[i].Histories = ProbeHistories{NotEntered: Fixed("0"), Entered: Fixed("0")}
+		}
 	}
 	for i, test := range c.Entering {
 		source.Constructed = append(source.Constructed, ConstructedHistory[pretendHistory]{
-			Name: fmt.Sprint(i), Enters: []string{chosenProbe}, Build: func(pretendHistory) pretendHistory { return r.history(test) },
+			Name: fmt.Sprint(i), Enters: []string{c.state().name}, Build: func(pretendHistory) pretendHistory { return r.history(test) },
 		})
 	}
-	source.Constructed = append(source.Constructed, ConstructedHistory[pretendHistory]{
-		Name: "names no state", Build: func(pretendHistory) pretendHistory { return r.history(0) },
-	})
-	at := slices.IndexFunc(source.Measured, func(state State) bool { return state.Name == chosenProbe })
+	another := ConstructedHistory[pretendHistory]{Name: "another", Build: func(pretendHistory) pretendHistory { return r.history(0) }}
+	at := slices.IndexFunc(source.Measured, func(state State) bool { return state.Name == c.state().name })
 	state := source.Measured[at]
+	state.Histories = ProbeHistories{}
 	if c.NotEntered >= 0 {
 		state.Histories.NotEntered = c.name(c.NotEntered)
 	}
@@ -245,10 +270,14 @@ func chosenControlOf(t *testing.T, c chosenControl) (report calibrationReport) {
 		state.Probe = ""
 	}
 	if source.Measured[at] = state; len(c.Entering) > 0 {
-		source.Measured = slices.Delete(source.Measured, at, at+1)
-		source.States = []State{state}
+		// A state that a construction names must be required. Both are, since a
+		// failure names the first state that is declared.
+		source.States, source.Measured = source.Measured[len(bothStates):], source.Measured[:len(bothStates)]
+		another.Enters = []string{c.otherState().name}
 	}
+	source.Constructed = append(source.Constructed, another)
 	p := r.declare(source)
+	p.Calibrations = []Calibration[pretendHistory]{{Name: "planted", History: Fixed("0"), Law: "payment law", Fault: Mutant(p.Driver)}}
 	right := p.Driver
 	p.Driver = func(ctx context.Context, h pretendHistory, observe Observe) error {
 		report.Ran = append(report.Ran, h.Test)
@@ -258,7 +287,7 @@ func chosenControlOf(t *testing.T, c chosenControl) (report calibrationReport) {
 	if err != nil {
 		report.Says = err.Error()
 		for _, asked := range []string{"probe state %[1]q: ", `"probe %[2]s forced `} {
-			if strings.HasPrefix(report.Says, "pretend: calibration history selector for "+fmt.Sprintf(asked, chosenProbe, probe)) {
+			if strings.HasPrefix(report.Says, "pretend: calibration history selector for "+fmt.Sprintf(asked, state.Name, probe)) {
 				report.Says = "does not load"
 			}
 		}
@@ -268,14 +297,14 @@ func chosenControlOf(t *testing.T, c chosenControl) (report calibrationReport) {
 	if c.Forced {
 		answer = "entered"
 	}
-	r.runCalibration(t, units, fmt.Sprintf("probe %s forced %s (state %q)", probe, answer, chosenProbe), &report)
+	r.runCalibration(t, units, fmt.Sprintf("probe %s forced %s (state %q)", probe, answer, state.Name), &report)
 	return report
 }
 
 // builtInputs are the bases from which the calibrations of these names build
 // the same construction, when they are declared in this order.
-func builtInputs(t *testing.T, names []string) (inputs map[string]uint64, err error) {
-	r := &pretendRun{property: pretendProperty{Holds: "nothing"}, tests: [][]event{nil}}
+func builtInputs(t *testing.T, names []string, env map[string]string) (inputs map[string]uint64, err error) {
+	r := &pretendRun{property: pretendProperty{Holds: "nothing"}, tests: [][]event{nil}, env: env}
 	next, drawn := 0, uint64(0)
 	p := r.declare(Generated[pretendHistory]{
 		Arbitrary:   r.drawing(&next, &drawn),
@@ -296,7 +325,8 @@ func builtInputs(t *testing.T, names []string) (inputs map[string]uint64, err er
 	return inputs, err
 }
 
-// An inputsReport compares the inputs of two declarations.
+// An inputsReport compares the inputs of two declarations, the second in
+// another order and under another seed.
 type inputsReport struct {
 	// Same says that each name got the same input in both, and Distinct that
 	// no two names got the same one.
@@ -304,13 +334,13 @@ type inputsReport struct {
 }
 
 func inputsOf(t *testing.T, names []string) (inputsReport, error) {
-	first, err := builtInputs(t, names)
+	first, err := builtInputs(t, names, nil)
 	if err != nil {
 		return inputsReport{}, err
 	}
 	backwards := slices.Clone(names)
 	slices.Reverse(backwards)
-	second, err := builtInputs(t, append(backwards, "one more"))
+	second, err := builtInputs(t, append(backwards, "one more"), map[string]string{"GORACLE_SEED": "7"})
 	delete(second, "one more")
 	distinct := make(map[uint64]bool)
 	for _, input := range first {
@@ -323,7 +353,7 @@ var anyIndex = gen.Integer(-1, 5)
 
 func TestCalibrationChoice(t *testing.T) {
 	const authority = "docs/reference.md#histories-and-reach"
-	word := gen.ConstantFrom("4 then 6", "nothing", "7")
+	word := gen.ConstantFrom("4 then 6", "nothing", "7", "77")
 	Run(t,
 		Property[plantedChoice, Trace]{
 			ID: "runner.calibration-choice",
@@ -376,7 +406,7 @@ func TestCalibrationChoice(t *testing.T) {
 					"The one that enters may be left out when exactly one construction names the state. " +
 					"Each check runs only its history, whose clean run must pass, enter the states that the history names, and give the answer that is not forced.",
 				Authority: authority,
-				Limits:    "One to three fixed histories and up to two constructions, for one of two states with a probe.",
+				Limits:    "One to three fixed histories and up to two constructions that name the state, for either of two states with a probe.",
 			},
 			Owns: []string{"calibrate.go#property.controls", "calibrate.go#property.bound"},
 			Histories: Generated[chosenControl]{
@@ -387,6 +417,8 @@ func TestCalibrationChoice(t *testing.T) {
 					gen.Field(func(c *chosenControl) *int { return &c.NotEntered }, anyIndex),
 					gen.Field(func(c *chosenControl) *int { return &c.Entered }, anyIndex),
 					gen.Field(func(c *chosenControl) *bool { return &c.Forced }, gen.Bool()),
+					gen.Field(func(c *chosenControl) *bool { return &c.Second }, gen.Bool()),
+					gen.Field(func(c *chosenControl) *bool { return &c.AlsoRefunded }, gen.ConstantFrom(false, false, false, true)),
 					gen.Field(func(c *chosenControl) *bool { return &c.Probeless }, gen.ConstantFrom(false, false, false, true)),
 				),
 				FixedSeeds:  []uint64{1},
@@ -403,6 +435,7 @@ func TestCalibrationChoice(t *testing.T) {
 			Check: Exact[chosenControl],
 			Calibrations: []Calibration[chosenControl]{
 				{Name: "the only construction is not found", History: Constructed("the only construction is chosen"), Law: "control", Fault: alwaysReports[chosenControl](calibrationReport{Says: "does not load"})},
+				{Name: "only the state with the probe counts", History: Constructed("a fixed history misses another state that it names"), Law: "control", Fault: alwaysReports[chosenControl](calibrationReport{Says: "caught", Ran: []int{1, 1}})},
 				{Name: "histories without a probe load", History: Constructed("the state has no probe"), Law: "control", Fault: alwaysReports[chosenControl](calibrationReport{Says: "caught", Ran: []int{1, 1}})},
 				{Name: "the first of two constructions will do", History: Constructed("two constructions name the state"), Law: "control", Fault: alwaysReports[chosenControl](calibrationReport{Says: "caught", Ran: []int{1, 1}})},
 				{Name: "a history that says so already will do", History: Constructed("the probe says so already"), Law: "control", Fault: alwaysReports[chosenControl](calibrationReport{Says: "caught", Ran: []int{1, 1}})},
@@ -411,14 +444,14 @@ func TestCalibrationChoice(t *testing.T) {
 		Property[[]string, Trace]{
 			ID: "runner.calibration-inputs",
 			Law: Law{
-				Statement: "A calibration that chooses a construction gets the same input whatever other calibrations the property has and in whatever order. " +
+				Statement: "A calibration that chooses a construction gets the same input whatever other calibrations the property has, in whatever order, and whatever seed the run has. " +
 					"Calibrations with other names get other inputs.",
 				Authority: authority,
-				Limits:    "Up to six names, some outside ASCII. Two names may get one input in general, since a seed has 32 bits.",
+				Limits:    "Up to twelve names, some outside ASCII. Two names may get one input in general, since a seed has 32 bits.",
 			},
 			Owns: []string{"calibrate.go#calibrationSeed", "calibrate.go#campaigns.pick"},
 			Histories: Generated[[]string]{
-				Arbitrary:  gen.UniqueSlice(gen.ConstantFrom("a", "b", "ab", "ba", "a b", "größe", "grösse", "🙂", "🙃", "calibration 1", "calibration 2", "calibration 12"), itself[string], 1, 6),
+				Arbitrary:  gen.UniqueSlice(gen.ConstantFrom("a", "b", "ab", "ba", "a b", "größe", "grösse", "🙂", "🙃", "calibration 1", "calibration 2", "calibration 12"), itself[string], 1, 12),
 				FixedSeeds: []uint64{1},
 				Runs:       50,
 				Fixed:      []FixedHistory[[]string]{{Name: "two orders of two letters", History: []string{"ab", "ba"}}},
@@ -447,6 +480,7 @@ var chosenSituations = []situation[chosenControl]{
 	chosenAs("two constructions name the state", chosenControl{Entering: []int{1, 1}, Entered: -1}),
 	chosenAs("the probe says so already", chosenControl{NotEntered: 1, Entered: 1, Forced: true}),
 	chosenAs("a fixed history that does not enter", chosenControl{Entered: 1, Forced: true}),
+	chosenAs("a fixed history misses another state that it names", chosenControl{Entered: 1, Second: true, AlsoRefunded: true}),
 	chosenAs("nothing is chosen for the answer no", chosenControl{NotEntered: -1, Entered: 1}),
 	chosenAs("the state has no probe", chosenControl{Entered: 1, Probeless: true}),
 }
@@ -458,7 +492,7 @@ func chosenAs(name string, c chosenControl) situation[chosenControl] {
 		name: name,
 		holds: func(other chosenControl) bool {
 			return len(other.Entering) == len(c.Entering) && (other.Entered < 0) == (c.Entered < 0) && (other.NotEntered < 0) == (c.NotEntered < 0) &&
-				other.Forced == c.Forced && other.Probeless == c.Probeless && expectedChosenControl(other).Says == expectedChosenControl(c).Says
+				other.Forced == c.Forced && other.Probeless == c.Probeless && other.AlsoRefunded == c.AlsoRefunded && expectedChosenControl(other).Says == expectedChosenControl(c).Says
 		},
 		build: func(chosenControl) chosenControl { return c },
 	}

@@ -48,14 +48,18 @@ const (
 	byConstruction choice = "the name of a built history"
 	byIndex        choice = "the index of a case"
 	byLabel        choice = "the label of a case"
+	byDefaultLabel choice = "the label of a case that the property does not label"
 	searches       choice = "a search of a generated source"
 	searchesCases  choice = "a search of the cases"
 )
 
-var everyChoice = []choice{byName, byConstruction, byIndex, byLabel, searches, searchesCases}
+var everyChoice = []choice{byName, byConstruction, byIndex, byLabel, searches, searchesCases, byDefaultLabel}
 
-func (c choice) enumerated() bool { return c == byIndex || c == byLabel || c == searchesCases }
-func (c choice) searches() bool   { return c == searches || c == searchesCases }
+func (c choice) enumerated() bool {
+	return c == byIndex || c == byLabel || c == byDefaultLabel || c == searchesCases
+}
+
+func (c choice) searches() bool { return c == searches || c == searchesCases }
 
 var requiredDifferences = map[string]*regexp.Regexp{
 	"none":                        nil,
@@ -71,6 +75,9 @@ func (c plantedAnswer) possible() plantedAnswer {
 	c.Chosen %= len(c.Tests)
 	if c.Choice.enumerated() {
 		c.Property.TiesProbes = false
+	}
+	if c.Choice == byDefaultLabel {
+		c.Property.Holds = "nothing" // The label is the history's data.
 	}
 	// Only a fixed or a built history names states, which must be declared.
 	c.Promises = slices.DeleteFunc(slices.Clone(c.Promises), func(state string) bool {
@@ -150,6 +157,8 @@ func (c plantedAnswer) candidates() (names []string, tests []int) {
 		add("constructed history: built", c.Chosen)
 	case byIndex, byLabel:
 		add(fmt.Sprint("case ", c.Chosen), c.Chosen)
+	case byDefaultLabel:
+		add(defaultLabel(c.Chosen), c.Chosen)
 	case searchesCases:
 		for i := range c.Tests {
 			add(fmt.Sprint("case ", i), i)
@@ -320,6 +329,8 @@ func calibrationOf(t *testing.T, c plantedAnswer) (report calibrationReport, err
 		calibration.History = At(c.Chosen)
 	case byLabel:
 		calibration.History = Labeled(fmt.Sprint("case ", c.Chosen))
+	case byDefaultLabel:
+		calibration.History = Labeled(defaultLabel(c.Chosen))
 	}
 	p := r.declare(source)
 	if c.Choice.enumerated() {
@@ -328,7 +339,9 @@ func calibrationOf(t *testing.T, c plantedAnswer) (report calibrationReport, err
 			cases.Cases = append(cases.Cases, r.history(i))
 		}
 		p.Histories = cases
-		p.Label = func(h pretendHistory) string { return fmt.Sprint("case ", h.Test) }
+		if c.Choice != byDefaultLabel {
+			p.Label = func(h pretendHistory) string { return fmt.Sprint("case ", h.Test) }
+		}
 	}
 	right := p.Driver
 	p.Driver = func(ctx context.Context, h pretendHistory, observe Observe) error {
@@ -421,7 +434,10 @@ func (c plantedAnswer) fault(right Driver[pretendHistory], ran *[]int) Fault[pre
 	})
 }
 
-var namedHistory = regexp.MustCompile(`(fixed|constructed) history: \w+|case \d+|sample \d+`)
+// defaultLabel is the data of a history that holds nothing.
+func defaultLabel(test int) string { return fmt.Sprintf(`{"Test":%d,"Value":null}`, test) }
+
+var namedHistory = regexp.MustCompile(`(fixed|constructed) history: \w+|case \d+|\{.*null\}|sample \d+`)
 
 // calibrationTexts are what the runner's text about a calibration says, the
 // first that it holds.

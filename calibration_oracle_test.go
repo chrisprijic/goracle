@@ -35,12 +35,12 @@ var anyPlantedAnswer = gen.Struct(
 		gen.Field(func(p *pretendProperty) *bool { return &p.StrictModel }, gen.Bool()),
 		gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
 		gen.Field(func(p *pretendProperty) *bool { return &p.TiesProbes }, gen.Bool()),
-		gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.Constant("nothing")),
+		gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map")),
 	)),
 	gen.Field(func(c *plantedAnswer) *[][]event { return &c.Tests }, gen.Slice(anyCleanEvents, 1, 3)),
 	gen.Field(func(c *plantedAnswer) *choice { return &c.Choice }, gen.ConstantFrom(everyChoice...)),
 	gen.Field(func(c *plantedAnswer) *int { return &c.Chosen }, gen.Integer(0, 2)),
-	gen.Field(func(c *plantedAnswer) *[]string { return &c.Promises }, gen.Slice(gen.ConstantFrom("refunded", "from cache"), 0, 1)),
+	gen.Field(func(c *plantedAnswer) *[]string { return &c.Promises }, gen.UniqueSlice(gen.ConstantFrom("refunded", "from cache"), itself[string], 0, 2)),
 	gen.Field(func(c *plantedAnswer) *bool { return &c.WrongDriver }, gen.Bool()),
 	gen.Field(func(c *plantedAnswer) *[]event { return &c.Adds }, gen.Slice(gen.ConstantFrom(breaksPaymentLaw, breaksPaymentLaw, breaksPaymentLaw, breaksRefundLaw, mixesUpLaws, cannotBeRead, driverFails, recordsNonData), 0, 2)),
 	gen.Field(func(c *plantedAnswer) *bool { return &c.OnlyRefunds }, gen.Bool()),
@@ -65,23 +65,25 @@ var calibrationSituations = []situation[plantedAnswer]{
 	planted("the check reports another difference", plantedAnswer{Tests: paid, Choice: byLabel, Adds: wronglyPaid, Difference: "text that it lacks"}),
 	planted("the clean run fails", plantedAnswer{Tests: [][]event{{breaksPaymentLaw}}, Choice: byName, Adds: wronglyPaid}),
 	planted("the chosen history misses its state", plantedAnswer{Tests: paid, Choice: byName, Promises: []string{"refunded"}, Adds: wronglyPaid}),
+	planted("the chosen history misses one of two states", plantedAnswer{Property: pretendProperty{TiesProbes: true}, Tests: [][]event{{refunds}}, Choice: byConstruction, Promises: []string{"refunded", "from cache"}, Adds: wronglyPaid}),
 	planted("there is nothing to change", plantedAnswer{Tests: paid, Choice: byName, OnlyRefunds: true, Adds: wronglyPaid}),
 	planted("the wrong driver fails", plantedAnswer{Tests: paid, Choice: byName, WrongDriver: true, Adds: []event{driverFails}}),
 	planted("a search finds a history that passes", plantedAnswer{Tests: [][]event{{breaksPaymentLaw}, {goesWell}}, Choice: searches, Adds: wronglyPaid}),
 	planted("a search judges one changed trace", plantedAnswer{Tests: [][]event{{refunds, refunds}, {refunds}}, Choice: searches, Adds: wronglyPaid, Difference: "that it is about the second"}),
+	planted("a search judges a changed trace with its probes", plantedAnswer{Property: pretendProperty{TiesProbes: true}, Tests: [][]event{{goesWell}, {refunds, asksAgain, hitsCache}}, Chosen: 1, Choice: searches, OnlyRefunds: true}),
 	planted("a search goes on to the next wrong driver", plantedAnswer{Tests: [][]event{{refunds, refunds}, {refunds}}, Choice: searches, WrongDriver: true, Adds: wronglyPaid, Difference: "that it is about the second"}),
 	planted("a search finds nothing", plantedAnswer{Tests: [][]event{{breaksPaymentLaw}}, Choice: searchesCases, WrongDriver: true, Adds: wronglyPaid}),
 }
 
 // planted holds for every answer that ends as c does, by the same means: the
-// choice, the kind of fault, probes, and as many histories.
+// choice, the kind of fault, probes, as many states, and as many histories.
 func planted(name string, c plantedAnswer) situation[plantedAnswer] {
 	c.Property.Holds, c.Law, c.Difference = "nothing", "payment law", cmp.Or(c.Difference, "none")
 	return situation[plantedAnswer]{
 		name: name,
 		holds: func(other plantedAnswer) bool {
 			got, want := expectedCalibration(other), expectedCalibration(c)
-			return other.Choice == c.Choice && other.WrongDriver == c.WrongDriver && other.probed() == c.probed() && got.Says == want.Says &&
+			return other.Choice == c.Choice && other.WrongDriver == c.WrongDriver && other.probed() == c.probed() && len(other.possible().Promises) == len(c.possible().Promises) && got.Says == want.Says &&
 				min(len(got.Ran), 2) == min(len(want.Ran), 2) && min(len(got.RanWrong), 2) == min(len(want.RanWrong), 2)
 		},
 		build: func(plantedAnswer) plantedAnswer { return c },
@@ -140,6 +142,8 @@ func TestCalibration(t *testing.T) {
 			reports("the wrong driver gets the same copy", "the check catches a wrong driver on a fresh copy", func(r *calibrationReport) { r.Built = r.Built[:1] }),
 			reports("a changed trace needs another run", "the check catches a changed trace", func(r *calibrationReport) { r.Ran = append(r.Ran, r.Ran...) }),
 			reports("a changed trace loses the probes", "a changed trace keeps the probes", func(r *calibrationReport) { r.Says = "wrong law" }),
+			reports("a search loses the probes", "a search judges a changed trace with its probes", func(r *calibrationReport) { r.Says = "wrong law" }),
+			reports("one of two states will do", "the chosen history misses one of two states", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),
 			reports("a search gives up on the first wrong driver", "a search goes on to the next wrong driver", func(r *calibrationReport) { r.Says, r.On = "wrong difference", "fixed history: 0" }),
 			reports("a search that finds nothing passes", "a search finds nothing", func(r *calibrationReport) { r.Says = "caught" }),
 		},
