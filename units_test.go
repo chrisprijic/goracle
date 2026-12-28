@@ -9,6 +9,7 @@ import (
 // TestUnitsInPlainGo checks what TestUnits does, but compares in plain Go, on
 // each of its situations and on many drawn properties.
 func TestUnitsInPlainGo(t *testing.T) {
+	t.Parallel()
 	compare := func(c streamCase) {
 		t.Helper()
 		if got, err := streamsOf(t, c); err != nil || !reflect.DeepEqual(got, expectedStreams(c)) {

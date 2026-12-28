@@ -50,6 +50,7 @@ func TestOwedDifference(t *testing.T) {
 // TestCalibrationInPlainGo checks what TestCalibration does, but compares in
 // plain Go.
 func TestCalibrationInPlainGo(t *testing.T) {
+	t.Parallel()
 	events := []event{goesWell, refunds, breaksPaymentLaw, driverFails, misspellsState, asksAgain, hitsCache, recordsNonData, stopsEarly, timesOut, timesOutLate, spinsClock}
 	added := [][]event{nil, {breaksPaymentLaw}, {breaksRefundLaw}, {breaksRefundLaw, breaksPaymentLaw}, {breaksPaymentLaw, driverFails}, {driverFails}, {recordsNonData}, {mixesUpLaws}, {cannotBeRead}, {cannotBeRead, driverFails}, {spinsClock}, {breaksPaymentLaw, spinsClock}, {cannotBeRead, spinsClock}, {cannotBeRead, spinsClock, driverFails}}
 	held := slices.Sorted(maps.Keys(heldValues))
