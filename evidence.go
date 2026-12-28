@@ -27,6 +27,9 @@ func (col *collection) runUnit(t *testing.T, r *registration, u unit) error {
 	}
 	rec := r.record
 	rec.Test, rec.Unit, rec.Route = t.Name(), u.raw, u.route
+	if u.route == route.Calibration {
+		rec.Ratio = 0 // The unit judges the oracle, and not production's work.
+	}
 	limit := col.config.workLimit
 	bounded := func(rec *evidence.Record) {
 		rec.Kind, rec.Law, rec.Checkpoint, rec.Detail, rec.Cut = "violation", "bounded work", "work", meter.BudgetExceeded{Limit: limit}.Error(), true
