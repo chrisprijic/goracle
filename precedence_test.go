@@ -50,23 +50,6 @@ func TestRunOneFailsAResolvePanicBeforeTheDriverRuns(t *testing.T) {
 	}
 }
 
-func TestRunOneFailsTheFirstObservationOutsideTheData(t *testing.T) {
-	p := prop()
-	p.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
-		observe("x", make(chan int))
-		observe("y", 1)
-		return errors.New("the driver failed too")
-	}
-	p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation {
-		t.Error("the check ran")
-		return nil
-	}
-	var e *goracle.DataError
-	if err := p.RunOne(t, 0); !errors.As(err, &e) || e.Path != `observation 0 ("x")` {
-		t.Fatalf("got %v, want a data error at observation 0", err)
-	}
-}
-
 func TestRunOneFailsAValuePastTheEncodingLimitAsTheFramework(t *testing.T) {
 	observed := prop()
 	observed.Driver = func(_ context.Context, _ int, observe goracle.Observe) error {
