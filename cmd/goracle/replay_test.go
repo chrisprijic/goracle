@@ -15,14 +15,15 @@ import (
 	"testing"
 )
 
-// The spend module fails in four tests. TestCases prints a Rerun and a
+// The spend module fails in five tests. TestCases prints a Rerun and a
 // Saved line under the prefix SHOP, TestSpending a Replay line for the ID
 // team/spending, TestSuite a Rerun line for a unit nested in a user suite
-// beside a sibling that a loose pattern would also select, and TestRefuse
-// a custom unit's Rerun line, which selects its declaration. The Run calls
-// of TestCases, TestSpending and TestRefuse are in spendRuns, which
-// a_test.go holds until they move to b_test.go. TestWait skips, or with
-// SPEND_WAIT set never finishes.
+// beside a sibling that a loose pattern would also select, TestSeeds one for
+// a fixed seed beside longer names, and TestRefuse a custom unit's Rerun
+// line, which selects its declaration. The Run calls of TestCases,
+// TestSpending and TestRefuse are in spendRuns, which a_test.go holds until
+// they move to b_test.go. TestWait skips, or with SPEND_WAIT set never
+// finishes.
 const (
 	spendGo    = "package spend\n\n// Allowed admits a positive request.\nfunc Allowed(n int) bool { return n >= 0 }\n"
 	spendTests = `package spend
@@ -65,6 +66,16 @@ func TestSuite(t *testing.T) {
 		p := admits("prop/1", goracle.Enumerated[int]{Cases: []int{0, 5}})
 		p.Label = func(n int) string { return map[int]string{0: "a/b", 5: "aX2Fb"}[n] }
 		goracle.Run(t, p)
+	})
+}
+
+func TestSeeds(t *testing.T) {
+	t.Run("user suite", func(t *testing.T) {
+		zero := func(int) int { return 0 }
+		goracle.Run(t, admits("seeds", goracle.Generated[int]{
+			Arbitrary: amounts, Runs: 1, FixedSeeds: []uint64{1, 11},
+			Constructed: []goracle.ConstructedHistory[int]{{Name: "tea", Build: zero}, {Name: "tea for 10", Build: zero}},
+		}))
 	})
 }
 
@@ -181,7 +192,7 @@ func TestReplayGuard(t *testing.T) {
 	}
 
 	lines := printed(t, dir, env)
-	rerun, saved, replay, nested := lines["TestCases"]["Rerun"], lines["TestCases"]["Saved"], lines["TestSpending"]["Replay"], lines["TestSuite"]["Rerun"]
+	rerun, saved, replay, nested, seeded := lines["TestCases"]["Rerun"], lines["TestCases"]["Saved"], lines["TestSpending"]["Replay"], lines["TestSuite"]["Rerun"], lines["TestSeeds"]["Rerun"]
 	if !strings.Contains(saved, " --env-prefix SHOP ") || !strings.Contains(replay, "GORACLE_PROPERTY='team/spending'") || !strings.Contains(replay, `\x252Fspending$`) {
 		t.Fatalf("printed lines %q", lines)
 	}
@@ -211,6 +222,7 @@ func TestReplayGuard(t *testing.T) {
 	guard(replay, "property failed: team/spending in spend/a_test.go, seed ", 1)
 	guard(rerun, "failed: 1 of 1 test in spend/a_test.go: TestCases/zero/0", 1)
 	guard(nested, "failed: 1 of 1 test in spend/a_test.go: TestSuite/user_suite/prop%2F1/a%2Fb", 1)
+	guard(seeded, "failed: 1 of 1 test in spend/a_test.go: TestSeeds/user_suite/seeds/fixed_seed_1:_tea", 1)
 	guard(absent, "never ran: no test in spend/a_test.go matched the pattern", 1)
 	guard("goracle replay -run '^TestWait$' spend/a_test.go", "never ran: no test in spend/a_test.go matched the pattern", 1)
 	guard("SPEND_WAIT=1 goracle replay -run '^TestWait$' spend/a_test.go -timeout 2s", "failed: 1 of 1 test in spend/a_test.go: TestWait (did not finish)", 1)
@@ -220,6 +232,7 @@ func TestReplayGuard(t *testing.T) {
 	guard(replay, "passed: team/spending in spend/a_test.go, seed ", 0)
 	guard(rerun, "passed: 1 test in spend/a_test.go", 0)
 	guard(nested, "passed: 1 test in spend/a_test.go", 0)
+	guard(seeded, "passed: 1 test in spend/a_test.go", 0)
 
 	// A user subtest that takes the property's name first runs alone under
 	// the Replay line, and passes. Go names the property's subtest
