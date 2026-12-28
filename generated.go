@@ -133,6 +133,11 @@ func (p *property[H, P, E]) generatedUnits(col *collection) ([]unit, error) {
 		once.Do(func() { runSeed = selectSeed(u.out, id, col.config.replay.Seed) })
 		return runSeed
 	}
+	for i, seed := range g.FixedSeeds {
+		if slices.Contains(g.FixedSeeds[:i], seed) {
+			return fail("FixedSeeds lists %d twice. Remove one of them", seed)
+		}
+	}
 	names = append(names, "generated")
 	var units []unit
 	for _, seed := range g.FixedSeeds {
