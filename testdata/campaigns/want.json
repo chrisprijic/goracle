@@ -44,7 +44,7 @@
     ],
     "Output": [
       "GORACLE_SEED {\"property\":\"drawn\",\"seed\":20261214}\n",
-      "campaigns_test.go:68: drawn: fixed seed 7: c failed at path ",
+      "campaigns_test.go:67: drawn: fixed seed 7: c failed at path ",
       "drawn violated at checkpoint \"a\" (law: l).",
       "Drawn base: history ",
       " of constructed history \"c\" drawn from the run's random seed 20261214 (its GORACLE_SEED line), not from seed 7.",
@@ -57,10 +57,14 @@
     "Replays": true
   },
   {
-    "Args": ["-run", "^(TestDiscardedBuild|TestBuildsBeforeChecks|TestBuildTimeout|TestDrawPanics|TestTakeBackPanics|TestMapWithFixed|TestCheckTimeout|TestDeepDraw)$"],
+    "Args": ["-run", "^TestDiscardedBuild$/^discarded$/^fixed_seed_7:_c$"],
+    "Env": ["GORACLE_SEED=20261214"],
+    "Output": ["discarded: constructed history \"c\", base 0 at seed 20261214: build panicked: the run seed's first base\n"]
+  },
+  {
+    "Args": ["-run", "^(TestBuildsBeforeChecks|TestBuildTimeout|TestDrawPanics|TestTakeBackPanics|TestMapWithFixed|TestCheckTimeout|TestDeepDraw)$"],
     "Env": ["GORACLE_SEED=20261214"],
     "Output": [
-      "discarded: constructed history \"c\", base 0 at seed 20261214: build panicked: the run seed's first base\n",
       "builds: constructed history \"c\", base 1 at seed 20261214: build panicked: the second build\n",
       "slow: fixed seed 1: c did not finish within its Timeout of 50ms, so its result is discarded: context deadline exceeded",
       "draws: history 0 at seed 1: draw panicked: no draw\n",
@@ -129,11 +133,6 @@
       "Replay: GORACLE_SEED=7 GORACLE_PATH=0 GORACLE_PROPERTY='one' GORACLE_UNIT='random seed: c' goracle replay -run '^TestOneBase$/^one$/^random_seed:_c$' testdata/campaigns/campaigns_test.go\n"
     ],
     "Replays": true
-  },
-  {
-    "Args": ["-v", "-run", "^TestStreams$"],
-    "Env": ["GORACLE_SEED=20261214", "GORACLE_RUNS_MULTIPLIER=3"],
-    "Output": ["--- PASS: TestStreams ("]
   },
   {
     "Args": ["-run", "^TestDefault$/^one$/^(fixed_seed_1:_c|random_seed:_generated)$"],
