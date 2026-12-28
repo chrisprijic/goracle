@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/chrisprijic/goracle/gen"
@@ -25,7 +26,9 @@ type routeCase struct {
 	Probes                   bool // A probe tells one of its states.
 	Ratio                    float64
 	Seed                     string // who chose GORACLE_SEED
+	DrawnBases               int    // of each built history, which it draws from the random seed
 	Replay                   string // what the run replays, or "". A list of cases has no paths.
+	ReplaysBuilt             bool   // It replays a built history, if there is one.
 	Fails                    bool   // Every history breaks the law.
 	// LeftOut is how many units do not run, from the first on, as when go test
 	// -run selects later ones.
@@ -36,9 +39,12 @@ const (
 	nobody     = "nobody"
 	somebody   = "somebody"
 	theCommand = "the goracle command"
+	// notTheCommand is somebody who sets GORACLE_DRAWN_SEED to false.
+	notTheCommand = "not the goracle command"
 
-	aPath  = "a path"
-	aToken = "a saved token"
+	aPath       = "0"
+	aLongerPath = "0:0" // the first smaller history of the same draw
+	aToken      = "a saved token"
 )
 
 // A standing is what a unit's evidence says about how to judge it.
@@ -82,7 +88,7 @@ func (c routeCase) property(during func()) Property[int, Trace] {
 		p.Histories, p.Calibrations = list, []Calibration[int]{planted}
 		return p
 	}
-	source := Generated[int]{Arbitrary: gen.Integer(0, 9), Runs: 3, Bases: 2}
+	source := Generated[int]{Arbitrary: gen.Integer(0, 9), Runs: 3, Bases: 2, DrawnBases: c.DrawnBases}
 	for i := range c.FixedSeeds {
 		source.FixedSeeds = append(source.FixedSeeds, uint64(i+1))
 	}
@@ -105,17 +111,20 @@ func (c routeCase) property(during func()) Property[int, Trace] {
 // env has the variables of the run in the test of that name.
 func (c routeCase) env(test string) (map[string]string, error) {
 	env := map[string]string{}
-	if c.Seed != nobody || c.replayed() != "" && c.Replay == aPath {
+	if c.Seed != nobody || c.replayed() != "" && c.Replay != aToken {
 		env["ROUTE_SEED"] = "7"
 	}
-	if c.Seed == theCommand {
+	switch c.Seed {
+	case theCommand:
 		env[string(protocol.DrawnSeed)] = "true"
+	case notTheCommand:
+		env[string(protocol.DrawnSeed)] = "false"
 	}
 	switch {
 	case c.replayed() == "":
-	case c.Replay == aPath:
-		env["ROUTE_PATH"], env["ROUTE_PROPERTY"], env["ROUTE_UNIT"] = "0", "pretend", c.replayed()
-	case c.Replay == aToken:
+	case c.Replay != aToken:
+		env["ROUTE_PATH"], env["ROUTE_PROPERTY"], env["ROUTE_UNIT"] = c.Replay, "pretend", c.replayed()
+	default:
 		token, err := evidence.Token{Version: evidence.TokenVersion, Test: test, Property: "pretend", Unit: c.replayed(), History: []byte("4"), Origin: "generated"}.Encode()
 		env[string(protocol.Replay)] = token
 		return env, err
@@ -126,21 +135,24 @@ func (c routeCase) env(test string) (map[string]string, error) {
 // replayed is the only unit that runs, or "" when all do.
 func (c routeCase) replayed() string {
 	switch {
-	case c.Replay == "", c.Listed && c.Replay == aPath:
+	case c.Replay == "", c.Listed && c.Replay != aToken:
 		return ""
 	case c.Listed:
 		return "0"
+	case c.ReplaysBuilt && c.Built > 0:
+		return "random seed: " + builtName(0)
 	}
 	return "random seed: generated"
 }
 
-// readUnder reads the configuration from the process, with env as the only
-// variables that goracle sees.
+// readUnder reads the configuration from the process, without the variables of
+// goracle and of the pretend property, and with env in their place.
 func readUnder(c Config, env map[string]string) (RunConfig, error) {
-	for _, tool := range protocol.Tools {
-		if value, ok := os.LookupEnv(string(tool)); ok {
-			defer os.Setenv(string(tool), value)
-			os.Unsetenv(string(tool))
+	for _, variable := range os.Environ() {
+		name, value, _ := strings.Cut(variable, "=")
+		if strings.HasPrefix(name, "GORACLE_") || strings.HasPrefix(name, "ROUTE_") {
+			defer os.Setenv(name, value)
+			os.Unsetenv(name)
 		}
 	}
 	for name, value := range env {

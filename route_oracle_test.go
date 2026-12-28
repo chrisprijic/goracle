@@ -21,8 +21,7 @@
 //
 // Limits: what goracle gaps makes of a route and of a bound belongs to the tests
 // of cmd/goracle. The routes that another test runner registers belong to
-// TestChildFixtures. goracle gaps cannot run this oracle on goracle itself, and it
-// skips there.
+// TestChildFixtures. The oracle skips when GORACLE_EVIDENCE_DIR is set.
 package goracle
 
 import (
@@ -37,12 +36,12 @@ import (
 )
 
 // boundIn is what each ratio is in hundredths. In floating point, 1.15 times 100
-// is a little less than 115.
-var boundIn = map[float64]uint64{0: 0, 1: 100, 1.15: 115, 1.5: 150}
+// is a little less than 115, and 1.1 times 100 a little more than 110.
+var boundIn = map[float64]uint64{0: 0, 1: 100, 1.1: 110, 1.15: 115, 1.5: 150}
 
 func expectedRoutes(c routeCase) map[string]routedUnit {
 	bound := boundIn[c.Ratio]
-	random := map[string]string{nobody: "random seed", somebody: "fixed seed", theCommand: "random seed"}[c.Seed]
+	random := map[string]string{nobody: "random seed", somebody: "fixed seed", notTheCommand: "fixed seed", theCommand: "random seed"}[c.Seed]
 	report := map[string]routedUnit{}
 	replayed, units := c.replayed(), 0
 	if replayed != "" {
@@ -115,9 +114,11 @@ var anyRouteCase = gen.Struct(
 	gen.Field(func(c *routeCase) *int { return &c.Built }, gen.Integer(0, 2)),
 	gen.Field(func(c *routeCase) *int { return &c.Fixed }, gen.Integer(0, 2)),
 	gen.Field(func(c *routeCase) *bool { return &c.Probes }, gen.Bool()),
-	gen.Field(func(c *routeCase) *float64 { return &c.Ratio }, gen.ConstantFrom(0, 1, 1.15, 1.5)),
-	gen.Field(func(c *routeCase) *string { return &c.Seed }, gen.ConstantFrom(nobody, somebody, theCommand)),
-	gen.Field(func(c *routeCase) *string { return &c.Replay }, gen.ConstantFrom("", "", "", "", aPath, aToken)),
+	gen.Field(func(c *routeCase) *float64 { return &c.Ratio }, gen.ConstantFrom(0, 1, 1.1, 1.15, 1.5)),
+	gen.Field(func(c *routeCase) *string { return &c.Seed }, gen.ConstantFrom(nobody, somebody, theCommand, notTheCommand)),
+	gen.Field(func(c *routeCase) *string { return &c.Replay }, gen.ConstantFrom("", "", "", "", aPath, aLongerPath, aToken)),
+	gen.Field(func(c *routeCase) *bool { return &c.ReplaysBuilt }, gen.Bool()),
+	gen.Field(func(c *routeCase) *int { return &c.DrawnBases }, gen.ConstantFrom(0, 0, 2)),
 	gen.Field(func(c *routeCase) *bool { return &c.Fails }, gen.Bool()),
 	gen.Field(func(c *routeCase) *int { return &c.LeftOut }, gen.ConstantFrom(0, 0, 1, 2)),
 )
@@ -128,6 +129,13 @@ var routeSituations = []situation[routeCase]{
 	routing("the goracle command drew the seed", func(c routeCase) bool { return !c.Listed && c.Replay == "" && c.Seed == theCommand }, routeCase{Seed: theCommand}),
 	routing("a run replays a path", func(c routeCase) bool { return !c.Listed && c.Replay == aPath && c.Seed == somebody }, routeCase{Seed: somebody, Replay: aPath, Ratio: 1.5}),
 	routing("a run replays a path of the goracle command", func(c routeCase) bool { return !c.Listed && c.Replay == aPath && c.Seed == theCommand }, routeCase{Seed: theCommand, Replay: aPath}),
+	routing("a run replays a longer path of a built history", func(c routeCase) bool {
+		return !c.Listed && c.Replay == aLongerPath && c.Built > 0 && c.ReplaysBuilt
+	}, routeCase{Seed: nobody, Built: 1, Replay: aLongerPath, ReplaysBuilt: true}),
+	routing("a fixed seed's unit draws bases from the random seed", func(c routeCase) bool {
+		return !c.Listed && c.Replay == "" && c.FixedSeeds > 0 && c.Built > 0 && c.DrawnBases > 0
+	}, routeCase{Seed: nobody, FixedSeeds: 1, Built: 1, DrawnBases: 2, Ratio: 1.1}),
+	routing("somebody says that the command did not draw the seed", func(c routeCase) bool { return !c.Listed && c.Replay == "" && c.Seed == notTheCommand }, routeCase{Seed: notTheCommand}),
 	routing("a run replays a saved history", func(c routeCase) bool { return !c.Listed && c.Replay == aToken }, routeCase{Seed: nobody, Replay: aToken}),
 	routing("a run replays a saved case", func(c routeCase) bool { return c.Listed && c.Replay == aToken }, routeCase{Listed: true, Seed: nobody, Replay: aToken}),
 	routing("a bounded property has every kind of unit", func(c routeCase) bool {
@@ -150,7 +158,7 @@ func TestRoute(t *testing.T) {
 		ID: "runner.route",
 		Law: Law{
 			Statement: "Each history runs under the route of its unit, and so do its evidence and its broken law. " +
-				"A fixed-seed unit has the route fixed seed. A random unit has the route random seed, or fixed seed when GORACLE_SEED chose the seed, or fixed history when it replays a path or a saved history. " +
+				"A fixed-seed unit has the route fixed seed, also for bases that it draws from the random seed. A random unit has the route random seed, or fixed seed when GORACLE_SEED chose the seed, or fixed history when it replays a path or a saved history. " +
 				"A seed that the goracle command drew does not count as chosen. " +
 				"A fixed history has the route fixed history, and a listed case the route case. " +
 				"Calibrations, those of probes too, the reach unit and determinism have the route calibration. " +

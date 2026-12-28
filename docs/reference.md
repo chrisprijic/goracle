@@ -95,7 +95,7 @@ Go's minimizer keeps any smaller input that still fails, whatever the failure (`
 
 ## Gap reports
 
-Each unit has a route, which says where its histories came from and so how good its failure is as evidence. A fixed seed's campaign has the route `fixed seed`, and a random one `random seed`, or `fixed seed` when `GORACLE_SEED` chose the seed. A fixed history, a path replay and a saved history that is no case have `fixed history`, and a listed case has `case`. Calibrations, determinism and the reach unit judge the oracle and not production, so they have `calibration`. No failure there counts as a kill, and `Work.Ratio` does not apply.
+Each unit of a property has a route, which says where its histories came from and so how good its failure is as evidence. A fixed seed's campaign has the route `fixed seed`, and a random one `random seed`, or `fixed seed` when `GORACLE_SEED` chose the seed. A fixed history, a path replay and a saved history that is no case have `fixed history`, and a listed case has `case`. Calibrations, determinism and the reach unit judge the oracle and not production, so they have `calibration`. No failure there counts as a kill, and `Work.Ratio` does not apply. A custom unit registers its own route.
 
 See [goracle gaps](gaps.md) for source selection, authored mutations, work limits, caching, daemon operation and exit codes.
 
