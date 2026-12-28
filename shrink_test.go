@@ -12,6 +12,7 @@ import (
 // TestShrinkInPlainGo checks what TestShrink does, but compares in plain Go,
 // on each of its situations and on many drawn campaigns.
 func TestShrinkInPlainGo(t *testing.T) {
+	t.Parallel()
 	compare := func(c shrinkCase) {
 		t.Helper()
 		if got, err := shrinkOf(t, c); err != nil || !reflect.DeepEqual(got, expectedShrink(c)) {
