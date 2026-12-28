@@ -11,6 +11,7 @@ import (
 // kind of value in every place, alone and inside each other one, every two
 // kinds of data, and many drawn cases.
 func TestDataInPlainGo(t *testing.T) {
+	t.Parallel()
 	compare := func(c dataCase) {
 		t.Helper()
 		if got, err := dataReportOf(t, c); err != nil || got != expectedData(c) {

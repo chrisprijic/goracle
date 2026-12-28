@@ -113,6 +113,7 @@ func TestCompileDeclaresGeneratedStates(t *testing.T) {
 // A runner that lets a broken law pass would let its own oracle's histories
 // pass too.
 func TestVerdictInPlainGo(t *testing.T) {
+	t.Parallel()
 	for events := range listsOf(3, everyEvent) {
 		most := 4 // events and promises
 		if slices.Contains(events, recordsTooDeep) {
@@ -137,6 +138,7 @@ func TestVerdictInPlainGo(t *testing.T) {
 // TestCampaignInPlainGo checks what the campaigns in TestVerdict and
 // TestReach do, but compares in plain Go.
 func TestCampaignInPlainGo(t *testing.T) {
+	t.Parallel()
 	for tests := range listsOf(3, [][]event{
 		{goesWell}, {refunds, refunds}, {refunds, usesUpBudget}, {breaksPaymentLaw}, {breaksRefundLaw}, {driverFails}, {timesOut}, {refunds, timesOutLate},
 	}) {
@@ -187,6 +189,7 @@ func TestReachInPlainGo(t *testing.T) {
 // TestAgreementInPlainGo checks what TestAgreement does, but compares in
 // plain Go.
 func TestAgreementInPlainGo(t *testing.T) {
+	t.Parallel()
 	pairs := slices.Collect(listsOf(2, cacheEvents))
 	lists := append(slices.Clone(pairs), []event{asksAgain, breaksPaymentLaw, driverFails})
 	for list := range listsOf(3, []event{asksAgain, hitsCache, missesCache, claimsCache}) {
