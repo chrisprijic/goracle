@@ -55,6 +55,31 @@ var holders = map[string]holder{
 	"a joined error":   {"errs[1].Held", func(v any) any { return errors.Join(errDriver, box{v}) }},
 }
 
+// changing are values that hold v, which their driver changes after it observes
+// them. An error would be shared, not copied, so none of them is one.
+var changing = map[string]struct {
+	at   string
+	hold func(v any) (held any, change func())
+}{
+	"": {"", func(v any) (any, func()) { return v, func() {} }},
+	"a field": {".Held", func(v any) (any, func()) {
+		held := &Embedded{v}
+		return held, func() { held.Held = func() {} }
+	}},
+	"an item": {"[0]", func(v any) (any, func()) {
+		held := []any{v}
+		return held, func() { held[0] = func() {} }
+	}},
+	"a map": {`["it"]`, func(v any) (any, func()) {
+		held := map[string]any{"it": v}
+		return held, func() { held["it"] = func() {} }
+	}},
+	"a byte": {"[0]", func(v any) (any, func()) {
+		note := []byte("tea")
+		return [2]any{v, note}, func() { note[0] = 'p' }
+	}},
+}
+
 // goodLeaves are data, and no two of them are the same data. Each call makes a
 // new one, so that none is equal only because it is the same.
 var goodLeaves = map[string]func() any{
@@ -84,6 +109,7 @@ var goodLeaves = map[string]func() any{
 	"no time":                     func() any { return time.Time{} },
 	"an unlocked mutex":           func() any { return struct{ mu sync.Mutex }{} },
 	"empty hidden fields":         func() any { return purse{Paid: 4} },
+	"fields of a hidden type":     func() any { return struct{ coins }{coins{4}} },
 	"one pointer twice":           func() any { p := new(int); return []*int{p, p} },
 	"many shared values": func() any {
 		var shared any = 0

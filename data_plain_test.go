@@ -25,13 +25,13 @@ func TestDataInPlainGo(t *testing.T) {
 		}
 		for _, v := range values {
 			for _, place := range []string{inObservations, inCases, inFixed, inBuilt, inDrawn} {
-				compare(dataCase{place, []pretendValue{v}, 1, "nil", false})
+				compare(dataCase{place, []pretendValue{v}, 1, "nil", "", true})
 			}
 		}
 	}
 	for _, leaf := range good {
 		for _, owed := range good {
-			compare(dataCase{inObservations, []pretendValue{{Leaf: leaf}}, 0, owed, true})
+			compare(dataCase{inObservations, []pretendValue{{Leaf: leaf}}, 0, owed, "a field", false})
 		}
 	}
 	draws := rand.New(rand.NewPCG(1, 2))
