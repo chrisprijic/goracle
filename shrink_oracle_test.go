@@ -20,7 +20,7 @@
 // Limits: the text of the report, a generator that panics, an error that needs
 // a lock and a run that takes longer than half of the time belong to
 // TestChildFixtures, a history that is too deep to copy to
-// TestShrinkSkipsWhatItCannotCopy, and a deadlock to law clock.
+// TestShrinkSkipsWhatItCannotCopy, and a deadlock to testdata/evidence.
 package goracle
 
 import (
@@ -116,6 +116,8 @@ var shrinkSituations = []situation[shrinkCase]{
 		drawn(driverFails), smaller(1, comparesTooDeep)),
 	oneShrink("a comparison that is too deep becomes a driver that ends its goroutine", func(c *shrinkCase) { c.Property.Fails = "it ends its goroutine" },
 		drawn(comparesTooDeep), smaller(1, driverFails)),
+	oneShrink("a clock that spins shrinks to another that does", func(c *shrinkCase) { c.Property.Clock, c.Property.Fails = "it ticks", "" },
+		drawn(spinsClock, goesWell), smaller(1, breaksPaymentLaw, spinsClock), smaller(2, driverFails), smaller(3, spinsClock, driverFails)),
 	// The smaller test is one that the campaign draws too, and it owes no
 	// states all the same.
 	oneShrink("a built example misses its state", func(c *shrinkCase) { c.Random, c.Promises = true, []string{"used up"} },

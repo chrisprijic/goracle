@@ -120,10 +120,14 @@ func (p *property[H, P, E]) judge(u *unitState, plan P, rec recording) judged {
 	tr, driverErr := rec.trace, rec.driverErr
 	expected, err := callback(u, "model", func() E { return p.spec.Model(plan, cloneTrace(tr)) })
 	if err != nil {
+		by, carried := rec.cutBy, rec.later
 		if driverErr != nil {
-			return judged{kind: kindModel, err: &ModelError{Cut: "a driver error", Observations: len(tr), Cause: err, DriverError: driverErr}}
+			by, carried = "a driver error", driverErr
 		}
-		return judged{kind: kindSetup, err: err}
+		if by == "" {
+			return judged{kind: kindSetup, err: err}
+		}
+		return judged{kind: kindModel, err: &ModelError{Cut: by, Observations: len(tr), Cause: err, DriverError: carried}}
 	}
 	v, err := callback(u, "check", func() *Violation { return p.spec.Check(plan, cloneTrace(tr), expected) })
 	var predicted map[string]bool
@@ -185,22 +189,24 @@ func recordedViolation(v *Violation, tr Trace) bool {
 // clocked judges a recording whose controlled clock passed its budget, as
 // upstream judges a clock spin. It judges the trace up to the cut with no
 // driver error. The cut shortened the trace when anything followed it, an
-// observation or a driver error. Then a model that panics on the prefix
-// fails with a *ModelError, and a panic of the check, Predict or Reached
+// observation or a driver error. Then a model that cannot read the prefix
+// fails with a *ModelError, and a check, Predict or Reached that cannot
 // leaves the clock to decide, with no reach. A violation at a checkpoint
 // the prefix records decides, and otherwise law "bounded clock" at
 // checkpoint "clock". The driver's error never decides. It becomes the
 // Cause of what does.
 func (p *property[H, P, E]) clocked(u *unitState, plan P, rec recording) judged {
 	tr := rec.trace[:rec.cut.at]
-	j := p.judge(u, plan, recording{trace: tr, probes: rec.probes})
-	if e, ok := j.err.(*PanicError); ok && (len(tr) < len(rec.trace) || rec.driverErr != nil) {
-		if e.Phase == "model" {
-			return judged{kind: kindModel, err: &ModelError{Cut: "a clock spin", Observations: len(tr), Cause: e, DriverError: rec.driverErr}}
+	prefix := recording{trace: tr, probes: rec.probes}
+	if len(tr) < len(rec.trace) || rec.driverErr != nil {
+		prefix.cutBy, prefix.later = "a clock spin", rec.driverErr
+	}
+	j := p.judge(u, plan, prefix)
+	if j.err != nil {
+		if j.kind == kindModel || prefix.cutBy == "" {
+			return j
 		}
 		j = judged{}
-	} else if j.err != nil {
-		return j
 	}
 	if !recordedViolation(j.verdict, tr) {
 		j.verdict = &Violation{

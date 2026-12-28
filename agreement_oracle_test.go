@@ -33,7 +33,7 @@ import (
 
 // cacheEvents are the events that a probe's state depends on, and those that
 // decide before it does.
-var cacheEvents = []event{asksAgain, hitsCache, missesCache, asksNextDay, refreshesPrice, keepsPrice, claimsCache, usesNetwork, breaksPaymentLaw, driverFails, misspellsState, stopsEarly, recordsNonData, comparesTooDeep, timesOut, timesOutLate}
+var cacheEvents = []event{asksAgain, hitsCache, missesCache, asksNextDay, refreshesPrice, keepsPrice, claimsCache, usesNetwork, breaksPaymentLaw, driverFails, misspellsState, stopsEarly, recordsNonData, comparesTooDeep, timesOut, timesOutLate, spinsClock}
 
 // anyCacheEvents draws those about the cache more often than the others.
 var anyCacheEvents = gen.Slice(gen.ConstantFrom(slices.Concat(cacheEvents, slices.Repeat(cacheEvents[:8], 6))...), 0, mostEvents)
@@ -45,6 +45,7 @@ var anyCacheProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.TiesProbes }, gen.Constant(true)),
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.Constant("nothing")),
 	gen.Field(func(p *pretendProperty) *string { return &p.Fails }, anyFailure),
+	gen.Field(func(p *pretendProperty) *string { return &p.Clock }, gen.OneOf(gen.Weight(3, gen.Constant("")), anyClock)),
 )
 
 // agreementSituations are what the agreement of a campaign's first test
@@ -111,7 +112,7 @@ func expectedControl(c forcedControl) blame {
 		// that nobody declared will do.
 		b, _ := expectedOutcome(c.Property, nil, events)
 		switch {
-		case b.DriverToo, b.On == "driver": // The next history may do.
+		case c.Property.stopped(events) != "" && b.On != "non-data" && (b.On != "timeout" || happensLate(events)): // The next history may do.
 		case b.On == "timeout", b.On == "non-data", b.On == "the encoding limit", b.On == "a panic of the model":
 			return b
 		case b.On == "nothing" && slices.Contains(events, tiedStates[c.State].expected) != c.Entered:

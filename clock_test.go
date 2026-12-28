@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/chrisprijic/goracle"
+	"github.com/chrisprijic/goracle/gen"
+	"github.com/chrisprijic/goracle/internal/data"
 )
 
 // second is the budget of most scopes below.
@@ -42,89 +44,68 @@ func boundedClock(err error, budget string) bool {
 		strings.Contains(v.Violation.Difference, "passed "+budget+" of virtual time in one history")
 }
 
-func TestClockCutKeepsAViolationRecordedBeforeIt(t *testing.T) {
-	p := prop()
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("a", 1)
-			time.Sleep(2 * time.Second)
-			return ctx.Err()
-		})
+// A model that cannot read a trace that a spin cut short is a model error, and
+// any other callback leaves the clock to decide. When nothing followed the spin,
+// it cut nothing, and the error is the callback's own.
+func TestClockJudgesACallbackThatCannotReadItsTrace(t *testing.T) {
+	reset := errors.New("connection reset")
+	failures := map[string]func(){
+		"panics":              func() { panic("cannot read it") },
+		"compares too deeply": func() { goracle.Differs("a", "a", deep(10002), deep(10002)) },
 	}
-	p.Check = func(_ int, tr goracle.Trace, _ goracle.Trace) *goracle.Violation {
-		if len(tr) > 0 {
-			return &goracle.Violation{Checkpoint: "a", Law: "no a", Difference: "a was recorded"}
+	for how, fail := range failures {
+		for _, phase := range []string{"model", "check", "predict", "reached"} {
+			for _, after := range []string{"nothing", "an observation", "an error"} {
+				call := func(running string) {
+					if running == phase {
+						fail()
+					}
+				}
+				var later, scoped error
+				if after == "an error" {
+					later = reset
+				}
+				p := prop()
+				p.Histories = goracle.Generated[int]{Arbitrary: gen.Integer(0, 3), States: []goracle.State{{Name: "s", Probe: "p#s"}}}
+				p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
+					scoped = goracle.UseClock(ctx, second, func(ctx context.Context) error {
+						observe("a", 1)
+						_ = spin(ctx)
+						if after == "an observation" {
+							observe("b", 2)
+						}
+						return later
+					})
+					return scoped
+				}
+				p.Model = func(int, goracle.Trace) goracle.Trace { call("model"); return nil }
+				p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { call("check"); return nil }
+				p.Predict = func(int) map[string]bool { call("predict"); return nil }
+				p.Reached = func(int, goracle.Trace, goracle.Trace) []string { call("reached"); return nil }
+				err := p.RunOne(t, 0)
+
+				var spun *goracle.ClockError
+				if !errors.As(scoped, &spun) || spun.Later != later {
+					t.Errorf("UseClock returned %v, want its spin and then %v", scoped, later)
+				}
+				var model *goracle.ModelError
+				var broken *goracle.ViolationError
+				var panicked *goracle.PanicError
+				isModel, isBroken := errors.As(err, &model), errors.As(err, &broken)
+				ok := false
+				switch {
+				case after == "nothing":
+					ok = !isModel && !isBroken && (errors.Is(err, data.ErrLimit) || errors.As(err, &panicked) && panicked.Phase == phase)
+				case phase == "model":
+					ok = isModel && model.Cut == "a clock spin" && model.Observations == 1 && model.DriverError == later
+				default:
+					ok = boundedClock(err, "1s") && broken.Violation.Cause == later
+				}
+				if !ok {
+					t.Errorf("%s %s, and %s follows the spin: got %v", phase, how, after, err)
+				}
+			}
 		}
-		return nil
-	}
-	var v *goracle.ViolationError
-	if err := p.RunOne(t, 0); !errors.As(err, &v) || v.Violation.Law != "no a" || v.Violation.Cause != nil {
-		t.Fatalf("got %v, want the violation at a with no cause", err)
-	}
-}
-
-func TestClockCutFailsAQuietPrefixWithItsReach(t *testing.T) {
-	p := prop()
-	p.Histories = goracle.Enumerated[int]{Cases: []int{0}, States: []string{"early"}}
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("reach", "early")
-			err := spin(ctx)
-			observe("reach", "late")
-			return err
-		})
-	}
-	p.Check = passing
-	if err := p.RunOne(t, 0); !boundedClock(err, "1s") {
-		t.Fatalf("got %v, want bounded clock at 1s, with the undeclared state after the cut left out of reach", err)
-	}
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("reach", "ghost")
-			return spin(ctx)
-		})
-	}
-	var r *goracle.ReachError
-	if err := p.RunOne(t, 0); !errors.As(err, &r) || !slices.Equal(r.Undeclared, []string{"ghost"}) {
-		t.Fatalf("got %v, want the undeclared state before the cut to outrank the clock", err)
-	}
-}
-
-func TestClockCutFailsAModelThatPanicsOnThePrefix(t *testing.T) {
-	p := prop()
-	p.Model = func(int, goracle.Trace) goracle.Trace { panic("prefix") }
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("a", 1)
-			_ = spin(ctx)
-			observe("b", 2)
-			return nil
-		})
-	}
-	var m *goracle.ModelError
-	if err := p.RunOne(t, 0); !errors.As(err, &m) || m.Cut != "a clock spin" || m.Observations != 1 || m.DriverError != nil {
-		t.Fatalf("got %v, want a model error on one observation cut by the clock", err)
-	}
-}
-
-// A cut after the last observation, with no driver error, shortens
-// nothing, so a panic judging the whole trace is the check's own.
-func TestClockCutThatShortensNothingLetsTheCheckPanicStand(t *testing.T) {
-	p := prop()
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		err := goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("a", 1)
-			return spin(ctx)
-		})
-		if _, ok := err.(*goracle.ClockError); !ok {
-			t.Errorf("UseClock returned %v, want its spin", err)
-		}
-		return nil
-	}
-	p.Check = func(int, goracle.Trace, goracle.Trace) *goracle.Violation { panic("check") }
-	var e *goracle.PanicError
-	if err := p.RunOne(t, 0); !errors.As(err, &e) || e.Phase != "check" {
-		t.Fatalf("got %v, want the check's panic", err)
 	}
 }
 
@@ -371,12 +352,15 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 }
 
 func TestClockTestReturnsItsSpin(t *testing.T) {
-	err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: time.Minute}, spin)
-	var c *goracle.ClockError
-	if !errors.As(err, &c) || c.MaxTime != time.Minute || c.Later != nil {
-		t.Fatalf("got %v, want *ClockError{MaxTime: 1m}", err)
+	wrapped := func(ctx context.Context) error { return fmt.Errorf("pay: %w", spin(ctx)) }
+	for _, f := range []func(context.Context) error{spin, wrapped} {
+		err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: time.Minute}, f)
+		var c *goracle.ClockError
+		if !errors.As(err, &c) || c.MaxTime != time.Minute || c.Later != nil {
+			t.Fatalf("got %v, want *ClockError{MaxTime: 1m} with no later error", err)
+		}
 	}
-	err = goracle.ClockTest(t, goracle.ClockOptions{MaxTime: -1}, func(context.Context) error {
+	err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: -1}, func(context.Context) error {
 		t.Error("a negative budget ran")
 		return nil
 	})

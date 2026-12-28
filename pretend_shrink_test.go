@@ -262,7 +262,7 @@ var anyShrinkCase = gen.Struct(
 var shrinkEvents = slices.Concat(
 	[]event{recordsTooDeep},
 	slices.Repeat([]event{goesWell, breaksRefundLaw, misspellsState, recordsNonData, comparesTooDeep}, 2),
-	slices.Repeat([]event{refunds, usesUpBudget, stopsEarly, driverFails}, 4),
+	slices.Repeat([]event{refunds, usesUpBudget, stopsEarly, driverFails, spinsClock}, 4),
 	slices.Repeat([]event{breaksPaymentLaw}, 32),
 )
 

@@ -11,7 +11,7 @@
 //	Run(t, refusesThenDrops)        // → the payment law is broken. Cause: connection reset
 //	Run(t, dropsThenRefuses)        // → connection reset
 //	Run(t, stopsWithoutTryingTheSix) // → the payment law is broken
-//	Run(t, modelNeedsAllPayments)   // → the model panicked on a trace that the driver's error cut short
+//	Run(t, modelNeedsAllPayments)   // → the model failed on a trace that the driver's error cut short
 //	Run(t, refusesThenRecordsAFunc) // → a func is not data
 //	Run(t, refundNeverComes)        // → did not enter refunded
 //	Run(t, manyLists)               // → the first list of payments that fails
@@ -24,9 +24,10 @@
 // broken law pass would let these histories pass too. TestVerdictInPlainGo
 // compares the runner with the same model without its help.
 //
-// Limits: every pretend test uses Exact as its check. Panics other than the
-// model's and the driver's, probes, controlled clocks and shrinking change the
-// verdict as well, and have no history here.
+// Limits: every pretend test uses Exact as its check. Probes, controlled clocks
+// and shrinking change the verdict as well. runner.agreement, runner.clock and
+// runner.shrink are about those. So do panics other than the model's and the
+// driver's, which have no history here.
 package goracle
 
 import (
@@ -91,7 +92,7 @@ func TestVerdict(t *testing.T) {
 					"A check that compares a value too deep to encode decides before a broken law, but not before the driver's error. " +
 					"A state that nobody declared, and a unit that runs out of time, each decide before a broken law.",
 				Authority: "docs/reference.md#what-gets-judged",
-				Limits:    "Up to five events, two laws, and two states that a fixed history may name. The check is Exact. No probe or controlled clock.",
+				Limits:    "Up to five events, two laws, and two states that a fixed history may name. The check is Exact. No probe. runner.clock says how a controlled clock that spins decides.",
 			},
 			Owns: []string{"judge.go#property.exec", "judge.go#property.judge", "judge.go#property.decide", "judge.go#recordedViolation", "campaign.go#property.try"},
 			Histories: Generated[pretendTest]{

@@ -82,10 +82,10 @@ func writeValues(b *strings.Builder, v *Values) {
 // Unwrap returns Violation.Cause.
 func (e *ViolationError) Unwrap() error { return e.Violation.Cause }
 
-// ModelError is a model that panicked on a trace that a driver error cut
-// short. A model must accept every prefix, so this is the model's defect,
-// not a verdict about production. A model that panics on a whole trace is a
-// setup error instead.
+// ModelError is a model that panicked, or compared a value past the encoding
+// limit, on a trace that a driver error or a clock spin cut short. A model must
+// accept every prefix, so this is the model's defect, not a verdict about
+// production. On a whole trace that is a setup error instead.
 type ModelError struct {
 	// Cut says what shortened the trace, such as "a driver error".
 	Cut string
@@ -98,10 +98,10 @@ type ModelError struct {
 }
 
 // Error names the prefix defect, quotes the driver's error when present and
-// prints the model's panic.
+// prints the model's failure.
 func (e *ModelError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "the model panicked on a trace that %s cut short after %d observations. A model must accept any prefix of a trace.", e.Cut, e.Observations)
+	fmt.Fprintf(&b, "the model failed on a trace that %s cut short after %d observations. A model must accept any prefix of a trace.", e.Cut, e.Observations)
 	if e.DriverError != nil {
 		fmt.Fprintf(&b, " The driver's error: %v", e.DriverError)
 	}

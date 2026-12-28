@@ -57,6 +57,10 @@ type recording struct {
 	driverErr error
 	// cut is where a controlled clock first passed its budget, if one did.
 	cut *cut
+	// cutBy says what cut trace short, when something other than driverErr
+	// did, and later is the driver's error after that. A model error has both.
+	cutBy string
+	later error
 }
 
 // record runs driver on plan on its own goroutine and waits for it to
