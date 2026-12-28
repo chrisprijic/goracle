@@ -92,8 +92,10 @@ lint:
 test:
 	go test -count=1 ./...
 
+# The root package can take nine minutes under the race detector on a slow CI
+# machine. Go stops a package after ten by default.
 race:
-	go test -race -count=1 ./...
+	go test -race -count=1 -timeout 15m ./...
 	go test -race -count=1 -tags goracle_noprobe ./probe
 
 docs:
