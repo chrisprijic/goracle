@@ -2,6 +2,7 @@ package goracle
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,18 +36,20 @@ type rerunCase struct {
 	Kind   string // what its units are, a name in rerunKinds
 	Names  []string
 	File   string
+	Prefix string // the Config's EnvPrefix
 	// Multiplier is the runs multiplier of the run.
 	Multiplier int
 }
 
 const (
-	labelled  = "cases with labels"
-	unnamed   = "cases without labels"
-	fixedOnes = "fixed histories"
-	atSeeds   = "constructed histories at seeds 1 and 11"
+	labelled    = "cases with labels"
+	unnamed     = "cases without labels"
+	unnamedMaps = "maps without labels"
+	fixedOnes   = "fixed histories"
+	atSeeds     = "constructed histories at seeds 1 and 11"
 )
 
-var rerunKinds = []string{labelled, unnamed, fixedOnes, atSeeds}
+var rerunKinds = []string{labelled, unnamed, unnamedMaps, fixedOnes, atSeeds}
 
 // A rerunReport is what each failing unit prints.
 type rerunReport struct {
@@ -59,9 +62,11 @@ type rerunReport struct {
 
 // A rerunLineReport is what a shell gives to goracle when it runs the line.
 type rerunLineReport struct {
-	Selects    []string // the units that the pattern selects, among all tests
+	// Selects are the units that the pattern selects, and the whole names of the
+	// tests that it selects in other suites and properties.
+	Selects    []string
 	File       string
-	Multiplier string
+	Multiplier string // the variable that the line sets, such as GORACLE=2
 }
 
 // property makes new histories each time.
@@ -79,6 +84,8 @@ func (c rerunCase) property() Property[any, Trace] {
 			list.Cases = append(list.Cases, i)
 		case unnamed:
 			list.Cases = append(list.Cases, &struct{ Err error }{fmt.Errorf("%w", errors.New(name))})
+		case unnamedMaps:
+			list.Cases = append(list.Cases, map[string]string{"c": name, "a": "tea", "b": ""})
 		case fixedOnes:
 			drawn.Fixed = append(drawn.Fixed, FixedHistory[any]{Name: name, History: 4})
 		case atSeeds:
@@ -87,7 +94,7 @@ func (c rerunCase) property() Property[any, Trace] {
 		}
 	}
 	p.Histories = drawn
-	if c.Kind == labelled || c.Kind == unnamed {
+	if len(list.Cases) > 0 {
 		p.Histories = list
 	}
 	if c.Kind == labelled {
@@ -97,7 +104,7 @@ func (c rerunCase) property() Property[any, Trace] {
 }
 
 func (c rerunCase) units(t *testing.T) ([]unit, error) {
-	config, err := Config{}.Parse(map[string]string{"GORACLE_RUNS_MULTIPLIER": fmt.Sprint(c.Multiplier)})
+	config, err := Config{EnvPrefix: c.Prefix}.Parse(map[string]string{c.Prefix + "_RUNS_MULTIPLIER": fmt.Sprint(c.Multiplier)})
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +113,7 @@ func (c rerunCase) units(t *testing.T) ([]unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	col := &collection{t: t, config: config, prefix: "GORACLE", file: c.File}
+	col := &collection{t: t, config: config, prefix: c.Prefix, file: c.File}
 	if _, ok := p.Histories.(Enumerated[any]); ok {
 		return compiled.enumeratedUnits(col)
 	}
@@ -131,8 +138,7 @@ func rerunsOf(t *testing.T, c rerunCase, run subtest) (report rerunReport, err e
 		return report, err
 	}
 	full := map[string]string{} // the whole name of each unit's test
-	var failed []string
-	var lines []string
+	var failed, lines []string
 	fail := func(property *testing.T) {
 		for i, u := range units {
 			if u.raw != again[i].raw {
@@ -146,7 +152,9 @@ func rerunsOf(t *testing.T, c rerunCase, run subtest) (report rerunReport, err e
 				state := &unitState{t: test, out: new(strings.Builder), property: c.ID, name: u.raw}
 				if failure := state.run(func(state *unitState) error { return u.run(test, state) }); failure != nil {
 					failed = append(failed, u.raw)
-					lines = append(lines, rerunIn(failure.Error()))
+					var line string
+					line, err = rerunIn(failure.Error(), err)
+					lines = append(lines, line)
 				}
 			})
 		}
@@ -156,6 +164,9 @@ func rerunsOf(t *testing.T, c rerunCase, run subtest) (report rerunReport, err e
 		fail = func(suite *testing.T) { run(suite, name, inside) }
 	}
 	fail(t)
+	if err != nil {
+		return report, err
+	}
 	words, err := shellWords(lines)
 	if err != nil {
 		return report, err
@@ -176,6 +187,11 @@ func rerunsOf(t *testing.T, c rerunCase, run subtest) (report rerunReport, err e
 				line.Selects = append(line.Selects, u.raw)
 			}
 		}
+		for _, other := range besides(full[name]) {
+			if selectsTest(w[3], other) {
+				line.Selects = append(line.Selects, other)
+			}
+		}
 		report.Lines[name] = line
 	}
 	return report, nil
@@ -183,25 +199,46 @@ func rerunsOf(t *testing.T, c rerunCase, run subtest) (report rerunReport, err e
 
 // printedRerun is a Rerun line. A name may hold "Rerun: " too, so it also asks
 // for the start of the command.
-var printedRerun = regexp.MustCompile(`(?m)^Rerun: ((?:goracle|GORACLE_).*)$`)
+var printedRerun = regexp.MustCompile(`(?m)^Rerun: ((?:goracle |[A-Z]+_RUNS).*)$`)
 
-// rerunIn is the command of the Rerun line in text, or "".
-func rerunIn(text string) string {
-	if found := printedRerun.FindStringSubmatch(text); found != nil {
-		return found[1]
+// rerunIn is the command of the one Rerun line in text, or "". It keeps an
+// earlier error.
+func rerunIn(text string, earlier error) (string, error) {
+	switch found := printedRerun.FindAllStringSubmatch(text, -1); {
+	case len(found) > 1:
+		return "", cmp.Or(earlier, fmt.Errorf("two Rerun lines in %s", text))
+	case len(found) == 1:
+		return found[0][1], earlier
 	}
-	return ""
+	return "", earlier
+}
+
+// besides are tests of the same name in suites and properties whose names hold
+// those of the test.
+func besides(test string) (others []string) {
+	parts := strings.Split(test, "/")
+	for i := range len(parts) - 1 {
+		for _, longer := range []string{parts[i] + "s", "s" + parts[i]} {
+			other := slices.Clone(parts)
+			other[i] = longer
+			others = append(others, strings.Join(other, "/"))
+		}
+	}
+	return others
 }
 
 // shellWords are what a POSIX shell gives to goracle for each line: the runs
-// multiplier, and then the arguments. An empty line has none.
+// multiplier that it sets, and then the arguments. An empty line has none.
 func shellWords(lines []string) (words [][]string, err error) {
-	script := "goracle() { printf '%s\\0' \"$GORACLE_RUNS_MULTIPLIER\" \"$@\"; }\n"
+	script := `goracle() {
+	printf '%s\0' "${GORACLE_RUNS_MULTIPLIER+GORACLE=$GORACLE_RUNS_MULTIPLIER}${QUOTA_RUNS_MULTIPLIER+QUOTA=$QUOTA_RUNS_MULTIPLIER}" "$@"
+}
+`
 	for _, line := range lines {
-		script += line + "\nprintf '\\001'\n"
+		// Some shells keep a variable that is set for a function.
+		script += "unset GORACLE_RUNS_MULTIPLIER QUOTA_RUNS_MULTIPLIER\n" + line + "\nprintf '\\001'\n"
 	}
 	sh := exec.Command("sh")
-	sh.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GORACLE_") })
 	sh.Stdin = strings.NewReader(script)
 	out, err := sh.Output()
 	if err != nil {
