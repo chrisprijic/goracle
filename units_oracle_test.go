@@ -26,44 +26,56 @@
 package goracle
 
 import (
+	"cmp"
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"testing"
 )
 
 func expectedStreams(c streamCase) streamReport {
 	run := streamRun{Units: map[string]streamUnit{}}
-	campaign := func(kind string, seed uint64, random bool) {
-		for k := range c.Built {
-			name, bases, drawnBases := builtName(k), c.Bases, c.DrawnBases
-			if bases == 0 {
-				bases = 5
+	units := 0
+	// add adds a unit whose first bases draws are at the campaign's seed, and the
+	// others at the run's.
+	add := func(kind, built string, seed uint64, random bool, k, bases, draws int) {
+		if units++; units <= c.LeftOut {
+			return
+		}
+		name := cmp.Or(built, "generated")
+		var unit streamUnit
+		for i := range draws {
+			seed, random := seed, random
+			if i >= bases {
+				seed, random = c.runSeed(), true
 			}
-			if own := c.Built[k]; own != nil {
+			from := place{Seed: c.seedAt(seed, random, k), Draw: i, Built: built}
+			unit.Ran = append(unit.Ran, from)
+			if c.breaks(from) {
+				// Its Replay line runs it alone. Its only smaller history passes.
+				unit.Again = []place{from}
+				unit.Replay = selects(c.seedAt(seed, random, 0), i, "random seed: "+name)
+				from.Smaller = true
+				unit.Ran = append(unit.Ran, from)
+				break
+			}
+		}
+		run.Units[kind+name] = unit
+		if len(run.SeedLines) == 0 && (random || draws > bases) {
+			run.SeedLines = []seedLine{{kind + name, c.seedAt(c.runSeed(), true, 0)}}
+		}
+	}
+	campaign := func(kind string, seed uint64, random bool) {
+		for k, own := range c.Built {
+			bases, drawnBases := cmp.Or(c.Bases, 5), c.DrawnBases
+			if own != nil {
 				drawnBases = *own
 			}
-			var places []drawing
-			for i := range bases + drawnBases {
-				if i < bases {
-					places = append(places, drawing{seed, random, k, i})
-				} else {
-					places = append(places, drawing{c.runSeed(), true, k, i})
-				}
-			}
-			run.Units[kind+name] = c.expectedUnit(name, places)
-			if len(run.SeedLines) == 0 && (random || drawnBases > 0) {
-				run.SeedLines = []seedLine{{kind + name, c.seedAt(c.runSeed(), true, 0)}}
-			}
+			add(kind, builtName(k), seed, random, k, bases, bases+drawnBases)
 		}
-		var places []drawing
-		for i := range c.Runs * c.Multiplier {
-			places = append(places, drawing{seed, random, 0, i})
-		}
-		run.Units[kind+"generated"] = c.expectedUnit("generated", places)
-		if len(run.SeedLines) == 0 && random {
-			run.SeedLines = []seedLine{{kind + "generated", c.seedAt(c.runSeed(), true, 0)}}
-		}
+		runs := c.Runs * c.Multiplier
+		add(kind, "", seed, random, 0, runs, runs)
 	}
 	for _, seed := range c.FixedSeeds {
 		campaign(fixedSeedUnit(seed), seed, false)
@@ -73,34 +85,6 @@ func expectedStreams(c streamCase) streamReport {
 		return streamReport{Runs: []streamRun{run, run}}
 	}
 	return streamReport{Runs: []streamRun{run}}
-}
-
-// A drawing is the draw at an index of the stream of constructed history k, in
-// the campaign at a seed. random says that the seed is the run's.
-type drawing struct {
-	seed     uint64
-	random   bool
-	k, index int
-}
-
-// expectedUnit runs what these drawings give, up to the first that breaks the
-// law. Its only smaller history passes.
-func (c streamCase) expectedUnit(name string, drawings []drawing) (unit streamUnit) {
-	built := name
-	if name == "generated" {
-		built = ""
-	}
-	for _, d := range drawings {
-		ran := place{Seed: c.seedAt(d.seed, d.random, d.k), Draw: d.index, Built: built}
-		unit.Ran = append(unit.Ran, ran)
-		if c.breaks(drawnAt(d.seed+uint64(d.k), d.index)) {
-			ran.Smaller = true
-			unit.Ran = append(unit.Ran, ran)
-			unit.Replay = selects(d.seed, d.index, "random seed: "+name)
-			break
-		}
-	}
-	return unit
 }
 
 // runSeed is the seed of a run that sets one.
@@ -121,7 +105,7 @@ var streamSituations = []situation[streamCase]{
 	{"the number of bases is the default", func(c streamCase) bool { return c.Bases == 0 && len(c.Built) > 0 },
 		func(c streamCase) streamCase { c.Bases, c.Built = 0, []*int{nil}; return c }},
 	{"nothing is built", func(c streamCase) bool { return len(c.Built) == 0 },
-		func(c streamCase) streamCase { c.Built = []*int{}; return c }},
+		func(c streamCase) streamCase { c.LeftOut, c.Built = 0, []*int{}; return c }},
 	{"no seed is fixed", func(c streamCase) bool { return len(c.FixedSeeds) == 0 },
 		func(c streamCase) streamCase { c.FixedSeeds = []uint64{}; return c }},
 	{"two fixed seeds follow each other", func(c streamCase) bool { return len(c.FixedSeeds) > 1 && c.FixedSeeds[1] == c.FixedSeeds[0]+1 },
@@ -129,49 +113,75 @@ var streamSituations = []situation[streamCase]{
 	{"a second constructed history follows the last seed", func(c streamCase) bool {
 		return len(c.FixedSeeds) == 1 && c.FixedSeeds[0]+1 == 0 && len(c.Built) == 2
 	}, func(c streamCase) streamCase {
-		c.FixedSeeds, c.Built = []uint64{1<<64 - 1}, []*int{nil, nil}
+		c.FixedSeeds, c.Built = []uint64{math.MaxUint64}, []*int{nil, nil}
 		return c
 	}},
 	{"the run has a fixed seed", func(c streamCase) bool { return c.Seed != nil && len(c.FixedSeeds) > 0 && c.FixedSeeds[0] == *c.Seed },
 		func(c streamCase) streamCase { c.Seed, c.FixedSeeds = new(uint64(7)), []uint64{7}; return c }},
 	{"two runs draw their seed and their bases", func(c streamCase) bool { return c.Seed == nil && len(c.FixedSeeds) > 0 && c.DrawnBases > 0 },
 		func(c streamCase) streamCase {
-			c.Seed, c.FixedSeeds, c.DrawnBases, c.Built = nil, []uint64{1}, 2, []*int{nil}
+			c.LeftOut, c.Seed, c.FixedSeeds, c.DrawnBases, c.Built = 0, nil, []uint64{1}, 2, []*int{nil}
 			return c
 		}},
 	{"the multiplier leaves the bases alone", func(c streamCase) bool { return c.Multiplier > 1 && len(c.Built) > 0 },
 		func(c streamCase) streamCase { c.Multiplier, c.Built = 3, []*int{nil}; return c }},
-	{"a drawn history breaks the law", func(c streamCase) bool {
-		return c.Seed != nil && c.firstFailure("random seed: generated") > 0
+	{"the first unit that would print the seed is left out", func(c streamCase) bool {
+		all := c
+		all.LeftOut = 0
+		return c.LeftOut > 0 && c.firstToPrint() != "" && c.firstToPrint() != all.firstToPrint()
 	}, func(c streamCase) streamCase {
-		c.Seed, c.Runs, c.Breaks = new(uint64(7)), 5, drawnAt(7, 2).Number
+		c.LeftOut, c.Seed, c.FixedSeeds, c.DrawnBases, c.Built = 1, nil, []uint64{1, 2}, 1, []*int{nil}
 		return c
 	}},
-	{"a drawn base breaks the law", func(c streamCase) bool {
-		return c.Seed != nil && len(c.Built) == 2 && len(c.FixedSeeds) == 1 && c.Bases > 0 && c.firstFailure(fixedSeedUnit(c.FixedSeeds[0])+builtName(1)) >= c.Bases
-	}, func(c streamCase) streamCase {
-		c.Seed, c.FixedSeeds, c.Bases, c.DrawnBases, c.Built = new(uint64(7)), []uint64{1}, 9, 3, []*int{nil, nil}
-		c.Breaks = drawnAt(8, 10).Number
-		return c
-	}},
+	{"a drawn history breaks the law", func(c streamCase) bool { return c.firstFailure("random seed: generated") > 0 },
+		func(c streamCase) streamCase {
+			c.LeftOut, c.Seed, c.Runs = 0, new(uint64(7)), 5
+			return c.breakingAt("random seed: generated", 2)
+		}},
+	{"a drawn base breaks the law", func(c streamCase) bool { return c.Seed != nil && c.drawnBaseBreaks() },
+		func(c streamCase) streamCase {
+			if c.Seed == nil || *c.Seed == 1 {
+				c.Seed = new(uint64(7))
+			}
+			return c.withBrokenDrawnBase()
+		}},
+	{"a drawn base breaks the law in a run without a seed", func(c streamCase) bool { return c.Seed == nil && c.drawnBaseBreaks() },
+		func(c streamCase) streamCase { c.Seed = nil; return c.withBrokenDrawnBase() }},
 }
 
-func (c streamCase) anyBuilt(holds func(*int) bool) bool {
-	for _, own := range c.Built {
-		if holds(own) {
-			return true
-		}
+func (c streamCase) anyBuilt(holds func(*int) bool) bool { return slices.ContainsFunc(c.Built, holds) }
+
+func (c streamCase) firstToPrint() string {
+	if lines := expectedStreams(c).Runs[0].SeedLines; len(lines) > 0 {
+		return lines[0].Unit
 	}
-	return false
+	return ""
 }
 
-// firstFailure is the draw that fails first in a unit of a seeded run, or -1.
+// firstFailure is the draw that fails first in a unit, or -1.
 func (c streamCase) firstFailure(unit string) int {
-	ran := expectedStreams(c).Runs[0].Units[unit]
-	if ran.Replay == "" {
-		return -1
+	if again := expectedStreams(c).Runs[0].Units[unit].Again; len(again) > 0 {
+		return again[0].Draw
 	}
-	return ran.Ran[len(ran.Ran)-1].Draw
+	return -1
+}
+
+// breakingAt lets that draw of a unit fail first.
+func (c streamCase) breakingAt(unit string, draw int) streamCase {
+	for c.Breaks = 1; c.firstFailure(unit) != draw; c.Breaks++ {
+	}
+	return c
+}
+
+const secondAtSeedOne = "fixed seed 1: built 1"
+
+func (c streamCase) drawnBaseBreaks() bool {
+	return c.Bases > 0 && c.firstFailure(secondAtSeedOne) >= c.Bases
+}
+
+func (c streamCase) withBrokenDrawnBase() streamCase {
+	c.LeftOut, c.FixedSeeds, c.Bases, c.DrawnBases, c.Built = 0, []uint64{1}, 9, 3, []*int{nil, nil}
+	return c.breakingAt(secondAtSeedOne, 10)
 }
 
 func TestUnits(t *testing.T) {
@@ -185,13 +195,14 @@ func TestUnits(t *testing.T) {
 				"Only Runs grows with the runs multiplier. " +
 				"Each random unit does the same with R as its seed, so it runs the drawn bases of the fixed unit of its name at the same places. " +
 				"A unit that passes runs exactly these, and one that fails runs them up to its first failure, then smaller ones. " +
-				"The failure of a drawn base replays with seed R. " +
+				"The Replay line of a failure runs that history alone, in the random unit of the same name, and the one of a drawn base has seed R. " +
 				"R is GORACLE_SEED, or a new seed in each run without it. " +
-				"The property prints R once, in the first unit that uses it: the first random unit, or the first fixed one with drawn bases.",
+				"The property prints R once, in the first unit that uses it: the first random unit, or the first fixed one with drawn bases. No other test prints it.",
 			Authority: "docs/reference.md#histories-and-reach",
-			Limits:    "Up to three fixed seeds and three constructed histories, 15 generated histories and 13 bases. Every failure breaks one law, and has one smaller history, which passes.",
+			Limits:    "Up to three fixed seeds and three constructed histories, 15 generated histories and 13 bases, and one calibration. Every failure breaks one law, and has one smaller history, which passes.",
 		},
-		Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#campaigns.constructedBases", "campaign.go#campaigns.build", "config.go#selectSeed"},
+		Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#campaigns.constructedBases", "campaign.go#campaigns.built", "campaign.go#campaigns.build", "campaign.go#campaigns.drawAt",
+			"campaign.go#campaigns.replay", "generated.go#campaigns.drawn", "generated.go#stream", "config.go#selectSeed"},
 		Histories: Generated[streamCase]{
 			Arbitrary:   anyStreamCase,
 			FixedSeeds:  []uint64{1},
@@ -214,11 +225,13 @@ func TestUnits(t *testing.T) {
 			runsWrong("a unit goes on after it fails", "a drawn history breaks the law", "random seed: generated", func(u *streamUnit) {
 				u.Ran = append(u.Ran, place{Seed: "7", Draw: 3})
 			}),
-			runsWrong("a drawn base comes from the fixed seed", "a drawn base breaks the law", "fixed seed 1: built 1", func(u *streamUnit) { u.Ran[9].Seed = "2" }),
-			runsWrong("a drawn base starts its stream again", "a drawn base breaks the law", "fixed seed 1: built 1", func(u *streamUnit) { u.Ran[9].Draw = 0 }),
-			runsWrong("a drawn base replays with the fixed seed", "a drawn base breaks the law", "fixed seed 1: built 1", func(u *streamUnit) {
+			runsWrong("a drawn base comes from the fixed seed", "a drawn base breaks the law", secondAtSeedOne, func(u *streamUnit) { u.Ran[9].Seed = "2" }),
+			runsWrong("a drawn base starts its stream again", "a drawn base breaks the law", secondAtSeedOne, func(u *streamUnit) { u.Ran[9].Draw = 0 }),
+			runsWrong("a drawn base replays with the fixed seed", "a drawn base breaks the law", secondAtSeedOne, func(u *streamUnit) {
 				u.Replay = selects(1, 10, "random seed: built 1")
 			}),
+			runsWrong("a Replay line runs another history", "a drawn base breaks the law", secondAtSeedOne, func(u *streamUnit) { u.Again[0].Draw = 0 }),
+			runsWrong("a Replay line passes", "a drawn base breaks the law in a run without a seed", secondAtSeedOne, func(u *streamUnit) { u.Again = nil }),
 			reportsWrong("two units print the seed", "two runs draw their seed and their bases", func(r *streamReport) {
 				r.Runs[0].SeedLines = append(r.Runs[0].SeedLines, seedLine{"random seed: generated", "the drawn seed + 0"})
 			}),
@@ -251,13 +264,6 @@ func reportsWrong(name, history string, change func(*streamReport)) Calibration[
 	}
 }
 
-// An appendedCase is a pretend property, and one with one more constructed
-// history at the end of its list.
-type appendedCase struct {
-	Listed   streamCase
-	Appended *int // the DrawnBases of the one more, or nil
-}
-
 // An appendedReport compares what the two ran, without knowing what they should.
 type appendedReport struct {
 	// Listed are the units of the shorter list, as both properties ran them.
@@ -282,7 +288,7 @@ func appendedOf(t *testing.T, c appendedCase) (report appendedReport, err error)
 	for _, seed := range c.Listed.FixedSeeds {
 		units = append(units, fixedSeedUnit(seed)+own)
 	}
-	for _, unit := range append(units, slices.Collect(maps.Keys(report.Listed))...) {
+	for _, unit := range append(units, slices.Sorted(maps.Keys(report.Listed))...) {
 		if len(report.Appended[unit].Ran) == 0 {
 			report.Idle = append(report.Idle, unit)
 		}
@@ -312,7 +318,8 @@ var appendedSituations = []situation[appendedCase]{
 		func(c appendedCase) appendedCase { c.Listed.Breaks, c.Listed.Built = 0, []*int{nil, new(1)}; return c }},
 	{"a unit fails", func(c appendedCase) bool { return c.Listed.firstFailure("random seed: generated") > 0 },
 		func(c appendedCase) appendedCase {
-			c.Listed.Seed, c.Listed.Runs, c.Listed.Breaks = new(uint64(7)), 5, drawnAt(7, 2).Number
+			c.Listed.Runs = 5
+			c.Listed = c.Listed.breakingAt("random seed: generated", 2)
 			return c
 		}},
 }
@@ -327,7 +334,7 @@ func TestAppended(t *testing.T) {
 			Authority: "docs/reference.md#histories-and-reach",
 			Limits:    "It compares two runs and does not know what they should have run, which runner.units checks. A run that draws its seed draws other histories each time, so it is left out.",
 		},
-		Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#campaigns.constructedBases"},
+		Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#campaigns.constructedBases", "campaign.go#campaigns.built"},
 		Histories: Generated[appendedCase]{
 			Arbitrary:   anyAppendedCase,
 			FixedSeeds:  []uint64{1},

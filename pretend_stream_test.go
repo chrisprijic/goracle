@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"iter"
 	"math"
 	"math/rand/v2"
@@ -23,9 +24,12 @@ type streamCase struct {
 	FixedSeeds       []uint64
 	// Seed is the GORACLE_SEED of the run. Without one, the case runs twice.
 	Seed *uint64
-	// Breaks makes the histories whose number it divides break the law, or none
-	// when it is 0 or the run draws its seed.
-	Breaks uint64
+	// LeftOut is how many units do not run, from the first on, as when go test
+	// -run selects later ones.
+	LeftOut int
+	// Breaks chooses the places that break the law, about one in eight, or none
+	// when it is 0.
+	Breaks int
 }
 
 // A numbered history is what the generator draws at one place.
@@ -84,7 +88,8 @@ type streamRun struct {
 
 type streamUnit struct {
 	Ran    []place
-	Replay string // what the Replay line of its failure selects
+	Replay string  // what the Replay line of its failure selects
+	Again  []place // what that line runs, when it fails too
 }
 
 type seedLine struct{ Unit, Seed string }
@@ -99,112 +104,168 @@ func (c streamCase) seedAt(seed uint64, random bool, k int) string {
 	return fmt.Sprint(seed + uint64(k))
 }
 
-func builtName(k int) string { return fmt.Sprint("built ", k) }
-
-func streamsOf(t *testing.T, c streamCase) (report streamReport, err error) {
-	run, seed, err := c.run(t)
-	report.Runs = append(report.Runs, run)
-	if err != nil || c.Seed != nil {
-		return report, err
-	}
-	run, second, err := c.run(t)
-	return streamReport{append(report.Runs, run), seed == second}, err
+func (c streamCase) breaks(p place) bool {
+	hash := fnv.New64a()
+	_, _ = fmt.Fprint(hash, p.Seed, " ", p.Draw)
+	return c.Breaks != 0 && !p.Smaller && rand.New(rand.NewPCG(uint64(c.Breaks), hash.Sum64())).IntN(8) == 0
 }
 
-// run runs every unit of the property once, in order. seed is the one that it
-// printed last.
+func builtName(k int) string { return fmt.Sprint("built ", k) }
+
+func fixedSeedUnit(seed uint64) string { return fmt.Sprintf("fixed seed %d: ", seed) }
+
+func selects(seed, path, unit any) string { return fmt.Sprintf("%v at %v of %v", seed, path, unit) }
+
+func streamsOf(t *testing.T, c streamCase) (report streamReport, err error) {
+	first, seed, err := c.run(t)
+	if err != nil || c.Seed != nil {
+		return streamReport{Runs: []streamRun{first}}, err
+	}
+	second, other, err := c.run(t)
+	return streamReport{[]streamRun{first, second}, len(first.SeedLines) > 0 && seed == other}, err
+}
+
+// run runs the units of the property in order, and then the Replay line of each
+// that fails. seed is the one that it printed last.
 func (c streamCase) run(t *testing.T) (run streamRun, seed uint64, err error) {
 	run.Units = map[string]streamUnit{}
 	env := map[string]string{"GORACLE_RUNS_MULTIPLIER": fmt.Sprint(c.Multiplier)}
 	if c.Seed != nil {
 		env["GORACLE_SEED"] = fmt.Sprint(*c.Seed)
 	}
-	config, err := Config{}.Parse(env)
+	r := &streamRunner{streamCase: c, places: map[numbered]place{}}
+	for _, fixed := range c.FixedSeeds {
+		r.learn(fixed, false)
+	}
+	units, err := r.load(t, env)
 	if err != nil {
 		return run, 0, err
 	}
-	var ranNow []numbered
-	compiled, err := c.property(func(n numbered) { ranNow = append(ranNow, n) }).compile()
-	if err != nil {
-		return run, 0, err
-	}
-	units, err := compiled.generatedUnits(&collection{t: t, config: config})
-	if err != nil {
-		return run, 0, err
-	}
-	ran := map[string][]numbered{}
-	for _, u := range units {
-		ranNow = nil
-		var out strings.Builder
-		state := &unitState{t: t, out: &out, property: "pretend", name: u.raw}
-		failure := state.run(func(state *unitState) error { return u.run(t, state) })
-		for line := range strings.Lines(out.String()) {
-			if logged, ok := strings.CutPrefix(line, "GORACLE_SEED "); ok {
-				var printed struct {
-					Property string
-					Seed     uint64
-				}
-				if err := json.Unmarshal([]byte(logged), &printed); err != nil || printed.Property != "pretend" {
-					return run, 0, fmt.Errorf("the seed line is %s", logged)
-				}
-				seed = printed.Seed
-				run.SeedLines = append(run.SeedLines, seedLine{u.raw, c.seedAt(seed, true, 0)})
-			}
+	for _, u := range units[min(c.LeftOut, len(units)):] {
+		ran, failure := r.runUnit(t, u.raw, u.run)
+		for _, seed := range r.printedSeeds() {
+			r.seed = seed
+			r.learn(seed, true)
+			run.SeedLines = append(run.SeedLines, seedLine{u.raw, c.seedAt(seed, true, 0)})
 		}
 		if !strings.HasPrefix(u.raw, "fixed seed ") && !strings.HasPrefix(u.raw, "random seed: ") {
 			continue
 		}
-		unit := streamUnit{}
+		unit := streamUnit{Ran: ran}
 		if failure != nil {
-			unit.Replay = failure.Error()
-			if line := replayIn.FindStringSubmatch(unit.Replay); line != nil {
-				unit.Replay = selects(line[1], line[2], line[4])
+			line := replayIn.FindStringSubmatch(failure.Error())
+			if line == nil {
+				return run, 0, failure
+			}
+			unit.Replay = selects(line[1], line[2], line[4])
+			if c.Seed == nil && len(run.SeedLines) > 0 && line[1] == fmt.Sprint(r.seed) {
+				unit.Replay = selects(c.seedAt(r.seed, true, 0), line[2], line[4])
+			}
+			if unit.Again, err = r.replay(t, line); err != nil {
+				return run, 0, err
 			}
 		}
-		ran[u.raw], run.Units[u.raw] = ranNow, unit
+		run.Units[u.raw] = unit
 	}
+	return run, r.seed, nil
+}
 
-	places := c.places(seed)
-	for name, unit := range run.Units {
-		for _, n := range ran[name] {
-			from, ok := places[numbered{Number: n.Number, Edge: n.Edge}]
-			if !ok {
-				from.Draw = -1 // The case has no such place.
+// A streamRunner runs a streamCase through the real runner.
+type streamRunner struct {
+	streamCase
+	out    strings.Builder // of the running unit
+	seed   uint64          // the one that a unit printed last
+	places map[numbered]place
+	ran    []place // by the running unit
+}
+
+func (r *streamRunner) load(t *testing.T, env map[string]string) ([]unit, error) {
+	config, err := Config{}.Parse(env)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := r.property().compile()
+	if err != nil {
+		return nil, err
+	}
+	return compiled.generatedUnits(&collection{t: t, config: config})
+}
+
+func (r *streamRunner) runUnit(t *testing.T, name string, do func(*testing.T, *unitState) error) (ran []place, failure error) {
+	r.ran = nil
+	r.out.Reset()
+	state := &unitState{t: t, out: &r.out, property: "pretend", name: name}
+	failure = state.run(func(state *unitState) error { return do(t, state) })
+	return r.ran, failure
+}
+
+// replay runs a Replay line, which is a new process in a real run. It returns
+// what fails there.
+func (r *streamRunner) replay(t *testing.T, line []string) ([]place, error) {
+	again := &streamRunner{streamCase: r.streamCase, places: r.places}
+	units, err := again.load(t, map[string]string{
+		"GORACLE_SEED": line[1], "GORACLE_PATH": line[2], "GORACLE_PROPERTY": line[3], "GORACLE_UNIT": line[4],
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range units {
+		if u.raw == line[4] {
+			if ran, failure := again.runUnit(t, u.raw, u.replay); failure != nil {
+				return ran, nil
 			}
-			from.Built, from.Smaller = n.Built, n.Smaller
-			unit.Ran = append(unit.Ran, from)
-		}
-		run.Units[name] = unit
-	}
-	return run, seed, nil
-}
-
-func selects(seed, path, unit any) string { return fmt.Sprintf("%v at %v of %v", seed, path, unit) }
-
-// places tells where each number is drawn from, for every seed that the case
-// could use.
-func (c streamCase) places(runSeed uint64) map[numbered]place {
-	places := map[numbered]place{}
-	for at, seed := range append([]uint64{runSeed}, c.FixedSeeds...) {
-		for k := range len(c.Built) + 1 {
-			for i := range 20 {
-				places[drawnAt(seed+uint64(k), i)] = place{Seed: c.seedAt(seed, at == 0, k), Draw: i}
-			}
 		}
 	}
-	return places
+	return nil, nil
 }
 
-func (c streamCase) breaks(n numbered) bool {
-	return c.Seed != nil && c.Breaks != 0 && n.Number%c.Breaks == 0 && !n.Smaller
+// printedSeeds reads the seed lines of the running unit.
+func (r *streamRunner) printedSeeds() (seeds []uint64) {
+	for line := range strings.Lines(r.out.String()) {
+		var printed struct {
+			Property string
+			Seed     uint64
+		}
+		logged, ok := strings.CutPrefix(line, "GORACLE_SEED ")
+		if ok && json.Unmarshal([]byte(logged), &printed) == nil && printed.Property == "pretend" {
+			seeds = append(seeds, printed.Seed)
+		}
+	}
+	return seeds
 }
 
-func (c streamCase) property(ran func(numbered)) Property[numbered, bool] {
+// learn draws what the streams at a seed hold.
+func (r *streamRunner) learn(seed uint64, random bool) {
+	for k := range len(r.Built) + 1 {
+		for i := range 20 {
+			r.places[drawnAt(seed+uint64(k), i)] = place{Seed: r.seedAt(seed, random, k), Draw: i}
+		}
+	}
+}
+
+// placeOf finds where a history was drawn. The runner prints the run's seed
+// before it draws at it.
+func (r *streamRunner) placeOf(n numbered) place {
+	drawn := numbered{Number: n.Number, Edge: n.Edge}
+	if _, ok := r.places[drawn]; !ok {
+		for _, seed := range r.printedSeeds() {
+			r.learn(seed, true)
+		}
+	}
+	from, ok := r.places[drawn]
+	if !ok {
+		from.Draw = -1 // The case has no such place.
+	}
+	from.Built, from.Smaller = n.Built, n.Smaller
+	return from
+}
+
+func (r *streamRunner) property() Property[numbered, bool] {
 	histories := Generated[numbered]{
-		Arbitrary: anyNumbered, Runs: c.Runs, Bases: c.Bases, DrawnBases: c.DrawnBases, FixedSeeds: c.FixedSeeds,
+		Arbitrary: anyNumbered, Runs: r.Runs, Bases: r.Bases, DrawnBases: r.DrawnBases, FixedSeeds: r.FixedSeeds,
 		Fixed: []FixedHistory[numbered]{{Name: "a fixed one", History: numbered{Smaller: true}}},
 	}
-	for k, drawnBases := range c.Built {
+	for k, drawnBases := range r.Built {
 		histories.Constructed = append(histories.Constructed, ConstructedHistory[numbered]{
 			Name: builtName(k), DrawnBases: drawnBases,
 			Build: func(base numbered) numbered { base.Built = builtName(k); return base },
@@ -215,13 +276,15 @@ func (c streamCase) property(ran func(numbered)) Property[numbered, bool] {
 		Histories: histories,
 		Model:     func(numbered, Trace) bool { return false },
 		Driver: func(_ context.Context, n numbered, observe Observe) error {
-			ran(n)
-			observe("broken", c.breaks(n))
+			from := r.placeOf(n)
+			r.ran = append(r.ran, from)
+			observe("broken", r.breaks(from))
 			return nil
 		},
 		Check: func(_ numbered, trace Trace, expected bool) *Violation {
 			return Differs("broken", "law", trace[0].Value, any(expected))
 		},
+		Calibrations: []Calibration[numbered]{{Name: "planted", History: Fixed("a fixed one"), Law: "law", Fault: alwaysReports[numbered](true)}},
 	}
 }
 
@@ -235,14 +298,18 @@ var anyStreamCase = gen.Struct(
 	gen.Field(func(c *streamCase) *[]*int { return &c.Built }, gen.Slice(gen.ConstantFrom(nil, nil, nil, new(0), new(1), new(4)), 0, 3)),
 	gen.Field(func(c *streamCase) *[]uint64 { return &c.FixedSeeds }, gen.UniqueSlice(anySeed, itself[uint64], 0, 3)),
 	gen.Field(func(c *streamCase) **uint64 { return &c.Seed }, gen.OneOf(gen.Ptr(anySeed), gen.Ptr(anySeed), gen.Constant[*uint64](nil))),
-	gen.Field(func(c *streamCase) *uint64 { return &c.Breaks }, anyOf(func(r *rand.Rand) uint64 {
-		return []uint64{0, 0, 2, 5, 10, 20, 40}[r.IntN(7)]
-	}, 0)),
+	gen.Field(func(c *streamCase) *int { return &c.LeftOut }, gen.ConstantFrom(0, 0, 0, 1, 2, 4)),
+	gen.Field(func(c *streamCase) *int { return &c.Breaks }, gen.OneOf(gen.Constant(0), gen.Integer(1, 1_000))),
 )
 
-func fixedSeedUnit(seed uint64) string { return fmt.Sprintf("fixed seed %d: ", seed) }
+// An appendedCase is a pretend property, and one with one more constructed
+// history at the end of its list.
+type appendedCase struct {
+	Listed   streamCase
+	Appended *int // the new history's own DrawnBases, or nil
+}
 
 var anyAppendedCase = gen.Struct(
-	gen.Field(func(c *appendedCase) *streamCase { return &c.Listed }, gen.Filter(anyStreamCase, func(c streamCase) bool { return c.Seed != nil })),
+	gen.Field(func(c *appendedCase) *streamCase { return &c.Listed }, gen.Filter(anyStreamCase, func(c streamCase) bool { return c.Seed != nil && c.LeftOut == 0 })),
 	gen.Field(func(c *appendedCase) **int { return &c.Appended }, gen.ConstantFrom(nil, new(0), new(4))),
 )
