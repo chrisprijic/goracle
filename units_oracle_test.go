@@ -28,6 +28,7 @@ package goracle
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -53,11 +54,15 @@ func expectedStreams(c streamCase) streamReport {
 			from := place{Seed: c.seedAt(seed, random, k), Draw: i, Built: built}
 			unit.Ran = append(unit.Ran, from)
 			if c.breaks(from) {
-				// Its Replay line runs it alone. Its only smaller history passes.
-				unit.Again = []place{from}
-				unit.Replay = selects(c.seedAt(seed, random, 0), i, "random seed: "+name)
+				// Its Replay line runs one history, itself or its only smaller one.
+				failed, path := from, fmt.Sprint(i)
 				from.Smaller = true
 				unit.Ran = append(unit.Ran, from)
+				if c.breaks(from) {
+					failed, path = from, path+":0"
+				}
+				unit.Again = []place{failed}
+				unit.Replay = selects(c.seedAt(seed, random, 0), path, "random seed: "+name)
 				break
 			}
 		}
