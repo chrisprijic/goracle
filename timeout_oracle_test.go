@@ -58,7 +58,7 @@ func expectedTimes(c timedCase) map[string]timedUnit {
 		"calibration: a changed trace": 1, "calibration: a wrong driver": 2,
 	}
 	for _, seed := range []string{"fixed seed 1: ", "random seed: "} {
-		histories[seed+"built"], histories[seed+"generated"] = timedBases, c.Runs
+		histories[seed+"built"], histories[seed+"generated"] = timedBases+1, c.Runs // One base is drawn at the seed of the run.
 	}
 	if c.Listed {
 		histories = map[string]int{"reach": 0, "determinism": 2 * c.Runs, "calibration: a changed trace": 1, "calibration: a wrong driver": 2}
@@ -83,7 +83,11 @@ func expectedTimes(c timedCase) map[string]timedUnit {
 		}
 		if seed, campaign, ok := strings.Cut(name, "seed"); unit.Late && ok {
 			_, campaign, _ = strings.Cut(campaign, ": ")
-			unit.Names = selects(map[string]int{"fixed ": 1, "random ": timedSeed}[seed], unit.Ran-1, "random seed: "+campaign)
+			from := map[string]int{"fixed ": 1, "random ": timedSeed}[seed]
+			if unit.Ran > timedBases && campaign == "built" {
+				from = timedSeed
+			}
+			unit.Names = selects(from, unit.Ran-1, "random seed: "+campaign)
 		}
 		units[name] = unit
 	}
@@ -108,7 +112,7 @@ func timesOf(t *testing.T, c timedCase) (map[string]timedUnit, error) {
 	p := Property[int, Trace]{
 		ID: "pretend", Law: Law{Statement: "s", Authority: "a", Limits: "x"}, Owns: []string{"budget.go"},
 		Histories: Generated[int]{
-			Arbitrary: gen.Integer(0, 9), Runs: c.Runs, Bases: timedBases, FixedSeeds: []uint64{1},
+			Arbitrary: gen.Integer(0, 9), Runs: c.Runs, Bases: timedBases, DrawnBases: 1, FixedSeeds: []uint64{1},
 			Fixed:       []FixedHistory[int]{{Name: "refund", History: 4}},
 			Constructed: []ConstructedHistory[int]{{Name: "built", Build: itself[int]}},
 		},
@@ -182,6 +186,7 @@ var anyTimedCase = gen.Struct(
 
 var timedSituations = []situation[timedCase]{
 	timed("only a campaign is late", timedCase{Timeout: time.Second, Takes: 300 * time.Millisecond, Runs: 5}),
+	timed("a drawn base is late", timedCase{Timeout: 2 * time.Second, Takes: 700 * time.Millisecond, Runs: 5}),
 	timed("every history is late", timedCase{Timeout: 100 * time.Millisecond, Takes: 300 * time.Millisecond, Runs: 2}),
 	timed("all units together take longer than the timeout", timedCase{Timeout: 2 * time.Second, Takes: 700 * time.Millisecond, Runs: 1}),
 	timed("the default is two minutes", timedCase{Takes: 50 * time.Second, Runs: 3}),
@@ -200,7 +205,7 @@ func TestTimeout(t *testing.T) {
 		Law: Law{
 			Statement: "A property's Timeout limits every unit that it registers, each on its own: fixed histories, campaigns, cases, reach, calibrations and determinism. " +
 				"The limit is two minutes by default, and a negative one is none. " +
-				"A unit that passes it fails, and starts no other history. A late campaign unit names the history that ran then by its Replay line.",
+				"A unit that passes it fails, and starts no other history. A late campaign unit names the history that ran then by its Replay line, a drawn base at the seed of the run.",
 			Authority: "docs/reference.md#what-gets-judged",
 			Limits:    "Histories that all take equally long and ignore their context, on synctest's clock. A unit that ends at the very instant of its Timeout is left out.",
 		},
@@ -226,6 +231,7 @@ func TestTimeout(t *testing.T) {
 			timesWrong("a campaign has no limit", "only a campaign is late", "random seed: generated", timedUnit{Ran: 5}),
 			timesWrong("a unit runs the rest", "only a campaign is late", "random seed: generated", timedUnit{5, true, selects(7, 4, "random seed: generated")}),
 			timesWrong("it names the history before", "only a campaign is late", "fixed seed 1: generated", timedUnit{4, true, selects(1, 2, "random seed: generated")}),
+			timesWrong("it names a drawn base at the fixed seed", "a drawn base is late", "fixed seed 1: built", timedUnit{3, true, selects(1, 2, "random seed: built")}),
 			timesWrong("a calibration has no limit", "every history is late", "calibration: a wrong driver", timedUnit{Ran: 2}),
 			timesWrong("all units share one limit", "all units together take longer than the timeout", "calibration: a wrong driver", timedUnit{Ran: 1, Late: true}),
 			timesWrong("the default is no limit", "the default is two minutes", "random seed: generated", timedUnit{Ran: 3}),
