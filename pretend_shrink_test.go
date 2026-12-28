@@ -81,9 +81,10 @@ type unitReport struct {
 }
 
 var (
-	pathIn   = regexp.MustCompile(` failed at path ([\d:]+)[,.]`)
-	shownIn  = regexp.MustCompile(`(?m)^Counterexample: \{"Test":(\d+)`)
-	replayIn = regexp.MustCompile(`(?m)^Replay.*?GORACLE_SEED\W+(\d+)\W+GORACLE_PATH\W+([\d:]+)\W.*?GORACLE_PROPERTY\W+(\w+)\W.*?GORACLE_UNIT\W+([\w: ]+)`)
+	pathIn  = regexp.MustCompile(` failed at path ([\d:]+)[,.]`)
+	shownIn = regexp.MustCompile(`(?m)^Counterexample: \{"Test":(\d+)`)
+	// replayIn reads the line for any shell.
+	replayIn = regexp.MustCompile(`(?m)^Replay.*?GORACLE_SEED\W+(\d+).*?GORACLE_PATH\W+([\d:]+).*?GORACLE_PROPERTY\W+(\w+).*?GORACLE_UNIT\W+([\w: ]+)`)
 )
 
 func shrinkOf(t *testing.T, c shrinkCase) (report shrinkReport, err error) {
