@@ -82,7 +82,7 @@ type replayLineReport struct {
 var (
 	anyPrefixReplay  = regexp.MustCompile(`(?m)^Replay.*?(\w+)_SEED\W+(\d+).*?(\w+)_PATH\W+([\d:]+).*?(\w+)_PROPERTY\W+(\w+).*?(\w+)_UNIT\W+([\w: ]+)`)
 	counterexampleIn = regexp.MustCompile(`(?m)^Counterexample: .*$`)
-	drawnBaseIn      = regexp.MustCompile(`(?m)^Drawn base: history (\d+) is base (\d+) of constructed history "([^"]*)" drawn from the run's random seed (\d+) .*, not from seed (\d+)\..* replay this history on the base commit: .* do not block on it\.`)
+	drawnBaseIn      = regexp.MustCompile(`(?m)^Drawn base: history (\d+) is base (\d+) of constructed history "([^"]*)" drawn from the run's random seed (\d+) .*, not from seed (\d+)\..* replay this history on the base commit: .* file it with its full history, or find its issue, and do not block on it\.`)
 )
 
 func replayOfRun(t *testing.T, c replayCase) (report replayReport, err error) {
@@ -142,7 +142,8 @@ func replayOfRun(t *testing.T, c replayCase) (report replayReport, err error) {
 				return report, err
 			}
 			line.Replayed, line.Fails = ran, same != nil
-			line.Same = same != nil && counterexampleIn.FindString(same.Error()) == counterexampleIn.FindString(failure.Error())
+			first := counterexampleIn.FindString(failure.Error())
+			line.Same = same != nil && first != "" && counterexampleIn.FindString(same.Error()) == first
 		}
 		report.Lines[u.raw] = line
 	}
@@ -210,7 +211,7 @@ func (c replayCase) load(t *testing.T, env map[string]string, named *uint64, pla
 	}
 	switch {
 	case run.problems != nil:
-		run.runs, run.units = nil, nil // Run runs nothing then.
+		run.runs, run.units = nil, nil // Run runs nothing then, which testdata/register checks.
 	case len(run.runs) == all:
 		run.runs = []string{"all of them"}
 	}
@@ -231,7 +232,7 @@ var typedSeeds = map[string]uint64{"7": 7, "0": 0, " 7 ": 7, "+7": 7, "-1": math
 
 var (
 	fineSeeds      = []string{"7", "0", " 7 ", "+7", "-1", "18446744073709551615", "-9223372036854775808"}
-	finePaths      = []string{"0", "1", "2", "2:0", "5", "1:1", "0:0:0"}
+	finePaths      = []string{"0", "1", "2", "2:0", "3", "5", "1:1", "0:0:0"}
 	fineProperties = []string{"pretend", "pretend", "other"}
 	fineUnits      = []string{"random seed: generated", "random seed: built 0"}
 
@@ -240,9 +241,9 @@ var (
 	anyReplayCase = gen.OneOf(
 		gen.Weight(2, replayCaseOf(
 			typed(fineSeeds, "", " ", "x", "0x10", "1.5", "18446744073709551616", "-9223372036854775809"),
-			typed(finePaths, "", " ", "x", "0:", " 0", "-1", "0:99999999999999999999"),
-			typed(fineProperties, "", " ", "nobody's"),
-			typed(fineUnits, "", "generated", "random seed: built 1", "fixed seed 1: generated", "random_seed:_generated"),
+			typed(finePaths, "", " ", "x", "0:", " 0", "-1", "0x1", "0:99999999999999999999"),
+			typed(fineProperties, "", " ", "nobody's", " pretend"),
+			typed(fineUnits, "", "generated", "random seed: built 1", "fixed seed 1: generated", "random_seed:_generated", " random seed: generated"),
 		)),
 		replayCaseOf(gen.Ptr(gen.ConstantFrom(fineSeeds...)), gen.Ptr(gen.ConstantFrom(finePaths...)), gen.Ptr(gen.ConstantFrom(fineProperties...)), gen.Ptr(gen.ConstantFrom(fineUnits...))),
 		replayCaseOf(gen.OneOf(unset, gen.Ptr(gen.ConstantFrom(fineSeeds...))), unset, unset, unset),

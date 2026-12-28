@@ -26,6 +26,7 @@ package goracle
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func (c replayCase) seed() *uint64 {
 
 // steps are the numbers of a path that is fine.
 func (c replayCase) steps() []int {
-	return map[string][]int{"0": {0}, "1": {1}, "2": {2}, "5": {5}, "2:0": {2, 0}, "1:1": {1, 1}, "0:0:0": {0, 0, 0}}[*c.Path]
+	return map[string][]int{"0": {0}, "1": {1}, "2": {2}, "3": {3}, "5": {5}, "2:0": {2, 0}, "1:1": {1, 1}, "0:0:0": {0, 0, 0}}[*c.Path]
 }
 
 func expectedReplay(c replayCase) (report replayReport) {
@@ -185,6 +186,16 @@ var replaySituations = []situation[replayCase]{
 		return c
 	}},
 	loaded("a path of a generated property has no unit", "requires", func(c *replayCase) { c.typing(new("7"), new("0"), new("pretend"), nil) }),
+	typedAs("only a unit, and it is empty", nil, nil, nil, new("")),
+	typedAs("only a path, and it is empty", nil, new(""), nil, nil),
+	typedAs("only a property, and it is empty", nil, nil, new(""), nil),
+	typedAs("an empty property without a path", new("7"), nil, new(""), nil),
+	typedAs("the seed is below the smallest one", new("-9223372036854775809"), nil, nil, nil),
+	typedAs("the seed is no integer, and a unit has no property", new("x"), nil, nil, new("generated")),
+	typedAs("the path is a hexadecimal number", new("7"), new("0x1"), new("pretend"), new("random seed: generated")),
+	typedAs("the property has a space before it", new("7"), new("0"), new(" pretend"), new("random seed: generated")),
+	typedAs("the unit has a space before it", new("7"), new("0"), new("pretend"), new(" random seed: generated")),
+	typedAs("the unit is spelled as go test prints it", new("7"), new("0"), new("pretend"), new("random_seed:_generated")),
 	loaded("the unit is not a random one", "no random unit", func(c *replayCase) {
 		c.typing(new("7"), new("0"), new("pretend"), new("fixed seed 1: generated"))
 	}),
@@ -281,6 +292,12 @@ func misread(name, problem string, change func(*replayCase)) situation[replayCas
 	}, func(c replayCase) replayCase { change(&c); return c }}
 }
 
+// typedAs is a run with exactly these variables, and no other mistake.
+func typedAs(name string, seed, path, property, unit *string) situation[replayCase] {
+	build := func(c replayCase) replayCase { c.typing(seed, path, property, unit); return c }
+	return situation[replayCase]{name, func(c replayCase) bool { return reflect.DeepEqual(c, build(c)) }, build}
+}
+
 // loaded is a run in which only one property fails to load, with that problem.
 func loaded(name, problem string, change func(*replayCase)) situation[replayCase] {
 	return situation[replayCase]{name, func(c replayCase) bool {
@@ -294,7 +311,7 @@ func TestReplay(t *testing.T) {
 		ID: "runner.replay",
 		Law: Law{
 			Statement: "A failing campaign unit prints a Replay line: the seed, path and property of its counterexample, and the random unit of the same name, under the configured prefix. " +
-				"When a fixed seed fails at a drawn base, the seed is the one of the run. The failure then names the base, and tells the reader to replay it on the base commit and not to block on a failure that both share. " +
+				"When a fixed seed fails at a drawn base, the seed is the one of the run. The failure then names the base, and tells the reader to replay it on the base commit, and to file a failure that both share and not to block on it. " +
 				"Under the line's variables only that random unit runs. It runs the counterexample alone, and fails with it. " +
 				"The variables are read in this order, and the first problem is the one reported: a variable of an older version, a path without a seed, a property without a path, a seed that is no integer, an empty path, one that is not numbers, a path without a property, a property that is not registered. A unit without a property comes last. " +
 				"Then a property that a path selects fails to load when it is generated and no unit is named, and when the named unit is not one of its random units, also when it lists its cases. " +
