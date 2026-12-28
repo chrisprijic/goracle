@@ -46,8 +46,11 @@ type dataCase struct {
 	// The model owes the leaf Owed in the observation at Wrong, if there is one.
 	Wrong int
 	Owed  string
-	// ChangesLater says that the driver changes each value once it is observed.
-	ChangesLater bool
+	// Changes is what holds each observed value, and changes after that: a name
+	// in changing, or "" when nothing does.
+	Changes string
+	// Unlabelled is a list of cases that are named after their data.
+	Unlabelled bool
 }
 
 const (
@@ -81,17 +84,13 @@ func (c dataCase) values() []pretendValue {
 
 func expectedData(c dataCase) dataReport {
 	report := dataReport{Loads: c.Place == inObservations || c.Place == inDrawn}
-	for i, v := range c.values() {
-		_, bad := badLeaves[v.Leaf]
-		tooDeep := v.Leaf == tooDeepLeaf
-		if !tooDeep && (!bad || c.Place == inDrawn) {
-			continue
-		}
+	if i := c.refused(); i >= 0 {
+		v := c.Values[i]
 		report.Why, report.At = badLeaves[v.Leaf].why, v.path()
-		if tooDeep {
+		if v.Leaf == tooDeepLeaf {
 			report.Why, report.At = pastTheLimit, "" // It is about the whole value.
-		} else if c.ChangesLater && c.Place == inObservations {
-			report.At = ".Held" + report.At
+		} else if c.Place == inObservations {
+			report.At = changing[c.Changes].at + report.At
 		}
 		report.At = map[string]string{
 			inObservations: fmt.Sprintf("observation %d (%q)", i, checkpointOf(i)),
@@ -115,13 +114,9 @@ func checkpointOf(i int) string { return fmt.Sprint("paid ", i) }
 // observe records each value, and may change it after that.
 func (c dataCase) observe(_ context.Context, _ any, observe Observe) error {
 	for i, v := range c.Values {
-		if !c.ChangesLater {
-			observe(checkpointOf(i), v.make())
-			continue
-		}
-		held := &Embedded{v.make()} // An error would be shared, not copied.
-		observe(checkpointOf(i), held)
-		held.Held = func() {}
+		value, change := changing[c.Changes].hold(v.make())
+		observe(checkpointOf(i), value)
+		change()
 	}
 	return nil
 }
@@ -131,10 +126,7 @@ func (c dataCase) owed(any, Trace) (owed Trace) {
 		if i == c.Wrong {
 			v.Leaf = c.Owed
 		}
-		value := v.make()
-		if c.ChangesLater {
-			value = &Embedded{value}
-		}
+		value, _ := changing[c.Changes].hold(v.make())
 		owed = append(owed, Observation{checkpointOf(i), value})
 	}
 	return owed
@@ -168,10 +160,12 @@ func dataReportOf(t *testing.T, c dataCase) (report dataReport, err error) {
 	p.Histories = drawn
 	if c.Place == inCases {
 		list, labels := Enumerated[any]{}, 0
+		if !c.Unlabelled {
+			p.Label = func(any) string { labels++; return fmt.Sprint("case ", labels) }
+		}
 		for _, v := range c.Values {
 			list.Cases = append(list.Cases, v.make())
 		}
-		p.Label = func(any) string { labels++; return fmt.Sprint("case ", labels) } // Equal cases need it.
 		p.Histories = list
 	}
 
@@ -228,17 +222,15 @@ var anyDataCase = gen.Struct(
 	gen.Field(func(c *dataCase) *[]pretendValue { return &c.Values }, gen.Slice(anyValue, 1, 3)),
 	gen.Field(func(c *dataCase) *int { return &c.Wrong }, gen.Integer(0, 3)),
 	gen.Field(func(c *dataCase) *string { return &c.Owed }, anyGoodLeaf),
-	gen.Field(func(c *dataCase) *bool { return &c.ChangesLater }, gen.Bool()),
+	gen.Field(func(c *dataCase) *string { return &c.Changes }, gen.ConstantFrom(slices.Sorted(maps.Keys(changing))...)),
+	gen.Field(func(c *dataCase) *bool { return &c.Unlabelled }, gen.Bool()),
 )
 
-// refused is the leaf of the value that goracle refuses, or "".
-func (c dataCase) refused() string {
-	for _, v := range c.values() {
-		if v.Leaf == tooDeepLeaf || badLeaves[v.Leaf].why != "" && c.Place != inDrawn {
-			return v.Leaf
-		}
-	}
-	return ""
+// refused is the index of the value that goracle refuses, or -1.
+func (c dataCase) refused() int {
+	return slices.IndexFunc(c.values(), func(v pretendValue) bool {
+		return v.Leaf == tooDeepLeaf || badLeaves[v.Leaf].why != "" && c.Place != inDrawn
+	})
 }
 
 var dataSituations = func() []situation[dataCase] {
@@ -247,26 +239,34 @@ var dataSituations = func() []situation[dataCase] {
 		return situation[dataCase]{
 			name:  name,
 			holds: func(c dataCase) bool { return c.Place == place && holds(c, expectedData(c)) },
-			build: func(c dataCase) dataCase { return dataCase{place, values, 3, "nil", c.ChangesLater} },
+			build: func(c dataCase) dataCase { return dataCase{place, values, 3, "nil", c.Changes, c.Unlabelled} },
 		}
 	}
 	refuses := func(leaf string) func(dataCase, dataReport) bool {
-		return func(c dataCase, _ dataReport) bool { return c.refused() == leaf }
+		return func(c dataCase, _ dataReport) bool { i := c.refused(); return i >= 0 && c.Values[i].Leaf == leaf }
 	}
+	unlabelled := in(inCases, "a case without a label is not data", func(c dataCase, r dataReport) bool {
+		return c.Unlabelled && !r.Loads && r.Why != pastTheLimit
+	}, pretendValue{Leaf: "a func"})
+	named := unlabelled.build
+	unlabelled.build = func(c dataCase) dataCase { c = named(c); c.Unlabelled = true; return c }
 	all := []situation[dataCase]{
 		in(inObservations, "a driver observes a value past the encoding limit", refuses(tooDeepLeaf), paid, pretendValue{Leaf: tooDeepLeaf}),
-		in(inObservations, "two observations are not data", func(c dataCase, r dataReport) bool {
-			return c.refused() == "a func" && c.Values[len(c.Values)-1].Leaf == "a channel"
+		in(inObservations, "two observations are not data", func(c dataCase, _ dataReport) bool {
+			return c.refused() == 0 && c.Values[0].Leaf == "a func" && c.Values[len(c.Values)-1].Leaf == "a channel"
 		}, pretendValue{Leaf: "a func"}, pretendValue{Leaf: "a channel"}),
 		in(inObservations, "a func inside of other values", func(c dataCase, _ dataReport) bool {
-			return c.refused() == "a func" && len(c.Values[0].In) == 3
+			return c.refused() == 0 && c.Values[0].Leaf == "a func" && len(c.Values[0].In) == 3
 		}, pretendValue{[]string{"a map", "a pointer", "a slice"}, "a func"}),
+		in(inObservations, "a driver observes fields of a hidden type", func(c dataCase, r dataReport) bool {
+			return r == dataReport{Loads: true} && c.Values[0].Leaf == "fields of a hidden type"
+		}, pretendValue{Leaf: "fields of a hidden type"}),
 		in(inCases, "a second case is not data", func(c dataCase, r dataReport) bool {
-			return strings.HasPrefix(r.At, "pretend: case 1") && c.refused() != tooDeepLeaf
-		},
-			paid, pretendValue{Leaf: "a func"}, pretendValue{Leaf: "a channel"}),
+			return c.refused() == 1 && r.Why != pastTheLimit
+		}, paid, pretendValue{Leaf: "a func"}, pretendValue{Leaf: "a channel"}),
+		unlabelled,
 		in(inCases, "a case is past the encoding limit", refuses(tooDeepLeaf), pretendValue{Leaf: tooDeepLeaf}),
-		in(inCases, "every case is data", func(c dataCase, r dataReport) bool { return r.Loads }, paid, pretendValue{Leaf: "NaN"}),
+		in(inCases, "every case is data", func(_ dataCase, r dataReport) bool { return r.Loads }, paid, pretendValue{Leaf: "NaN"}),
 		in(inFixed, "a fixed history is not data", func(_ dataCase, r dataReport) bool { return !r.Loads && r.Why != pastTheLimit }, pretendValue{Leaf: "a func"}),
 		in(inBuilt, "a built history is not data", func(_ dataCase, r dataReport) bool { return !r.Loads && r.Why != pastTheLimit }, pretendValue{Leaf: "a func"}),
 		in(inDrawn, "a drawn history is not data", func(c dataCase, _ dataReport) bool { return badLeaves[c.Values[0].Leaf].why != "" }, pretendValue{Leaf: "a func"}),
@@ -275,12 +275,14 @@ var dataSituations = func() []situation[dataCase] {
 	for _, leaf := range slices.Sorted(maps.Keys(badLeaves)) {
 		all = append(all, in(inObservations, "a driver observes "+leaf, refuses(leaf), paid, pretendValue{Leaf: leaf}))
 	}
-	changes := in(inObservations, "a value changes after it is observed", func(c dataCase, r dataReport) bool {
-		return c.ChangesLater && r == dataReport{Loads: true}
-	}, paid)
-	build := changes.build
-	changes.build = func(c dataCase) dataCase { c = build(c); c.ChangesLater = true; return c }
-	all = append(all, changes)
+	for _, held := range slices.Sorted(maps.Keys(changing))[1:] {
+		changes := in(inObservations, held+" changes after it is observed", func(c dataCase, r dataReport) bool {
+			return c.Changes == held && r == dataReport{Loads: true}
+		}, paid)
+		build := changes.build
+		changes.build = func(c dataCase) dataCase { c = build(c); c.Changes = held; return c }
+		all = append(all, changes)
+	}
 	// Each pair looks alike in some way, and is not the same data.
 	for _, pair := range [][2]string{{"0", "negative zero"}, {"an int", "an int64"}, {"NaN", "text"}, {"a nil slice", "an empty slice"}, {"an error", "an error of another type"}} {
 		all = append(all, situation[dataCase]{
@@ -289,7 +291,7 @@ var dataSituations = func() []situation[dataCase] {
 				return expectedData(c).Differs != "" && c.Values[c.Wrong].Leaf == pair[0] && c.Owed == pair[1]
 			},
 			build: func(c dataCase) dataCase {
-				return dataCase{inObservations, []pretendValue{{c.Values[0].In, pair[0]}}, 0, pair[1], c.ChangesLater}
+				return dataCase{inObservations, []pretendValue{{c.Values[0].In, pair[0]}}, 0, pair[1], c.Changes, c.Unlabelled}
 			},
 		})
 	}
@@ -300,14 +302,14 @@ func TestData(t *testing.T) {
 	Run(t, Property[dataCase, Trace]{
 		ID: "runner.data",
 		Law: Law{
-			Statement: "Observations and listed cases are data: booleans, numbers with -0, NaN and the infinities, strings, and nil; slices, arrays, maps, structs, pointers and errors of these. " +
+			Statement: "Observations and listed cases are data: booleans, integers, floats with -0, NaN and the infinities, strings, and nil; slices, arrays, maps, structs, pointers and errors of these, except for the few that docs/data.md names. " +
 				"A driver that observes anything else fails its history at once, with a DataError that names the observation, the path in it and why that part is not data. The first one decides, and no method of a value is called. " +
 				"A listed case, a fixed history or a built one like that does not load, and the failure names its path in the same way. " +
 				"A drawn history may be anything, and a failure still prints it. " +
 				"A value past the encoding limit fails as that limit, wherever it is. " +
 				"What counts is the value as it was when the driver observed it, and two values are equal only when they are the same data.",
 			Authority: "docs/reference.md#what-gets-judged",
-			Limits:    "Up to three values, each in up to three others, with one part at most that is not data, or a list of them. Shared values are ten levels deep. How data is encoded and decoded belongs to internal/data.",
+			Limits:    "Up to three values, each in up to three others, with one part at most that is not data, or a list of them. A built history is the same at each base. Shared values are ten levels deep. How data is encoded and decoded belongs to internal/data.",
 		},
 		Owns: []string{"window.go#window.observe", "window.go#dataError", "campaign.go#sampleOf", "generated.go#property.takeBack", "enumerated.go#property.enumeratedUnits", "verdict.go#equal", "judge.go#sample.text"},
 		Histories: Generated[dataCase]{
@@ -339,7 +341,7 @@ func TestData(t *testing.T) {
 				*r = dataReport{Loads: true, Why: "a func is not data", At: "pretend: history 0 at seed 7: history"}
 			}),
 			dataWrong("a drawn history is not printed", "a drawn history is not data", func(r *dataReport) { r.Prints = false }),
-			dataWrong("a later change counts", "a value changes after it is observed", func(r *dataReport) { r.Differs = checkpointOf(0) }),
+			dataWrong("a later change counts", "a field changes after it is observed", func(r *dataReport) { r.Differs = checkpointOf(0) }),
 			dataWrong("-0 equals 0", "0 is not negative zero", func(r *dataReport) { r.Differs = "" }),
 			dataWrong("a nil slice equals an empty one", "a nil slice is not an empty slice", func(r *dataReport) { r.Differs = "" }),
 		},
