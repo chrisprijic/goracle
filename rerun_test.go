@@ -11,6 +11,7 @@ import (
 // inside of real tests, whose names go test gives.
 func TestRerunInPlainGo(t *testing.T) {
 	needsPOSIX(t)
+	t.Parallel()
 	compared := 0
 	compare := func(c rerunCase) {
 		t.Helper()
