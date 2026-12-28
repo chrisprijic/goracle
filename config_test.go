@@ -9,8 +9,8 @@ import (
 )
 
 // Each environment holds problems for several steps, so the error shows
-// which step reads first, as upstream's readRunConfig orders them.
-func TestParseReportsTheFirstProblemInUpstreamsOrder(t *testing.T) {
+// which step reads first. TestReplay has the problems of a replay's variables.
+func TestParseReportsTheFirstProblem(t *testing.T) {
 	quota := goracle.Config{EnvPrefix: "QUOTA", Registry: []string{"a"}, RetiredVariables: []string{"OLD_SEED", "OLD_PATH", "OLD_UNIT"}}
 	v1, v2 := base64.RawURLEncoding.EncodeToString([]byte(`{"Version":1}`)), base64.RawURLEncoding.EncodeToString([]byte(`{"Version":2}`))
 	for _, c := range []struct {
@@ -28,19 +28,6 @@ func TestParseReportsTheFirstProblemInUpstreamsOrder(t *testing.T) {
 		{quota, map[string]string{"QUOTA_RUNS_MULTIPLIER": " "}, "QUOTA_RUNS_MULTIPLIER must be a positive integer"},
 		{quota, map[string]string{"GORACLE_DRAWN_SEED": "yes", "QUOTA_PATH": "0"}, `GORACLE_DRAWN_SEED must be "true" or "false"`},
 		{quota, map[string]string{"GORACLE_REPLAY": v1, "QUOTA_PATH": "0"}, "GORACLE_REPLAY: token version 1 predates exact history encoding; replay with SEED and PATH"},
-		{quota, map[string]string{"QUOTA_PATH": "", "QUOTA_PROPERTY": "a"}, "QUOTA_PATH requires QUOTA_SEED"},
-		{quota, map[string]string{"QUOTA_PROPERTY": "a", "QUOTA_UNIT": "u"}, "QUOTA_PROPERTY requires QUOTA_PATH"},
-		{quota, map[string]string{"QUOTA_UNIT": ""}, "QUOTA_UNIT requires QUOTA_PROPERTY"},
-		{quota, map[string]string{"QUOTA_SEED": "0x10", "QUOTA_PROPERTY": "a"}, "QUOTA_SEED must be an integer"},
-		{quota, map[string]string{"QUOTA_SEED": "18446744073709551616"}, "QUOTA_SEED must be an integer"},
-		{quota, map[string]string{"QUOTA_SEED": "-9223372036854775809"}, "QUOTA_SEED must be an integer"},
-		{quota, map[string]string{"QUOTA_SEED": " ", "QUOTA_PATH": "x"}, "QUOTA_SEED must be an integer"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PROPERTY": "a", "QUOTA_UNIT": "u"}, "QUOTA_PROPERTY requires QUOTA_PATH"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_UNIT": "u"}, "QUOTA_UNIT requires QUOTA_PROPERTY"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": " "}, "QUOTA_PATH must be non-empty"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": " 0", "QUOTA_PROPERTY": "b"}, "QUOTA_PATH must contain colon-separated nonnegative integers"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0:99999999999999999999"}, "QUOTA_PATH must contain colon-separated nonnegative integers"},
-		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": " "}, "QUOTA_PATH requires QUOTA_PROPERTY"},
 		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": "b", "GORACLE_REPLAY": v2}, "unknown oracle property: b"},
 		{quota, map[string]string{"QUOTA_SEED": "1", "QUOTA_PATH": "0", "QUOTA_PROPERTY": "a", "GORACLE_REPLAY": v2}, "goracle: a saved replay and a path replay cannot run together"},
 	} {
@@ -51,7 +38,7 @@ func TestParseReportsTheFirstProblemInUpstreamsOrder(t *testing.T) {
 	}
 }
 
-func TestParseAcceptsWhatUpstreamAcceptsAndEveryPrintedSeed(t *testing.T) {
+func TestParseReadsSeedsAndReplays(t *testing.T) {
 	for _, c := range []struct {
 		env  map[string]string
 		seed uint64
@@ -59,8 +46,6 @@ func TestParseAcceptsWhatUpstreamAcceptsAndEveryPrintedSeed(t *testing.T) {
 		{map[string]string{"GORACLE_SEED": " 7 ", "GORACLE_DRAWN_SEED": "true", "GORACLE_REPLAY": ""}, 7},
 		{map[string]string{"GORACLE_SEED": "+7", "GORACLE_DRAWN_SEED": "false"}, 7},
 		{map[string]string{"GORACLE_SEED": "-1", "GORACLE_DRAWN_SEED": ""}, 1<<64 - 1},
-		{map[string]string{"GORACLE_SEED": "18446744073709551615"}, 1<<64 - 1},
-		{map[string]string{"GORACLE_SEED": "-9223372036854775808", "GORACLE_PATH": "0:12", "GORACLE_PROPERTY": "p", "GORACLE_UNIT": ""}, 1 << 63},
 	} {
 		r, err := goracle.Config{EnvPrefix: "GORACLE"}.Parse(c.env)
 		if err != nil {

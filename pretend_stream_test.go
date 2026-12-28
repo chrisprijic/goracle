@@ -31,6 +31,8 @@ type streamCase struct {
 	// Breaks chooses the places that break the law, about one in eight, or none
 	// when it is 0.
 	Breaks int
+	// SmallerBreaks says that the smaller history breaks it too.
+	SmallerBreaks bool
 }
 
 // A numbered history is what the generator draws at one place.
@@ -40,7 +42,7 @@ type numbered struct {
 	Edge int
 	// Built names the constructed history that made it, if one did.
 	Built   string
-	Smaller bool // It takes the place of a history that failed, and passes.
+	Smaller bool // It takes the place of a history that failed.
 }
 
 var anyNumbered = gen.Struct(
@@ -109,7 +111,7 @@ func (c streamCase) seedAt(seed uint64, random bool, k int) string {
 func (c streamCase) breaks(p place) bool {
 	hash := fnv.New64a()
 	_, _ = fmt.Fprint(hash, p.Seed, " ", p.Draw)
-	return c.Breaks != 0 && !p.Smaller && rand.New(rand.NewPCG(uint64(c.Breaks), hash.Sum64())).IntN(8) == 0
+	return c.Breaks != 0 && (c.SmallerBreaks || !p.Smaller) && rand.New(rand.NewPCG(uint64(c.Breaks), hash.Sum64())).IntN(8) == 0
 }
 
 func builtName(k int) string { return fmt.Sprint("built ", k) }
@@ -135,7 +137,7 @@ func (c streamCase) run(t *testing.T) (run streamRun, seed uint64, err error) {
 	if c.Seed != nil {
 		env["GORACLE_SEED"] = fmt.Sprint(*c.Seed)
 	}
-	r := &streamRunner{streamCase: c, places: map[numbered]place{}}
+	r := &streamRunner{streamCase: c, id: "pretend", places: map[numbered]place{}}
 	for _, fixed := range c.FixedSeeds {
 		r.learn(fixed, false)
 	}
@@ -182,6 +184,7 @@ func (c streamCase) run(t *testing.T) (run streamRun, seed uint64, err error) {
 // A streamRunner runs a streamCase through the real runner.
 type streamRunner struct {
 	streamCase
+	id     string          // the property's
 	out    strings.Builder // of the running unit
 	seed   uint64          // the one that a unit printed last
 	places map[numbered]place
@@ -203,7 +206,7 @@ func (r *streamRunner) load(t *testing.T, env map[string]string) ([]unit, error)
 func (r *streamRunner) runUnit(t *testing.T, name string, do func(*testing.T, *unitState) error) (ran []place, failure error) {
 	r.ran = nil
 	r.out.Reset()
-	state := &unitState{t: t, out: &r.out, property: "pretend", name: name}
+	state := &unitState{t: t, out: &r.out, property: r.id, name: name}
 	failure = state.run(func(state *unitState) error { return do(t, state) })
 	return r.ran, failure
 }
@@ -211,7 +214,7 @@ func (r *streamRunner) runUnit(t *testing.T, name string, do func(*testing.T, *u
 // replay runs a Replay line, which is a new process in a real run. It returns
 // what breaks the law there, and the seeds that it prints.
 func (r *streamRunner) replay(t *testing.T, line []string) (ran []place, printed []uint64, err error) {
-	again := &streamRunner{streamCase: r.streamCase, places: r.places}
+	again := &streamRunner{streamCase: r.streamCase, id: r.id, places: r.places}
 	units, err := again.load(t, map[string]string{
 		"GORACLE_SEED": line[1], "GORACLE_PATH": line[2], "GORACLE_PROPERTY": line[3], "GORACLE_UNIT": line[4],
 	})
@@ -242,7 +245,7 @@ func (r *streamRunner) printedSeeds() (seeds []uint64) {
 			Seed     uint64
 		}
 		logged, ok := strings.CutPrefix(line, "GORACLE_SEED ")
-		if ok && json.Unmarshal([]byte(logged), &printed) == nil && printed.Property == "pretend" {
+		if ok && json.Unmarshal([]byte(logged), &printed) == nil && printed.Property == r.id {
 			seeds = append(seeds, printed.Seed)
 		}
 	}
@@ -287,7 +290,7 @@ func (r *streamRunner) property() Property[numbered, bool] {
 		})
 	}
 	return Property[numbered, bool]{
-		ID: "pretend", Law: Law{Statement: "s", Authority: "a", Limits: "x"}, Owns: []string{"budget.go"},
+		ID: r.id, Law: Law{Statement: "s", Authority: "a", Limits: "x"}, Owns: []string{"budget.go"},
 		Histories: histories,
 		Model:     func(numbered, Trace) bool { return false },
 		Driver: func(_ context.Context, n numbered, observe Observe) error {
@@ -315,6 +318,7 @@ var anyStreamCase = gen.Struct(
 	gen.Field(func(c *streamCase) **uint64 { return &c.Seed }, gen.OneOf(gen.Ptr(anySeed), gen.Ptr(anySeed), gen.Constant[*uint64](nil))),
 	gen.Field(func(c *streamCase) *int { return &c.LeftOut }, gen.ConstantFrom(0, 0, 0, 1, 2, 4)),
 	gen.Field(func(c *streamCase) *int { return &c.Breaks }, gen.OneOf(gen.Constant(0), gen.Integer(1, 1_000))),
+	gen.Field(func(c *streamCase) *bool { return &c.SmallerBreaks }, gen.Bool()),
 )
 
 // An appendedCase is a pretend property, and one with one more constructed
