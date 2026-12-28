@@ -388,9 +388,9 @@ func (p pretendProperty) blamed(report error) blame {
 	case errors.As(report, &broken) && broken.Violation.Law == "bounded clock" && broken.Violation.Checkpoint != "clock":
 		return blame{On: report.Error()}
 	case errors.As(report, &broken):
-		return blame{broken.Violation.Law, p.failedWith(broken.Violation.Cause)}
+		return p.withCause(broken.Violation.Law, broken.Violation.Cause)
 	case errors.As(report, &model):
-		return blame{"a model error", p.failedWith(model.DriverError)}
+		return p.withCause("a model error", model.DriverError)
 	case errors.As(report, &panicked) && panicked.Phase == "model":
 		return blame{On: "a panic of the model"}
 	case errors.As(report, &nonData):
@@ -412,6 +412,14 @@ func (p pretendProperty) blamed(report error) blame {
 		}
 	}
 	return blame{On: report.Error()}
+}
+
+// withCause is a blame whose cause can only be the driver's error.
+func (p pretendProperty) withCause(on string, cause error) blame {
+	if cause != nil && !p.failedWith(cause) {
+		return blame{On: on + ", with the cause " + cause.Error()}
+	}
+	return blame{on, cause != nil}
 }
 
 // failedWith says that err is what the property's driver fails with, and not

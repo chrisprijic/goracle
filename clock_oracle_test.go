@@ -82,7 +82,7 @@ func TestClock(t *testing.T) {
 				"An error that the driver returns after it does not decide, but it becomes the cause of what does. It cuts the trace short, even when it comes right after. " +
 				"A model that panics on a trace that was cut short there fails the history with a ModelError, which keeps the driver's error.",
 			Authority: "docs/reference.md#controlled-time",
-			Limits:    "Up to five events, each of a fifth of the budget, and three ways to spin. One clock in each history.",
+			Limits:    "Up to five events, each of a fifth of the budget, and three ways to spin. One clock in each history. A driver that would end its goroutine returns an error instead.",
 		},
 		Owns: []string{"judge.go#property.clocked", "clock.go#window.useClock", "clock.go#scope.watch", "clock.go#canceled"},
 		Histories: Generated[pretendTest]{
