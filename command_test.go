@@ -4,8 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,13 +12,11 @@ import (
 )
 
 // A POSIX shell runs each printed command with the environment and the
-// pattern it was built from, and the pattern selects exactly the names it
-// was built from. The cmd form gives way to the PowerShell line when a value
-// holds a character cmd cannot carry.
+// pattern it was built from. TestRerun checks what a pattern selects. The cmd
+// form gives way to the PowerShell line when a value holds a character cmd
+// cannot carry.
 func TestPOSIXShellRunsThePrintedCommand(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a POSIX shell")
-	}
+	needsPOSIX(t)
 	bin := t.TempDir()
 	stub := "#!/bin/sh\nprintf '%s\\0' \"$GORACLE_PROPERTY\" \"$GORACLE_UNIT\" \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "goracle"), []byte(stub), 0o755); err != nil {
@@ -47,12 +43,6 @@ func TestPOSIXShellRunsThePrintedCommand(t *testing.T) {
 		want := []string{c.id, c.unit, "replay", "-run", evidence.Pattern(name), "-dir/x_test.go", ""}
 		if got := strings.Split(string(out), "\x00"); !slices.Equal(got, want) {
 			t.Errorf("%s ran with %q, want %q", cmd.POSIX, got, want)
-		}
-		elems := strings.Split(evidence.Pattern(name), "/")
-		for i, e := range strings.Split(name, "/") {
-			if !regexp.MustCompile(elems[i]).MatchString(e) {
-				t.Errorf("pattern %s does not select %s", elems[i], e)
-			}
 		}
 		if wantCmd := !strings.ContainsAny(c.id+c.unit, `"%!`); (cmd.Cmd != "") != wantCmd {
 			t.Errorf("%s: cmd form %q, want one: %v", name, cmd.Cmd, wantCmd)
