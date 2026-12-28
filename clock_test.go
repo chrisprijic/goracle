@@ -323,12 +323,15 @@ func TestClockBudgetIsInclusive(t *testing.T) {
 }
 
 func TestClockTestReturnsItsSpin(t *testing.T) {
-	err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: time.Minute}, spin)
-	var c *goracle.ClockError
-	if !errors.As(err, &c) || c.MaxTime != time.Minute || c.Later != nil {
-		t.Fatalf("got %v, want *ClockError{MaxTime: 1m}", err)
+	wrapped := func(ctx context.Context) error { return fmt.Errorf("pay: %w", spin(ctx)) }
+	for _, f := range []func(context.Context) error{spin, wrapped} {
+		err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: time.Minute}, f)
+		var c *goracle.ClockError
+		if !errors.As(err, &c) || c.MaxTime != time.Minute || c.Later != nil {
+			t.Fatalf("got %v, want *ClockError{MaxTime: 1m} with no later error", err)
+		}
 	}
-	err = goracle.ClockTest(t, goracle.ClockOptions{MaxTime: -1}, func(context.Context) error {
+	err := goracle.ClockTest(t, goracle.ClockOptions{MaxTime: -1}, func(context.Context) error {
 		t.Error("a negative budget ran")
 		return nil
 	})
