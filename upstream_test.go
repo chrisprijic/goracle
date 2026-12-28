@@ -319,7 +319,7 @@ func (c *childUnit) outcome(w recorded) recorded {
 		if g.Law == "" {
 			g.Law = m[1]
 		}
-	case strings.Contains(text, "the model panicked on a trace"):
+	case strings.Contains(text, "the model failed on a trace"):
 		g.Kind = "model"
 	case strings.Contains(text, "is not data"):
 		g.Kind = "data"

@@ -98,10 +98,10 @@ type ModelError struct {
 }
 
 // Error names the prefix defect, quotes the driver's error when present and
-// prints the model's panic.
+// prints the model's failure.
 func (e *ModelError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "the model panicked on a trace that %s cut short after %d observations. A model must accept any prefix of a trace.", e.Cut, e.Observations)
+	fmt.Fprintf(&b, "the model failed on a trace that %s cut short after %d observations. A model must accept any prefix of a trace.", e.Cut, e.Observations)
 	if e.DriverError != nil {
 		fmt.Fprintf(&b, " The driver's error: %v", e.DriverError)
 	}

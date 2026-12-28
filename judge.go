@@ -202,10 +202,10 @@ func (p *property[H, P, E]) clocked(u *unitState, plan P, rec recording) judged 
 		prefix.cutBy, prefix.later = "a clock spin", rec.driverErr
 	}
 	j := p.judge(u, plan, prefix)
-	switch {
-	case j.kind == kindModel, j.err != nil && prefix.cutBy == "":
-		return j
-	case j.err != nil:
+	if j.err != nil {
+		if j.kind == kindModel || prefix.cutBy == "" {
+			return j
+		}
 		j = judged{}
 	}
 	if !recordedViolation(j.verdict, tr) {

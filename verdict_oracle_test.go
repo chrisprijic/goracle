@@ -11,7 +11,7 @@
 //	Run(t, refusesThenDrops)        // → the payment law is broken. Cause: connection reset
 //	Run(t, dropsThenRefuses)        // → connection reset
 //	Run(t, stopsWithoutTryingTheSix) // → the payment law is broken
-//	Run(t, modelNeedsAllPayments)   // → the model panicked on a trace that the driver's error cut short
+//	Run(t, modelNeedsAllPayments)   // → the model failed on a trace that the driver's error cut short
 //	Run(t, refusesThenRecordsAFunc) // → a func is not data
 //	Run(t, refundNeverComes)        // → did not enter refunded
 //	Run(t, manyLists)               // → the first list of payments that fails
