@@ -3,6 +3,7 @@ package goracle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"iter"
@@ -90,8 +91,9 @@ type streamRun struct {
 
 type streamUnit struct {
 	Ran    []place
-	Replay string  // what the Replay line of its failure selects
-	Again  []place // what that line runs, when it fails too
+	Replay string   // what the Replay line of its failure selects
+	Again  []place  // what that line runs, when it breaks the law too
+	Prints []string // the seeds that this run prints
 }
 
 type seedLine struct{ Unit, Seed string }
@@ -159,12 +161,19 @@ func (c streamCase) run(t *testing.T) (run streamRun, seed uint64, err error) {
 			if line == nil {
 				return run, 0, failure
 			}
-			unit.Replay = selects(line[1], line[2], line[4])
-			if c.Seed == nil && len(run.SeedLines) > 0 && line[1] == fmt.Sprint(r.seed) {
-				unit.Replay = selects(c.seedAt(r.seed, true, 0), line[2], line[4])
+			nameOf := func(seed string) string {
+				if c.Seed == nil && len(run.SeedLines) > 0 && seed == fmt.Sprint(r.seed) {
+					return c.seedAt(r.seed, true, 0)
+				}
+				return seed
 			}
-			if unit.Again, err = r.replay(t, line); err != nil {
+			unit.Replay = selects(nameOf(line[1]), line[2], line[4])
+			var printed []uint64
+			if unit.Again, printed, err = r.replay(t, line); err != nil {
 				return run, 0, err
+			}
+			for _, seed := range printed {
+				unit.Prints = append(unit.Prints, nameOf(fmt.Sprint(seed)))
 			}
 		}
 		run.Units[u.raw] = unit
@@ -203,23 +212,29 @@ func (r *streamRunner) runUnit(t *testing.T, name string, do func(*testing.T, *u
 }
 
 // replay runs a Replay line, which is a new process in a real run. It returns
-// what fails there.
-func (r *streamRunner) replay(t *testing.T, line []string) ([]place, error) {
+// what breaks the law there, and the seeds that it prints.
+func (r *streamRunner) replay(t *testing.T, line []string) (ran []place, printed []uint64, err error) {
 	again := &streamRunner{streamCase: r.streamCase, id: r.id, places: r.places}
 	units, err := again.load(t, map[string]string{
 		"GORACLE_SEED": line[1], "GORACLE_PATH": line[2], "GORACLE_PROPERTY": line[3], "GORACLE_UNIT": line[4],
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, u := range units {
-		if u.raw == line[4] {
-			if ran, failure := again.runUnit(t, u.raw, u.replay); failure != nil {
-				return ran, nil
-			}
+		if u.raw != line[4] {
+			continue
 		}
+		ran, failure := again.runUnit(t, u.raw, u.replay)
+		if broken := (*ViolationError)(nil); failure != nil && !errors.As(failure, &broken) {
+			return nil, nil, failure
+		}
+		if failure == nil {
+			ran = nil
+		}
+		return ran, again.printedSeeds(), nil
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 // printedSeeds reads the seed lines of the running unit.

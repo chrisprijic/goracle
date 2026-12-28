@@ -61,7 +61,7 @@ func expectedStreams(c streamCase) streamReport {
 				if c.breaks(from) {
 					failed, path = from, path+":0"
 				}
-				unit.Again = []place{failed}
+				unit.Again, unit.Prints = []place{failed}, []string{c.seedAt(seed, random, 0)}
 				unit.Replay = selects(c.seedAt(seed, random, 0), path, "random seed: "+name)
 				break
 			}
@@ -202,12 +202,12 @@ func TestUnits(t *testing.T) {
 				"A unit that passes runs exactly these, and one that fails runs them up to its first failure, then smaller ones. " +
 				"The Replay line of a failure runs that history alone, in the random unit of the same name, and the one of a drawn base has seed R. " +
 				"R is GORACLE_SEED, or a new seed in each run without it. " +
-				"The property prints R once, in the first unit that uses it: the first random unit, or the first fixed one with drawn bases. No other test prints it.",
+				"The property prints R once, in the first unit that uses it: the first random unit, or the first fixed one with drawn bases. No other test prints it. A Replay line prints its seed once too.",
 			Authority: "docs/reference.md#histories-and-reach",
 			Limits:    "Up to three fixed seeds and three constructed histories, 15 generated histories and 13 bases, and one calibration. Every failure breaks one law, and has one smaller history, which passes.",
 		},
 		Owns: []string{"campaign.go#campaigns.campaign", "campaign.go#campaigns.constructedBases", "campaign.go#campaigns.built", "campaign.go#campaigns.build", "campaign.go#campaigns.drawAt",
-			"campaign.go#campaigns.replay", "generated.go#campaigns.drawn", "generated.go#stream", "config.go#selectSeed"},
+			"campaign.go#campaigns.replay", "generated.go#property.generatedUnits", "generated.go#campaigns.drawn", "generated.go#stream", "config.go#selectSeed"},
 		Histories: Generated[streamCase]{
 			Arbitrary:   anyStreamCase,
 			FixedSeeds:  []uint64{1},
@@ -237,6 +237,7 @@ func TestUnits(t *testing.T) {
 			}),
 			runsWrong("a Replay line runs another history", "a drawn base breaks the law", secondAtSeedOne, func(u *streamUnit) { u.Again[0].Draw = 0 }),
 			runsWrong("a Replay line passes", "a drawn base breaks the law in a run without a seed", secondAtSeedOne, func(u *streamUnit) { u.Again = nil }),
+			runsWrong("a Replay line prints no seed", "a drawn base breaks the law", secondAtSeedOne, func(u *streamUnit) { u.Prints = nil }),
 			reportsWrong("two units print the seed", "two runs draw their seed and their bases", func(r *streamReport) {
 				r.Runs[0].SeedLines = append(r.Runs[0].SeedLines, seedLine{"random seed: generated", "the drawn seed + 0"})
 			}),

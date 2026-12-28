@@ -19,9 +19,9 @@
 // The driver loads a pretend property and runs its units. The plain Go version
 // is TestMembershipInPlainGo.
 //
-// Limits: the other mistakes that a source can have, which all come first, belong
-// to runner.registration, and what each part of a generator takes back to the
-// tests of package gen.
+// Limits: the other mistakes that a source can have belong to
+// runner.registration. They all come first, except two units of one name. What each part of a generator takes back belongs to
+// the tests of package gen.
 package goracle
 
 import (
@@ -46,6 +46,8 @@ type memberCase struct {
 	FixedSeeds []uint64
 	Fixed      [][]int
 	Built      []memberBuild
+	// Replays says that the variables select one history to replay.
+	Replays bool
 }
 
 type memberBuild struct {
@@ -58,8 +60,10 @@ type memberReport struct {
 	// Refused is the history that the failure to load names, or "".
 	Refused string
 	Why     string
-	// Built are the bases of each call of Build while the property loads.
+	// Built are the bases of each call of Build while the property loads, and
+	// Units those of each campaign unit after that.
 	Built []string
+	Units map[string][]string
 	// Failed are the units that fail, each before its driver runs.
 	Failed []string
 }
@@ -71,8 +75,8 @@ const (
 
 func expectedMember(c memberCase) (report memberReport) {
 	taken := func(payments []int) bool {
-		tooHigh := func(d int) bool { return d < 1 || d > 9 }
-		return c.Map != "one way" && 1 <= len(payments) && len(payments) <= 3 && !slices.ContainsFunc(payments, tooHigh)
+		outside := func(d int) bool { return d < 1 || d > 9 }
+		return c.Map != "one way" && 1 <= len(payments) && len(payments) <= 3 && !slices.ContainsFunc(payments, outside)
 	}
 	base := func(seed uint64, k, draw int) []int {
 		return c.arbitrary().Draw(rand.New(rand.NewPCG(seed+uint64(k), uint64(draw))), draw).Value()
@@ -103,13 +107,30 @@ func expectedMember(c memberCase) (report memberReport) {
 	}
 
 	// It loads, so only a later base can still build something else.
+	if c.Replays {
+		return report
+	}
+	report.Units = map[string][]string{}
 	units := func(kind string, seed uint64) {
 		for k, b := range c.Built {
-			for draw := range memberBases {
-				if !taken(slices.Concat(b.Adds, base(seed, k, draw))) {
-					report.Failed = append(report.Failed, kind+builtName(k))
-					break
+			unit := kind + builtName(k)
+			// build builds all of them before it looks at one.
+			build := func(seed uint64, bases int) (fine bool) {
+				fine = true
+				for draw := range bases {
+					payments := base(seed, k, draw)
+					report.Units[unit] = append(report.Units[unit], fmt.Sprint(payments))
+					fine = fine && taken(slices.Concat(b.Adds, payments))
 				}
+				if !fine {
+					report.Failed = append(report.Failed, unit)
+				}
+				return fine
+			}
+			// The random unit has all bases at one seed. A fixed one also builds the
+			// first ones at the run's seed, and drops them.
+			if seed == memberSeed || build(seed, memberBases) {
+				build(memberSeed, memberBases+1)
 			}
 		}
 	}
@@ -121,8 +142,8 @@ func expectedMember(c memberCase) (report memberReport) {
 }
 
 const (
-	memberBases = 2
-	memberSeed  = 20
+	memberBases = 2  // and one drawn base
+	memberSeed  = 20 // where only the third base has three payments
 )
 
 func fixedName(i int) string { return fmt.Sprint("fixed ", i) }
@@ -157,15 +178,17 @@ var (
 )
 
 func memberOf(t *testing.T, c memberCase) (report memberReport, err error) {
-	source := Generated[[]int]{Arbitrary: c.arbitrary(), Runs: 3, Bases: memberBases, FixedSeeds: c.FixedSeeds}
+	source := Generated[[]int]{Arbitrary: c.arbitrary(), Runs: 3, Bases: memberBases, DrawnBases: 1, FixedSeeds: c.FixedSeeds}
 	for i, payments := range c.Fixed {
 		source.Fixed = append(source.Fixed, FixedHistory[[]int]{Name: fixedName(i), History: payments})
 	}
-	loading := true
+	unit := "" // the one that runs
 	for k, b := range c.Built {
 		source.Constructed = append(source.Constructed, ConstructedHistory[[]int]{Name: builtName(k), Build: func(base []int) []int {
-			if loading {
+			if unit == "" {
 				report.Built = append(report.Built, fmt.Sprint(builtName(k), " from ", base))
+			} else if strings.Contains(unit, "seed") {
+				report.Units[unit] = append(report.Units[unit], fmt.Sprint(base))
 			}
 			if b.Panics {
 				panic(errNoRate)
@@ -184,22 +207,29 @@ func memberOf(t *testing.T, c memberCase) (report memberReport, err error) {
 	if err != nil {
 		return report, err
 	}
-	config, err := Config{}.Parse(map[string]string{"GORACLE_SEED": fmt.Sprint(memberSeed)})
+	env := map[string]string{"GORACLE_SEED": fmt.Sprint(memberSeed)}
+	if c.Replays {
+		env["GORACLE_PATH"], env["GORACLE_PROPERTY"], env["GORACLE_UNIT"] = "0", "pretend", "random seed: generated"
+	}
+	config, err := Config{}.Parse(env)
 	if err != nil {
 		return report, err
 	}
 	units, problem := compiled.generatedUnits(&collection{t: t, config: config})
-	loading = false
 	if problem != nil {
-		report.Refused, report.Why = problem.Error(), problem.Error()
+		report.Refused = problem.Error()
 		if found := refusedIn.FindStringSubmatch(problem.Error()); found != nil {
 			report.Refused = found[1]
 		}
 		report.Why = reasonIn(problem)
 		return report, nil
 	}
+	if c.Replays {
+		return report, nil
+	}
+	report.Units = map[string][]string{}
 	for _, u := range units {
-		ran = 0
+		ran, unit = 0, u.raw
 		state := &unitState{t: t, out: new(strings.Builder), property: "pretend", name: u.raw}
 		if failure := state.run(func(state *unitState) error { return u.run(t, state) }); failure != nil || ran == 0 {
 			if why := reasonIn(failure); why != notTakenBack || ran > 0 {
@@ -236,6 +266,7 @@ var anyMemberCase = gen.Struct(
 		gen.Field(func(b *memberBuild) *[]int { return &b.Adds }, gen.Slice(mostly(gen.Integer(1, 9), 0, 12), 0, 2)),
 		gen.Field(func(b *memberBuild) *bool { return &b.Panics }, mostly(gen.Constant(false), true)),
 	), 0, 3)),
+	gen.Field(func(c *memberCase) *bool { return &c.Replays }, mostly(gen.Constant(false), true)),
 )
 
 var memberSituations = []situation[memberCase]{
@@ -270,8 +301,26 @@ var memberSituations = []situation[memberCase]{
 	}),
 	member("only a later base builds what the generator cannot draw", func(r memberReport, _ memberCase) bool { return len(r.Failed) > 0 },
 		func(c *memberCase) {
-			*c = memberCase{"none", c.OfItems, []uint64{1, 7}, [][]int{}, []memberBuild{{Adds: []int{1}}}}
+			*c = memberCase{"none", c.OfItems, []uint64{1, 7}, [][]int{}, []memberBuild{{Adds: []int{1}}}, false}
 		}),
+	member("only the drawn base builds what the generator cannot draw", func(r memberReport, _ memberCase) bool { return r.onlyDrawnBaseFails() },
+		func(c *memberCase) {
+			*c = memberCase{"none", c.OfItems, []uint64{0}, [][]int{}, []memberBuild{{Adds: []int{1}}}, false}
+		}),
+	member("a replay of a refused fixed history", func(r memberReport, c memberCase) bool { return c.Replays && strings.HasPrefix(r.Refused, "fixed") },
+		func(c *memberCase) { c.Replays, c.Fixed = true, [][]int{{12}} }),
+	member("a replay of a refused built history", func(r memberReport, c memberCase) bool {
+		return c.Replays && strings.HasPrefix(r.Refused, "constructed")
+	},
+		func(c *memberCase) { c.Replays, c.Fixed, c.Built = true, [][]int{}, []memberBuild{{Panics: true}} }),
+}
+
+// onlyDrawnBaseFails says that the first history's unit at a fixed seed gets to
+// the bases at memberSeed, and fails there.
+func (r memberReport) onlyDrawnBaseFails() bool {
+	return slices.ContainsFunc(r.Failed, func(unit string) bool {
+		return strings.HasPrefix(unit, "fixed seed ") && strings.HasSuffix(unit, builtName(0)) && len(r.Units[unit]) == 2*memberBases+1
+	})
 }
 
 func (c memberCase) mapThatGoesBack() string {
@@ -296,14 +345,15 @@ func TestMembership(t *testing.T) {
 		Law: Law{
 			Statement: "The arbitrary must take back each fixed history, and the history that each constructed one builds from its first base at the first fixed seed, or at seed 0 without one. " +
 				"Otherwise the property does not load. The failure names the property and the history, a fixed one by its index and name, and says how to replace gen.Map. " +
-				"One history is a list that the arbitrary never draws, and another is one that passes a gen.Map without an inverse, whole or in its items. " +
+				"A list that the arbitrary never draws is such a history, and so is one that passes a gen.Map without an inverse, whole or in its items. " +
 				"With an inverse the same histories load, and without fixed or constructed histories such an arbitrary loads and runs. " +
 				"A Build that panics while the property loads fails it too, and the failure keeps the panic's error. " +
-				"The first such history decides: the fixed ones first, then the constructed ones, each built and checked in order.",
+				"The first such history decides: the fixed ones first, then the constructed ones, each built and checked in order. " +
+				"All of this holds for a replay too.",
 			Authority: "docs/reference.md#histories-and-reach",
-			Limits:    "Lists of numbers, with at most one map, three fixed and three constructed histories. That a constructed history which a later base takes out of the grammar fails its unit is only true here, as upstream does not try it.",
+			Limits:    "Lists of numbers, with at most one map, three fixed and three constructed histories, two bases and a drawn one. That a constructed history which a later base takes out of the grammar fails its unit is only true here, as upstream does not try it.",
 		},
-		Owns: []string{"generated.go#property.takeBack", "campaign.go#campaigns.built", "campaign.go#campaigns.build"},
+		Owns: []string{"generated.go#property.generatedUnits", "generated.go#property.takeBack", "campaign.go#campaigns.constructedBases", "campaign.go#campaigns.built", "campaign.go#campaigns.build"},
 		Histories: Generated[memberCase]{
 			Arbitrary:   anyMemberCase,
 			FixedSeeds:  []uint64{1},
@@ -338,6 +388,8 @@ func TestMembership(t *testing.T) {
 				r.Refused, r.Why = `constructed history "built 0"`, buildPanics
 			}),
 			membersWrong("a unit runs what the generator cannot draw", "only a later base builds what the generator cannot draw", func(r *memberReport) { r.Failed = nil }),
+			membersWrong("a unit runs a drawn base that the generator cannot draw", "only the drawn base builds what the generator cannot draw", func(r *memberReport) { r.Failed = nil }),
+			membersWrong("a replay loads all the same", "a replay of a refused built history", func(r *memberReport) { *r = memberReport{} }),
 		},
 	})
 }
