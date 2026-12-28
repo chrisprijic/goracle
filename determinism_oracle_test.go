@@ -106,6 +106,21 @@ type reading struct{ Checkpoint, Value string }
 type recordedRun struct {
 	Readings []reading
 	Fails    bool
+	// Spin is the reading that a spin of a controlled clock comes before,
+	// counted from 1. One past the last is after them all, and 0 is no spin.
+	Spin int
+}
+
+// compared is what the determinism unit compares: the readings, and then the
+// place of the spin.
+func (run recordedRun) compared() (all []reading) {
+	for _, seen := range run.Readings {
+		all = append(all, reading{seen.Checkpoint, seenValues[seen.Value].data})
+	}
+	if run.Spin > 0 {
+		all = append(all, reading{"the clock's cut", fmt.Sprint(min(run.Spin-1, len(run.Readings)))})
+	}
+	return all
 }
 
 type repeatedTest struct {
@@ -141,10 +156,9 @@ func expectedRepeat(test repeatedTest) repeatReport {
 			return report
 		}
 	}
-	first, second := test.First.Readings, test.Second.Readings
+	first, second := test.First.compared(), test.Second.compared()
 	for i := range max(len(first), len(second)) {
-		if i >= min(len(first), len(second)) || first[i].Checkpoint != second[i].Checkpoint ||
-			seenValues[first[i].Value].data != seenValues[second[i].Value].data {
+		if i >= min(len(first), len(second)) || first[i] != second[i] {
 			report.Says, report.Of = fmt.Sprint("different at ", i), "fixed history: test"
 			if test.Before >= 0 {
 				report.Of = fmt.Sprint("case ", test.Before)
@@ -159,6 +173,9 @@ var differentTraces = regexp.MustCompile(`two runs of "(.*)" recorded different 
 
 func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) {
 	r := &pretendRun{property: pretendProperty{Fails: test.How}, tests: [][]event{nil}}
+	if test.First.Spin+test.Second.Spin > 0 {
+		r.property.Clock = "it waits for its context"
+	}
 	name, histories := "determinism: fixed history: test", Histories[pretendHistory](Generated[pretendHistory]{
 		Arbitrary: r.inOrder(new(int)),
 		Runs:      1,
@@ -178,7 +195,7 @@ func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) 
 		h.Value = "resolved"
 		return h
 	}
-	p.Driver = func(_ context.Context, h pretendHistory, observe Observe) error {
+	drive := func(ctx context.Context, h pretendHistory, observe Observe) error {
 		report.Driven++
 		if h.Value != "resolved" {
 			return errors.New("the driver got a history that was not resolved")
@@ -191,7 +208,10 @@ func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) 
 		if report.Driven > 2*max(0, test.Before)+1 {
 			now = test.Second
 		}
-		for _, seen := range now.Readings {
+		for i, seen := range now.Readings {
+			if now.Spin == i+1 {
+				<-ctx.Done()
+			}
 			value := seenValues[seen.Value].make()
 			observe(seen.Checkpoint, value)
 			switch value := value.(type) { // The runner must keep it as it was when observed.
@@ -204,10 +224,19 @@ func repeatOf(t *testing.T, test repeatedTest) (report repeatReport, err error) 
 				clear(value.Prices)
 			}
 		}
-		if now.Fails {
-			return driverFailures[test.How]()
+		if now.Spin > len(now.Readings) {
+			<-ctx.Done()
 		}
-		return nil
+		if now.Fails {
+			return r.property.fail()
+		}
+		return ctx.Err()
+	}
+	p.Driver = drive
+	if r.property.Clock != "" {
+		p.Driver = func(ctx context.Context, h pretendHistory, observe Observe) error {
+			return UseClock(ctx, ClockOptions{}, func(ctx context.Context) error { return drive(ctx, h, observe) })
+		}
 	}
 	units, err := r.units(t, p)
 	if err != nil {
@@ -239,7 +268,11 @@ var repeatSituations = []situation[repeatedTest]{
 	runTwice("only the order of a map differs", ran("price", "tea 4 and milk 2"), ran("price", "milk 2 and tea 4")),
 	runTwice("only a value in a map differs", ran("price", "tea 4 and milk 2"), ran("price", "tea 4 and milk 3")),
 	runTwice("only a key in a map differs", ran("price", "tea 4 and milk 2"), ran("price", "tea 4 and oats 2")),
-	runTwice("only the second run fails", ran("price", "4"), recordedRun{ran("price", "4").Readings, true}),
+	runTwice("only the second run spins", ran("price", "4"), recordedRun{Readings: ran("price", "4").Readings, Spin: 2}),
+	runTwice("only the place of the spin differs", recordedRun{Readings: ran("price", "4").Readings, Spin: 1}, recordedRun{Readings: ran("price", "4").Readings, Spin: 2}),
+	runTwice("both runs spin at one place", recordedRun{Readings: ran("price", "4").Readings, Spin: 1}, recordedRun{Readings: ran("price", "4").Readings, Spin: 1}),
+	runTwice("what comes after the spin differs", recordedRun{Readings: ran("price", "4").Readings, Spin: 1}, recordedRun{Readings: ran("price", "5").Readings, Spin: 1}),
+	runTwice("only the second run fails", ran("price", "4"), recordedRun{Readings: ran("price", "4").Readings, Fails: true}),
 }
 
 // ran is a run that records these values, each after its name.
@@ -358,6 +391,7 @@ func TestDeterminism(t *testing.T) {
 			gen.Field(func(seen *reading) *string { return &seen.Value }, gen.ConstantFrom(slices.Sorted(maps.Keys(seenValues))...)),
 		), 0, 3)),
 		gen.Field(func(r *recordedRun) *bool { return &r.Fails }, gen.Bool()),
+		gen.Field(func(r *recordedRun) *int { return &r.Spin }, gen.ConstantFrom(0, 0, 0, 0, 1, 2, 4)),
 	)
 	Run(t,
 		Property[repeatedTest, Trace]{
@@ -366,9 +400,10 @@ func TestDeterminism(t *testing.T) {
 				Statement: "A determinism unit runs its history twice and fails if the trace changes, compared by its data encoding. " +
 					"Minus zero is not zero, and the order of a list counts. " +
 					"A map is encoded with its keys in sorted order, so every key and value counts, but not their order. " +
+					"Where a controlled clock cut the run short counts too. " +
 					"Both runs use one plan. A driver's error ends the unit with that error.",
 				Authority: authority,
-				Limits:    "Up to three values in each run, of a fixed history or of the last of up to four cases. No probe or controlled clock.",
+				Limits:    "Up to three values in each run, of a fixed history or of the last of up to four cases. No probe.",
 			},
 			Owns: []string{"determinism.go#property.determinism", "determinism.go#compareRuns"},
 			Histories: Generated[repeatedTest]{
@@ -406,6 +441,9 @@ func TestDeterminism(t *testing.T) {
 				says("the values in a map do not count", "only a value in a map differs", "the same"),
 				says("the keys of a map do not count", "only a key in a map differs", "the same"),
 				says("the second run may fail", "only the second run fails", "the same"),
+				says("a spin does not count", "only the second run spins", "the same"),
+				says("the place of a spin does not count", "only the place of the spin differs", "the same"),
+				says("nothing after a spin counts", "what comes after the spin differs", "the same"),
 				{Name: "the driver runs once", History: Constructed("the runs agree"), Law: "repeat", Fault: misreports(func(report *repeatReport) { report.Driven-- })},
 			},
 		},

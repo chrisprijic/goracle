@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chrisprijic/goracle/gen"
 	"github.com/chrisprijic/goracle/internal/data"
@@ -41,9 +42,11 @@ const (
 	timesOut         event = "the unit's time runs out"
 	// timesOutLate happens in Reached, the last thing that the unit calls.
 	timesOutLate event = "the unit's time runs out after its check"
+	// spinsClock goes well in a property without a controlled clock.
+	spinsClock event = "work on the controlled clock never goes quiet"
 )
 
-var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, usesUpBudget, misspellsState, stopsEarly, driverFails, recordsNonData, recordsTooDeep, comparesTooDeep, timesOut, timesOutLate}
+var everyEvent = []event{goesWell, breaksPaymentLaw, breaksRefundLaw, refunds, usesUpBudget, misspellsState, stopsEarly, driverFails, recordsNonData, recordsTooDeep, comparesTooDeep, timesOut, timesOutLate, spinsClock}
 
 const mostEvents = 5
 
@@ -68,6 +71,9 @@ type pretendProperty struct {
 	Fails string
 	// Holds names the value in heldValues that each history carries.
 	Holds string
+	// Clock is how a spin goes on, a name in spins, or empty for a driver
+	// without a controlled clock.
+	Clock string
 }
 
 var heldValues = map[string]any{
@@ -97,6 +103,7 @@ var anyProperty = gen.Struct(
 	gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
 	gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map", "an error")),
 	gen.Field(func(p *pretendProperty) *string { return &p.Fails }, anyFailure),
+	gen.Field(func(p *pretendProperty) *string { return &p.Clock }, gen.OneOf(gen.Weight(3, gen.Constant("")), anyClock)),
 )
 
 func (p pretendProperty) measured() (states []State) {
@@ -129,18 +136,25 @@ type blame struct {
 // A test that was never judged entered none. A property that declares no
 // states, not even an empty list, accepts any state.
 func expectedOutcome(p pretendProperty, declared []string, events []event) (b blame, entered []string) {
-	brokenLaw, unrecorded := "", ""
+	brokenLaw, unrecorded, tooDeep := "", "", false
+	spun, cutShort := false, false // cutShort says that something came after the spin.
 	happened := make(map[event]bool)
 	for _, e := range events {
 		happened[e] = true
-		switch e {
-		case breaksPaymentLaw, breaksRefundLaw, stopsEarly: // stopsEarly leaves out what it owes.
-			brokenLaw = cmp.Or(brokenLaw, p.checkpoint(e))
-		case recordsNonData:
+		cutShort = cutShort || spun && e != stopsEarly
+		switch {
+		case e == recordsNonData:
 			unrecorded = cmp.Or(unrecorded, "non-data")
-		case recordsTooDeep:
+		case e == recordsTooDeep:
 			unrecorded = cmp.Or(unrecorded, "the encoding limit")
-		case refunds, usesUpBudget, misspellsState, claimsCache:
+		case e == spinsClock:
+			spun = spun || p.Clock != ""
+		case spun: // Nobody judges what comes after a spin.
+		case e == comparesTooDeep:
+			tooDeep = true
+		case e == breaksPaymentLaw, e == breaksRefundLaw, e == stopsEarly: // stopsEarly leaves out what it owes.
+			brokenLaw = cmp.Or(brokenLaw, p.checkpoint(e))
+		case stateOf[e] != "":
 			entered = append(entered, stateOf[e])
 		}
 		if e == stopsEarly || e == driverFails {
@@ -164,20 +178,24 @@ func expectedOutcome(p pretendProperty, declared []string, events []event) (b bl
 		return blame{On: "timeout"}, nil
 	case unrecorded != "":
 		return blame{On: unrecorded}, nil
-	case happened[driverFails] && p.StrictModel:
-		return blame{On: "a model error", DriverToo: true}, nil
+	case (happened[driverFails] || cutShort) && p.StrictModel:
+		return blame{"a model error", happened[driverFails]}, nil
 	case happened[stopsEarly] && p.StrictModel:
 		return blame{On: "a panic of the model"}, nil
-	case happened[driverFails] && (brokenLaw == "" || happened[comparesTooDeep]):
+	case cutShort && tooDeep:
+		return blame{"bounded clock", happened[driverFails]}, nil
+	case happened[driverFails] && !spun && (brokenLaw == "" || tooDeep):
 		return blame{On: "driver"}, nil
-	case happened[comparesTooDeep]:
+	case tooDeep:
 		return blame{On: "the encoding limit"}, nil
 	case happened[timesOutLate] && p.NamesReach:
 		return blame{On: "timeout"}, nil
 	case undeclared: // From here on, the test was judged in time.
 		return blame{On: "undeclared state"}, entered
 	case brokenLaw != "":
-		return blame{On: brokenLaw, DriverToo: happened[driverFails]}, entered
+		return blame{brokenLaw, happened[driverFails]}, entered
+	case spun:
+		return blame{"bounded clock", happened[driverFails]}, entered
 	case disagreement != "":
 		return blame{On: disagreement}, entered
 	}
@@ -225,6 +243,41 @@ func (r *pretendRun) history(test int) pretendHistory {
 // declare is the pretend property, whose driver acts out the events.
 func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[pretendHistory, Trace] {
 	late, deep := false, false // whether timesOutLate and comparesTooDeep happened in the driver's last run
+	act := func(ctx context.Context, h pretendHistory, observe Observe) error {
+		r.ran++
+		late, deep = false, false
+		observe("value", h.Value)
+		for _, e := range r.tests[h.Test] {
+			switch e {
+			case breaksPaymentLaw, breaksRefundLaw:
+				observe(r.property.checkpoint(e), "wrong")
+			case stopsEarly:
+				return nil
+			case driverFails:
+				return r.property.fail()
+			case recordsNonData:
+				observe(r.property.checkpoint(e), func() {})
+			case recordsTooDeep:
+				observe(r.property.checkpoint(e), tooDeep)
+			default:
+				observe(r.property.checkpoint(e), cmp.Or(stateOf[e], "right"))
+			}
+			if name, entered, ok := probeCall(e); ok {
+				probe.Report(ctx, name, entered)
+			}
+			late, deep = late || e == timesOutLate, deep || e == comparesTooDeep && ctx.Err() == nil
+			if e == timesOut {
+				r.unit.timeOut()
+			}
+			if r.property.Clock != "" {
+				time.Sleep(clockBudget / mostEvents) // This much is fine.
+				if e == spinsClock {
+					spins[r.property.Clock](ctx)
+				}
+			}
+		}
+		return ctx.Err() // A spin ends the clock's context, and nothing else does.
+	}
 	p := Property[pretendHistory, Trace]{
 		ID:        "pretend",
 		Histories: histories,
@@ -240,33 +293,10 @@ func (r *pretendRun) declare(histories Histories[pretendHistory]) Property[prete
 			return expected
 		},
 		Driver: func(ctx context.Context, h pretendHistory, observe Observe) error {
-			r.ran++
-			late, deep = false, false
-			observe("value", h.Value)
-			for _, e := range r.tests[h.Test] {
-				switch e {
-				case breaksPaymentLaw, breaksRefundLaw:
-					observe(r.property.checkpoint(e), "wrong")
-				case stopsEarly:
-					return nil
-				case driverFails:
-					return driverFailures[r.property.Fails]()
-				case recordsNonData:
-					observe(r.property.checkpoint(e), func() {})
-				case recordsTooDeep:
-					observe(r.property.checkpoint(e), tooDeep)
-				default:
-					observe(r.property.checkpoint(e), cmp.Or(stateOf[e], "right"))
-				}
-				if name, entered, ok := probeCall(e); ok {
-					probe.Report(ctx, name, entered)
-				}
-				late, deep = late || e == timesOutLate, deep || e == comparesTooDeep
-				if e == timesOut {
-					r.unit.timeOut()
-				}
+			if r.property.Clock == "" {
+				return act(ctx, h, observe)
 			}
-			return nil
+			return UseClock(ctx, ClockOptions{MaxTime: clockBudget}, func(ctx context.Context) error { return act(ctx, h, observe) })
 		},
 		Check: func(h pretendHistory, trace, expected Trace) *Violation {
 			if deep {
@@ -347,6 +377,7 @@ func (p pretendProperty) blamed(report error) blame {
 	var panicked *PanicError
 	var nonData *DataError
 	var states *ReachError
+	var spun *ClockError
 	switch {
 	case report == nil:
 		return blame{On: "nothing"}
@@ -354,6 +385,8 @@ func (p pretendProperty) blamed(report error) blame {
 		return blame{On: "timeout"}
 	case errors.As(report, &broken) && broken.Violation.Law == "reach agreement" && broken.Violation.Checkpoint == "states":
 		return blame{disagreementIn(broken.Violation.Difference), broken.Violation.Cause != nil}
+	case errors.As(report, &broken) && broken.Violation.Law == "bounded clock" && broken.Violation.Checkpoint != "clock":
+		return blame{On: report.Error()}
 	case errors.As(report, &broken):
 		return blame{broken.Violation.Law, p.failedWith(broken.Violation.Cause)}
 	case errors.As(report, &model):
@@ -362,6 +395,8 @@ func (p pretendProperty) blamed(report error) blame {
 		return blame{On: "a panic of the model"}
 	case errors.As(report, &nonData):
 		return blame{On: "non-data"}
+	case errors.As(report, &spun) && spun.MaxTime == clockBudget && spun.Later == nil:
+		return blame{On: "the clock"}
 	case errors.As(report, &states) && len(states.Undeclared) > 0:
 		return blame{On: "undeclared state"}
 	case errors.As(report, &states):
@@ -382,9 +417,13 @@ func (p pretendProperty) blamed(report error) blame {
 // failedWith says that err is what the property's driver fails with, and not
 // an error that wraps it.
 func (p pretendProperty) failedWith(err error) bool {
+	phase := "driver"
+	if p.Clock != "" {
+		phase = "clock"
+	}
 	panicked, _ := err.(*PanicError)
 	panickedWith := func(value any) bool {
-		return panicked != nil && panicked.Phase == "driver" && panicked.Value == value
+		return panicked != nil && panicked.Phase == phase && panicked.Value == value
 	}
 	switch p.Fails {
 	case "it panics":
@@ -392,7 +431,9 @@ func (p pretendProperty) failedWith(err error) bool {
 	case "it panics with text":
 		return panickedWith(errDriver.Error())
 	case "it ends its goroutine":
-		return err == errDriverExit
+		if p.Clock == "" {
+			return err == errDriverExit
+		}
 	}
 	return err == errDriver
 }

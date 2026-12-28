@@ -17,13 +17,13 @@
 // and the model works out what comes of them from their events.
 // TestCalibrationInPlainGo compares the two without the runner's help.
 //
-// Limits: a wrong answer adds observations to a right one. A controlled clock
-// that spins belongs to the clock's own law.
+// Limits: a wrong answer adds observations to a right one.
 package goracle
 
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -36,15 +36,16 @@ var anyPlantedAnswer = gen.Struct(
 		gen.Field(func(p *pretendProperty) *bool { return &p.NamesReach }, gen.Bool()),
 		gen.Field(func(p *pretendProperty) *bool { return &p.TiesProbes }, gen.Bool()),
 		gen.Field(func(p *pretendProperty) *string { return &p.Holds }, gen.ConstantFrom("nothing", "NaN", "negative zero", "a map")),
+		gen.Field(func(p *pretendProperty) *string { return &p.Clock }, gen.OneOf(gen.Weight(3, gen.Constant("")), anyClock)),
 	)),
 	gen.Field(func(c *plantedAnswer) *[][]event { return &c.Tests }, gen.Slice(anyCleanEvents, 1, 3)),
 	gen.Field(func(c *plantedAnswer) *choice { return &c.Choice }, gen.ConstantFrom(everyChoice...)),
 	gen.Field(func(c *plantedAnswer) *int { return &c.Chosen }, gen.Integer(0, 2)),
 	gen.Field(func(c *plantedAnswer) *[]string { return &c.Promises }, gen.UniqueSlice(gen.ConstantFrom("refunded", "from cache"), itself[string], 0, 2)),
 	gen.Field(func(c *plantedAnswer) *bool { return &c.WrongDriver }, gen.Bool()),
-	gen.Field(func(c *plantedAnswer) *[]event { return &c.Adds }, gen.Slice(gen.ConstantFrom(breaksPaymentLaw, breaksPaymentLaw, breaksPaymentLaw, breaksRefundLaw, mixesUpLaws, cannotBeRead, driverFails, recordsNonData), 0, 2)),
+	gen.Field(func(c *plantedAnswer) *[]event { return &c.Adds }, gen.Slice(gen.ConstantFrom(breaksPaymentLaw, breaksPaymentLaw, breaksPaymentLaw, breaksRefundLaw, mixesUpLaws, cannotBeRead, driverFails, recordsNonData, spinsClock, spinsClock), 0, 3)),
 	gen.Field(func(c *plantedAnswer) *bool { return &c.OnlyRefunds }, gen.Bool()),
-	gen.Field(func(c *plantedAnswer) *string { return &c.Law }, gen.Constant("payment law")),
+	gen.Field(func(c *plantedAnswer) *string { return &c.Law }, gen.ConstantFrom("payment law", "payment law", "bounded clock")),
 	gen.Field(func(c *plantedAnswer) *string { return &c.Difference }, gen.ConstantFrom("none", "text that it has", "text that it lacks", "a pattern that it matches", "a pattern that it misses", "that it is about the second")),
 )
 
@@ -68,6 +69,11 @@ var calibrationSituations = []situation[plantedAnswer]{
 	planted("the chosen history misses one of two states", plantedAnswer{Property: pretendProperty{TiesProbes: true}, Tests: [][]event{{refunds}}, Choice: byConstruction, Promises: []string{"refunded", "from cache"}, Adds: wronglyPaid}),
 	planted("there is nothing to change", plantedAnswer{Tests: paid, Choice: byName, OnlyRefunds: true, Adds: wronglyPaid}),
 	planted("the wrong driver fails", plantedAnswer{Tests: paid, Choice: byName, WrongDriver: true, Adds: []event{driverFails}}),
+	planted("the wrong driver breaks the law and then spins", plantedAnswer{Tests: paid, Choice: byName, WrongDriver: true, Adds: []event{breaksPaymentLaw, spinsClock}}),
+	planted("the wrong driver breaks the law, spins and fails", plantedAnswer{Tests: paid, Choice: byConstruction, WrongDriver: true, Adds: []event{breaksPaymentLaw, spinsClock, driverFails}}),
+	planted("the wrong driver only spins", plantedAnswer{Tests: paid, Choice: byName, WrongDriver: true, Adds: []event{spinsClock}, Law: "bounded clock"}),
+	planted("the clean run spins", plantedAnswer{Property: pretendProperty{Clock: "it ticks"}, Tests: [][]event{{spinsClock}}, Choice: byName, Adds: wronglyPaid}),
+	planted("a search passes over a history that spins", plantedAnswer{Property: pretendProperty{Clock: "it ticks"}, Tests: [][]event{{spinsClock}, {goesWell}}, Choice: searches, Adds: wronglyPaid}),
 	planted("a search finds a history that passes", plantedAnswer{Tests: [][]event{{breaksPaymentLaw}, {goesWell}}, Choice: searches, Adds: wronglyPaid}),
 	planted("a search judges one changed trace", plantedAnswer{Tests: [][]event{{refunds, refunds}, {refunds}}, Choice: searches, Adds: wronglyPaid, Difference: "that it is about the second"}),
 	planted("a search judges a changed trace with its probes", plantedAnswer{Property: pretendProperty{TiesProbes: true}, Tests: [][]event{{goesWell}, {refunds, asksAgain, hitsCache}}, Chosen: 1, Choice: searches, OnlyRefunds: true}),
@@ -78,12 +84,12 @@ var calibrationSituations = []situation[plantedAnswer]{
 // planted holds for every answer that ends as c does, by the same means: the
 // choice, the kind of fault, probes, as many states, and as many histories.
 func planted(name string, c plantedAnswer) situation[plantedAnswer] {
-	c.Property.Holds, c.Law, c.Difference = "nothing", "payment law", cmp.Or(c.Difference, "none")
+	c.Property.Holds, c.Law, c.Difference = "nothing", cmp.Or(c.Law, "payment law"), cmp.Or(c.Difference, "none")
 	return situation[plantedAnswer]{
 		name: name,
 		holds: func(other plantedAnswer) bool {
 			got, want := expectedCalibration(other), expectedCalibration(c)
-			return other.Choice == c.Choice && other.WrongDriver == c.WrongDriver && other.probed() == c.probed() && len(other.possible().Promises) == len(c.possible().Promises) && got.Says == want.Says &&
+			return other.Choice == c.Choice && other.WrongDriver == c.WrongDriver && other.probed() == c.probed() && other.spins() == c.spins() && other.Law == c.Law && len(other.possible().Promises) == len(c.possible().Promises) && got.Says == want.Says &&
 				min(len(got.Ran), 2) == min(len(want.Ran), 2) && min(len(got.RanWrong), 2) == min(len(want.RanWrong), 2)
 		},
 		build: func(plantedAnswer) plantedAnswer { return c },
@@ -96,6 +102,18 @@ func (c plantedAnswer) probed() bool {
 	return c.Property.TiesProbes && slices.Contains(c.Tests[c.Chosen], asksAgain)
 }
 
+// spins says whether a history spins, and what the wrong driver adds to a spin.
+func (c plantedAnswer) spins() (all [2]string) {
+	c = c.possible()
+	if slices.ContainsFunc(c.Tests, func(events []event) bool { return c.Property.stopped(events) == "the clock" }) {
+		all[0] = "the clock"
+	}
+	if slices.Contains(c.Adds, spinsClock) {
+		all[1] = fmt.Sprint(c.Adds)
+	}
+	return all
+}
+
 func TestCalibration(t *testing.T) {
 	Run(t, Property[plantedAnswer, Trace]{
 		ID: "runner.calibration",
@@ -104,13 +122,13 @@ func TestCalibration(t *testing.T) {
 				"The clean run must pass and enter the states that the history names. " +
 				"The wrong answer must then apply, and the check must report exactly the named law, with the named difference if there is one. " +
 				"A changed trace reuses the clean run and its probes. " +
-				"A wrong driver gets one run of its own, on a copy that is built and resolved again from the same base, and a law that it breaks before it fails still counts. " +
+				"A wrong driver gets one run of its own, on a copy that is built and resolved again from the same base, and a law that it breaks before it fails, or before its clock spins, still counts. " +
 				"With no chosen history, a changed trace is judged on the first history that passes and that it applies to. " +
 				"A wrong driver is judged on each that passes, until one is caught. " +
 				"A search takes the cases, or the fixed histories, one of each construction and 100 drawn ones, in this order. " +
 				"A failure names the calibration and the history, and keeps its cause.",
 			Authority: "docs/reference.md#histories-and-reach",
-			Limits:    "One to three histories of up to three events, and a wrong answer that adds up to two observations. No controlled clock.",
+			Limits:    "One to three histories of up to three events, and a wrong answer that adds up to three events.",
 		},
 		Owns: []string{"calibrate.go#property.bound", "calibrate.go#property.search", "calibrate.go#Calibration.rejects", "calibrate.go#campaigns.candidates"},
 		Histories: Generated[plantedAnswer]{
@@ -145,6 +163,9 @@ func TestCalibration(t *testing.T) {
 			reports("a search loses the probes", "a search judges a changed trace with its probes", func(r *calibrationReport) { r.Says = "wrong law" }),
 			reports("one of two states will do", "the chosen history misses one of two states", func(r *calibrationReport) { r.Says, r.On = "caught", "" }),
 			reports("a search gives up on the first wrong driver", "a search goes on to the next wrong driver", func(r *calibrationReport) { r.Says, r.On = "wrong difference", "fixed history: 0" }),
+			reports("a spin hides the law before it", "the wrong driver breaks the law and then spins", func(r *calibrationReport) { r.Says, r.On = "wrong law", "fixed history: 0" }),
+			reports("the wrong driver may not spin", "the wrong driver only spins", func(r *calibrationReport) { r.Says, r.On = "the wrong answer failed", "fixed history: 0" }),
+			reports("the clean run may spin", "the clean run spins", func(r *calibrationReport) { r.Says, r.On, r.Cause = "caught", "", blame{} }),
 			reports("a search that finds nothing passes", "a search finds nothing", func(r *calibrationReport) { r.Says = "caught" }),
 		},
 	})

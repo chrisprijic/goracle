@@ -79,6 +79,9 @@ func (c plantedAnswer) possible() plantedAnswer {
 	if c.Choice == byDefaultLabel {
 		c.Property.Holds = "nothing" // The label is the history's data.
 	}
+	if !c.WrongDriver { // Only a driver can spin.
+		c.Adds = slices.DeleteFunc(slices.Clone(c.Adds), func(e event) bool { return e == spinsClock })
+	}
 	// Only a fixed or a built history names states, which must be declared.
 	c.Promises = slices.DeleteFunc(slices.Clone(c.Promises), func(state string) bool {
 		return c.Choice.searches() || c.Choice.enumerated() || !slices.Contains(c.Property.states(), state)
@@ -185,10 +188,12 @@ func (c plantedAnswer) changes(events []event) bool {
 func (c plantedAnswer) expectedClean(events []event) (says string, cause blame) {
 	clean, entered := expectedOutcome(c.Property, c.Property.states(), events)
 	switch {
+	case clean.On == "timeout" && !happensLate(events):
+		return "timeout", blame{}
+	case clean.On != "non-data" && c.Property.stopped(events) != "":
+		return "the clean run failed", blame{On: c.Property.stopped(events)}
 	case clean.On == "timeout":
 		return "timeout", blame{}
-	case clean.On == "driver", clean.DriverToo: // Nothing is judged after a driver's error.
-		return "the clean run failed", blame{On: "driver"}
 	case clean.On != "nothing":
 		return "the clean run failed", clean
 	case slices.ContainsFunc(c.Promises, func(state string) bool { return !slices.Contains(entered, state) }):
@@ -205,15 +210,14 @@ func (c plantedAnswer) expectedClean(events []event) (says string, cause blame) 
 // mind a state that nobody declared.
 func (c plantedAnswer) expectedSearched(events []event) (says string, cause blame) {
 	clean, _ := expectedOutcome(c.Property, nil, events)
-	ranOut := clean.On == "timeout" && !(c.Property.NamesReach && happensLate(events))
 	switch {
-	case ranOut:
+	case clean.On == "timeout" && !happensLate(events):
 		return "timeout", blame{}
 	case clean.On == "non-data":
 		return "failed", clean
 	case c.corruptionFails(events):
 		return "failed", blame{On: "a panic in corrupt"}
-	case !c.WrongDriver && !c.changes(events), clean.On == "driver", clean.DriverToo:
+	case !c.WrongDriver && !c.changes(events), c.Property.stopped(events) != "":
 		return "try the next", blame{}
 	case clean.On == "timeout":
 		return "timeout", blame{}
@@ -245,12 +249,16 @@ func (c plantedAnswer) expectedJudgment(events []event) (says string, cause blam
 	if c.Choice.searches() {
 		failed = "failed"
 	}
-	broken, readable := "", true
+	broken, readable, spun, cutShort := "", true, false, false
 	if c.changes(events) {
 		for _, e := range c.Adds {
+			cutShort = cutShort || spun && e != spinsClock // Another spin records nothing.
 			switch {
 			case e == recordsNonData:
 				return failed, blame{On: "non-data"}
+			case spun: // Nobody judges what comes after a spin.
+			case e == spinsClock:
+				spun = true
 			case e == driverFails && (broken == "" || !readable):
 				return failed, blame{On: "driver"}
 			case e == cannotBeRead:
@@ -265,14 +273,23 @@ func (c plantedAnswer) expectedJudgment(events []event) (says string, cause blam
 			}
 		}
 	}
+	if spun && broken == "" {
+		broken = "bounded clock"
+	}
 	isAboutSecond := len(events) == 1 // The value comes first, then one observation for each event.
 	switch {
+	case !readable && cutShort: // The clock decides when the check cannot.
+		broken = "bounded clock"
 	case !readable:
 		return failed, blame{On: "a panic in check"}
+	}
+	switch {
 	case broken == "":
 		return "passed", blame{}
 	case broken != c.Law:
 		return "wrong law", blame{}
+	case broken == "bounded clock" && c.Difference != "none": // Its difference is about time.
+		return "wrong difference", blame{}
 	case c.Difference == "text that it lacks", c.Difference == "a pattern that it misses", c.Difference == "that it is about the second" && !isAboutSecond:
 		return "wrong difference", blame{}
 	}
@@ -412,8 +429,15 @@ func (c plantedAnswer) fault(right Driver[pretendHistory], ran *[]int) Fault[pre
 				return err
 			}
 			for _, e := range c.Adds {
-				if e == driverFails {
-					return driverFailures[c.Property.Fails]()
+				switch e {
+				case driverFails:
+					return c.Property.fail()
+				case spinsClock:
+					_ = UseClock(ctx, ClockOptions{MaxTime: clockBudget}, func(ctx context.Context) error {
+						spins["it ticks"](ctx)
+						return nil
+					})
+					continue
 				}
 				observe(added(e).Checkpoint, added(e).Value)
 			}
@@ -486,7 +510,7 @@ func (r *pretendRun) runCalibration(t *testing.T, units []unit, name string, rep
 	}
 	if strings.HasSuffix(report.Says, "failed") {
 		report.Cause = r.property.blamed(err)
-		if panicked := (*PanicError)(nil); errors.As(err, &panicked) && panicked.Phase != "model" && panicked.Phase != "driver" {
+		if panicked := (*PanicError)(nil); errors.As(err, &panicked) && !slices.Contains([]string{"model", "driver", "clock"}, panicked.Phase) {
 			report.Cause = blame{On: "a panic in " + panicked.Phase}
 		}
 	}

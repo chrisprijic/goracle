@@ -20,7 +20,7 @@
 // Limits: the text of the report, a generator that panics, an error that needs
 // a lock and a run that takes longer than half of the time belong to
 // TestChildFixtures, a history that is too deep to copy to
-// TestShrinkSkipsWhatItCannotCopy, and a deadlock to law clock.
+// TestShrinkSkipsWhatItCannotCopy, and a deadlock to testdata/evidence.
 package goracle
 
 import (

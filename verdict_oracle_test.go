@@ -24,9 +24,10 @@
 // broken law pass would let these histories pass too. TestVerdictInPlainGo
 // compares the runner with the same model without its help.
 //
-// Limits: every pretend test uses Exact as its check. Panics other than the
-// model's and the driver's, probes, controlled clocks and shrinking change the
-// verdict as well, and have no history here.
+// Limits: every pretend test uses Exact as its check. Probes, controlled clocks
+// and shrinking change the verdict as well, and belong to runner.agreement,
+// runner.clock and runner.shrink. So do panics other than the model's and the
+// driver's, which have no history here.
 package goracle
 
 import (

@@ -50,8 +50,8 @@ func TestOwedDifference(t *testing.T) {
 // TestCalibrationInPlainGo checks what TestCalibration does, but compares in
 // plain Go.
 func TestCalibrationInPlainGo(t *testing.T) {
-	events := []event{goesWell, refunds, breaksPaymentLaw, driverFails, misspellsState, asksAgain, hitsCache, recordsNonData, stopsEarly, timesOut, timesOutLate}
-	added := [][]event{nil, {breaksPaymentLaw}, {breaksRefundLaw}, {breaksRefundLaw, breaksPaymentLaw}, {breaksPaymentLaw, driverFails}, {driverFails}, {recordsNonData}, {mixesUpLaws}, {cannotBeRead}, {cannotBeRead, driverFails}}
+	events := []event{goesWell, refunds, breaksPaymentLaw, driverFails, misspellsState, asksAgain, hitsCache, recordsNonData, stopsEarly, timesOut, timesOutLate, spinsClock}
+	added := [][]event{nil, {breaksPaymentLaw}, {breaksRefundLaw}, {breaksRefundLaw, breaksPaymentLaw}, {breaksPaymentLaw, driverFails}, {driverFails}, {recordsNonData}, {mixesUpLaws}, {cannotBeRead}, {cannotBeRead, driverFails}, {spinsClock}, {breaksPaymentLaw, spinsClock}, {cannotBeRead, spinsClock}, {cannotBeRead, spinsClock, driverFails}}
 	held := slices.Sorted(maps.Keys(heldValues))
 	differences := slices.Sorted(maps.Keys(requiredDifferences))
 	random := rand.New(rand.NewPCG(1, 1))
@@ -71,10 +71,17 @@ func TestCalibrationInPlainGo(t *testing.T) {
 					if oneIn(7) {
 						chosen = 0
 					}
+					clock, law := "", "payment law"
+					if slices.Contains(first, spinsClock) || oneIn(5) {
+						clock = "it sleeps too long"
+					}
+					if slices.Contains(adds, spinsClock) && oneIn(2) {
+						law = "bounded clock"
+					}
 					c := plantedAnswer{
-						Property: pretendProperty{StrictModel: oneIn(2), NamesReach: oneIn(3), TiesProbes: slices.Contains(first, asksAgain) || oneIn(5), Holds: held[random.IntN(len(held))]},
+						Property: pretendProperty{StrictModel: oneIn(2), NamesReach: oneIn(3), TiesProbes: slices.Contains(first, asksAgain) || oneIn(5), Holds: held[random.IntN(len(held))], Clock: clock},
 						Tests:    [][]event{{goesWell}, first, {refunds, asksAgain, hitsCache}}, Choice: choice, Chosen: chosen, Promises: promises,
-						WrongDriver: wrongDriver, Adds: adds, OnlyRefunds: oneIn(4), Law: "payment law", Difference: differences[random.IntN(len(differences))],
+						WrongDriver: wrongDriver, Adds: adds, OnlyRefunds: oneIn(4), Law: law, Difference: differences[random.IntN(len(differences))],
 					}.possible()
 					want := expectedCalibration(c)
 					if got, err := calibrationOf(t, c); err != nil || !reflect.DeepEqual(got, want) {

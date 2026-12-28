@@ -124,10 +124,18 @@ func TestDeterminismInPlainGo(t *testing.T) {
 			}
 		}
 	}
+	for first := range 4 {
+		for second := range 4 {
+			for _, fails := range []bool{false, true} {
+				readings := ran("price", "4", "order", "5").Readings
+				compare(repeatedTest{First: recordedRun{readings, false, first}, Second: recordedRun{readings, fails, second}, How: "it panics", Before: -1})
+			}
+		}
+	}
 	for how := range driverFailures {
 		for _, value := range []string{"4", "5", "something that is no data"} {
 			for before := -1; before < 4; before++ {
-				good, bad := ran("price", "4"), recordedRun{ran("price", value).Readings, true}
+				good, bad := ran("price", "4"), recordedRun{Readings: ran("price", value).Readings, Fails: true}
 				compare(repeatedTest{First: bad, Second: good, How: how, Before: before})
 				compare(repeatedTest{First: good, Second: bad, How: how, Before: before})
 				compare(repeatedTest{First: bad, Second: bad, How: how, Before: before})

@@ -42,54 +42,6 @@ func boundedClock(err error, budget string) bool {
 		strings.Contains(v.Violation.Difference, "passed "+budget+" of virtual time in one history")
 }
 
-func TestClockCutKeepsAViolationRecordedBeforeIt(t *testing.T) {
-	p := prop()
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("a", 1)
-			time.Sleep(2 * time.Second)
-			return ctx.Err()
-		})
-	}
-	p.Check = func(_ int, tr goracle.Trace, _ goracle.Trace) *goracle.Violation {
-		if len(tr) > 0 {
-			return &goracle.Violation{Checkpoint: "a", Law: "no a", Difference: "a was recorded"}
-		}
-		return nil
-	}
-	var v *goracle.ViolationError
-	if err := p.RunOne(t, 0); !errors.As(err, &v) || v.Violation.Law != "no a" || v.Violation.Cause != nil {
-		t.Fatalf("got %v, want the violation at a with no cause", err)
-	}
-}
-
-func TestClockCutFailsAQuietPrefixWithItsReach(t *testing.T) {
-	p := prop()
-	p.Histories = goracle.Enumerated[int]{Cases: []int{0}, States: []string{"early"}}
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("reach", "early")
-			err := spin(ctx)
-			observe("reach", "late")
-			return err
-		})
-	}
-	p.Check = passing
-	if err := p.RunOne(t, 0); !boundedClock(err, "1s") {
-		t.Fatalf("got %v, want bounded clock at 1s, with the undeclared state after the cut left out of reach", err)
-	}
-	p.Driver = func(ctx context.Context, _ int, observe goracle.Observe) error {
-		return goracle.UseClock(ctx, second, func(ctx context.Context) error {
-			observe("reach", "ghost")
-			return spin(ctx)
-		})
-	}
-	var r *goracle.ReachError
-	if err := p.RunOne(t, 0); !errors.As(err, &r) || !slices.Equal(r.Undeclared, []string{"ghost"}) {
-		t.Fatalf("got %v, want the undeclared state before the cut to outrank the clock", err)
-	}
-}
-
 func TestClockCutFailsAModelThatPanicsOnThePrefix(t *testing.T) {
 	p := prop()
 	p.Model = func(int, goracle.Trace) goracle.Trace { panic("prefix") }
